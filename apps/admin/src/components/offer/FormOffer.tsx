@@ -10,6 +10,7 @@ import Input from "../form/input/InputField";
 import TimeFieldHM from "../form/input/TimeFieldHM";
 import TextArea from "../form/input/TextArea";
 import client, { fetcher } from "@/lib/axios/client";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { devError } from "@/lib/devConsole";
 import { formatDate } from "@/lib/dateFormat";
 import toast from "react-hot-toast";
@@ -1276,7 +1277,11 @@ const FormOffer = ({
       fd.append("disabled", String(form.disabled));
       fd.append("extra_store", String(form.extra_store));
       fd.append("is_platform", String(form.is_platform ?? false));
-      fd.append("offer_display_tags", JSON.stringify(form.offer_display_tags));
+      // #728/#724: keep brand_category_enabled in lockstep with the picked label.
+      fd.append(
+        "offer_display_tags",
+        JSON.stringify(normalizeBrandCategoryTags(form.offer_display_tags)),
+      );
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -2012,15 +2017,22 @@ const FormOffer = ({
                       name="offer_tag_brand_category"
                       className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                       value={form.offer_display_tags.brand_category_label}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const label = e.target.value;
                         setForm({
                           ...form,
                           offer_display_tags: {
                             ...form.offer_display_tags,
-                            brand_category_label: e.target.value,
+                            brand_category_label: label,
+                            // #728/#724: picking a GoGoCash brand category auto-
+                            // enables it as the browse + policy key (reverting to
+                            // "Use partner feed" disables it). Prevents the
+                            // "category set but Active Tags: None" gotcha where a
+                            // brand never appears on its category page.
+                            brand_category_enabled: label.trim() !== "",
                           },
-                        })
-                      }
+                        });
+                      }}
                       disabled={isLoading || policyCategoriesPending}
                     >
                       <option value="">

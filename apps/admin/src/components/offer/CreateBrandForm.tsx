@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
 import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
@@ -570,7 +571,15 @@ export default function CreateBrandForm() {
     formData.append("product_types", JSON.stringify(productTypeRows));
     if (max_cap != null) formData.append("max_cap", String(max_cap));
     formData.append("note_to_user", noteToUser.trim());
-    formData.append("offer_display_tags", JSON.stringify(offerDisplayTags));
+    // #728/#724: the Switch gates whether a category applies; clear the label
+    // when it is off, then the shared rule keeps enabled ⟺ label present.
+    const normalizedDisplayTags = normalizeBrandCategoryTags({
+      ...offerDisplayTags,
+      brand_category_label: offerDisplayTags.brand_category_enabled
+        ? offerDisplayTags.brand_category_label
+        : "",
+    });
+    formData.append("offer_display_tags", JSON.stringify(normalizedDisplayTags));
     formData.append(
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
