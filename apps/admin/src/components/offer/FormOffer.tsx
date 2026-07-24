@@ -2047,8 +2047,8 @@ const FormOffer = ({
                       </p>
                     ) : categoriesForTagSelect.length === 0 ? (
                       <NoData className="mt-1">
-                        No categories in the system yet. Add them under Category
-                        Management, or use partner feed.
+                        No categories yet. Manage them under Policy Management
+                        (Brands → Policy tab), or use the partner feed.
                       </NoData>
                     ) : null}
                   </div>
