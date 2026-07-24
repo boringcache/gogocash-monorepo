@@ -20,6 +20,21 @@ function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 }
 
+// prod-readiness F19: the checkout URL comes from the server (Stripe returns
+// https://checkout.stripe.com/...). Only open a validated http(s) URL so a
+// malformed value or non-web scheme can't be launched, and so a bad value is
+// rejected cleanly instead of throwing an unhandled rejection from openURL.
+export function toHttpCheckoutUrl(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 function useAsyncData<T>(load: () => Promise<T>, fallback: T) {
   const [data, setData] = useState<T>(fallback);
   const [loading, setLoading] = useState(true);
@@ -144,7 +159,12 @@ export function CustomerCartScreen() {
     setCheckingOut(true);
     try {
       const session = await createCommerceCheckoutSession();
-      await Linking.openURL(session.checkout_url);
+      const target = toHttpCheckoutUrl(session.checkout_url);
+      if (target) {
+        await Linking.openURL(target);
+      }
+    } catch (err) {
+      captureHandledException(err, { scope: "commerce.checkout.open" });
     } finally {
       setCheckingOut(false);
       refresh();
