@@ -38,12 +38,31 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
     expect(stores[0]).toMatchObject({
       brand: "Alpha Mall Store",
       cashback: "1.5%",
-      href: "/shop/offer-abc",
+      // #711 — resolved Xtra shops carry the `?xtra=1` marker so the shop-detail
+      // screen reuses the pre-minted trackingLink + aff_sub (no mint, cap safe).
+      href: "/shop/offer-abc?xtra=1",
       id: "xtra-1001",
       isXtra: true,
       logoUri: "https://cf/alpha",
       shopType: "normal",
     });
+  });
+
+  // #711 / REQ-ATTR-1 — a resolved Xtra shop must route through the internal
+  // shop-detail flow WITH the xtra marker, never mint a fresh per-user link.
+  it("resolved Xtra shop routes to /shop/{offerId}?xtra=1", () => {
+    const stores = mapExploreShopsToDirectoryStores({
+      data: [
+        {
+          shopId: 7,
+          shopName: "Resolved Brand",
+          cashbackRate: 0.03,
+          trackingLink: "https://invl.me/resolved",
+          offerId: "660f00000000000000000abc",
+        },
+      ],
+    });
+    expect(stores[0].href).toBe("/shop/660f00000000000000000abc?xtra=1");
   });
 
   // #711 / REQ-ATTR-2 — an orphan shop (no parent Offer) must exit via the

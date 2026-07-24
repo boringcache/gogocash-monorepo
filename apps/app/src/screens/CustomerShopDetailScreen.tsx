@@ -49,7 +49,10 @@ import {
   type CategoryPolicyPayload,
   type ShopTermsViewModel,
 } from "@mobile/account/policyResource";
-import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
+import {
+  appendUserAffSub,
+  mintUserTrackingLink,
+} from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
@@ -135,7 +138,15 @@ type ShopDetail = Omit<
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
-export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
+export function CustomerShopDetailScreen({
+  shopId,
+  isXtra = false,
+}: {
+  shopId?: string;
+  /** #711 — Involve Xtra shop: "Shop Now" reuses the pre-minted trackingLink +
+   * aff_sub instead of minting a per-user link (keeps the generate cap untouched). */
+  isXtra?: boolean;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -242,8 +253,21 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
 
   const beginShopNowRedirect = () => {
     redirectOpenedRef.current = false;
-    redirectFallbackRef.current = shop.trackingUrl;
     allowSearchFallbackRef.current = true;
+    // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
+    // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
+    // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
+    // the mint path only when the pre-minted link is missing.
+    if (isXtra && shop.trackingUrl) {
+      const userId = typeof session?._id === "string" ? session._id : undefined;
+      const attributed = appendUserAffSub(shop.trackingUrl, userId);
+      redirectFallbackRef.current = attributed;
+      mintedLinkRef.current = Promise.resolve(attributed);
+      setRedirecting(true);
+      void openMerchantUrl();
+      return;
+    }
+    redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -284,7 +308,10 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
 
     if (!isAuthed) {
       setPendingShopNowIntent(shop.id);
-      router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
+      // Preserve the Xtra marker so the post-login redirect still takes the
+      // pre-minted trackingLink + aff_sub path rather than minting (#711).
+      const callback = isXtra ? `/shop/${shop.id}?xtra=1` : `/shop/${shop.id}`;
+      router.push(buildLoginRedirectWithCallback(callback) as never);
       return;
     }
 

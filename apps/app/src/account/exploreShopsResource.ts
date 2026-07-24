@@ -47,14 +47,18 @@ export function mapExploreShopsToDirectoryStores(
     const shopName = row.shopName?.trim();
     const cashback = formatXtraCashback(row.cashbackRate);
     if (!shopName || !cashback) return; // skip unusable rows
-    // Prefer the internal shop-detail route (mint/redirect keeps attribution,
-    // REQ-APP-5) when the parent Offer resolved. For an ORPHAN shop (no parent
-    // Offer) use the pre-minted affiliate `trackingLink` (attributed), NOT the
-    // raw `shopLink` — a raw Shopee URL carries no affiliate params, so those
-    // exits were silently unattributed (#711 / REQ-ATTR-2). Fall back to
-    // `shopLink` only when no trackingLink exists.
+    // Prefer the internal shop-detail route (keeps the cashback/terms UX,
+    // REQ-APP-5 / REQ-DM-5) when the parent Offer resolved. The `?xtra=1` marker
+    // tells the shop-detail screen this is an Involve Xtra shop, so "Shop Now"
+    // reuses the pre-minted `trackingLink` + a per-user `aff_sub` instead of
+    // minting a fresh per-user link — the `/deeplink/generate` cap stays untouched
+    // (#711 / REQ-ATTR-1). For an ORPHAN shop (no parent Offer) exit via the
+    // pre-minted affiliate `trackingLink` (attributed), NOT the raw `shopLink` — a
+    // raw Shopee URL carries no affiliate params, so those exits were silently
+    // unattributed (#711 / REQ-ATTR-2). Fall back to `shopLink` only when no
+    // trackingLink exists.
     const href = row.offerId
-      ? `/shop/${row.offerId}`
+      ? `/shop/${row.offerId}?xtra=1`
       : (row.trackingLink?.trim() || row.shopLink?.trim() || "");
     if (!href) return;
     stores.push({

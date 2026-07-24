@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
+import {
+  appendUserAffSub,
+  mintUserTrackingLink,
+} from "@mobile/api/affiliateDeeplink";
 
 const BASE = {
   accessToken: "backend-jwt",
@@ -9,6 +12,32 @@ const BASE = {
   merchantId: 103877,
   offerId: 5031,
 };
+
+describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
+  it("appends aff_sub=user_id:<id> (colon %3A-encoded) with ? when the link has no query", () => {
+    expect(
+      appendUserAffSub("https://invl.me/aff_m/offer-abc", "660f0000abc"),
+    ).toBe("https://invl.me/aff_m/offer-abc?aff_sub=user_id%3A660f0000abc");
+  });
+
+  it("appends with & when the pre-minted link already carries a query", () => {
+    expect(
+      appendUserAffSub("https://invl.me/aff_m?offer_id=42", "660f0000abc"),
+    ).toBe("https://invl.me/aff_m?offer_id=42&aff_sub=user_id%3A660f0000abc");
+  });
+
+  it("returns the link unchanged for a guest / blank / nullish user id (REQ-OPEN-3 open)", () => {
+    const link = "https://invl.me/aff_m/offer-abc";
+    expect(appendUserAffSub(link, undefined)).toBe(link);
+    expect(appendUserAffSub(link, null)).toBe(link);
+    expect(appendUserAffSub(link, "   ")).toBe(link);
+  });
+
+  it("returns empty for a blank tracking link", () => {
+    expect(appendUserAffSub("", "660f0000abc")).toBe("");
+    expect(appendUserAffSub("   ", "660f0000abc")).toBe("");
+  });
+});
 
 describe("mintUserTrackingLink", () => {
   it("given a successful create-affiliate response > then returns the per-user tracking link", async () => {
