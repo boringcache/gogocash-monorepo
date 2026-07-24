@@ -508,4 +508,151 @@ describe("FormOffer behavior", () => {
       expect(screen.getByTestId("commission-store")).toHaveTextContent("8");
     });
   });
+
+  // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
+  // link, replacing the old hand-editable app-deeplink input.
+  function trackingInput(name: string): HTMLInputElement | null {
+    return section("offer-section-tracking").querySelector(
+      `input[name="${name}"]`,
+    ) as HTMLInputElement | null;
+  }
+
+  it("edit mode prefills the raw Affiliate tracking URL from offer.tracking_link and shows the app link read-only", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    const raw = trackingInput("offer_affiliate_tracking_url");
+    expect(raw).not.toBeNull();
+    expect(raw).toHaveValue("https://merchant.example/track");
+
+    // The app link is a read-only auto-generated preview — the old editable
+    // app-deeplink input must be gone in single-link mode.
+    expect(trackingInput("offer_deeplink")).toBeNull();
+    const preview = trackingInput("offer_deeplink_preview");
+    expect(preview).not.toBeNull();
+    expect(preview).toHaveAttribute("readonly");
+  });
+
+  it("saves the raw tracking_link via update-offer without a manual deeplink mutation", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    const raw = trackingInput("offer_affiliate_tracking_url");
+    if (!raw) throw new Error("Expected the raw affiliate URL input to render");
+    fireEvent.change(raw, {
+      target: { value: "https://partner.example/new?aff=42" },
+    });
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/admin/update-offer/offer-1",
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+        }),
+      );
+    });
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("tracking_link")).toBe(
+      "https://partner.example/new?aff=42",
+    );
+    // #516 regression guard: the whitelisted partner fields must still be sent.
+    expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
+    expect(submitted.get("deeplink_store_id")).toBe("global");
+    // Single-link mode carries no product_types.
+    expect(submitted.get("product_types")).toBeNull();
+    // The manual commission-deeplink mutation is gone — the app link is
+    // auto-generated server-side.
+    const deeplinkCall = mocks.patch.mock.calls.find(
+      (c) => c[0] === "/admin/commission-management/deeplink",
+    );
+    expect(deeplinkCall).toBeUndefined();
+    expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
+  });
+
+  it("per-product mode still serializes product_types and omits tracking_link", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const perProductForm: OfferRequestForm = {
+      ...form("offer-1", 5),
+      all_product_types: false,
+      // commission_store seeded to the per-row max (5) so the component's
+      // "sync commission_store to highest row cashback" adjust-during-render
+      // pass is already satisfied and does not re-render in a loop.
+      product_types: [
+        {
+          name: "Shoes",
+          commission_info: "5",
+          deeplink: "https://partner.example/shoes",
+          is_tagline: false,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    render(root(queryClient, perProductForm, offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    // No single-link raw URL field in per-product mode.
+    expect(trackingInput("offer_affiliate_tracking_url")).toBeNull();
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/admin/update-offer/offer-1",
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+        }),
+      );
+    });
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("product_types")).not.toBeNull();
+    expect(submitted.get("all_product_types")).toBe("false");
+    expect(submitted.get("tracking_link")).toBeNull();
+    expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
+  });
 });

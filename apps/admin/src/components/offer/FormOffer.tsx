@@ -42,7 +42,7 @@ import { resolveAdminOfferLogoPath } from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ResCategoryList } from "@/types/category";
 import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
 import {
@@ -348,7 +348,6 @@ const FormOffer = ({
   setForm,
   isLoading,
 }: FormOfferProps) => {
-  const queryClient = useQueryClient();
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
   const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
   const logoDesktopUrl = useObjectUrl(form.logo_desktop);
@@ -466,6 +465,29 @@ const FormOffer = ({
     serverSuggestedDeeplink,
     partnerPreviewDeeplink,
   ]);
+
+  /**
+   * Edit-mode raw partner tracking URL (#518). Seeded from `offer.tracking_link`
+   * (the raw affiliate URL, exposed separately from the generated app deeplink,
+   * `types/api.ts`). Scoped to `offer._id` so switching offers never reuses a
+   * stale typed URL. The GoGoCash app link stays auto-generated server-side
+   * (#517 parity) — this is the single source the admin edits.
+   */
+  const [affiliateUrlOverride, setAffiliateUrlOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+
+  const affiliateUrlDraft = useMemo(() => {
+    if (
+      affiliateUrlOverride &&
+      offer &&
+      affiliateUrlOverride.offerId === offer._id
+    ) {
+      return affiliateUrlOverride.value;
+    }
+    return offer?.tracking_link ?? "";
+  }, [affiliateUrlOverride, offer]);
 
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
@@ -1058,21 +1080,6 @@ const FormOffer = ({
       setSavingMedia(false);
     }
   };
-  const saveOfferDeeplink = useMutation({
-    mutationFn: async (payload: { offerId: string; deeplink: string }) => {
-      const { data } = await client.patch<{ success: boolean }>(
-        "/admin/commission-management/deeplink",
-        payload,
-      );
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
-      });
-    },
-  });
-
   // Info from partner: read-only by default with its own Edit → Cancel/Save
   // (mirrors the Policy section). Save persists the affiliate network/store and
   // the tracking link(s) via a partial PATCH plus the deeplink mutation.
@@ -1082,6 +1089,7 @@ const FormOffer = ({
     affiliate_network_id: string;
     deeplink_store_id: string;
     deeplink: string | null;
+    affiliateUrl: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
@@ -1094,6 +1102,12 @@ const FormOffer = ({
       deeplink:
         deeplinkOverride && offer && deeplinkOverride.offerId === offer._id
           ? deeplinkOverride.value
+          : null,
+      affiliateUrl:
+        affiliateUrlOverride &&
+        offer &&
+        affiliateUrlOverride.offerId === offer._id
+          ? affiliateUrlOverride.value
           : null,
     });
     setTrackingSaveError(null);
@@ -1110,6 +1124,11 @@ const FormOffer = ({
       setDeeplinkOverride(
         trackingSnapshot.deeplink !== null && offer
           ? { offerId: offer._id, value: trackingSnapshot.deeplink }
+          : null,
+      );
+      setAffiliateUrlOverride(
+        trackingSnapshot.affiliateUrl !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.affiliateUrl }
           : null,
       );
     }
@@ -1135,22 +1154,22 @@ const FormOffer = ({
           JSON.stringify(serializeOfferProductTypes(form.product_types ?? [])),
         );
         fd.append("all_product_types", String(form.all_product_types));
+      } else {
+        // Single-link mode (#518): persist the raw partner tracking URL. The
+        // GoGoCash app deeplink is auto-generated server-side from offer
+        // metadata (affiliate network / advertiser store / rate) — the same
+        // generator the create flow uses (#517) — so there is no manual
+        // deeplink mutation. Only send a real URL: the API keeps the existing
+        // tracking_link when the value is empty, so an accidental blank never
+        // wipes it.
+        const raw = affiliateUrlDraft.trim();
+        if (raw) fd.append("tracking_link", raw);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
         },
       });
-      // Single tracking link persists via the commission deeplink mutation.
-      if (!usePerProductTrackingLinks) {
-        const d = offerDeeplinkDraft.trim();
-        if (d) {
-          await saveOfferDeeplink.mutateAsync({
-            offerId: form.id,
-            deeplink: d,
-          });
-        }
-      }
       // Re-baseline saved fields so the form-wide "Save changes" doesn't
       // re-flag this now-persisted partner info as dirty.
       setFormBaseline((prev) => ({
@@ -1164,6 +1183,9 @@ const FormOffer = ({
             : {}),
         },
       }));
+      // Clear the local raw-URL override so the field re-reads from the
+      // now-refreshed offer.tracking_link after fetchOffers.
+      setAffiliateUrlOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
@@ -4376,26 +4398,43 @@ const FormOffer = ({
                   })}
                 </ul>
               ) : (
-                <div className="mt-4">
-                  <FieldLabel
-                    label="Tracking link"
-                    description="Prefilled from partner data (rate, currency, affiliate network); you can edit before save. If you previously saved a custom URL, that value is shown instead."
-                  />
-                  <Input
-                    type="url"
-                    name="offer_deeplink"
-                    placeholder="https://gogocash.app/open/offer/..."
-                    value={offerDeeplinkDraft}
-                    onChange={(e) =>
-                      setDeeplinkOverride(
-                        offer
-                          ? { offerId: offer._id, value: e.target.value }
-                          : null,
-                      )
-                    }
-                    disabled={isLoading || saveOfferDeeplink.isPending}
-                    autoComplete="off"
-                  />
+                <div className="mt-4 space-y-4">
+                  <div>
+                    <FieldLabel
+                      label="Affiliate tracking URL"
+                      description="Raw partner tracking URL. The GoGoCash app link is auto-generated from this on save (shared generator with Create Brand — #517/#518)."
+                    />
+                    <Input
+                      type="url"
+                      name="offer_affiliate_tracking_url"
+                      placeholder="https://…"
+                      value={affiliateUrlDraft}
+                      onChange={(e) =>
+                        setAffiliateUrlOverride(
+                          offer
+                            ? { offerId: offer._id, value: e.target.value }
+                            : null,
+                        )
+                      }
+                      disabled={isLoading}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel
+                      label="GoGoCash app tracking link"
+                      description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
+                    />
+                    <input
+                      type="url"
+                      name="offer_deeplink_preview"
+                      value={partnerPreviewDeeplink}
+                      readOnly
+                      aria-label="GoGoCash app tracking link (auto-generated)"
+                      className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                      autoComplete="off"
+                    />
+                  </div>
                 </div>
               )}
             </>
