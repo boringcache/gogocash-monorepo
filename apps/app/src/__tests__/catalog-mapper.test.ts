@@ -76,6 +76,47 @@ describe("catalog mapper > mapOffersToCatalogBrands", () => {
     expect(brand.showGrabCoupon).toBe(true);
   });
 
+  // "Expire in {n} days" tag maps from the admin toggle (expire_in_days_enabled
+  // + expire_in_days); null when off or the count is missing/non-positive.
+  it("given expire_in_days_enabled with a positive count > then maps expireInDays", () => {
+    const [brand] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          offer_display_tags: {
+            expire_in_days_enabled: true,
+            expire_in_days: 7,
+          },
+        },
+      ],
+    });
+    expect(brand.expireInDays).toBe(7);
+  });
+
+  it("given the expire toggle off or a null/zero count > then expireInDays is null", () => {
+    const off = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          offer_display_tags: { expire_in_days_enabled: false, expire_in_days: 9 },
+        },
+      ],
+    })[0];
+    const noCount = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          offer_display_tags: { expire_in_days_enabled: true, expire_in_days: null },
+        },
+      ],
+    })[0];
+    expect(off.expireInDays).toBeNull();
+    expect(noCount.expireInDays).toBeNull();
+  });
+
   it("#316 > given an enabled admin brand-category override > then catalog uses the override", () => {
     const [brand] = mapOffersToCatalogBrands({
       ...sampleResponse,

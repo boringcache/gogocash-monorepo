@@ -280,6 +280,32 @@ describe("FormOffer behavior", () => {
     });
   });
 
+  it("shows the GoGoCash brand category as a linked override of the partner feed (#734)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // TikTok-shaped: partner feed "Marketplace", GoGoCash override "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const summary = screen.getByLabelText("Brand Info summary");
+    // Linked pair: the GoGoCash value plus its partner-feed reference.
+    expect(summary).toHaveTextContent("Shopping Platform");
+    expect(summary).toHaveTextContent(
+      "GoGoCash override — partner feed: Marketplace",
+    );
+  });
+
   it("policy Automatic follows the GoGoCash brand category, not the partner feed (#724 pt3)", () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

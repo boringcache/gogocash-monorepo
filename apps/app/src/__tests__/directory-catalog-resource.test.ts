@@ -22,6 +22,7 @@ const LIVE_BRANDS: readonly CatalogBrand[] = [
     cashback: "12.5%",
     href: "/shop/offer-a",
     showGrabCoupon: true,
+    expireInDays: null,
     tint: "#2563EB",
   },
   {
@@ -31,6 +32,7 @@ const LIVE_BRANDS: readonly CatalogBrand[] = [
     cashback: "8.0%",
     href: "/shop/offer-b",
     showGrabCoupon: false,
+    expireInDays: null,
     tint: "#0EA5E9",
   },
 ];

@@ -10,6 +10,8 @@ export type OfferDisplayTags = Partial<
     | "brand_category_label"
     | "extra_cashback_tag"
     | "grab_coupon_tag"
+    | "expire_in_days_enabled"
+    | "expire_in_days"
   >
 >;
 
@@ -17,6 +19,21 @@ export type OfferDisplayCategorySource = {
   categories?: string;
   offer_display_tags?: OfferDisplayTags | null;
 };
+
+/**
+ * Admin "Expire in {n} days" tag → the day count to render, or null when the
+ * toggle is off or no valid positive count is set. Single source of truth for
+ * the catalog card + shop-detail pills (mirrors the grab_coupon_tag rule so the
+ * customer render can't drift from the admin toggle).
+ */
+export function resolveExpireInDays(
+  offer: { offer_display_tags?: OfferDisplayTags | null },
+): number | null {
+  const tags = offer.offer_display_tags;
+  if (tags?.expire_in_days_enabled !== true) return null;
+  const n = tags.expire_in_days;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? n : null;
+}
 
 /**
  * Customer category precedence:

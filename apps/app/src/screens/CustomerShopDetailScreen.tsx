@@ -128,6 +128,8 @@ type ShopDetail = Omit<
   policyCategoryId?: string;
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
+  /** Admin "Expire in {n} days" tag; null/absent when off. */
+  expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
 };
@@ -729,6 +731,16 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
             <Text style={styles.tagText}>
               {tc("Extra Cashback")}{" "}
               <Text style={styles.tagStrong}>{shop.extraCashback}</Text>
+            </Text>
+          </View>
+        ) : null}
+        {typeof shop.expireInDays === "number" && shop.expireInDays > 0 ? (
+          <View style={styles.extraTag} testID="shop-detail-expire-tag">
+            <Text style={styles.fireIcon}>⏳</Text>
+            <Text style={styles.tagText}>
+              {tc("Expire in")}{" "}
+              <Text style={styles.tagStrong}>{shop.expireInDays}</Text>{" "}
+              {tc("days")}
             </Text>
           </View>
         ) : null}

@@ -2224,10 +2224,33 @@ const FormOffer = ({
                     Brand category
                   </dt>
                   <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {form.offer_display_tags.brand_category_label?.trim() ||
-                      (offer?.categories?.trim()
-                        ? `Use partner feed (${offer.categories.trim()})`
-                        : "Use partner feed")}
+                    {(() => {
+                      // #734: when a GoGoCash brand category overrides the partner
+                      // feed, show the two as a linked pair (GoGoCash value +
+                      // partner reference) rather than two unrelated labels. The
+                      // GoGoCash value is the one that drives browse + policy.
+                      const gogocash =
+                        form.offer_display_tags.brand_category_label?.trim();
+                      const partner = offer?.categories?.trim();
+                      if (!gogocash) {
+                        return partner
+                          ? `Use partner feed (${partner})`
+                          : "Use partner feed";
+                      }
+                      const overrides =
+                        partner &&
+                        partner.toLowerCase() !== gogocash.toLowerCase();
+                      return (
+                        <>
+                          {gogocash}
+                          {overrides ? (
+                            <span className="mt-0.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                              GoGoCash override — partner feed: {partner}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </dd>
                 </div>
                 <div>
