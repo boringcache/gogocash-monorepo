@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -1117,23 +1118,36 @@ export class AdminService {
   }
 
   async updateOffer(id: string, updateData: AdminOfferUpdateData) {
-    // #475 — enable Top Brand only after curated list accepts the offer
-    // (throws at max capacity before we persist a divergent extra_store flag).
-    if (updateData.extra_store === true) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+    try {
+      // #475 — enable Top Brand only after curated list accepts the offer
+      // (throws at max capacity before we persist a divergent extra_store flag).
+      if (updateData.extra_store === true) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+      }
+      const updated = await this.categoryIntegrity.withNormalWrite({
+        legacy: () => this.updateOfferLegacy(id, updateData),
+        enforced: () => this.updateOfferWithIntegrity(id, updateData),
+      });
+      if (updateData.extra_store === false) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+      }
+      // #479 — disabling an offer pulls it out of curated Top brands.
+      if (updateData.disabled === true) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+      }
+      return updated;
+    } catch (error) {
+      // #697 — the brand media-write path (durable R2 upload + integrity
+      // transaction) could throw a bare Error, which Nest renders as a
+      // contentless "Internal server error" — the same generic-error
+      // anti-pattern as #278/#279/#289/#560. Typed HttpExceptions already carry
+      // an actionable message, so pass those through untouched; wrap anything
+      // else so the admin's inline notice (via getApiErrorMessage) names the
+      // real reason instead of a mystery 500.
+      if (error instanceof HttpException) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new InternalServerErrorException(`Brand update failed: ${reason}`);
     }
-    const updated = await this.categoryIntegrity.withNormalWrite({
-      legacy: () => this.updateOfferLegacy(id, updateData),
-      enforced: () => this.updateOfferWithIntegrity(id, updateData),
-    });
-    if (updateData.extra_store === false) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
-    }
-    // #479 — disabling an offer pulls it out of curated Top brands.
-    if (updateData.disabled === true) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
-    }
-    return updated;
   }
 
   /** #479 — Top brands may only reference active (non-disabled) offers. */
@@ -1183,7 +1197,7 @@ export class AdminService {
     updateData: AdminOfferUpdateData,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
-    if (!offer) throw new Error('Offer not found');
+    if (!offer) throw new NotFoundException('Offer not found');
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -1300,7 +1314,7 @@ export class AdminService {
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) {
-      throw new Error('Offer not found');
+      throw new NotFoundException('Offer not found');
     }
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
@@ -1412,15 +1426,18 @@ export class AdminService {
       let currentForCleanup = offer;
       if (cleanupRequestKey) {
         if (!session) {
-          throw new Error(
-            'Offer media replacement requires an integrity transaction',
+          throw new ServiceUnavailableException(
+            'Brand media could not be saved: the integrity-write transaction ' +
+              'was unavailable (a database session is required for media ' +
+              'replacement). Please retry; if it persists the durable ' +
+              'integrity/transaction backend needs attention.',
           );
         }
         const current = await this.offerModel
           .findById(requireObjectId(id))
           .session(session)
           .lean();
-        if (!current) throw new Error('Offer not found');
+        if (!current) throw new NotFoundException('Offer not found');
         currentForCleanup = current as typeof offer;
       }
       const { unset_policy_category_id, ...assignmentSet } = assignment;
@@ -1526,7 +1543,7 @@ export class AdminService {
               .session(session)
               .select('categories')
               .lean();
-            if (!current) throw new Error('Offer not found');
+            if (!current) throw new NotFoundException('Offer not found');
             assignment =
               await this.categoryIntegrity.policyCategoryAssignmentInSession(
                 updateData.policy_category_id,
@@ -1550,7 +1567,7 @@ export class AdminService {
                   .session(session)
                   .select('categories')
                   .lean();
-                if (!current) throw new Error('Offer not found');
+                if (!current) throw new NotFoundException('Offer not found');
                 return current.categories;
               },
               save,
