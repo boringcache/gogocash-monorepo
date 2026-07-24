@@ -15,6 +15,23 @@ export const MEDIA_FOLDER = {
 
 export type MediaFolder = (typeof MEDIA_FOLDER)[keyof typeof MEDIA_FOLDER];
 
+/**
+ * Folders the durable media writer (`PolicyMediaWriteService`) plans writes
+ * into. This MUST list every `MEDIA_FOLDER` that `admin.service` passes to
+ * `policyMediaWrite.execute` — the `PolicyMediaWritePlan.folder` enum derives
+ * from it, so a newly-added folder cannot be silently rejected by Mongoose
+ * validation before the R2 upload (#493 added `brand-banners` but forgot the
+ * enum → #706). Add the folder here the moment the writer emits it.
+ */
+export const POLICY_MEDIA_WRITE_FOLDERS = [
+  MEDIA_FOLDER.BRANDS,
+  MEDIA_FOLDER.BRAND_BANNERS,
+  MEDIA_FOLDER.CATEGORIES,
+] as const satisfies readonly MediaFolder[];
+
+export type PolicyMediaWriteFolder =
+  (typeof POLICY_MEDIA_WRITE_FOLDERS)[number];
+
 const DEFAULT_FOLDER_BY_ENV: Record<string, MediaFolder> = {
   GCS_MEDIA_PREFIX_BANNER_ALL_BRAND: MEDIA_FOLDER.BANNER_ALL_BRAND,
   GCS_MEDIA_PREFIX_BANNER_HOME: MEDIA_FOLDER.BANNER_HOME,
