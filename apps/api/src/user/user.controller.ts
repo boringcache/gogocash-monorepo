@@ -23,6 +23,7 @@ import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
@@ -93,7 +94,15 @@ export class UserController {
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('profile/avatar')
-  @UseInterceptors(FileInterceptor('avatar'))
+  // prod-readiness F11: cap the multipart body size at the multer layer so an
+  // authenticated caller cannot exhaust the API heap by streaming a huge
+  // "avatar" field (Multer buffers the whole field into memory BEFORE the
+  // mimetype check runs). Mirrors the post-upload resolveMaxUploadBytes() cap.
+  @UseInterceptors(
+    FileInterceptor('avatar', {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   async uploadProfileAvatar(
     @Req() req: Request,
     @UploadedFile() file: Express.Multer.File,

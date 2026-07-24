@@ -31,6 +31,7 @@ import {
   FileFieldsInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { resolveDeploymentProof } from './deployment-proof';
 @Controller('offer')
 export class OfferController {
@@ -74,13 +75,18 @@ export class OfferController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'logo_desktop', maxCount: 1 },
-      { name: 'logo_mobile', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-      { name: 'logo_circle', maxCount: 1 },
-      { name: 'banner_mobile', maxCount: 1 },
-    ]),
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(
+      [
+        { name: 'logo_desktop', maxCount: 1 },
+        { name: 'logo_mobile', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+        { name: 'logo_circle', maxCount: 1 },
+        { name: 'banner_mobile', maxCount: 1 },
+      ],
+      { limits: { fileSize: resolveMaxUploadBytes() } },
+    ),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
