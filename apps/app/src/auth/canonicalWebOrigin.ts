@@ -8,6 +8,22 @@ import { Platform } from "react-native";
  */
 const STAGING_WEB_HOST_ALIASES = new Set(["staging.gogocash.co"]);
 
+/**
+ * Railway also serves every service on its generated `*.up.railway.app` host, in
+ * ALL environments (staging and production). That host is a second origin for the
+ * same app, so a LIFF / Telegram Mini App launch that lands there stores its
+ * session under the wrong origin — the same failure the staging alias caused.
+ * Treated as an alias in every environment, not just staging.
+ */
+const RAILWAY_GENERATED_HOST_SUFFIX = ".up.railway.app";
+
+function isKnownWebHostAlias(hostname: string): boolean {
+  return (
+    STAGING_WEB_HOST_ALIASES.has(hostname) ||
+    hostname.endsWith(RAILWAY_GENERATED_HOST_SUFFIX)
+  );
+}
+
 export function getConfiguredFrontendOrigin(
   frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "",
 ): string | null {
@@ -52,7 +68,7 @@ export function shouldRedirectToCanonicalWebOrigin(
     return null;
   }
 
-  if (!STAGING_WEB_HOST_ALIASES.has(current.hostname)) {
+  if (!isKnownWebHostAlias(current.hostname)) {
     return null;
   }
 
