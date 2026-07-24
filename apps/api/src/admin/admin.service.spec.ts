@@ -3,6 +3,8 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import {
   ConflictException,
   HttpException,
+  InternalServerErrorException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -2405,6 +2407,45 @@ describe('AdminService', () => {
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
       expect(persisted.max_cap).toBe(0);
+    });
+
+    // #697 — a bare Error from the durable media-write path (e.g. R2/plan
+    // mismatch, transaction backend) previously reached the admin as Nest's
+    // contentless "Internal server error". updateOffer must re-surface the real
+    // reason so the inline notice is actionable.
+    it('updateOffer > given a bare Error on the media-write path > then it surfaces the real reason, not a contentless 500', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(() => {
+        throw new Error('R2 upload response did not match the journaled plan');
+      });
+
+      const failure = await service
+        .updateOffer(offerId, {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+        })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(InternalServerErrorException);
+      expect((failure as InternalServerErrorException).message).toContain(
+        'R2 upload response did not match the journaled plan',
+      );
+    });
+
+    // #697 — typed HttpExceptions already carry an actionable message and a
+    // correct status, so they must pass through untouched (not be re-wrapped as
+    // a 500).
+    it('updateOffer > given a typed HttpException > then it passes through unchanged', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(() => {
+        throw new NotFoundException('Offer not found');
+      });
+
+      const failure = await service
+        .updateOffer(offerId, {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+        })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(NotFoundException);
+      expect((failure as NotFoundException).message).toBe('Offer not found');
     });
   });
 
