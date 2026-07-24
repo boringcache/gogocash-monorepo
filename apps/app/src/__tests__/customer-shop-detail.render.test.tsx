@@ -13,7 +13,9 @@ const couponRedirectMocks = vi.hoisted(() => ({
   mintUserTrackingLink: vi.fn(),
   routerPush: vi.fn(),
   session: {
-    current: { access_token: "backend-jwt" } as { access_token: string } | null,
+    current: { access_token: "backend-jwt" } as
+      | { access_token: string; _id?: string }
+      | null,
   },
 }));
 
@@ -38,9 +40,16 @@ vi.mock("expo-router", async (importOriginal) => {
   };
 });
 
-vi.mock("@mobile/api/affiliateDeeplink", () => ({
-  mintUserTrackingLink: couponRedirectMocks.mintUserTrackingLink,
-}));
+// Keep the real (pure) appendUserAffSub so the #711 test asserts the actual
+// aff_sub URL; mock only the network-bound mint.
+vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
+  return {
+    ...actual,
+    mintUserTrackingLink: couponRedirectMocks.mintUserTrackingLink,
+  };
+});
 
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => couponRedirectMocks.auth,
@@ -167,7 +176,7 @@ const shopSource = readFileSync(
 // unconditionally; default account data source is "fixtures" so the resource resolves to
 // "ready" and the screen renders its content) AND ToastProvider (the referral Share action
 // consumes useToast(), which throws without a provider — same as the offers render test).
-function renderScreen() {
+function renderScreen(props: { isXtra?: boolean } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -178,7 +187,7 @@ function renderScreen() {
       createElement(
         ToastProvider,
         {},
-        createElement(CustomerShopDetailScreen, {}),
+        createElement(CustomerShopDetailScreen, props),
       ),
     ),
   );
@@ -396,6 +405,40 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(openUrl).not.toHaveBeenCalledWith(
       "https://www.google.com/search?q=Fallback%20Merchant",
     );
+  });
+
+  it("Xtra 'Shop Now' opens the pre-minted trackingLink + aff_sub, never minting (#711 REQ-ATTR-1/2)", async () => {
+    couponRedirectMocks.session.current = {
+      access_token: "backend-jwt",
+      _id: "6a49f3e6ce2e0da81d6dc375",
+    };
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375-offer",
+      merchant_id: 7339,
+      offer_name: "Shopee Xtra Store",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+    );
+
+    // REQ-ATTR-1 AC: the Xtra path reuses the pre-minted link — NO create-affiliate
+    // / /deeplink/generate mint, so the 1,000-unique/30-day cap is untouched.
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+
+    // REQ-ATTR-2 AC: the outbound URL is the pre-minted trackingLink with the
+    // per-user aff_sub appended.
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(1);
   });
 
   it("shows the GoGoCash -> brand-partner logos on the redirect interstitial", () => {
