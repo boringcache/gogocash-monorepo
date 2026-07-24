@@ -60,6 +60,12 @@ export class TransactionsService {
         this.conversionModel
           .find(conversionFilter)
           .sort({ datetime_conversion: -1 })
+          // prod-readiness F9: bound memory. Any item at merged rank < skip+limit
+          // must be within the top skip+limit of its own collection, so fetching
+          // that many newest rows per collection is enough to build the page
+          // after the in-memory merge/sort/slice — without loading the whole
+          // (unbounded, ever-growing) collection into the API heap.
+          .limit(skip + limit)
           .lean()
           .exec(),
         this.conversionModel.countDocuments(conversionFilter).exec(),
@@ -75,6 +81,8 @@ export class TransactionsService {
         this.withdrawModel
           .find(withdrawFilter)
           .sort({ createdAt: -1 })
+          // prod-readiness F9: same bounded fetch as the conversion query above.
+          .limit(skip + limit)
           .lean()
           .exec(),
         this.withdrawModel.countDocuments(withdrawFilter).exec(),

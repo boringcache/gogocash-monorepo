@@ -28,6 +28,7 @@ import {
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { QuestMediaQaService } from './quest-media-qa.service';
@@ -134,7 +135,13 @@ export class PointController {
     return this.tasksService.handleCron();
   }
 
-  @UseInterceptors(FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS))
+  @UseInterceptors(
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -203,7 +210,13 @@ export class PointController {
     return this.pointService.getQuestManagementCapabilities();
   }
 
-  @UseInterceptors(FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS))
+  @UseInterceptors(
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
