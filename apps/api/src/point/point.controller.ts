@@ -92,6 +92,11 @@ export class PointController {
   //   return this.pointService.remove(+id);
   // }
 
+  // SECURITY (prod-readiness F2): this endpoint returns every user's email and
+  // per-conversion sale amounts. It has no first-party customer consumer (the
+  // public leaderboard uses `check-points`), so it is admin-only like the other
+  // cross-user analytics routes (get-quest-all, get-spacial-point-next-round).
+  @UseGuards(AuthAdminGuard)
   @Get('quest-list/:startDate/:endDate')
   getQuestRankList(
     @Param('startDate') startDate: string,
@@ -116,13 +121,16 @@ export class PointController {
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
   }
 
+  // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
+  // PII-stripped projection so this unauthenticated route cannot leak user
+  // email or per-user merchant purchase history.
   @Get('check-points/:startDate/:endDate')
   addPoint(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
     // return this.tasksService.handleCron();
-    return this.pointService.getQuestRankListOfPoint(startDate, endDate);
+    return this.pointService.getPublicQuestLeaderboard(startDate, endDate);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
