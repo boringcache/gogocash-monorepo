@@ -213,6 +213,27 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
         status: "ready",
       };
     }
+    // Money rule (prod-readiness F6): a non-empty wallet payload that is NOT a
+    // valid check-withdraw response (schema drift, or a 200-wrapped error
+    // envelope like { message: "..." }) must NOT fall through to the generic
+    // "ready" branch below — the wallet screen would then render the demo
+    // fixture balances as if they were the user's real money. An empty payload
+    // is a legitimate zero-balance wallet (handled below as "empty"); anything
+    // else is surfaced as a blocking error.
+    if (isMalformedWalletPayload(query.data)) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Unexpected wallet response shape.",
+          0,
+          "WALLET_RESPONSE_MALFORMED",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
+      };
+    }
   }
 
   if (isCustomerAccountResourcePayloadEmpty(query.data)) {
@@ -234,6 +255,17 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     source: "backend",
     status: "ready",
   };
+}
+
+// Money rule (prod-readiness F6): true when a wallet response came back
+// non-empty but is NOT a valid check-withdraw payload — a malformed 200 the
+// wallet screen must treat as an error rather than silently rendering the demo
+// fixture balances. An empty payload is a legitimate zero-balance wallet.
+export function isMalformedWalletPayload(payload: unknown): boolean {
+  return (
+    normalizeCheckWithdrawResponse(payload) === null &&
+    !isCustomerAccountResourcePayloadEmpty(payload)
+  );
 }
 
 export function isCustomerAccountResourcePayloadEmpty(payload: unknown): boolean {
