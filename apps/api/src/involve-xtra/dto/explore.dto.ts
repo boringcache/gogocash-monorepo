@@ -68,6 +68,11 @@ export class ExploreDealsQueryDto {
   @MaxLength(60)
   category?: string;
 
+  // #503 — scope the rail to one platform brand's deals (brand-detail page).
+  @IsOptional()
+  @IsMongoId()
+  platformOfferId?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
