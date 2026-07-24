@@ -55,6 +55,18 @@ describe("involve-xtra flag wiring (source-pinned; stays dark until creds)", () 
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS).toBe("0");
   });
 
+  // #712 — the native production EAS profile must PIN the flag to "0". The
+  // contract is "only the literal '0' hides it", so an omitted flag resolves
+  // ENABLED on a native prod build — surfacing an unvalidated, data-less feature.
+  it('eas.json production profile pins the flag to "0"', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<string, { env?: Record<string, string> }>;
+    };
+    expect(
+      eas.build.production.env?.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS,
+    ).toBe("0");
+  });
+
   it("the shop directory screen gates the Xtra source behind the flag", () => {
     const s = readMobileFile(
       "src/screens/discovery/CustomerShopDirectoryScreen.tsx",

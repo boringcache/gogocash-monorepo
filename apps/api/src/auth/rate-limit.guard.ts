@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'crypto';
+
 import {
   CanActivate,
   ExecutionContext,
@@ -54,6 +56,7 @@ export class RateLimitGuard implements CanActivate {
       ip?: string;
       route?: { path?: string };
       headers?: Record<string, string | string[] | undefined>;
+      socket?: { remoteAddress?: string };
     }>();
 
     const opts =
@@ -62,20 +65,12 @@ export class RateLimitGuard implements CanActivate {
         context.getHandler(),
       ) ?? DEFAULTS;
 
-    // Prefer Cloudflare's CF-Connecting-IP — it is set by the Cloudflare edge
-    // and overwrites any client-supplied value, so it can't be spoofed to rotate
-    // the rate-limit bucket (the leftmost X-Forwarded-For entry IS client-set,
-    // which was the bypass). Fall back to XFF then req.ip for non-CF paths.
-    const headerIp = (name: string): string | undefined => {
+    const header = (name: string): string | undefined => {
       const v = req.headers?.[name];
       return (Array.isArray(v) ? v[0] : v)?.toString();
     };
-    const cfIp = headerIp('cf-connecting-ip');
-    const fwd = headerIp('x-forwarded-for');
-    const ip =
-      cfIp?.trim() || fwd?.split(',')[0]?.trim() || req.ip || 'unknown';
     const routeKey = req.route?.path || context.getHandler().name;
-    const key = `${routeKey}::${ip}`;
+    const key = `${routeKey}::${this.resolveClientKey(req, header)}`;
 
     const now = Date.now();
     const windowCutoff = now - opts.windowMs;
@@ -110,5 +105,70 @@ export class RateLimitGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  /**
+   * SECURITY (prod-readiness F10): derive the per-client bucket key in a way an
+   * attacker cannot rotate to defeat the limiter.
+   *
+   * The origin is directly reachable (e.g. Railway `*.up.railway.app`), so a
+   * caller who bypasses Cloudflare can forge `CF-Connecting-IP` / `X-Forwarded-For`
+   * per request and land each guess in a distinct bucket — unbounded brute force
+   * against `/admin/login`, OTP-send, etc. The socket peer is our own edge, not
+   * the client, so it can't distinguish real client IPs either.
+   *
+   * Fix: only trust the client-IP headers when the request carries a shared
+   * secret that Cloudflare injects at the edge (a CF Transform Rule adds
+   * `<CF_EDGE_HEADER>: <CF_EDGE_SECRET>`; direct-to-origin callers can't know it):
+   *  - secret present + valid  -> trust `cf-connecting-ip` (real client, per-IP bucket)
+   *  - secret set but missing/wrong -> request bypassed the edge: pin ALL such
+   *    traffic to ONE shared bucket per route so it can't be spread out.
+   *  - secret NOT configured -> preserve the prior behavior (backward compatible)
+   *    and warn in production, since the CF Transform Rule is an infra step.
+   */
+  private resolveClientKey(
+    req: {
+      ip?: string;
+      headers?: Record<string, string | string[] | undefined>;
+      socket?: { remoteAddress?: string };
+    },
+    header: (name: string) => string | undefined,
+  ): string {
+    const cfIp = header('cf-connecting-ip')?.trim();
+    const fwd = header('x-forwarded-for')?.split(',')[0]?.trim();
+    const clientIp = cfIp || fwd || req.ip || req.socket?.remoteAddress;
+
+    const edgeSecret = process.env.CF_EDGE_SECRET?.trim();
+    if (!edgeSecret) {
+      // Not yet locked to the edge (infra TODO). Preserve prior behavior.
+      if (process.env.NODE_ENV === 'production') {
+        this.logger.warn(
+          'CF_EDGE_SECRET not set: rate-limit client IP is header-derived and ' +
+            'spoofable unless the origin is locked to Cloudflare. Set CF_EDGE_SECRET ' +
+            'and add a Cloudflare Transform Rule injecting it.',
+        );
+      }
+      return clientIp || 'unknown';
+    }
+
+    const headerName = process.env.CF_EDGE_HEADER?.trim() || 'x-edge-auth';
+    const presented = header(headerName)?.trim();
+    if (presented && this.secretsMatch(presented, edgeSecret)) {
+      // Proven to have transited our Cloudflare edge: the client IP is trusted.
+      return clientIp || 'unknown';
+    }
+
+    // Bypassed the edge (or forged headers): cannot trust any client IP. Pin all
+    // such traffic to a single per-route bucket so it can't be rotated apart.
+    return 'edge-unverified';
+  }
+
+  private secretsMatch(a: string, b: string): boolean {
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) {
+      return false;
+    }
+    return timingSafeEqual(bufA, bufB);
   }
 }

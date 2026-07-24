@@ -46,7 +46,26 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
     });
   });
 
-  it("falls back to the external shop link when no parent offer resolved", () => {
+  // #711 / REQ-ATTR-2 — an orphan shop (no parent Offer) must exit via the
+  // pre-minted affiliate trackingLink, never the raw shopLink (which carries no
+  // affiliate params → silently unattributed).
+  it("orphan shop uses the pre-minted trackingLink, not the raw shopLink", () => {
+    const stores = mapExploreShopsToDirectoryStores({
+      data: [
+        {
+          shopId: 2,
+          shopName: "Orphan Shop",
+          cashbackRate: 0.02,
+          trackingLink: "https://invl.me/orphan-tracked",
+          shopLink: "https://shopee.co.th/orphan",
+          offerId: null,
+        },
+      ],
+    });
+    expect(stores[0].href).toBe("https://invl.me/orphan-tracked");
+  });
+
+  it("falls back to the raw shop link only when an orphan has no trackingLink", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
         {

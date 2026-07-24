@@ -35,10 +35,15 @@ import {
 import { PdpaController } from './pdpa.controller';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
+import { PdpaConsentService } from './pdpa-consent.service';
 import {
   DataExportRequest,
   DataExportRequestSchema,
 } from './schemas/data-export-request.schema';
+import {
+  PdpaConsent,
+  PdpaConsentSchema,
+} from './schemas/pdpa-consent.schema';
 import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
@@ -51,6 +56,7 @@ import {
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: DataExportRequest.name, schema: DataExportRequestSchema },
+      { name: PdpaConsent.name, schema: PdpaConsentSchema },
       { name: User.name, schema: UserSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
@@ -68,6 +74,11 @@ import {
     ]),
   ],
   controllers: [PdpaController],
-  providers: [PdpaGatherService, PdpaExportService, FirebaseAuthGuard],
+  providers: [
+    PdpaGatherService,
+    PdpaExportService,
+    PdpaConsentService,
+    FirebaseAuthGuard,
+  ],
 })
 export class PdpaModule {}

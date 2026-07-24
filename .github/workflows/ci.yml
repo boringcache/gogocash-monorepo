@@ -208,8 +208,11 @@ jobs:
         run: npx turbo run typecheck --filter=gogocash-admin
       - name: Lint (gate)
         run: npm run lint:ci -w gogocash-admin
-      - name: Test (gate)
-        run: npx turbo run test --filter=gogocash-admin
+      - name: Test + coverage (gate)
+        # vitest with v8 coverage; thresholds in vitest.config.ts fail the build
+        # on regression. Direct npm run (not turbo) so coverage always executes
+        # rather than being served from a turbo cache hit.
+        run: npm run test:coverage -w gogocash-admin
       - name: Build (gate)
         run: npx turbo run build --filter=gogocash-admin
 
@@ -235,10 +238,11 @@ jobs:
           node-options: --max-old-space-size=4096
       - name: Typecheck (gate)
         run: npx turbo run typecheck --filter=@gogocash/mobile
-      - name: Test (unit — gate)
-        run: npm run test -w @gogocash/mobile
-      - name: Test (render — gate)
-        run: npm run test:render -w @gogocash/mobile
+      - name: Test + coverage (unit + render gate)
+        # One pass runs BOTH the unit and render projects (both still blocking)
+        # and reports MERGED coverage; thresholds in vitest.coverage.config.ts
+        # fail the build on regression.
+        run: npm run test:coverage -w @gogocash/mobile
       - name: Build (web export — gate)
         env:
           EXPO_PUBLIC_API_URL: https://staging.example.invalid
@@ -283,12 +287,14 @@ jobs:
       - uses: ./.github/actions/setup-node-monorepo
         with:
           node-options: --max-old-space-size=4096
-      - name: Jest
+      - name: Jest + coverage
         # Jest exceeds Node's ~2GB default heap running all api suites (exit
-        # 134); bump it, same as the build/lint jobs.
+        # 134), and coverage instrumentation adds more; bump it, same as the
+        # build/lint jobs. Coverage thresholds live in the jest config
+        # (package.json) and fail the build on regression.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
-        run: npm run test -w gogocash-api
+        run: npm run test:cov -w gogocash-api
 
   # The REQUIRED gate (preserved from the original): nest build (type-check) +
   # a real boot of the compiled artifact against an ephemeral Mongo, probing /.

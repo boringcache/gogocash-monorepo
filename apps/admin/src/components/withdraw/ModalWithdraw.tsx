@@ -5,7 +5,7 @@ import { Modal } from "../ui/modal";
 import Select from "../form/Select";
 import Input from "../form/input/InputField";
 import { formatPrice, pathImage } from "@/utils/helper";
-import { WithdrawRequestForm } from "./WithdrawTable";
+import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
 import { useDataSession } from "@/hooks/useDataSession";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
