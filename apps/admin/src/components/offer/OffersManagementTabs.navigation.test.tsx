@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
-import { render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigation = vi.hoisted(() => ({
   pathname: "/brands",
@@ -33,6 +33,13 @@ describe("issue #611 Brands Management navigation", () => {
   beforeEach(() => {
     navigation.pathname = "/brands";
     navigation.searchParams = new URLSearchParams("tab=top-brands");
+  });
+
+  // Each test renders <OffersManagementTabs /> fresh; without cleanup the DOM
+  // accumulates across tests and the shared "Brands management sections"
+  // tablist matches multiple elements (getMultipleElementsFoundError).
+  afterEach(() => {
+    cleanup();
   });
 
   it("builds canonical URLs that clear stale tab state for the Brands list", () => {

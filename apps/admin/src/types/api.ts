@@ -614,6 +614,12 @@ export interface Offer {
   banner_mobile: string;
   /** When true, treat as top-brand placement (API field name: extra_store). */
   extra_store: boolean;
+  /**
+   * When `true`, this offer's brand is a marketplace/platform (Shopee, Lazada,
+   * TikTok Shop, …). Mirrors the brand-level flag; edited via the offer form.
+   * See #503.
+   */
+  is_platform?: boolean;
   /** Quest task bonus points. Values > 1 show on the customer Quest task list in legacy mode. */
   extra_point?: number;
   /** Active policy (from category; optional if API provides it) */
