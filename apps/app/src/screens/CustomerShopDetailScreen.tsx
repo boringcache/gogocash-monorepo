@@ -38,6 +38,10 @@ import {
   mapExploreShopsToDirectoryStores,
   type ExploreShopsPayload,
 } from "@mobile/account/exploreShopsResource";
+import {
+  mapExploreDealsToDirectoryStores,
+  type ExploreDealsPayload,
+} from "@mobile/account/exploreDealsResource";
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import {
@@ -1005,6 +1009,17 @@ function ShopExploreRelated({
     merchantId: platformOfferId,
     resourceId: "brandPlatformShops",
   });
+  // #503 — the platform's own voucher deals ("Explore more Deals"). Same enabled
+  // gate as the shops rail; single brands never hit /explore/deals?platformOfferId.
+  const platformDealsResource = useCustomerAccountResource<
+    ExploreDealsPayload,
+    ExploreDealsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: platformOfferId,
+    resourceId: "brandPlatformDeals",
+  });
 
   const relatedBrands = useMemo(() => {
     const stores =
@@ -1036,10 +1051,20 @@ function ShopExploreRelated({
     excludeShopId,
   ]);
 
+  const platformDeals = useMemo(() => {
+    if (!isPlatform) return [] as BrandDirectoryStore[];
+    return mapExploreDealsToDirectoryStores(
+      platformDealsResource.source === "backend"
+        ? platformDealsResource.data
+        : null,
+    ).slice(0, 6);
+  }, [isPlatform, platformDealsResource.data, platformDealsResource.source]);
+
   const renderRail = (
     title: string,
     stores: BrandDirectoryStore[],
     useStoreHref: boolean,
+    cashbackCaption?: string,
   ) => {
     if (stores.length === 0) return null;
     return (
@@ -1056,6 +1081,7 @@ function ShopExploreRelated({
               cardHeight={relatedCardMetrics.cardHeight}
               cardWidth={FIXED_RELATED_CARD_WIDTH}
               cashback={store.cashback}
+              cashbackCaption={cashbackCaption}
               href={useStoreHref ? store.href : `/shop/${store.id}`}
               id={store.id}
               key={store.id}
@@ -1072,7 +1098,12 @@ function ShopExploreRelated({
   };
 
   if (isPlatform) {
-    return renderRail(tc("Explore more Shops"), platformShops, true);
+    return (
+      <>
+        {renderRail(tc("Explore more Shops"), platformShops, true)}
+        {renderRail(tc("Explore more Deals"), platformDeals, true, "Voucher")}
+      </>
+    );
   }
   return renderRail(tc("Explore more brands"), relatedBrands, false);
 }
