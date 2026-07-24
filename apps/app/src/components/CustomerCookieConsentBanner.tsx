@@ -10,6 +10,7 @@ import {
   getOrCreateConsentId,
   readCookieConsentDismissed,
   readCookieConsentDismissedSync,
+  writeAnalyticsConsent,
   writeCookieConsentDismissed,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { recordCookieConsent } from "@mobile/pdpa/api";
@@ -99,12 +100,18 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
         recorded = false;
       }
       if (recorded) {
+        // PDPA: persist the analytics grant so PostHog may initialize on the
+        // next app load (see createPostHogClient's fail-closed gate).
+        await writeAnalyticsConsent(true);
         dismissCookieBanner();
       }
     })();
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
+    // PDPA: "Cookie settings" is the decline path — it must actually opt the
+    // visitor OUT of analytics, not merely dismiss the banner and navigate.
+    void writeAnalyticsConsent(false);
     dismissCookieBanner();
     router.push("/privacy-center");
   }, [dismissCookieBanner, router]);
