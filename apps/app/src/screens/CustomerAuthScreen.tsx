@@ -2480,6 +2480,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   socialStackDesktop: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
     width: "100%",
   },
@@ -2505,7 +2506,11 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   socialButtonRow: {
     alignItems: "center",
-    flex: 1,
+    // Two-per-row wrap (46% basis + grow): 4 providers lay out as 2 rows of 2
+    // so the "Continue with X" label has room instead of truncating to "Conti…".
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "46%",
     flexDirection: "row",
     gap: 12,
     height: 52,

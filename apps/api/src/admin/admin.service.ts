@@ -5,6 +5,7 @@ import {
   HttpException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -1146,6 +1147,22 @@ export class AdminService {
       // real reason instead of a mystery 500.
       if (error instanceof HttpException) throw error;
       const reason = error instanceof Error ? error.message : String(error);
+      // #706 — a Mongoose validation dump from the durable media-write command
+      // (e.g. an unlisted `folder` enum value) is a server misconfiguration, not
+      // admin-actionable input. Surface a short, actionable notice and keep the
+      // full path detail in the API logs (anti-pattern #278/#279/#289/#560).
+      if (
+        /PolicyMediaWriteCommand validation failed|is not a valid enum value for path '(folder|role|upload_state)'/i.test(
+          reason,
+        )
+      ) {
+        new Logger('AdminService').error(
+          `Brand media-write validation failure (update-offer ${id}): ${reason}`,
+        );
+        throw new InternalServerErrorException(
+          'Brand media storage is misconfigured — contact engineering.',
+        );
+      }
       throw new InternalServerErrorException(`Brand update failed: ${reason}`);
     }
   }

@@ -24,6 +24,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "analyze": "cross-env ANALYZE=true next build",
     "build:firebase": "cross-env BUILD_FOR_FIREBASE=1 NEXT_PUBLIC_FIREBASE_STATIC=1 next build",
@@ -58,7 +59,7 @@
     "firebase": "^12.16.0",
     "flatpickr": "^4.6.13",
     "libphonenumber-js": "^1.13.9",
-    "next": "16.2.10",
+    "next": "16.2.11",
     "next-auth": "^4.24.13",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "react": "19.2.7",
@@ -98,6 +99,7 @@
     "prettier": "^3.9.4",
     "tailwindcss": "^4.3.2",
     "typescript": "~5.9.3",
+    "@vitest/coverage-v8": "^4.1.10",
     "vitest": "^4.1.10"
   },
   "overrides": {

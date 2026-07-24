@@ -19,11 +19,7 @@ import {
   parseWithdrawStatusFilter,
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
-export interface WithdrawRequestForm {
-  file: File | null;
-  id: string;
-  status: string;
-}
+import type { WithdrawRequestForm } from "./types";
 
 export default function WithdrawTable() {
   const { loading, error, getWithdraws, clearError } = useApi();
