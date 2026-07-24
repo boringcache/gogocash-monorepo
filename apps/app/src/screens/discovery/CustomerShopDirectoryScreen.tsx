@@ -263,6 +263,7 @@ export function CustomerShopDirectoryScreen() {
               : undefined
           }
           showGrabCoupon={store.showGrabCoupon}
+          expireInDays={store.expireInDays}
           size="L"
           testID={`shop-directory-card-${store.id}`}
           tint={store.tint}

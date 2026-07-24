@@ -14,7 +14,10 @@ import {
   resolvePublicOfferLogo,
   resolveShopPageBannerUri,
 } from "@mobile/api/offerLogo";
-import { resolveOfferDisplayCategory } from "@mobile/api/offerDisplayCategory";
+import {
+  resolveExpireInDays,
+  resolveOfferDisplayCategory,
+} from "@mobile/api/offerDisplayCategory";
 import { isUpsizeActiveNow } from "@mobile/api/upsizeStatus";
 
 type ShopDetailIdentity = {
@@ -122,6 +125,8 @@ type LiveShopDetailFields = {
   productRates: ProductRate[];
   /** #472 — admin Extra Cashback tag toggle (`offer_display_tags.extra_cashback_tag`). */
   showExtraCashbackTag: boolean;
+  /** Admin "Expire in {n} days" tag; null when off. */
+  expireInDays: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
 };
 
@@ -288,6 +293,7 @@ export function mapMerchantOfferToShopDetail<
         : offer.policy_category_id?.trim() || undefined,
     productRates,
     showExtraCashbackTag: offer.offer_display_tags?.extra_cashback_tag === true,
+    expireInDays: resolveExpireInDays(offer),
     // Admin/partner-configured windows when the API sends them; otherwise the
     // fixture's default 30/30 steps.
     trackingPeriod:
