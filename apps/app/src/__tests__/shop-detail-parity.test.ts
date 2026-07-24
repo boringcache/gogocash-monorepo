@@ -330,6 +330,10 @@ describe("Shop detail parity", () => {
     expect(shopFile).toContain("isPlatform={shop.isPlatform === true}");
     expect(shopFile).toContain("platformOfferId={shop.id}");
     expect(shopFile).toContain('mapExploreShopsToDirectoryStores');
+    // #503 PR-C2b — platform brands also get an "Explore more Deals" rail
+    // (their own voucher campaigns via /explore/deals?platformOfferId).
+    expect(shopFile).toContain('mapExploreDealsToDirectoryStores');
+    expect(shopFile).toContain('tc("Explore more Deals")');
     // Final-form alignment 2026-07-11: rail cards ARE the compact BrandCard
     // (fixed 144pt like the home carousels); the bespoke card is gone.
     expect(shopFile).toContain("<BrandCard");
