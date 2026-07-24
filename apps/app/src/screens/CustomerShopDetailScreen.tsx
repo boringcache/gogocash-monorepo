@@ -1030,6 +1030,10 @@ function ShopExploreRelated({
   const { region } = useLocale();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const showFavoriteHeart = authReady && isAuthed;
+  const session = useMobileSessionSnapshot();
+  // #711 REQ-ATTR-2 — orphan Xtra shops in this rail exit with per-user aff_sub.
+  const sessionUserId =
+    typeof session?._id === "string" ? session._id : undefined;
   const catalogResource = useCustomerAccountResource<
     OfferListResponse,
     OfferListResponse
@@ -1080,6 +1084,7 @@ function ShopExploreRelated({
       platformShopsResource.source === "backend"
         ? platformShopsResource.data
         : null,
+      sessionUserId,
     )
       .filter((store) => store.id !== excludeShopId)
       .slice(0, 6);
@@ -1088,6 +1093,7 @@ function ShopExploreRelated({
     platformShopsResource.data,
     platformShopsResource.source,
     excludeShopId,
+    sessionUserId,
   ]);
 
   const platformDeals = useMemo(() => {
