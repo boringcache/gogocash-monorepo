@@ -26,11 +26,12 @@ describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
     ).toBe("https://invl.me/aff_m?offer_id=42&aff_sub=user_id%3A660f0000abc");
   });
 
-  it("returns the link unchanged for a guest / blank / nullish user id (REQ-OPEN-3 open)", () => {
+  it("buckets a guest / blank / nullish user id as user_id:guest (REQ-OPEN-3)", () => {
     const link = "https://invl.me/aff_m/offer-abc";
-    expect(appendUserAffSub(link, undefined)).toBe(link);
-    expect(appendUserAffSub(link, null)).toBe(link);
-    expect(appendUserAffSub(link, "   ")).toBe(link);
+    const guest = "https://invl.me/aff_m/offer-abc?aff_sub=user_id%3Aguest";
+    expect(appendUserAffSub(link, undefined)).toBe(guest);
+    expect(appendUserAffSub(link, null)).toBe(guest);
+    expect(appendUserAffSub(link, "   ")).toBe(guest);
   });
 
   it("returns empty for a blank tracking link", () => {
