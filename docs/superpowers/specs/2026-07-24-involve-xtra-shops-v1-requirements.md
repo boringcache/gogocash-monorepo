@@ -120,13 +120,15 @@ Nest `@Schema({collection:'involve_shops', timestamps:true})` + `@Prop` + `Schem
 >   (#719) with the per-user `aff_sub` appended at map time (the directory + the platform
 >   suggestion rail both thread `session._id` into `mapExploreShopsToDirectoryStores`).
 >   The raw `shopLink` fallback stays bare (no affiliate params to attribute).
-> **Still open:** the guest/default sub value (REQ-OPEN-3). Logged-in users are covered on
-> both paths; a logged-out orphan tap leaves the link publisher-attributed only.
+> *Guest (REQ-OPEN-3, decided 2026-07-25):* a logged-out click buckets as
+> `aff_sub=user_id:guest`. No real user has the mongo `_id` "guest", so it can never
+> mis-credit; it distinguishes guest-driven Xtra volume from unattributed clicks.
+> **REQ-ATTR-1/2/OPEN-3 are now fully implemented.**
 
 - **REQ-ATTR-1** v1 uses the **pre-minted `trackingLink`** on each `involve_shops` / `involve_campaigns` row — NO call to `/deeplink/generate` for these surfaces.
   - **AC:** no `/deeplink/generate` call is made during Xtra-shop browsing or click; the 1,000-unique/30-day cap is untouched. **[done — resolved-shop path]**
 - **REQ-ATTR-2** Per-user attribution appends the existing sub-ID convention (`aff_sub=user_id:{userId}`) to `trackingLink` at click time.
-  - **AC:** the outbound URL for a logged-in user contains `aff_sub=user_id:<id>`; for a guest, a defined guest/default sub is applied (product decision REQ-OPEN-3). **[done for logged-in users on both the resolved-shop and orphan paths; guest sub still pending REQ-OPEN-3]**
+  - **AC:** the outbound URL for a logged-in user contains `aff_sub=user_id:<id>`; for a guest, a defined guest/default sub is applied (product decision REQ-OPEN-3). **[done — logged-in users on both paths; guests bucket as `user_id:guest`]**
 - **REQ-ATTR-3** Where a custom destination is genuinely needed (out of v1 scope for Xtra shops), reuse the existing durable path (`createAffiliateForUser` → `Deeplink` cache + reservation; app `mintUserTrackingLink`). `url` must be a whitelisted offer domain (else HTTP 500); resolve `offer_id` first (unknown → HTTP 500).
   - **AC:** documented as the only sanctioned mint path; not exercised by v1 Xtra shops.
 
@@ -215,7 +217,7 @@ Reuse the **`GET /offer` envelope** `{page,limit,total,totalPages,data}` (app ho
 ## 13. Open product decisions (need founder input — do not block coding)
 - **REQ-OPEN-1** Do Xtra shops appear as a **section within the existing Explore Shops** list, a **separate tab/filter**, or **merged + badged**?
 - **REQ-OPEN-2** Vouchers/deals: dedicated **Deals surface**, **badges on shops**, or **both**? Ship in v1 or fast-follow?
-- **REQ-OPEN-3** Guest (logged-out) attribution: what `aff_sub` value for anonymous clicks (drop cashback vs a guest bucket)?
+- **REQ-OPEN-3** Guest (logged-out) attribution: what `aff_sub` value for anonymous clicks (drop cashback vs a guest bucket)? **[DECIDED 2026-07-25 (#711): guest bucket — `aff_sub=user_id:guest`.]**
 - **REQ-OPEN-4** Cashback display: show the raw boosted `commission_rate`, or the user-facing cashback after our margin? (Affects the mapper.)
 - **REQ-OPEN-5** Countries beyond Thailand for the Xtra surface (SG/ID/etc. are supported by the endpoint) — v1 TH only, confirm.
 

@@ -67,8 +67,9 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
 
   // #711 / REQ-ATTR-2 — an orphan shop (no parent Offer) must exit via the
   // pre-minted affiliate trackingLink, never the raw shopLink (which carries no
-  // affiliate params → silently unattributed).
-  it("orphan shop uses the pre-minted trackingLink, not the raw shopLink", () => {
+  // affiliate params → silently unattributed). With no user id (guest browse) the
+  // link buckets as user_id:guest per REQ-OPEN-3, still on the trackingLink.
+  it("orphan shop uses the pre-minted trackingLink (guest bucket), not the raw shopLink", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
         {
@@ -81,7 +82,9 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
         },
       ],
     });
-    expect(stores[0].href).toBe("https://invl.me/orphan-tracked");
+    expect(stores[0].href).toBe(
+      "https://invl.me/orphan-tracked?aff_sub=user_id%3Aguest",
+    );
   });
 
   // #711 / REQ-ATTR-2 — a logged-in user's orphan exit appends aff_sub=user_id:<id>

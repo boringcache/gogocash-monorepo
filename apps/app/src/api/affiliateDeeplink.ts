@@ -52,10 +52,14 @@ const DEFAULT_MINT_TIMEOUT_MS = 2500;
  * the conversion postback's `aff_sub1`. The colon is percent-encoded (`%3A`) to
  * mirror the minted links; Involve URL-decodes it before matching.
  *
- * A logged-out user has no account to credit, and REQ-OPEN-3 (the guest bucket)
- * is still an open product decision, so a missing/blank `userId` returns the link
- * unchanged (publisher-attributed, no per-user sub).
+ * A logged-out user has no account to credit, so a missing/blank `userId` buckets
+ * as `aff_sub=user_id:guest` (REQ-OPEN-3 decision, 2026-07-25): no real user has
+ * the mongo `_id` "guest", so it can never mis-credit, while still distinguishing
+ * guest-driven Xtra volume from truly-unattributed clicks in reporting. A blank
+ * `trackingLink` yields "" (nothing to attribute).
  */
+const GUEST_AFF_SUB_ID = "guest";
+
 export function appendUserAffSub(
   trackingLink: string,
   userId: string | null | undefined,
@@ -63,9 +67,9 @@ export function appendUserAffSub(
   const link = trackingLink.trim();
   if (!link) return link;
   const id = typeof userId === "string" ? userId.trim() : "";
-  if (!id) return link;
+  const sub = id || GUEST_AFF_SUB_ID;
   const separator = link.includes("?") ? "&" : "?";
-  return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${id}`)}`;
+  return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${sub}`)}`;
 }
 
 export async function mintUserTrackingLink({
