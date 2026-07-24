@@ -324,9 +324,12 @@ describe("Shop detail parity", () => {
 
     expect(shopFile).toContain("resolveLiveDirectoryStores");
     expect(shopFile).toContain("getFixtureShopDirectoryResults");
-    expect(shopFile).toContain(
-      "<ShopExploreRelated excludeShopId={shop.id} />",
-    );
+    // #503 — the rail is brand-type aware: single -> "Explore more brands",
+    // platform -> "Explore more Shops" (its own shops via /explore/shops).
+    expect(shopFile).toContain("<ShopExploreRelated");
+    expect(shopFile).toContain("isPlatform={shop.isPlatform === true}");
+    expect(shopFile).toContain("platformOfferId={shop.id}");
+    expect(shopFile).toContain('mapExploreShopsToDirectoryStores');
     // Final-form alignment 2026-07-11: rail cards ARE the compact BrandCard
     // (fixed 144pt like the home carousels); the bespoke card is gone.
     expect(shopFile).toContain("<BrandCard");

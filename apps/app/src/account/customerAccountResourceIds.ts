@@ -3,6 +3,7 @@ export type CustomerAccountResourceId =
   | "allShopBanner"
   | "billing"
   | "brandCatalog"
+  | "brandPlatformShops"
   | "catalog"
   | "categoryList"
   | "exploreXtraShops"
@@ -23,6 +24,7 @@ export type CustomerAccountResourceId =
 export const PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS = [
   "allBrandBanner",
   "allShopBanner",
+  "brandPlatformShops",
   "exploreXtraShops",
   "homeBanner",
   "landingRails",

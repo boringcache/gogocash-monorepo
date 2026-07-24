@@ -112,6 +112,15 @@ export function resolveCustomerAccountResourceEndpoint({
     );
   }
 
+  if (resourceId === "brandPlatformShops") {
+    // #503 — a platform brand's own shops for the brand-detail "Explore more
+    // Shops" rail. merchantId carries the parent platform offer id.
+    return appendCountryQueryParam(
+      `/explore/shops?platformOfferId=${encodeURIComponent(merchantId)}&limit=40&page=1`,
+      regionCode,
+    );
+  }
+
   if (resourceId === "landingRails") {
     return "/offer/landing-rails";
   }
