@@ -124,7 +124,9 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
       'tc("up to")',
       'tc("NOTE")',
       'tc("Cashback Tracking Period")',
-      'tc("Explore other shops")',
+      'tc("Explore more brands")',
+      'tc("Explore more Shops")',
+      'tc("Explore more Deals")',
     ]) {
       expect(s).toContain(needle);
     }

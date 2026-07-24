@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import {
   IsEnum,
   IsInt,
+  IsMongoId,
   IsNumber,
   IsOptional,
   IsString,
@@ -37,6 +38,11 @@ export class ExploreShopsQueryDto {
   @MaxLength(120)
   search?: string;
 
+  // #503 — scope the rail to one platform brand's shops (brand-detail page).
+  @IsOptional()
+  @IsMongoId()
+  platformOfferId?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -61,6 +67,11 @@ export class ExploreDealsQueryDto {
   @IsString()
   @MaxLength(60)
   category?: string;
+
+  // #503 — scope the rail to one platform brand's deals (brand-detail page).
+  @IsOptional()
+  @IsMongoId()
+  platformOfferId?: string;
 
   @IsOptional()
   @Type(() => Number)

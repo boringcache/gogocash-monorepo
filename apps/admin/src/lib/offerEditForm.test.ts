@@ -12,6 +12,7 @@ describe("offerToEditForm", () => {
       lookup_value: "display_th",
       disabled: true,
       extra_store: true,
+      is_platform: true,
       product_types: [],
     } as unknown as Offer;
 
@@ -21,6 +22,17 @@ describe("offerToEditForm", () => {
     expect(form.lookup_value).toBe("display_th");
     expect(form.disabled).toBe(true);
     expect(form.extra_store).toBe(true);
+    expect(form.is_platform).toBe(true);
+  });
+
+  // #503 PR-B — is_platform seeds the edit form; absent legacy docs default false.
+  it("defaults is_platform to false when the offer omits it", () => {
+    const form = offerToEditForm({
+      _id: "offer-no-platform",
+      offer_name: "Partner",
+      product_types: [],
+    } as unknown as Offer);
+    expect(form.is_platform).toBe(false);
   });
 
   // #428 — real API stores rows on singular `product_type`.

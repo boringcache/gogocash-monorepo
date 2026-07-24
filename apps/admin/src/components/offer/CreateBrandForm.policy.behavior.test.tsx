@@ -180,5 +180,7 @@ describe("CreateBrandForm policy behavior", () => {
       "Admin-authored policy",
     );
     expect((submitted as FormData).get("policy_category_id")).toBe("");
+    // #503 PR-B — brand-type flag is wired into the create payload (default single brand).
+    expect((submitted as FormData).get("is_platform")).toBe("false");
   });
 });
