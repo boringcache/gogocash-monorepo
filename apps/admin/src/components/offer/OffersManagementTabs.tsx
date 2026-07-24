@@ -59,6 +59,8 @@ export default function OffersManagementTabs() {
   const onBrandsListWithTabs = pathname === "/brands";
   const missingOrdersActive = pathname === "/missing-orders";
   const searchConfigActive = pathname === "/search-config";
+  const createShopActive = pathname === "/catalog/shops";
+  const createProductActive = pathname === "/catalog/products";
 
   const renderQueryTab = (t: (typeof OFFERS_MANAGEMENT_TABS)[number]) => {
     const selected =
@@ -89,6 +91,22 @@ export default function OffersManagementTabs() {
         className={tabButtonClass(createBrandActive)}
       >
         Create brand
+      </Link>
+      <Link
+        href="/catalog/shops"
+        role="tab"
+        aria-selected={createShopActive}
+        className={tabButtonClass(createShopActive)}
+      >
+        Create shop
+      </Link>
+      <Link
+        href="/catalog/products"
+        role="tab"
+        aria-selected={createProductActive}
+        className={tabButtonClass(createProductActive)}
+      >
+        Create Product
       </Link>
       {OFFERS_MANAGEMENT_TABS.map((t) => renderQueryTab(t))}
       <Link

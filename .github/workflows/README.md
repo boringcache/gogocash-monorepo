@@ -13,7 +13,7 @@ push staging        ──►  ci-staging.yml  ──►  ci.yml (gate)
 Manual / rollback   ──►  build-staging.yml  ──►  release-staging.yml  (GCP Cloud Run)
 Health checks       ──►  staging-smoke.yml  (Railway URLs, optional Involve postback)
 Native build / OTA  ──►  deploy-app-native-eas.yml  (manual build/update + gated OTA call)
-Security            ──►  codeql.yml, dependabot.yml
+Security            ──►  codeql.yml, secret-scan.yml, dependabot.yml
 E2E (non-gating)    ──►  e2e-weekly.yml, ci.yml → e2e-local (dispatch)
 ```
 
@@ -33,6 +33,7 @@ E2E (non-gating)    ──►  e2e-weekly.yml, ci.yml → e2e-local (dispatch)
 | Manual from `main`                          | `release-staging.yml` | Deploy exact SHA tags only when they still match build-reported digests |
 | Weekly Mon 04:00 UTC                        | `e2e-weekly.yml`      | Optional API e2e (non-gating)                                           |
 | Weekly Sun 01:30 UTC                        | `codeql.yml`          | SAST                                                                    |
+| PR/push + weekly Mon 02:15 UTC              | `secret-scan.yml`     | gitleaks — working-tree gate + full-history audit                       |
 | Weekly Mon                                  | Dependabot            | npm + actions bumps → `main`                                            |
 
 ---
@@ -183,6 +184,7 @@ one cleanup cycle. The exact dry-run and eventual apply commands are in
 | `permissions: contents: read` default | CI workflows                                           |
 | `id-token: write`                     | GCP build/release and optional EAS Android GCS archive |
 | CodeQL                                | `codeql.yml` — skips docs-only paths                   |
+| Secret scanning (gitleaks)            | `secret-scan.yml` (PR/push gate + weekly history audit); local `.githooks/pre-commit`; rules in `.gitleaks.toml` |
 | Dependabot                            | `.github/dependabot.yml` — weekly npm + actions        |
 
 See **`docs/github-actions-environments.md`** for secrets/vars matrix (GitHub ↔ Railway ↔ GCP).

@@ -480,5 +480,9 @@
   "mobileNavExploreShops": "Explore Shops",
   "mobileNavExploreProducts": "Explore Products",
   "mobileProductRateViewMore": "View more",
-  "mobileProductRateViewLess": "View less"
+  "mobileProductRateViewLess": "View less",
+  "mobileShopDetailExploreMoreBrands": "Explore more brands",
+  "mobileShopDetailExploreMoreShops": "Explore more Shops",
+  "mobileShopDetailExploreMoreDeals": "Explore more Deals",
+  "mobileShopDetailDealVoucherCaption": "Voucher"
 }

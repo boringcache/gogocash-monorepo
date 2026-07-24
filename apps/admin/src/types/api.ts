@@ -538,6 +538,13 @@ export interface CreateBrandFromAffiliatePayload {
    */
   is_global?: boolean;
   /**
+   * When `true`, this brand is a marketplace/platform (e.g. Shopee, Lazada,
+   * TikTok Shop) whose related suggestions should be its own shops/products
+   * rather than similar brands. When `false` (default) it is a single brand.
+   * See #503.
+   */
+  is_platform?: boolean;
+  /**
    * Fallback country (matches `countries` value, e.g. `Thailand`) used when a global brand
    * is opened by a customer whose country has no dedicated variant.
    */
@@ -675,6 +682,8 @@ export interface OfferRequestForm {
   banner_mobile: File | null;
   /** Top brands toggle (persisted as extra_store). */
   extra_store: boolean;
+  /** Platform/marketplace brand flag (Shopee/Lazada/TikTok Shop). See #503. */
+  is_platform?: boolean;
   /** Upsize event */
   upsize_start_date: string | null;
   upsize_end_date: string | null;
