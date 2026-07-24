@@ -22,6 +22,7 @@ const sampleResponse: OfferListResponse = {
       commission_store: 3.5,
       logo: "https://img.involve.asia/ia_logo/803_unjtmslX.png",
       extra_store: true,
+      offer_display_tags: { grab_coupon_tag: true },
       disabled: false,
       status: "approved",
     },
@@ -48,6 +49,31 @@ describe("catalog mapper > mapOffersToCatalogBrands", () => {
       showGrabCoupon: true,
       logo: "https://img.involve.asia/ia_logo/803_unjtmslX.png",
     });
+  });
+
+  // Grab-coupon pill must track the admin "Grab Coupon" toggle
+  // (offer_display_tags.grab_coupon_tag) — NOT extra_store (the Top Brands flag).
+  // Regression: a Top Brand with the coupon toggle OFF was falsely showing it.
+  it("given a Top Brand (extra_store) with grab_coupon_tag off > then no coupon pill", () => {
+    const [brand] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [{ ...sampleResponse.data[0], extra_store: true, offer_display_tags: {} }],
+    });
+    expect(brand.showGrabCoupon).toBe(false);
+  });
+
+  it("given grab_coupon_tag on with extra_store off > then shows the coupon pill", () => {
+    const [brand] = mapOffersToCatalogBrands({
+      ...sampleResponse,
+      data: [
+        {
+          ...sampleResponse.data[0],
+          extra_store: false,
+          offer_display_tags: { grab_coupon_tag: true },
+        },
+      ],
+    });
+    expect(brand.showGrabCoupon).toBe(true);
   });
 
   it("#316 > given an enabled admin brand-category override > then catalog uses the override", () => {
