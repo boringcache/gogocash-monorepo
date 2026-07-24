@@ -1197,6 +1197,7 @@ const FormOffer = ({
     lookup_value: string;
     disabled: boolean;
     extra_store: boolean;
+    is_platform: boolean;
     offer_display_tags: OfferDisplayTags;
     syncLookup: boolean;
   } | null>(null);
@@ -1208,6 +1209,7 @@ const FormOffer = ({
       lookup_value: form.lookup_value ?? "",
       disabled: form.disabled,
       extra_store: form.extra_store,
+      is_platform: form.is_platform ?? false,
       offer_display_tags: { ...form.offer_display_tags },
       syncLookup: syncLookupFromBrandCountry,
     });
@@ -1224,6 +1226,7 @@ const FormOffer = ({
         lookup_value: brandSnapshot.lookup_value,
         disabled: brandSnapshot.disabled,
         extra_store: brandSnapshot.extra_store,
+        is_platform: brandSnapshot.is_platform,
         offer_display_tags: brandSnapshot.offer_display_tags,
       }));
       setSyncLookupFromBrandCountry(brandSnapshot.syncLookup);
@@ -1250,6 +1253,7 @@ const FormOffer = ({
       fd.append("lookup_value", form.lookup_value ?? "");
       fd.append("disabled", String(form.disabled));
       fd.append("extra_store", String(form.extra_store));
+      fd.append("is_platform", String(form.is_platform ?? false));
       fd.append("offer_display_tags", JSON.stringify(form.offer_display_tags));
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
@@ -1265,6 +1269,7 @@ const FormOffer = ({
           lookup_value: form.lookup_value ?? "",
           disabled: form.disabled,
           extra_store: form.extra_store,
+          is_platform: form.is_platform ?? false,
           offer_display_tags: { ...form.offer_display_tags },
         },
       }));
@@ -1288,6 +1293,7 @@ const FormOffer = ({
       lookup_value: form.lookup_value ?? "",
       disabled: form.disabled,
       extra_store: form.extra_store,
+      is_platform: form.is_platform ?? false,
       offer_display_tags: form.offer_display_tags,
       syncLookup: syncLookupFromBrandCountry,
     },
@@ -2134,6 +2140,26 @@ const FormOffer = ({
                       </p>
                     </div>
                   </div>
+                  <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                    <Switch
+                      key={`brand-platform-${brandEditKey}`}
+                      label=""
+                      checked={form.is_platform ?? false}
+                      onChange={(checked) =>
+                        setForm((prev) => ({ ...prev, is_platform: checked }))
+                      }
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
+                        Platform brand
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        Marketplace such as Shopee, Lazada, or TikTok Shop.
+                        Related suggestions show its own shops and products
+                        instead of similar brands.
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </>
             ) : (
@@ -2187,6 +2213,13 @@ const FormOffer = ({
                         className={`${STATUS_BADGE_BASE} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200`}
                       >
                         Top brand
+                      </span>
+                    ) : null}
+                    {form.is_platform ? (
+                      <span
+                        className={`${STATUS_BADGE_BASE} bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200`}
+                      >
+                        Platform
                       </span>
                     ) : null}
                   </dd>

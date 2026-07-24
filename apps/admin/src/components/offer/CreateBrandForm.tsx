@@ -145,6 +145,7 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   disabledOffer: false,
   topBrands: false,
   isGlobal: false,
+  isPlatform: false,
   commissionEntryMode: "manual" as "manual" | "auto",
   commissionPercentInput: "",
   commissionRawInput: "",
@@ -202,6 +203,9 @@ export default function CreateBrandForm() {
   // otherwise only customers whose country matches `countries` see it. Global brands fall
   // back to the fixed Thailand variant for users whose country has no dedicated line.
   const [isGlobal, setIsGlobal] = useState(false);
+  // Platform/marketplace brand (Shopee/Lazada/TikTok Shop) vs single brand.
+  // Drives brand-detail related suggestions (own shops/products vs similar brands). See #503.
+  const [isPlatform, setIsPlatform] = useState(false);
   const [commissionEntryMode, setCommissionEntryMode] = useState<
     "manual" | "auto"
   >("manual");
@@ -294,6 +298,7 @@ export default function CreateBrandForm() {
           disabledOffer,
           topBrands,
           isGlobal,
+          isPlatform,
           commissionEntryMode,
           commissionPercentInput,
           commissionRawInput,
@@ -330,6 +335,7 @@ export default function CreateBrandForm() {
       disabledOffer,
       topBrands,
       isGlobal,
+      isPlatform,
       commissionEntryMode,
       commissionPercentInput,
       commissionRawInput,
@@ -574,6 +580,7 @@ export default function CreateBrandForm() {
       policyMode === "custom" ? customTerms : effectiveTemplateTerms,
     );
     formData.append("is_global", String(isGlobal));
+    formData.append("is_platform", String(isPlatform));
     if (isGlobal) {
       // default_country is only relevant for global brands; sending it for country-specific
       // brands would be misleading (the single-country variant is implicitly the default).
@@ -870,6 +877,53 @@ export default function CreateBrandForm() {
                     Every customer sees this brand. Customers from countries
                     without a dedicated variant are routed to the Thailand
                     tracking link (the fixed fallback).
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          {/* Brand type — single brand vs marketplace/platform. Drives the
+              brand-detail related-suggestions rail (#503). */}
+          <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
+            <FieldLabel
+              label="Brand type"
+              description="Platform brands are marketplaces (Shopee, Lazada, TikTok Shop) whose related suggestions show the platform's own shops and products. Single brands suggest similar brands instead."
+            />
+            <div className="mt-3 space-y-2">
+              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                <input
+                  type="radio"
+                  name="create-brand-type"
+                  checked={!isPlatform}
+                  onChange={() => setIsPlatform(false)}
+                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                />
+                <span className="text-sm">
+                  <span className="font-medium text-gray-800 dark:text-gray-200">
+                    Single brand
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    Provides its own specific products and services. Related
+                    suggestions show similar brands.
+                  </span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                <input
+                  type="radio"
+                  name="create-brand-type"
+                  checked={isPlatform}
+                  onChange={() => setIsPlatform(true)}
+                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                />
+                <span className="text-sm">
+                  <span className="font-medium text-gray-800 dark:text-gray-200">
+                    Platform / marketplace
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    Shopee, Lazada, TikTok Shop, etc. Related suggestions show
+                    the platform&apos;s own shops and products.
                   </span>
                 </span>
               </label>
