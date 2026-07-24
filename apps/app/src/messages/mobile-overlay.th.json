@@ -480,5 +480,7 @@
   "mobileNavExploreShops": "เลือกชมร้านค้า",
   "mobileNavExploreProducts": "เลือกชมสินค้า",
   "mobileProductRateViewMore": "ดูเพิ่มเติม",
-  "mobileProductRateViewLess": "ย่อ"
+  "mobileProductRateViewLess": "ย่อ",
+  "mobileShopDetailExploreMoreBrands": "สำรวจแบรนด์เพิ่มเติม",
+  "mobileShopDetailExploreMoreShops": "สำรวจร้านค้าเพิ่มเติม"
 }

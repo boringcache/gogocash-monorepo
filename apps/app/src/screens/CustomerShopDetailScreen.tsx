@@ -34,6 +34,11 @@ import {
   getFixtureShopDirectoryResults,
   resolveLiveDirectoryStores,
 } from "@mobile/account/directoryCatalogResource";
+import {
+  mapExploreShopsToDirectoryStores,
+  type ExploreShopsPayload,
+} from "@mobile/account/exploreShopsResource";
+import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import {
   resolveShopTerms,
@@ -110,6 +115,8 @@ type ShopDetail = Omit<
   category: string;
   customTerms?: string;
   id: string;
+  /** #503 — platform/marketplace brand; drives the suggestion rails below. */
+  isPlatform?: boolean;
   logoUri?: string;
   merchantId?: number;
   noteToUser?: string;
@@ -392,7 +399,11 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
         </View>
       </View>
       {!isDesktop ? <ShopTermsPanel terms={shopTerms} /> : null}
-      <ShopExploreRelated excludeShopId={shop.id} />
+      <ShopExploreRelated
+        excludeShopId={shop.id}
+        isPlatform={shop.isPlatform === true}
+        platformOfferId={shop.id}
+      />
     </>
   );
 
@@ -959,7 +970,18 @@ const relatedCardMetrics = getScaledCompactBrandCardMetrics(
   FIXED_RELATED_CARD_WIDTH,
 );
 
-function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
+// #503 — the brand-detail suggestion rail differs by brand type: a single brand
+// suggests similar brands ("Explore more brands"); a platform/marketplace brand
+// (Shopee/Lazada/TikTok Shop) suggests its own shops ("Explore more Shops").
+function ShopExploreRelated({
+  excludeShopId,
+  isPlatform,
+  platformOfferId,
+}: {
+  excludeShopId: string;
+  isPlatform: boolean;
+  platformOfferId: string;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
   const { region } = useLocale();
@@ -972,7 +994,19 @@ function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
     fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
     resourceId: "brandCatalog",
   });
-  const related = useMemo(() => {
+  // Only fetched for platform brands (enabled gate); a single brand never hits
+  // /explore/shops?platformOfferId. On an empty/error feed this yields [].
+  const platformShopsResource = useCustomerAccountResource<
+    ExploreShopsPayload,
+    ExploreShopsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: platformOfferId,
+    resourceId: "brandPlatformShops",
+  });
+
+  const relatedBrands = useMemo(() => {
     const stores =
       catalogResource.source === "backend"
         ? resolveLiveDirectoryStores(
@@ -986,33 +1020,61 @@ function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
     return stores.filter((store) => store.id !== excludeShopId).slice(0, 6);
   }, [catalogResource.data, catalogResource.source, excludeShopId, region]);
 
-  return (
-    <View style={styles.relatedSection}>
-      <Text style={styles.sectionTitle}>{tc("Explore other shops")}</Text>
-      <ScrollView
-        contentContainerStyle={styles.relatedRow}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {related.map((store) => (
-          <BrandCard
-            brand={store.brand}
-            cardHeight={relatedCardMetrics.cardHeight}
-            cardWidth={FIXED_RELATED_CARD_WIDTH}
-            cashback={store.cashback}
-            href={`/shop/${store.id}`}
-            id={store.id}
-            key={store.id}
-            logoUri={store.logoUri}
-            logoVisualHeight={relatedCardMetrics.logoVisualHeight}
-            showFavoriteHeart={showFavoriteHeart}
-            size="S"
-            tint={store.tint}
-          />
-        ))}
-      </ScrollView>
-    </View>
-  );
+  const platformShops = useMemo(() => {
+    if (!isPlatform) return [] as BrandDirectoryStore[];
+    return mapExploreShopsToDirectoryStores(
+      platformShopsResource.source === "backend"
+        ? platformShopsResource.data
+        : null,
+    )
+      .filter((store) => store.id !== excludeShopId)
+      .slice(0, 6);
+  }, [
+    isPlatform,
+    platformShopsResource.data,
+    platformShopsResource.source,
+    excludeShopId,
+  ]);
+
+  const renderRail = (
+    title: string,
+    stores: BrandDirectoryStore[],
+    useStoreHref: boolean,
+  ) => {
+    if (stores.length === 0) return null;
+    return (
+      <View style={styles.relatedSection}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        <ScrollView
+          contentContainerStyle={styles.relatedRow}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+        >
+          {stores.map((store) => (
+            <BrandCard
+              brand={store.brand}
+              cardHeight={relatedCardMetrics.cardHeight}
+              cardWidth={FIXED_RELATED_CARD_WIDTH}
+              cashback={store.cashback}
+              href={useStoreHref ? store.href : `/shop/${store.id}`}
+              id={store.id}
+              key={store.id}
+              logoUri={store.logoUri}
+              logoVisualHeight={relatedCardMetrics.logoVisualHeight}
+              showFavoriteHeart={showFavoriteHeart}
+              size="S"
+              tint={store.tint}
+            />
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  if (isPlatform) {
+    return renderRail(tc("Explore more Shops"), platformShops, true);
+  }
+  return renderRail(tc("Explore more brands"), relatedBrands, false);
 }
 
 // Content-shaped loading placeholder handed to the shared resource-state guard's opt-in

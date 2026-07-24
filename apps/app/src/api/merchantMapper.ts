@@ -114,6 +114,8 @@ type LiveShopDetailFields = {
   /** Affiliate-network ids for minting per-user tracked links on Shop Now. */
   merchantId?: number;
   offerId?: number;
+  /** #503 — platform/marketplace brand; gates the brand-detail suggestion rails. */
+  isPlatform: boolean;
   note: string;
   noteToUser?: string;
   policyCategoryId?: string;
@@ -271,6 +273,7 @@ export function mapMerchantOfferToShopDetail<
       "Final approval remains subject to the merchant and partner network.",
     extraCashback: cashback,
     id: offer._id,
+    isPlatform: offer.is_platform === true,
     logoText: initialsFromBrand(brand),
     logoUri: firstImageUri(apiBaseUrl, BRAND_LOGO_IMAGE_WIDTH, resolvePublicOfferLogo(offer)),
     merchantId: typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,

@@ -25,6 +25,8 @@ export type MerchantOfferResponse = {
    * list). Absent on older APIs — treat missing as "show rows if present".
    */
   all_product_types?: boolean;
+  /** #503 — platform/marketplace brand (Shopee/Lazada/TikTok Shop). Drives the brand-detail suggestion rails. */
+  is_platform?: boolean;
   /** Upsize event fields from public GET /offer/:id (#471). */
   upsize_start_date?: string | null;
   upsize_end_date?: string | null;
