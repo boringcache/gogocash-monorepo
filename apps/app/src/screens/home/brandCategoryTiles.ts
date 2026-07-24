@@ -16,11 +16,13 @@ type BrandCategoryDefinition = {
   readonly terms: readonly string[];
 };
 
+// #501 — ordered to match the explore-bar category taxonomy
+// (webDesktopHeaderNavItems: … Fashion, Travel, Electronics, Health & Beauty).
 export const BRAND_CATEGORY_DEFINITIONS: readonly BrandCategoryDefinition[] = [
-  { id: "travel", label: "Travel", terms: ["travel"] },
-  { id: "health-beauty", label: "Health & Beauty", terms: ["beauty", "health"] },
   { id: "fashion", label: "Fashion", terms: ["fashion"] },
+  { id: "travel", label: "Travel", terms: ["travel"] },
   { id: "electronics", label: "Electronics", terms: ["electronic"] },
+  { id: "health-beauty", label: "Health & Beauty", terms: ["beauty", "health"] },
 ];
 
 export type BrandCategoryLogo = {
