@@ -3,8 +3,62 @@ import {
   OFFER_MOCK_TERMS,
   CATEGORY_MOCK_TERMS,
   resolveGoGoCashCategory,
+  resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
 } from "./offerPolicyTerms";
+
+describe("resolveOfferGoGoCashCategoryName (#724/#734 brand category wins)", () => {
+  it("prefers the GoGoCash brand category over the partner feed", () => {
+    // TikTok Shop: partner "Marketplace", GoGoCash override "Shopping Platform".
+    expect(
+      resolveOfferGoGoCashCategoryName("Shopping Platform", "Marketplace"),
+    ).toBe("Shopping Platform");
+  });
+
+  it("falls back to the partner feed when no brand category is set", () => {
+    expect(resolveOfferGoGoCashCategoryName("", "Marketplace")).toBe(
+      "Marketplace",
+    );
+    expect(resolveOfferGoGoCashCategoryName(null, "  Electronics ")).toBe(
+      "Electronics",
+    );
+  });
+
+  it("returns empty when neither is set", () => {
+    expect(resolveOfferGoGoCashCategoryName("", "")).toBe("");
+    expect(resolveOfferGoGoCashCategoryName(undefined, undefined)).toBe("");
+  });
+});
+
+describe("automatic policy follows the GoGoCash brand category (#734)", () => {
+  const cats = [
+    { _id: "mkt", name: "Marketplace" },
+    { _id: "shop", name: "Shopping Platform" },
+  ];
+  const policies = {
+    mkt: "Marketplace T&C",
+    shop: "Shopping Platform T&C",
+  };
+
+  it("uses the GoGoCash brand category's policy, not the partner category", () => {
+    // The forms pass resolveOfferGoGoCashCategoryName(brand, partner) as the
+    // automatic ("") policy category name.
+    const name = resolveOfferGoGoCashCategoryName(
+      "Shopping Platform",
+      "Marketplace",
+    );
+    expect(resolveOfferPolicyBaseTerms("", name, cats, policies)).toBe(
+      "Shopping Platform T&C",
+    );
+  });
+
+  it("falls back to the partner category policy when no override is set", () => {
+    const name = resolveOfferGoGoCashCategoryName("", "Marketplace");
+    expect(resolveOfferPolicyBaseTerms("", name, cats, policies)).toBe(
+      "Marketplace T&C",
+    );
+  });
+});
 
 describe("resolveGoGoCashCategory (#724 partner→GoGoCash match)", () => {
   const cats = [

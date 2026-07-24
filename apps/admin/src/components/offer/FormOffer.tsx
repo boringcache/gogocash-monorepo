@@ -23,6 +23,7 @@ import {
   OFFER_MOCK_TERMS,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
 } from "@/lib/offerPolicyTerms";
 import {
@@ -750,6 +751,15 @@ const FormOffer = ({
     Boolean(form.note_to_user?.trim()),
   );
 
+  // #724/#734: automatic policy follows the GoGoCash brand category (manual
+  // override) first, then the partner feed — so a brand whose GoGoCash category
+  // differs from its partner category (TikTok: Marketplace → Shopping Platform)
+  // gets the Shopping Platform policy, not the partner Marketplace string.
+  const gogocashPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    form.offer_display_tags.brand_category_label,
+    offer?.categories,
+  );
+
   const beginEditPolicy = () => {
     const mode = inferOfferPolicyMode(form.policy_category_id);
     const savedTerms = form.custom_terms ?? "";
@@ -757,7 +767,7 @@ const FormOffer = ({
       mode === "template" ? (form.policy_category_id ?? "") : "";
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       nextTemplateCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -801,7 +811,7 @@ const FormOffer = ({
     setCustomWritingDraft(form.custom_terms ?? "");
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       templatePolicyCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -815,7 +825,7 @@ const FormOffer = ({
   const changeTemplatePolicyCategory = (categoryId: string) => {
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       categoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -1728,7 +1738,7 @@ const FormOffer = ({
     policyMode === "template"
       ? (form.policy_category_id ?? "")
       : templatePolicyCategoryId,
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
@@ -1742,7 +1752,7 @@ const FormOffer = ({
   // can fall back to sample text; Custom Writing never does.
   const policyBaseTerms = resolveOfferPolicyBaseTerms(
     form.policy_category_id ?? "",
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
