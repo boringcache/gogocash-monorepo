@@ -138,6 +138,19 @@ export interface PolicyCategoryRef {
  * truth for the "GoGoCash brand category = policy" auto-link — reused by the
  * brand forms and the backfill migration so the matching rule can't drift.
  */
+/**
+ * #724/#734 — the category name that drives an offer's GoGoCash browse + policy.
+ * The manually-set GoGoCash brand category wins over the partner-feed category,
+ * so e.g. TikTok Shop (partner "Marketplace", GoGoCash "Shopping Platform")
+ * resolves its automatic policy from Shopping Platform, not Marketplace.
+ */
+export function resolveOfferGoGoCashCategoryName(
+  brandCategoryLabel: string | null | undefined,
+  partnerCategoryName: string | null | undefined,
+): string {
+  return brandCategoryLabel?.trim() || partnerCategoryName?.trim() || "";
+}
+
 export function resolveGoGoCashCategory(
   offerCategoryName: string | null | undefined,
   categories: PolicyCategoryRef[],

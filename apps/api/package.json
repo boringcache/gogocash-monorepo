@@ -31,6 +31,8 @@
     "backfill:conversion-userid:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts --dry-run",
     "backfill:offer-source": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts",
     "backfill:offer-source:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts --dry-run",
+    "backfill:brand-category-enabled": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts",
+    "backfill:brand-category-enabled:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts --dry-run",
     "backfill:quest-tasks": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts",
     "backfill:quest-tasks:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts --dry-run",
     "backfill:quest-tasks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts --apply",

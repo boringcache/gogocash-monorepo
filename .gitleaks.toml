@@ -90,6 +90,9 @@ paths = [
   # UI/config constant modules flagged on plain string literals (no credentials).
   '''(^|/)apps/app/src/api/backendIntegrationScope\.ts$''',
   '''(^|/)apps/app/src/design/webDesignParity\.ts$''',
+  # PDPA consent module: CONSENT_ID_KEY = "pdpa_consent_id_v1" is a localStorage
+  # KEY NAME, not a credential; generic-api-key over-triggers on its entropy.
+  '''(^|/)apps/app/src/pdpa/cookieConsentStorage\.ts$''',
 ]
 
 regexes = [
