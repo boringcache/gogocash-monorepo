@@ -28,6 +28,7 @@
     "test:gototrack": "vitest run --config vitest.config.ts src/__tests__/gototrack-*.test.ts && vitest run --config vitest.render.config.ts src/__tests__/customer-gototrack.render.test.tsx src/__tests__/gototrack-*.render.test.tsx",
     "test:gototrack:api": "npm run test -w gogocash-api -- --testPathPatterns=gototrack --runInBand",
     "test:render": "vitest run --config vitest.render.config.ts",
+    "test:coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "test:watch": "vitest --config vitest.config.ts",
     "measure:bundle": "node scripts/measure-web-bundle.mjs",
     "typecheck": "tsc --noEmit",
@@ -90,6 +91,7 @@
     "happy-dom": "^20.11.0",
     "react-test-renderer": "19.2.7",
     "typescript": "^7.0.2",
+    "@vitest/coverage-v8": "^4.1.9",
     "vitest": "^4.1.9"
   },
   "expo": {

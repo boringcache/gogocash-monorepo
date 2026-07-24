@@ -57,7 +57,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { WithdrawRequestForm } from "./WithdrawTable";
+import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
 import CopyButton from "@/components/ui/CopyButton";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
