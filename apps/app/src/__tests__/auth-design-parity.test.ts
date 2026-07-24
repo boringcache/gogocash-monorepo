@@ -307,11 +307,15 @@ describe("Expo auth design parity", () => {
     expectStyleBlock(authFile, "cardInnerTablet", ["paddingHorizontal: 32", "paddingTop: 28"]);
     expectStyleBlock(authFile, "socialStackDesktop", [
       'flexDirection: "row"',
+      'flexWrap: "wrap"',
       "gap: 10",
       'width: "100%"',
     ]);
+    // Two-per-row wrap: providers lay out in 2 columns (so 4 providers = 2 rows)
+    // instead of a single cramped row that truncates the "Continue with X" copy.
     expectStyleBlock(authFile, "socialButtonRow", [
-      "flex: 1",
+      "flexGrow: 1",
+      'flexBasis: "46%"',
       'flexDirection: "row"',
       "height: 52",
     ]);
