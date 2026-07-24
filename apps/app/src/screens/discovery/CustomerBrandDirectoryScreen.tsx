@@ -189,6 +189,7 @@ export function CustomerBrandDirectoryScreen() {
         label={store.label}
         logoUri={store.logoUri}
         showGrabCoupon={store.showGrabCoupon}
+        expireInDays={store.expireInDays}
         size="L"
         testID={`brand-directory-card-${store.id}`}
         tint={store.tint}
