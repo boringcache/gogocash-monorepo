@@ -571,6 +571,32 @@ describe("FormOffer behavior", () => {
     ) as HTMLInputElement | null;
   }
 
+  // #746 — the collapsed (non-edit) summary used to show a single "Tracking
+  // link" holding the GoGoCash app deeplink, so an admin could not see the raw
+  // partner URL without entering Edit. Both must be surfaced in this state.
+  it("read-only summary shows the raw Affiliate tracking URL alongside the GoGoCash app tracking link", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    // Not in edit mode — no inputs, just the summary.
+    expect(tracking.getByText("Affiliate tracking URL")).toBeInTheDocument();
+    expect(
+      tracking.getByText("GoGoCash app tracking link"),
+    ).toBeInTheDocument();
+    // The raw partner URL is visible without clicking Edit.
+    expect(
+      tracking.getByText("https://merchant.example/track"),
+    ).toBeInTheDocument();
+    // The old single ambiguous label is gone.
+    expect(tracking.queryByText("Tracking link")).toBeNull();
+  });
+
   it("edit mode prefills the raw Affiliate tracking URL from offer.tracking_link and shows the app link read-only", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
       Promise.resolve(path === "/offer/get-category/list" ? [] : {}),

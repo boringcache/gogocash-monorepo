@@ -4527,19 +4527,40 @@ const FormOffer = ({
                   })}
                 </ul>
               ) : (
-                <div>
-                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Tracking link
-                  </p>
-                  <div className="mt-0.5 flex items-start">
-                    <p className="text-sm break-all text-gray-900 dark:text-gray-100">
-                      {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                // #746 — the read-only summary previously showed a single
+                // "Tracking link" bound to the GoGoCash app deeplink, so an admin
+                // could not see the raw partner URL without entering Edit. Mirror
+                // the Create Brand / edit-mode two-spot model in this state too.
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      Affiliate tracking URL
                     </p>
-                    <CopyButton
-                      value={offerDeeplinkDraft}
-                      title="Copy tracking link"
-                      iconClassName="h-3.5 w-3.5"
-                    />
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {affiliateUrlDraft.trim() ? affiliateUrlDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={affiliateUrlDraft}
+                        title="Copy affiliate tracking URL"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      GoGoCash app tracking link
+                    </p>
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={offerDeeplinkDraft}
+                        title="Copy GoGoCash app tracking link"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
