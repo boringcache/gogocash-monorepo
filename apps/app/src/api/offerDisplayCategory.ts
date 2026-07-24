@@ -6,7 +6,10 @@ import type { OfferDisplayTags as OfferDisplayTagsContract } from "@gogocash/con
 export type OfferDisplayTags = Partial<
   Pick<
     OfferDisplayTagsContract,
-    "brand_category_enabled" | "brand_category_label" | "extra_cashback_tag"
+    | "brand_category_enabled"
+    | "brand_category_label"
+    | "extra_cashback_tag"
+    | "grab_coupon_tag"
   >
 >;
 

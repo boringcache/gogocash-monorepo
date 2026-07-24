@@ -81,7 +81,11 @@ export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBr
         category: resolveOfferDisplayCategory(offer, "Others"),
         cashback: formatCatalogCashback(offer),
         href: `/shop/${offer._id}`,
-        showGrabCoupon: Boolean(offer.extra_store),
+        // #724-adjacent bug: the Grab Coupon pill must come from the admin
+        // "Grab Coupon" toggle (offer_display_tags.grab_coupon_tag), NOT from
+        // extra_store — extra_store is the Top Brands flag, so a Top Brand with
+        // the coupon toggle OFF was falsely showing "Grab Coupon".
+        showGrabCoupon: offer.offer_display_tags?.grab_coupon_tag === true,
         logo: resolveLogo(offer),
         tint: deriveCatalogTint(name),
         countries: offer.countries?.trim() || undefined,
