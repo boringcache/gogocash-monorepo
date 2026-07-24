@@ -34,8 +34,12 @@ describe("posthog native config > env and dependencies", () => {
     // The client must come from createPostHogClient (init failure degrades to
     // the no-op client) — never from a raw apiKey prop, whose internal
     // construction crash blanked beta web on 2026-07-19.
-    expect(appProviders).toContain("createPostHogClient(posthogConfig)");
+    expect(appProviders).toContain("createPostHogClient(posthogConfig");
     expect(appProviders).not.toContain("apiKey={");
+    // PDPA: construction is additionally gated on explicit analytics consent, so
+    // a configured key alone can never start tracking.
+    expect(appProviders).toContain("analyticsConsentGranted");
+    expect(appProviders).toContain("readAnalyticsConsentGrantedSync()");
     expect(observability).toContain("posthogKey");
     expect(observability).toContain("posthogHost");
   });

@@ -32,8 +32,15 @@ export type PostHogClientConfig = {
  */
 export function createPostHogClient(
   config: PostHogClientConfig | null | undefined,
+  options?: { analyticsConsentGranted?: boolean },
 ): PostHog {
   if (!config?.posthogKey) {
+    return noOpPostHogClient;
+  }
+  // PDPA: analytics must not run until the visitor has explicitly consented.
+  // Fail closed — a missing/false flag yields the no-op client, so a configured
+  // key alone can never start tracking (previously it did).
+  if (options?.analyticsConsentGranted !== true) {
     return noOpPostHogClient;
   }
   try {
