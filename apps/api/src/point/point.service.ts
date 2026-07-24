@@ -836,6 +836,27 @@ export class PointService {
     return pointsList;
   }
 
+  // Public leaderboard projection of getQuestRankListOfPoint. SECURITY
+  // (prod-readiness F1): the `check-points` route is unauthenticated, so its
+  // rows must never expose PII (`email`) or per-user merchant purchase history
+  // (`unique_merchants` / `conversion`). Only leaderboard/rank fields are
+  // returned — the exact set the customer quest mappers read. Admin analytics
+  // (getSpacialPointNextRound, get-quest-all) keep the full shape via
+  // getQuestRankListOfPoint directly.
+  async getPublicQuestLeaderboard(startDate: string, endDate: string) {
+    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    return rows.map((row) => ({
+      _id: row._id,
+      user_id: row.user_id,
+      username: row.username ?? '',
+      point: row.point ?? 0,
+      extra_point_received: row.extra_point_received ?? 0,
+      extra_point_referral: row.extra_point_referral ?? 0,
+      point_social_reward: row.point_social_reward ?? 0,
+      bonus_over_300_received: row.bonus_over_300_received ?? 0,
+    }));
+  }
+
   async getMyQuestRankListOfPoint(
     userId: string,
     startDate: string,

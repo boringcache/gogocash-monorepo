@@ -42,6 +42,7 @@ describe('PointController', () => {
     getQuestRankList: jest.fn().mockReturnValue(RESULT),
     getMyQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
     getQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getPublicQuestLeaderboard: jest.fn().mockReturnValue(RESULT),
     createQuest: jest.fn().mockReturnValue(RESULT),
     updateQuestCampaign: jest.fn().mockReturnValue(RESULT),
     closeQuest: jest.fn().mockReturnValue(RESULT),
@@ -145,6 +146,17 @@ describe('PointController', () => {
       AuthAdminGuard,
     ]);
     expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
+  });
+
+  // prod-readiness F2: quest-list returns every user's email + per-conversion
+  // sale amounts and has no first-party customer consumer, so it must be
+  // admin-only (previously unguarded => unauthenticated mass-PII leak).
+  it('keeps the cross-user quest-list analytics route admin-only', () => {
+    const method = PointController.prototype.getQuestRankList;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+      AuthAdminGuard,
+    ]);
   });
 
   it.each([
@@ -263,15 +275,18 @@ describe('PointController', () => {
 
   describe('addPoint (check-points route)', () => {
     // NOTE: despite the handler name "addPoint", it does NOT add points; it
-    // delegates to the read-only getQuestRankListOfPoint. Pinning the actual
-    // current behavior so a refactor can't silently turn this into a write.
-    it('addPoint > given a date range > then it delegates to getQuestRankListOfPoint (read-only, not a points mutation)', () => {
+    // delegates to the read-only, PII-stripped public leaderboard projection
+    // (prod-readiness F1). Pinning the actual current behavior so a refactor
+    // can't silently turn this into a write or re-expose PII.
+    it('addPoint > given a date range > then it delegates to the PII-stripped getPublicQuestLeaderboard (read-only, not a points mutation)', () => {
       const result = controller.addPoint('2024-03-01', '2024-03-31');
 
-      expect(pointService.getQuestRankListOfPoint).toHaveBeenCalledWith(
+      expect(pointService.getPublicQuestLeaderboard).toHaveBeenCalledWith(
         '2024-03-01',
         '2024-03-31',
       );
+      // must NOT call the full-shape method directly on the public route.
+      expect(pointService.getQuestRankListOfPoint).not.toHaveBeenCalled();
       expect(tasksService.handleCron).not.toHaveBeenCalled();
       expect(result).toBe(RESULT);
     });
