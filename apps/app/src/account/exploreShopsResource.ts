@@ -48,10 +48,14 @@ export function mapExploreShopsToDirectoryStores(
     const cashback = formatXtraCashback(row.cashbackRate);
     if (!shopName || !cashback) return; // skip unusable rows
     // Prefer the internal shop-detail route (mint/redirect keeps attribution,
-    // REQ-APP-5) when the parent Offer resolved; otherwise the external shop link.
+    // REQ-APP-5) when the parent Offer resolved. For an ORPHAN shop (no parent
+    // Offer) use the pre-minted affiliate `trackingLink` (attributed), NOT the
+    // raw `shopLink` — a raw Shopee URL carries no affiliate params, so those
+    // exits were silently unattributed (#711 / REQ-ATTR-2). Fall back to
+    // `shopLink` only when no trackingLink exists.
     const href = row.offerId
       ? `/shop/${row.offerId}`
-      : (row.shopLink?.trim() ?? "");
+      : (row.trackingLink?.trim() || row.shopLink?.trim() || "");
     if (!href) return;
     stores.push({
       addedAt: "",

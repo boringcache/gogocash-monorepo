@@ -230,4 +230,22 @@ export async function clearMobileAppSession(
   }
 
   await Promise.all(stores.map((store) => store.clearSession()));
+
+  // SECURITY (prod-readiness F5): also tear down the Firebase client credential.
+  // Both logout paths funnel through here, so this is the DRY place to ensure a
+  // logged-out session leaves no lingering (auto-refreshing) Firebase ID token
+  // — which on web the API client would otherwise prefer over the backend JWT,
+  // risking cross-account data on a shared browser. Best-effort and lazily
+  // imported so non-auth callers don't pull the Firebase SDK.
+  try {
+    const [{ signOutFirebaseClient }, { clearFirebaseIdTokenCache }] =
+      await Promise.all([
+        import("@mobile/auth/firebaseClient"),
+        import("@mobile/auth/firebaseIdTokenCache"),
+      ]);
+    await signOutFirebaseClient();
+    clearFirebaseIdTokenCache();
+  } catch {
+    // Never block session teardown on Firebase sign-out.
+  }
 }

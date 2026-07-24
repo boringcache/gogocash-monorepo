@@ -65,6 +65,7 @@ import {
   buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
 } from './conversion-user-id.util';
+import { cappedConversionNet } from './withdraw-conversion-cap';
 import {
   mongoEq,
   mongoFilter,
@@ -948,9 +949,49 @@ export class WithdrawService {
 
     const [allConversions, withdrawList, walletAdjustments] = await Promise.all(
       [
-        this.conversionModel
-          .find(buildApprovedUserConversionsFilter(user._id))
-          .lean(),
+        // prod-readiness F7: join the per-offer max_cap (source-pinned lookup,
+        // identical to listCheckWithdrawNew) so the balance gate caps each
+        // conversion at offer.max_cap ?? fee.max_cap — the same ceiling the
+        // customer display applies — instead of the flat global fee.max_cap.
+        this.conversionModel.aggregate<{
+          currency?: string;
+          payout: number;
+          offer_name?: string;
+          max_cap?: number;
+          conversion_id?: string | number | null;
+          [key: string]: unknown;
+        }>([
+          { $match: buildApprovedUserConversionsFilter(user._id) },
+          {
+            $lookup: {
+              from: 'offers',
+              let: {
+                oid: '$offer_id',
+                src: { $ifNull: ['$source', 'involve'] },
+              },
+              pipeline: [
+                {
+                  $match: {
+                    $expr: {
+                      $and: [
+                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                        { $eq: ['$offer_id', '$$oid'] },
+                      ],
+                    },
+                  },
+                },
+                { $limit: 1 },
+              ],
+              as: 'offer',
+            },
+          },
+          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+          {
+            $addFields: {
+              max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+            },
+          },
+        ]),
         this.withdrawModel
           .find({
             user_id: new Types.ObjectId(user._id),
@@ -974,18 +1015,18 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
-        const payout =
-          item.offer_name === 'reward_conversion_quest'
-            ? item.payout
-            : item.payout >= fee.max_cap
-              ? fee.max_cap
-              : item.payout;
-        const feePercentage = fee.system;
-        const feeAmount = (payout * feePercentage) / 100;
         if (item.offer_name === 'reward_conversion_quest') {
-          acc[currency] += payout;
+          // Quest rewards are uncapped and fee-exempt (unchanged).
+          acc[currency] += item.payout;
         } else {
-          acc[currency] += payout - feeAmount;
+          // prod-readiness F7: subtract the system fee then cap at the
+          // per-offer max_cap (offer.max_cap ?? fee.max_cap, joined above),
+          // matching listCheckWithdrawNew.payoutNew. Uncapped conversions are
+          // unchanged; only conversions whose after-fee payout exceeds the
+          // per-offer cap change (previously over-credited at the global cap).
+          const maxCap =
+            typeof item.max_cap === 'number' ? item.max_cap : fee.max_cap;
+          acc[currency] += cappedConversionNet(item.payout, fee.system, maxCap);
         }
         return acc;
       },

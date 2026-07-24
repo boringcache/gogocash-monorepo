@@ -2,8 +2,30 @@ import { describe, it, expect } from "vitest";
 import {
   OFFER_MOCK_TERMS,
   CATEGORY_MOCK_TERMS,
+  resolveGoGoCashCategory,
   resolveOfferPolicyBaseTerms,
 } from "./offerPolicyTerms";
+
+describe("resolveGoGoCashCategory (#724 partner→GoGoCash match)", () => {
+  const cats = [
+    { _id: "cat1", name: "Shopping" },
+    { _id: "digi", name: "Digital Services" },
+  ];
+
+  it("matches the partner category name case-insensitively (trimmed)", () => {
+    expect(resolveGoGoCashCategory("  digital services ", cats)?._id).toBe(
+      "digi",
+    );
+    expect(resolveGoGoCashCategory("Shopping", cats)?.name).toBe("Shopping");
+  });
+
+  it("returns null for no match, empty, or nullish input", () => {
+    expect(resolveGoGoCashCategory("Travel", cats)).toBeNull();
+    expect(resolveGoGoCashCategory("", cats)).toBeNull();
+    expect(resolveGoGoCashCategory(null, cats)).toBeNull();
+    expect(resolveGoGoCashCategory(undefined, cats)).toBeNull();
+  });
+});
 
 describe("resolveOfferPolicyBaseTerms", () => {
   const cats = [

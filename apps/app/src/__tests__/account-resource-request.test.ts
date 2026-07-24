@@ -80,6 +80,8 @@ describe("PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS", () => {
     expect(PUBLIC_ADMIN_CONFIGURED_RESOURCE_IDS).toEqual([
       "allBrandBanner",
       "allShopBanner",
+      "brandPlatformDeals",
+      "brandPlatformShops",
       "exploreXtraShops",
       "homeBanner",
       "landingRails",
