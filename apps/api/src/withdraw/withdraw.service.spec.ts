@@ -2758,9 +2758,8 @@ describe('WithdrawService', () => {
       mocks.feeRateModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({ system: 30, max_cap: 1000 }),
       });
-      mocks.conversionModel.find.mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
-      });
+      // F7: checkWithdraw now loads conversions via aggregate (offer max_cap join).
+      mocks.conversionModel.aggregate.mockResolvedValue([]);
       mocks.withdrawModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([]),
       });
@@ -2786,9 +2785,8 @@ describe('WithdrawService', () => {
       mocks.feeRateModel.findOne.mockReturnValue(
         queryResult({ system: 0, max_cap: 1000 }),
       );
-      mocks.conversionModel.find.mockReturnValue({
-        lean: jest.fn().mockResolvedValue([]),
-      });
+      // F7: checkWithdraw now loads conversions via aggregate (offer max_cap join).
+      mocks.conversionModel.aggregate.mockResolvedValue([]);
       mocks.withdrawModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([]),
       });
@@ -2818,6 +2816,43 @@ describe('WithdrawService', () => {
       expect(result.walletAdjustmentTHB).toBe(2_625);
       expect(result.netAmount).toBe(75);
       expect(result.netAmountTHB).toBe(2_625);
+    });
+
+    it('checkWithdraw > given an offer max_cap below the global cap > then the balance uses the per-offer cap (F7)', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 10, max_cap: 1000 }),
+      );
+      // Two USD conversions: one from an offer whose max_cap (10) is far below
+      // the global cap (1000), one falling back to the global cap.
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        { currency: 'USD', payout: 500, offer_name: 'merchant', max_cap: 10 },
+        { currency: 'USD', payout: 500, offer_name: 'merchant', max_cap: 1000 },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest
+        .spyOn(mocks.service, 'convertCurrencyThb')
+        .mockImplementation(async (_currency, amount) => ({
+          amount: amount * 35,
+          exchangeRate: 35,
+        }));
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+      });
+
+      const result = await mocks.service.checkWithdraw(VALID_USER_ID);
+
+      // Per-offer-capped: min(500 - 10%, 10) = 10. Global fallback:
+      // min(500 - 10%, 1000) = 450. Total USD = 460. (The old global-cap-only,
+      // cap-before-fee gate would have credited 450 + 450 = 900.)
+      expect(result.netAmount).toBe(460);
     });
   });
 
