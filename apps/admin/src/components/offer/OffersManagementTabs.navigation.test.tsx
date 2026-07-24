@@ -59,4 +59,36 @@ describe("issue #611 Brands Management navigation", () => {
     expect(brandsTab.getAttribute("aria-selected")).toBe("false");
     expect(topBrandsTab.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("exposes Create shop and Create Product links into the catalog (issue #504)", () => {
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    const createShopTab = within(tablist).getByRole("tab", {
+      name: /^Create shop$/,
+    });
+    const createProductTab = within(tablist).getByRole("tab", {
+      name: /^Create Product$/,
+    });
+
+    expect(createShopTab.getAttribute("href")).toBe("/catalog/shops");
+    expect(createProductTab.getAttribute("href")).toBe("/catalog/products");
+  });
+
+  it("marks the Create shop tab selected on the catalog shops route", () => {
+    navigation.pathname = "/catalog/shops";
+    navigation.searchParams = new URLSearchParams();
+    render(<OffersManagementTabs />);
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Brands management sections",
+    });
+    const createShopTab = within(tablist).getByRole("tab", {
+      name: /^Create shop$/,
+    });
+
+    expect(createShopTab.getAttribute("aria-selected")).toBe("true");
+  });
 });
