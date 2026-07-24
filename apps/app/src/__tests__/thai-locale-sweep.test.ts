@@ -27,6 +27,9 @@ describe("Thai locale sweep — catalog coverage", () => {
       "within 30 day",
       "within",
       "day",
+      // "Expire in {n} days" pill (catalog card + shop detail).
+      "Expire in",
+      "days",
       // Issue #273: default step subtitles + combined 2-step label.
       "from the following month",
       "after validation",

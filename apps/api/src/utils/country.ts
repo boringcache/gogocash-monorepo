@@ -110,7 +110,12 @@ export function countryFilterRegex(
     return null;
   }
 
-  const alternation = countryMatchTokens(trimmed)
+  // #728: a legacy `International` / `Global` offer is available in every market,
+  // so it must match any country browse (e.g. Ninja Wifi is `International` but
+  // must appear on the TH/SEA category pages). Always include those tokens.
+  const alternation = [
+    ...new Set([...countryMatchTokens(trimmed), 'international', 'global']),
+  ]
     .map(escapeRegexToken)
     .join('|');
   return `(^|,)\\s*(${alternation})\\s*(,|$)`;

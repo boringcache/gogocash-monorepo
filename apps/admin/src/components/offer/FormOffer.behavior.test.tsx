@@ -280,6 +280,60 @@ describe("FormOffer behavior", () => {
     });
   });
 
+  it("shows the GoGoCash brand category as a linked override of the partner feed (#734)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // TikTok-shaped: partner feed "Marketplace", GoGoCash override "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const summary = screen.getByLabelText("Brand Info summary");
+    // Linked pair: the GoGoCash value plus its partner-feed reference.
+    expect(summary).toHaveTextContent("Shopping Platform");
+    expect(summary).toHaveTextContent(
+      "GoGoCash override — partner feed: Marketplace",
+    );
+  });
+
+  it("policy Automatic follows the GoGoCash brand category, not the partner feed (#724 pt3)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // Partner feed "Marketplace" but GoGoCash brand category "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      policy_category_id: "", // automatic
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const policy = section("offer-section-policy");
+    // Single source: the automatic policy names the GoGoCash brand category.
+    expect(policy).toHaveTextContent(
+      "Automatic — follows the GoGoCash brand category (Shopping Platform)",
+    );
+    // The disconnected partner category no longer drives the policy label.
+    expect(policy).not.toHaveTextContent("Marketplace");
+  });
+
   it("derives delayed template terms, preserves an edit across refresh, and saves exact FormData plus local state", async () => {
     const firstPolicy = deferred<unknown>();
     const refreshedPolicy = deferred<unknown>();
@@ -516,6 +570,32 @@ describe("FormOffer behavior", () => {
       `input[name="${name}"]`,
     ) as HTMLInputElement | null;
   }
+
+  // #746 — the collapsed (non-edit) summary used to show a single "Tracking
+  // link" holding the GoGoCash app deeplink, so an admin could not see the raw
+  // partner URL without entering Edit. Both must be surfaced in this state.
+  it("read-only summary shows the raw Affiliate tracking URL alongside the GoGoCash app tracking link", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    // Not in edit mode — no inputs, just the summary.
+    expect(tracking.getByText("Affiliate tracking URL")).toBeInTheDocument();
+    expect(
+      tracking.getByText("GoGoCash app tracking link"),
+    ).toBeInTheDocument();
+    // The raw partner URL is visible without clicking Edit.
+    expect(
+      tracking.getByText("https://merchant.example/track"),
+    ).toBeInTheDocument();
+    // The old single ambiguous label is gone.
+    expect(tracking.queryByText("Tracking link")).toBeNull();
+  });
 
   it("edit mode prefills the raw Affiliate tracking URL from offer.tracking_link and shows the app link read-only", async () => {
     mocks.fetcher.mockImplementation((path: string) =>

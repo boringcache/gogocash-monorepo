@@ -6,6 +6,7 @@ import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 
 type DashboardBucket = {
   count: number;
@@ -59,8 +60,11 @@ const KNOWN_CONVERSION_STATUSES = new Set([
 
 const DASHBOARD_AVAILABILITY = {
   clicks: {
-    available: false,
-    reason: 'Click-event analytics are not connected to this dashboard.',
+    available: true,
+    // First-party count of affiliate deeplink click-throughs (mint = first
+    // click, each re-click appends a click_date). Orphan raw shopLink exits
+    // (never minted a deeplink) are not tracked, so this is a lower bound.
+    reason: 'Counted from first-party affiliate deeplink click-throughs.',
   },
   commissionHealth: {
     available: false,
@@ -424,6 +428,7 @@ export function questCountsFromFacet(
 
 type NormalizedStatisticsRow = {
   date: string;
+  clicks: number;
   conversions: number;
   saleAmount: number;
   payout: number;
@@ -436,7 +441,7 @@ function statisticsBundle(
   return {
     categories: rows.map((row) => row.date),
     series: [
-      { name: 'Clicks' as const, data: rows.map(() => 0) },
+      { name: 'Clicks' as const, data: rows.map((row) => row.clicks) },
       {
         name: 'Conversions' as const,
         data: rows.map((row) => row.conversions),
@@ -465,10 +470,12 @@ function bucketStatisticsRows(
     const key = keyForDate(date);
     const bucket = buckets.get(key) ?? {
       date: key,
+      clicks: 0,
       conversions: 0,
       saleAmount: 0,
       payout: 0,
     };
+    bucket.clicks += row.clicks;
     bucket.conversions += row.conversions;
     bucket.saleAmount = roundMoney(bucket.saleAmount + row.saleAmount);
     bucket.payout = roundMoney(bucket.payout + row.payout);
@@ -499,16 +506,39 @@ function yearBucket(date: Date): string {
   return String(date.getUTCFullYear());
 }
 
-function statisticsFromTimeSeries(rows: unknown[], range: string) {
-  const normalized = rows.map((raw) => {
+function statisticsFromTimeSeries(
+  rows: unknown[],
+  range: string,
+  clicksByDate: Map<string, number>,
+) {
+  // Union the two daily series by date: a day may have clicks but no
+  // conversion (user clicked through, no purchase yet) or vice versa, so
+  // neither series alone spans every category the chart must render.
+  const byDate = new Map<string, NormalizedStatisticsRow>();
+  const rowFor = (date: string): NormalizedStatisticsRow => {
+    let row = byDate.get(date);
+    if (!row) {
+      row = { date, clicks: 0, conversions: 0, saleAmount: 0, payout: 0 };
+      byDate.set(date, row);
+    }
+    return row;
+  };
+  for (const raw of rows) {
     const row = raw as Record<string, unknown>;
-    return {
-      date: String(row._id ?? ''),
-      conversions: finiteNumber(row.count),
-      saleAmount: roundMoney(row.totalSaleAmount),
-      payout: roundMoney(row.totalPayout),
-    };
-  });
+    const date = String(row._id ?? '');
+    if (!date) continue;
+    const target = rowFor(date);
+    target.conversions = finiteNumber(row.count);
+    target.saleAmount = roundMoney(row.totalSaleAmount);
+    target.payout = roundMoney(row.totalPayout);
+  }
+  for (const [date, clicks] of clicksByDate) {
+    if (!date) continue;
+    rowFor(date).clicks = finiteNumber(clicks);
+  }
+  const normalized = [...byDate.values()].sort((a, b) =>
+    a.date.localeCompare(b.date),
+  );
   return {
     day: statisticsBundle(
       normalized,
@@ -545,6 +575,8 @@ export class DashboardService {
     private readonly withdrawModel: Model<Withdraw>,
     @InjectModel(Quest.name)
     private readonly questModel: Model<Quest>,
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
   ) {}
 
   async getStats() {
@@ -599,6 +631,7 @@ export class DashboardService {
       withdrawRows,
       pendingOver48hCount,
       questFacet,
+      clickRows,
     ] = await Promise.all([
       this.userModel.countDocuments(currentUserFilter),
       this.myCashbackModel.countDocuments(currentUserFilter),
@@ -754,9 +787,51 @@ export class DashboardService {
       this.questModel.aggregate(
         buildQuestCountsPipeline(now, window.current.from, window.current.to),
       ),
+      // First-party clicks: one click_date entry per affiliate deeplink
+      // click-through. Narrow to deeplinks with an in-window click BEFORE the
+      // $unwind so we never explode every historical click of every link, then
+      // bucket by Asia/Bangkok calendar day to align with the conversion series.
+      this.deeplinkModel.aggregate([
+        {
+          $match: {
+            click_date: {
+              $elemMatch: {
+                $gte: window.current.from,
+                $lte: window.current.to,
+              },
+            },
+          },
+        },
+        { $project: { click_date: 1 } },
+        { $unwind: '$click_date' },
+        {
+          $match: {
+            click_date: { $gte: window.current.from, $lte: window.current.to },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $dateToString: {
+                format: '%Y-%m-%d',
+                date: '$click_date',
+                timezone: BANGKOK_TIMEZONE,
+              },
+            },
+            clicks: { $sum: 1 },
+          },
+        },
+        { $sort: { _id: 1 } },
+      ]),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;
+    const clicksByDate = new Map<string, number>();
+    for (const raw of (clickRows ?? []) as unknown[]) {
+      const row = raw as Record<string, unknown>;
+      const date = String(row._id ?? '');
+      if (date) clicksByDate.set(date, finiteNumber(row.clicks));
+    }
     const current = conversionTotals(facets.currentTotals?.[0]);
     const prior = window.prior
       ? conversionTotals(facets.priorTotals?.[0])
@@ -911,6 +986,7 @@ export class DashboardService {
       statistics: statisticsFromTimeSeries(
         facets.timeSeries ?? [],
         window.range,
+        clicksByDate,
       ),
       // Live/scheduled/ended/overlap counts are real (derived from campaign
       // schedules). Engagement/attribution/funnel stay zero and availability.

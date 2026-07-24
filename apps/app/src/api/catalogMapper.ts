@@ -4,7 +4,10 @@ import { formatCatalogCashback } from "@mobile/api/offerCashbackFormat";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
-import { resolveOfferDisplayCategory } from "@mobile/api/offerDisplayCategory";
+import {
+  resolveExpireInDays,
+  resolveOfferDisplayCategory,
+} from "@mobile/api/offerDisplayCategory";
 
 // View-model the brand cards consume — the same field shape as the
 // webFavoriteBrandsPage.recentBrands fixture rows, plus the live-only extras
@@ -16,6 +19,8 @@ export type CatalogBrand = {
   cashback: string;
   href: string;
   showGrabCoupon: boolean;
+  /** #724-adjacent — "Expire in {n} days" tag; null when the admin toggle is off. */
+  expireInDays: number | null;
   logo?: string;
   tint: string;
   countries?: string;
@@ -81,7 +86,12 @@ export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBr
         category: resolveOfferDisplayCategory(offer, "Others"),
         cashback: formatCatalogCashback(offer),
         href: `/shop/${offer._id}`,
-        showGrabCoupon: Boolean(offer.extra_store),
+        // #724-adjacent bug: the Grab Coupon pill must come from the admin
+        // "Grab Coupon" toggle (offer_display_tags.grab_coupon_tag), NOT from
+        // extra_store — extra_store is the Top Brands flag, so a Top Brand with
+        // the coupon toggle OFF was falsely showing "Grab Coupon".
+        showGrabCoupon: offer.offer_display_tags?.grab_coupon_tag === true,
+        expireInDays: resolveExpireInDays(offer),
         logo: resolveLogo(offer),
         tint: deriveCatalogTint(name),
         countries: offer.countries?.trim() || undefined,

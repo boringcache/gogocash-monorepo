@@ -322,6 +322,25 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.showExtraCashbackTag).toBe(false);
   });
 
+  it("given the expire tag > then maps expireInDays (null when off)", () => {
+    const on = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        offer_display_tags: { expire_in_days_enabled: true, expire_in_days: 14 },
+      },
+      fixtureShop,
+    );
+    const off = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        offer_display_tags: { expire_in_days_enabled: false, expire_in_days: 14 },
+      },
+      fixtureShop,
+    );
+    expect(on.expireInDays).toBe(14);
+    expect(off.expireInDays).toBeNull();
+  });
+
   it("given commission_store 0 with product_type rates > then uses the highest product rate", () => {
     const shop = mapMerchantOfferToShopDetail(
       {
