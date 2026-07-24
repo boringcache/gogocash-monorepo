@@ -112,19 +112,21 @@ Nest `@Schema({collection:'involve_shops', timestamps:true})` + `@Prop` + `Schem
 
 ## 5. Attribution / deeplink (`ATTR`)
 
-> **Status (2026-07-25, #711):** the **resolved-shop click path** now satisfies
-> REQ-ATTR-1/2. A resolved Xtra shop routes `/shop/{offerId}?xtra=1`; the shop-detail
-> "Shop Now" opens the pre-minted `trackingUrl` with `aff_sub=user_id:{_id}` appended
-> (`appendUserAffSub`) and makes **no** `create-affiliate` / `/deeplink/generate` call.
-> Orphan shops (no parent Offer) already exit via the pre-minted `trackingLink` (#719).
-> **Still open:** appending per-user `aff_sub` to the *orphan* direct-link exit, and the
-> guest/default sub value (REQ-OPEN-3). The Shop Now flow is auth-gated, so the resolved
-> path never runs for a guest.
+> **Status (2026-07-25, #711):** REQ-ATTR-1/2 satisfied on **both** click paths.
+> - *Resolved shop:* routes `/shop/{offerId}?xtra=1`; the shop-detail "Shop Now" opens
+>   the pre-minted `trackingUrl` with `aff_sub=user_id:{_id}` appended (`appendUserAffSub`)
+>   and makes **no** `create-affiliate` / `/deeplink/generate` call.
+> - *Orphan shop* (no parent Offer): exits directly via the pre-minted `trackingLink`
+>   (#719) with the per-user `aff_sub` appended at map time (the directory + the platform
+>   suggestion rail both thread `session._id` into `mapExploreShopsToDirectoryStores`).
+>   The raw `shopLink` fallback stays bare (no affiliate params to attribute).
+> **Still open:** the guest/default sub value (REQ-OPEN-3). Logged-in users are covered on
+> both paths; a logged-out orphan tap leaves the link publisher-attributed only.
 
 - **REQ-ATTR-1** v1 uses the **pre-minted `trackingLink`** on each `involve_shops` / `involve_campaigns` row — NO call to `/deeplink/generate` for these surfaces.
   - **AC:** no `/deeplink/generate` call is made during Xtra-shop browsing or click; the 1,000-unique/30-day cap is untouched. **[done — resolved-shop path]**
 - **REQ-ATTR-2** Per-user attribution appends the existing sub-ID convention (`aff_sub=user_id:{userId}`) to `trackingLink` at click time.
-  - **AC:** the outbound URL for a logged-in user contains `aff_sub=user_id:<id>`; for a guest, a defined guest/default sub is applied (product decision REQ-OPEN-3). **[done for the resolved-shop path; orphan direct-link + guest sub pending]**
+  - **AC:** the outbound URL for a logged-in user contains `aff_sub=user_id:<id>`; for a guest, a defined guest/default sub is applied (product decision REQ-OPEN-3). **[done for logged-in users on both the resolved-shop and orphan paths; guest sub still pending REQ-OPEN-3]**
 - **REQ-ATTR-3** Where a custom destination is genuinely needed (out of v1 scope for Xtra shops), reuse the existing durable path (`createAffiliateForUser` → `Deeplink` cache + reservation; app `mintUserTrackingLink`). `url` must be a whitelisted offer domain (else HTTP 500); resolve `offer_id` first (unknown → HTTP 500).
   - **AC:** documented as the only sanctioned mint path; not exercised by v1 Xtra shops.
 

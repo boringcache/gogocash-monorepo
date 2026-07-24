@@ -84,6 +84,47 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
     expect(stores[0].href).toBe("https://invl.me/orphan-tracked");
   });
 
+  // #711 / REQ-ATTR-2 — a logged-in user's orphan exit appends aff_sub=user_id:<id>
+  // to the pre-minted trackingLink (the click leaves the app directly, so there is
+  // no shop-detail screen to do it).
+  it("orphan shop appends aff_sub=user_id:<id> for a logged-in user", () => {
+    const stores = mapExploreShopsToDirectoryStores(
+      {
+        data: [
+          {
+            shopId: 3,
+            shopName: "Orphan Shop",
+            cashbackRate: 0.02,
+            trackingLink: "https://invl.me/orphan-tracked",
+            offerId: null,
+          },
+        ],
+      },
+      "660f00000000000000000abc",
+    );
+    expect(stores[0].href).toBe(
+      "https://invl.me/orphan-tracked?aff_sub=user_id%3A660f00000000000000000abc",
+    );
+  });
+
+  it("orphan raw shopLink fallback is never decorated with aff_sub (no affiliate params)", () => {
+    const stores = mapExploreShopsToDirectoryStores(
+      {
+        data: [
+          {
+            shopId: 4,
+            shopName: "Raw Only",
+            cashbackRate: 0.02,
+            shopLink: "https://shopee.co.th/orphan",
+            offerId: null,
+          },
+        ],
+      },
+      "660f00000000000000000abc",
+    );
+    expect(stores[0].href).toBe("https://shopee.co.th/orphan");
+  });
+
   it("falls back to the raw shop link only when an orphan has no trackingLink", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
