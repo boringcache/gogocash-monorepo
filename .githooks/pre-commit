@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+# GoGoCash pre-commit secret scan (issue #539).
+#
+# Blocks a commit that stages a credential, using the repo's .gitleaks.toml.
+# Activated by `npm install` (root `prepare` script wires core.hooksPath here).
+#
+# Degrades gracefully: if gitleaks is not installed it WARNS and allows the
+# commit — CI (.github/workflows/secret-scan.yml) is the hard gate, so we don't
+# block contributors who lack the binary.
+#
+# Bypass once (only for a verified false positive):  git commit --no-verify
+# Disable entirely:                                  git config --unset core.hooksPath
+set -eu
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  printf '\033[33m[pre-commit] gitleaks not found — skipping local secret scan (CI still scans).\033[0m\n' >&2
+  printf '[pre-commit] Install it: brew install gitleaks  (or https://github.com/gitleaks/gitleaks#installing)\n' >&2
+  exit 0
+fi
+
+if gitleaks git --staged --no-banner --redact --config .gitleaks.toml; then
+  exit 0
+fi
+
+printf '\033[31m[pre-commit] Potential secret detected in staged changes — commit blocked.\033[0m\n' >&2
+printf '[pre-commit] If it is a REAL secret: unstage it, rotate it, and load it from a secret manager.\n' >&2
+printf '[pre-commit] If it is a verified false positive: add an allowlist entry to .gitleaks.toml,\n' >&2
+printf '[pre-commit] or bypass this one commit with: git commit --no-verify\n' >&2
+exit 1
