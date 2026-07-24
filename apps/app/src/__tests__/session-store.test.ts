@@ -7,6 +7,18 @@ import {
   createWebSessionStore,
   mobileSessionStorageKey,
 } from "@mobile/auth/session";
+import { signOutFirebaseClient } from "@mobile/auth/firebaseClient";
+import { clearFirebaseIdTokenCache } from "@mobile/auth/firebaseIdTokenCache";
+
+// prod-readiness F5: logout must also tear down the Firebase client credential
+// (which on web survives via browserLocalPersistence and is preferred by the
+// API client), so mock those modules and assert the chokepoint invokes them.
+vi.mock("@mobile/auth/firebaseClient", () => ({
+  signOutFirebaseClient: vi.fn(async () => {}),
+}));
+vi.mock("@mobile/auth/firebaseIdTokenCache", () => ({
+  clearFirebaseIdTokenCache: vi.fn(),
+}));
 
 describe("GoGoCash mobile secure session store", () => {
   it("secure session store > given web-shaped session > then persists it as one secure json value", async () => {
@@ -68,6 +80,26 @@ describe("GoGoCash mobile secure session store", () => {
 
     expect(secureStore.deleteItemAsync).toHaveBeenCalledWith(mobileSessionStorageKey);
     expect(localStorageMock.removeItem).toHaveBeenCalledWith(mobileSessionStorageKey);
+  });
+
+  it("logout > also signs out the Firebase client and clears the ID-token cache (F5)", async () => {
+    vi.mocked(signOutFirebaseClient).mockClear();
+    vi.mocked(clearFirebaseIdTokenCache).mockClear();
+    const secureStore = {
+      getItemAsync: vi.fn(),
+      setItemAsync: vi.fn(),
+      deleteItemAsync: vi.fn(),
+    };
+
+    await clearMobileAppSession({
+      secureStore: createSecureSessionStore(secureStore),
+      webStore: null,
+    });
+
+    // Without this, a logged-out shared browser keeps an auto-refreshing
+    // Firebase token the API client prefers over the (now-cleared) session JWT.
+    expect(signOutFirebaseClient).toHaveBeenCalledTimes(1);
+    expect(clearFirebaseIdTokenCache).toHaveBeenCalledTimes(1);
   });
 
   it("available session store > given an Expo web runtime > then uses localStorage before native SecureStore", async () => {
