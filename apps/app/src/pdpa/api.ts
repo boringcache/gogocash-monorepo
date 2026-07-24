@@ -26,3 +26,45 @@ export function createPdpaApi(client: PdpaBaseClient) {
     },
   };
 }
+
+export type CookieConsentPurpose = {
+  purposeCode: string;
+  granted: boolean;
+  consentText?: string;
+};
+
+export type RecordCookieConsentInput = {
+  consentId: string;
+  method: string;
+  purposes: CookieConsentPurpose[];
+  locale?: "en" | "th";
+};
+
+// prod-readiness F13: cookie/tracking consent is captured for anonymous
+// (pre-login) visitors, so it is a plain session-less POST to the real API
+// base — NOT the session-bound createPdpaApi client. Returns true ONLY when the
+// server actually persisted the consent, so the caller can avoid marking the
+// banner dismissed (and silently losing consent) on a failed write. Previously
+// the banner POSTed to a non-existent web-relative `/api/pdpa/consent`, swallowed
+// the 404, and dismissed anyway.
+export async function recordCookieConsent(
+  baseUrl: string,
+  payload: RecordCookieConsentInput,
+): Promise<boolean> {
+  if (!baseUrl) {
+    return false;
+  }
+  try {
+    const response = await fetch(
+      `${baseUrl.replace(/\/+$/, "")}/pdpa/consent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}

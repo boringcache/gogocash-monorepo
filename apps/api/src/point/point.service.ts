@@ -2606,6 +2606,17 @@ export class PointService {
     if (completedClaims >= allowlist.length) {
       throw new HttpException('Social reward campaign cap reached', 409);
     }
+    // prod-readiness F8 (reviewed): this credits legacy social-quest points on
+    // the user's self-report — there is no server-side proof the social action
+    // (follow/share) actually happened. This was reviewed and is intentional for
+    // now: (a) these points are NOT withdrawable — checkWithdraw/MyCashback never
+    // read the Point ledger, so this is a leaderboard/reward-integrity matter,
+    // not a money path; (b) the credit is idempotent (addPointsToUser dedupes on
+    // the payoutKey below, and the atomic reward_status flip guards concurrency);
+    // (c) it is bounded per quest by the allowlist-size cap above. Whether to
+    // require verification (e.g. gate behind admin approval, like referral
+    // approve) is a PRODUCT decision, not a bug fix — do not change this credit
+    // path without that sign-off, as it removes instant social rewards.
     await this.addPointsToUser(
       userId,
       50,

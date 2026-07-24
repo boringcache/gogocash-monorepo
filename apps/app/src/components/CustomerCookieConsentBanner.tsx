@@ -7,10 +7,13 @@ import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
+  getOrCreateConsentId,
   readCookieConsentDismissed,
   readCookieConsentDismissedSync,
   writeCookieConsentDismissed,
 } from "@mobile/pdpa/cookieConsentStorage";
+import { recordCookieConsent } from "@mobile/pdpa/api";
+import { getMobileEnv } from "@mobile/config/env";
 import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -68,9 +71,16 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   }, []);
 
   const acceptCookieBanner = useCallback(() => {
-    try {
-      void fetch("/api/pdpa/consent", {
-        body: JSON.stringify({
+    // prod-readiness F13: persist consent to the real API and only mark the
+    // banner dismissed once the server confirms it — previously this POSTed to a
+    // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
+    // dismissed regardless, so consent was never recorded.
+    void (async () => {
+      let recorded = false;
+      try {
+        const consentId = await getOrCreateConsentId();
+        recorded = await recordCookieConsent(getMobileEnv().apiUrl, {
+          consentId,
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
@@ -84,15 +94,14 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
               purposeCode: "ANALYTICS_TRACKING",
             },
           ],
-        }),
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      }).catch(() => undefined);
-    } catch {
-      // Ignore unavailable fetch in native previews.
-    }
-    dismissCookieBanner();
+        });
+      } catch {
+        recorded = false;
+      }
+      if (recorded) {
+        dismissCookieBanner();
+      }
+    })();
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
