@@ -23,12 +23,20 @@ server {
     location /_expo/ {
         expires    1y;
         add_header Cache-Control "public, immutable";
+        # Security headers (nginx does NOT merge add_header across location levels,
+        # so they are repeated per-location). See the `/` block for the rationale.
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         try_files  $uri =404;
     }
 
     location /assets/ {
         expires    1y;
         add_header Cache-Control "public, immutable";
+        # Security headers (nginx does NOT merge add_header across location levels,
+        # so they are repeated per-location). See the `/` block for the rationale.
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         try_files  $uri =404;
     }
 
@@ -37,6 +45,26 @@ server {
     # fall back to the SPA shell so client-side routes resolve on hard refresh.
     location / {
         add_header Cache-Control "no-cache";
+
+        # --- Security headers for the HTML document ---
+        # This origin is embedded as a Telegram Mini App (Web App) and a LINE
+        # Mini App (LIFF), so the document MUST be frameable by those hosts.
+        #
+        # frame-ancestors allowlists exactly the embedders. Do NOT add
+        # `X-Frame-Options: SAMEORIGIN/DENY` and do NOT use `frame-ancestors
+        # 'none'` — either one renders both Mini Apps blank. Native Telegram/LINE
+        # webviews are not browser frames, so they are unaffected either way; this
+        # matters for Telegram Web (web.telegram.org) and LINE's web surfaces.
+        #
+        # NOTE: this is intentionally a frame-ancestors-only CSP. A restrictive
+        # default-src/script-src/connect-src policy is a deliberate SEPARATE,
+        # browser-tested follow-up — shipping one blind would risk breaking
+        # Firebase (reCAPTCHA/auth), PostHog, the LIFF SDK, and Google Fonts.
+        add_header Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
         try_files $uri $uri/ $uri.html /index.html;
     }
 }
