@@ -280,6 +280,34 @@ describe("FormOffer behavior", () => {
     });
   });
 
+  it("policy Automatic follows the GoGoCash brand category, not the partner feed (#724 pt3)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // Partner feed "Marketplace" but GoGoCash brand category "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      policy_category_id: "", // automatic
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const policy = section("offer-section-policy");
+    // Single source: the automatic policy names the GoGoCash brand category.
+    expect(policy).toHaveTextContent(
+      "Automatic — follows the GoGoCash brand category (Shopping Platform)",
+    );
+    // The disconnected partner category no longer drives the policy label.
+    expect(policy).not.toHaveTextContent("Marketplace");
+  });
+
   it("derives delayed template terms, preserves an edit across refresh, and saves exact FormData plus local state", async () => {
     const firstPolicy = deferred<unknown>();
     const refreshedPolicy = deferred<unknown>();

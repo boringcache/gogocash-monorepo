@@ -4088,7 +4088,7 @@ const FormOffer = ({
                     ? (policyCategories.find(
                         (c) => c._id === form.policy_category_id,
                       )?.name ?? form.policy_category_id)
-                    : `Automatic — use offer category (${offer?.categories ?? "—"})`}
+                    : `Automatic — follows the GoGoCash brand category (${gogocashPolicyCategoryName || "—"})`}
               </p>
               {policyPreviewBox("Terms & Conditions", policyPreviewText)}
               {form.note_to_user?.trim()
@@ -4125,7 +4125,8 @@ const FormOffer = ({
                     }
                   >
                     <option value="">
-                      Automatic — use offer category ({offer?.categories ?? "—"})
+                      Automatic — follows the GoGoCash brand category (
+                      {gogocashPolicyCategoryName || "—"})
                     </option>
                     {policyCategories.map((cat) => {
                       const hasPolicy = Boolean(policiesList[cat._id]?.trim());
