@@ -58,7 +58,7 @@
     "firebase": "^12.16.0",
     "flatpickr": "^4.6.13",
     "libphonenumber-js": "^1.13.9",
-    "next": "16.2.10",
+    "next": "16.2.11",
     "next-auth": "^4.24.13",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "react": "19.2.7",
