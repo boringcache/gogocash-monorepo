@@ -54,7 +54,9 @@ const insecureTelegramLoginPagesEnabled =
       inject: [ConfigService],
     }),
   ],
-  controllers: insecureTelegramLoginPagesEnabled ? [TelegramAuthController] : [],
+  controllers: insecureTelegramLoginPagesEnabled
+    ? [TelegramAuthController]
+    : [],
   providers: [TelegramBotService, TelegramBotUpdate],
   exports: [TelegramBotService],
 })

@@ -21,7 +21,10 @@ describe('TransactionsService.findAll bounded fetch', () => {
     exec: jest.fn().mockResolvedValue(n),
   });
 
-  const buildService = (conversionRows: unknown[], withdrawalRows: unknown[]) => {
+  const buildService = (
+    conversionRows: unknown[],
+    withdrawalRows: unknown[],
+  ) => {
     const conversionChain = makeChain(conversionRows);
     const withdrawalChain = makeChain(withdrawalRows);
     const conversionModel = {
