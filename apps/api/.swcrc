@@ -1,25 +1,56 @@
-{
-  "$schema": "https://swc.rs/schema.json",
-  "jsc": {
-    "parser": {
-      "syntax": "typescript",
-      "decorators": true,
-      "dynamicImport": true
+[
+  {
+    "test": "\\.tsx$",
+    "jsc": {
+      "parser": {
+        "syntax": "typescript",
+        "tsx": true,
+        "decorators": true,
+        "dynamicImport": true
+      },
+      "transform": {
+        "legacyDecorator": true,
+        "decoratorMetadata": true,
+        "react": {
+          "runtime": "automatic"
+        }
+      },
+      "target": "es2021",
+      "keepClassNames": true,
+      "baseUrl": ".",
+      "paths": {
+        "src/*": ["./src/*"]
+      }
     },
-    "transform": {
-      "legacyDecorator": true,
-      "decoratorMetadata": true
+    "module": {
+      "type": "commonjs",
+      "ignoreDynamic": true
     },
-    "target": "es2021",
-    "keepClassNames": true,
-    "baseUrl": ".",
-    "paths": {
-      "src/*": ["./src/*"]
-    }
+    "sourceMaps": true
   },
-  "module": {
-    "type": "commonjs",
-    "ignoreDynamic": true
-  },
-  "sourceMaps": true
-}
+  {
+    "test": "\\.ts$",
+    "jsc": {
+      "parser": {
+        "syntax": "typescript",
+        "decorators": true,
+        "dynamicImport": true
+      },
+      "transform": {
+        "legacyDecorator": true,
+        "decoratorMetadata": true
+      },
+      "target": "es2021",
+      "keepClassNames": true,
+      "baseUrl": ".",
+      "paths": {
+        "src/*": ["./src/*"]
+      }
+    },
+    "module": {
+      "type": "commonjs",
+      "ignoreDynamic": true
+    },
+    "sourceMaps": true
+  }
+]

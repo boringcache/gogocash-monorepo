@@ -55,7 +55,12 @@ export interface NotificationEventVars {
 export interface RenderedNotification {
   readonly subject: string;
   readonly text: string;
-  readonly html: string;
+  /**
+   * Filtered body lines (empty lines removed). The branded HTML body is rendered
+   * from these by the email layer (src/email BrandedEmailRenderer), where React
+   * escapes every interpolated value.
+   */
+  readonly lines: readonly string[];
 }
 
 export interface NotificationEventDefinition {
@@ -240,20 +245,6 @@ export function isNotificationEventKey(
   return Object.prototype.hasOwnProperty.call(definitions, value);
 }
 
-/**
- * Escape the five characters that can break out of HTML text/attribute context.
- * Template vars carry user-controlled data (merchant names, admin reasons), so
- * every interpolation into the HTML body goes through this.
- */
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 export function renderNotificationEvent(
   key: NotificationEventKey,
   vars: NotificationEventVars,
@@ -262,17 +253,8 @@ export function renderNotificationEvent(
   const subject = definition.subject(vars);
   const bodyLines = definition.lines(vars).filter((line) => line.length > 0);
   const text = [...bodyLines, ...SIGN_OFF].join('\n');
-  const paragraphs = bodyLines
-    .map((line) => `<p style="margin:0 0 12px;">${escapeHtml(line)}</p>`)
-    .join('');
-  const html = [
-    '<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color:#333;">',
-    `<h2 style="font-size:20px; margin:0 0 16px;">${escapeHtml(subject)}</h2>`,
-    paragraphs,
-    '<hr style="margin-top:24px; border:none; border-top:1px solid #ddd;">',
-    `<p style="color:#888; font-size:12px;">${escapeHtml(SIGN_OFF.slice(1).join(' '))}</p>`,
-    '</div>',
-  ].join('');
-
-  return { subject, text, html };
+  // HTML is no longer built here: the email layer renders `lines` through the
+  // branded React template, which escapes interpolated values on render. `text`
+  // (the plain-text fallback, including the sign-off) is preserved byte-for-byte.
+  return { subject, text, lines: bodyLines };
 }

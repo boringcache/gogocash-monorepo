@@ -42,6 +42,12 @@ export default registerAs('env', () => {
     // Email (Resend)
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',
+    // Public https URL of the logo rendered in branded transactional emails.
+    // Must be reachable by recipients' mail clients; defaults to the R2 public
+    // bucket (R2_PUBLIC_BASE_URL) path where the logo is published.
+    EMAIL_LOGO_URL:
+      process.env.EMAIL_LOGO_URL ||
+      'https://media-staging.gogocash.co/email/gogocash-logo.png',
     LINE_CHANNEL_ID: process.env.LINE_CHANNEL_ID,
     ADMIN_APP_URL:
       process.env.ADMIN_APP_URL || 'https://admin-staging.gogocash.co',

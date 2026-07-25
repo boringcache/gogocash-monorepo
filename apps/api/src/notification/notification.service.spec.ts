@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import { NotificationService } from './notification.service';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
@@ -58,6 +59,14 @@ async function buildHarness(overrides?: {
         useValue: deliveryModel,
       },
       { provide: EmailService, useValue: emailService },
+      {
+        // Real renderer so payload.html is the actual branded body (asserted
+        // below); a fake config supplies the logo URL.
+        provide: BrandedEmailRenderer,
+        useValue: new BrandedEmailRenderer({
+          get: () => 'https://logo.test/gogocash-logo.png',
+        } as never),
+      },
     ],
   }).compile();
 

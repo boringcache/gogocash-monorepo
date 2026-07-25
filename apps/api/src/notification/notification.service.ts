@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { EmailService } from 'src/email/email.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { User } from 'src/user/schemas/user.schema';
 import {
   NOTIFICATION_EVENT_CATALOG,
@@ -71,6 +72,7 @@ export class NotificationService {
     @InjectModel(NotificationDelivery.name)
     private readonly deliveryModel: Model<NotificationDelivery>,
     private readonly emailService: EmailService,
+    private readonly branded: BrandedEmailRenderer,
   ) {}
 
   async dispatch(
@@ -155,10 +157,18 @@ export class NotificationService {
 
     const rendered = renderNotificationEvent(input.event, input.vars ?? {});
     try {
+      // Rendered after the ledger claim and inside this try: a render failure
+      // resolves to `failed` (claim retained) like any transport failure, so
+      // the never-throws / fails-closed / at-most-once invariants hold.
+      const html = await this.branded.renderNotification({
+        subject: rendered.subject,
+        lines: rendered.lines,
+        category: definition.category,
+      });
       const { providerMessageId } = await this.emailService.sendEmail({
         to: recipient,
         subject: rendered.subject,
-        html: rendered.html,
+        html,
         text: rendered.text,
       });
       await this.deliveryModel.updateOne(

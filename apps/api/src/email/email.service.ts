@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RESEND_CLIENT, ResendLike } from './resend.provider';
+import { BrandedEmailRenderer } from './branded-email.renderer';
 
 const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
 const DELIVERY_UNAVAILABLE_MESSAGE =
@@ -24,6 +25,7 @@ export class EmailService {
   constructor(
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
     config: ConfigService,
+    private readonly branded: BrandedEmailRenderer,
   ) {
     this.from = config.get<string>('env.MAIL_FROM') || DEFAULT_FROM;
   }
@@ -85,22 +87,11 @@ export class EmailService {
    * email-OTP flow (POST /auth/email/request-otp).
    */
   async sendOtp(email: string, otp: string): Promise<void> {
+    const html = await this.branded.renderOtp(otp);
     await this.sendEmail({
       to: email,
       subject: 'Your GOGOCASH Verification Code',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #333;">Email Verification</h2>
-          <p>Your verification code is:</p>
-          <div style="background-color: #f0f0f0; padding: 20px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 5px; margin: 20px 0; border-radius: 8px;">
-            ${otp}
-          </div>
-          <p>This code will expire in <strong>5 minutes</strong>.</p>
-          <p style="color: #666;">If you didn't request this code, please ignore this email.</p>
-          <hr style="margin-top: 30px; border: none; border-top: 1px solid #ddd;">
-          <p style="color: #888; font-size: 12px;">GOGOCASH - Secure Verification</p>
-        </div>
-      `,
+      html,
       text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
     });
   }

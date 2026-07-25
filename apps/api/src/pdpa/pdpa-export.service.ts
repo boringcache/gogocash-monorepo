@@ -8,6 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { PassThrough } from 'stream';
 import { EmailService } from 'src/email/email.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
 import {
   DataExportRequest,
@@ -33,6 +34,7 @@ export class PdpaExportService {
     private readonly gatherService: PdpaGatherService,
     private readonly emailService: EmailService,
     private readonly r2: R2ObjectStorageService,
+    private readonly branded: BrandedEmailRenderer,
   ) {}
 
   async requestDataExport(
@@ -59,10 +61,14 @@ export class PdpaExportService {
     try {
       if (sizeBytes <= MAX_ATTACHMENT_BYTES) {
         delivery = 'attachment';
+        const attachmentBodyHtml = await this.branded.renderPdpaExport({
+          locale,
+          variant: 'attachment',
+        });
         await this.emailService.sendEmail({
           to: email,
           subject: this.subjectFor(locale),
-          html: this.attachmentHtml(locale),
+          html: attachmentBodyHtml,
           text: this.attachmentText(locale),
           attachments: [
             {
@@ -80,10 +86,15 @@ export class PdpaExportService {
           objectKey,
           SIGNED_URL_TTL_SECONDS,
         );
+        const linkBodyHtml = await this.branded.renderPdpaExport({
+          locale,
+          variant: 'link',
+          url: downloadUrl,
+        });
         await this.emailService.sendEmail({
           to: email,
           subject: this.subjectFor(locale),
-          html: this.linkHtml(locale, downloadUrl),
+          html: linkBodyHtml,
           text: this.linkText(locale, downloadUrl),
         });
       }
@@ -166,22 +177,10 @@ export class PdpaExportService {
       : 'Your GoGoCash data export';
   }
 
-  private attachmentHtml(locale: 'en' | 'th'): string {
-    return locale === 'th'
-      ? '<p>ไฟล์ ZIP การส่งออกข้อมูลของคุณแนบมากับอีเมลนี้</p><p>GoGoCash</p>'
-      : '<p>Your data export ZIP is attached to this email.</p><p>GoGoCash</p>';
-  }
-
   private attachmentText(locale: 'en' | 'th'): string {
     return locale === 'th'
       ? 'ไฟล์ ZIP การส่งออกข้อมูลของคุณแนบมากับอีเมลนี้'
       : 'Your data export ZIP is attached to this email.';
-  }
-
-  private linkHtml(locale: 'en' | 'th', url: string): string {
-    return locale === 'th'
-      ? `<p>ไฟล์ส่งออกมีขนาดใหญ่เกินไปที่จะแนบ — ดาวน์โหลดได้ที่นี่ (ลิงก์หมดอายุใน 24 ชั่วโมง):</p><p><a href="${url}">${url}</a></p><p>GoGoCash</p>`
-      : `<p>Your export is too large to attach. Download it here (link expires in 24 hours):</p><p><a href="${url}">${url}</a></p><p>GoGoCash</p>`;
   }
 
   private linkText(locale: 'en' | 'th', url: string): string {
