@@ -9,7 +9,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { resolveLinkedMyCashbackIds } from 'src/user/mycashback-link';
+import {
+  buildMyCashbackLinkOwnerFilter,
+  resolveLinkedMyCashbackIds,
+} from 'src/user/mycashback-link';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -106,6 +109,27 @@ function canonicalUint256(value: unknown): string | null {
   const parsed = BigInt(raw);
   return parsed <= MAX_UINT256 ? parsed.toString() : null;
 }
+
+/**
+ * What `checkWithdrawMyCashback` reports. Every number here is derived from the
+ * explicit MyCashback link and nothing else (#810).
+ */
+type MyCashbackBalanceSnapshot = {
+  totalMyCashbackTHB: number;
+  totalMyCashbackUSD: number;
+  availableUSD: number;
+  availableTHB: number;
+  conversionIdMyCashback: Types.ObjectId[];
+  /**
+   * Set only when the subject is a `UserMyCashback` account that NO user holds
+   * a link to — an unclaimed account, whose balance nobody is authorised to
+   * withdraw. The totals above are zero in that case, deliberately: reporting
+   * the account's own balance would put an "available" figure in front of the
+   * operator that no link supports, and they act on it. Absent means the
+   * subject is a user, so zero totals mean "nothing left", not "unclaimed".
+   */
+  myCashbackAccountUnlinked?: true;
+};
 
 @Injectable()
 export class WithdrawService {
@@ -1577,38 +1601,48 @@ export class WithdrawService {
 
   /**
    * Admin "View info" for MyCashBack users passes a UserMyCashback `_id`, not an
-   * app User `_id`. Resolve a linked User when possible; otherwise return an
-   * empty withdraw shell so the admin UI can still render the MyCashBack profile
-   * without receiving HTTP 401 (which redirects the browser to `/signin`).
+   * app User `_id`. Resolve the User who OWNS that account — from the explicit
+   * persisted link and nothing else (#810) — so the admin sees the same person
+   * both sides of the ledger settle against.
+   *
+   * This replaced a matcher that `$or`-ed the MyCashback document's `email`
+   * against `users.email` and its `phoneNumber` against `users.mobile` in both
+   * Thai formats, then took `findOne` — the first arbitrary hit. Thai mobiles are
+   * recycled and `UserMyCashback.buyerId` is unique per account, so an account
+   * belonging to one customer resolved to a DIFFERENT customer as soon as their
+   * old number was reissued, and the admin withdraw screens then blended two
+   * people: one person's MyCashback balance beside another person's identity,
+   * conversions and withdrawal history. That is the figure an operator uses to
+   * adjudicate contested ownership and authorise a payout (see
+   * scripts/backfill-mycashback-links.ts), so a wrong resolution here funds the
+   * wrong person — and it disclosed the matched stranger's contact details and
+   * transaction history to an admin who had asked about somebody else's account.
+   *
+   * Exact and single-valued: `uniq_user_mycashback_linked_id` allows an account
+   * at most one owner. Returns the hydrated document (`findOne().exec()`, not
+   * `.lean()`) — a bare `User` drops `_id` and the document methods, which is
+   * what broke the two `user = await …` assignments at the call sites.
+   *
+   * Do not reintroduce a phone or email fallback. `null` means UNCLAIMED.
    */
-  // Returns the hydrated document (`findOne().exec()`, not `.lean()`), so the
-  // annotation must say so — a bare `User` drops `_id` and the document methods,
-  // which is what broke the two `user = await …` assignments below.
-  private async findUserLinkedToMyCashback(mcb: {
-    email?: string;
-    phoneNumber?: string;
-  }): Promise<UserDocument | null> {
-    const or: Record<string, string>[] = [];
-    const email = typeof mcb.email === 'string' ? mcb.email.trim() : '';
-    const phone =
-      typeof mcb.phoneNumber === 'string' ? mcb.phoneNumber.trim() : '';
-    if (email) {
-      or.push({ email });
-    }
-    if (phone) {
-      or.push({ mobile: phone });
-      if (phone.startsWith('0') && phone.length > 1) {
-        or.push({ mobile: `+66${phone.slice(1)}` });
-      } else if (phone.startsWith('+66')) {
-        or.push({ mobile: `0${phone.slice(3)}` });
-      }
-    }
-    if (or.length === 0) {
+  private async findUserByLinkedMyCashbackId(
+    mycashbackId: Types.ObjectId | string,
+  ): Promise<UserDocument | null> {
+    const filter = buildMyCashbackLinkOwnerFilter(mycashbackId);
+    if (!filter) {
       return null;
     }
-    return this.userModel.findOne({ $or: or }).exec();
+    return this.userModel.findOne(filter).exec();
   }
 
+  /**
+   * The MyCashback profile with an EMPTY withdraw ledger, returned when the
+   * requested account is UNCLAIMED — no user holds a link to it (#810). Renders
+   * the profile so the admin UI still has something to show (and does not take
+   * an HTTP 401, which its axios layer treats as session expiry and redirects to
+   * `/signin`), while every money figure stays zero: there is no user whose
+   * conversions, withdrawals or balance this account belongs to.
+   */
   private async emptyAdminWithdrawDetailFromMyCashback(mcb: {
     _id?: Types.ObjectId;
     email?: string;
@@ -1671,7 +1705,11 @@ export class WithdrawService {
     if (!user) {
       myCashbackOnly = await this.userMyCashbackModel.findById(id).lean();
       if (myCashbackOnly) {
-        user = await this.findUserLinkedToMyCashback(myCashbackOnly);
+        // #810 — the owner comes from the persisted link. Resolving it from the
+        // MyCashback document's phone/email used to splice a stranger's
+        // conversions, withdrawals and contact details onto this account's page
+        // whenever its (recycled) number matched some other user's `mobile`.
+        user = await this.findUserByLinkedMyCashbackId(myCashbackOnly._id);
         if (!user) {
           return this.emptyAdminWithdrawDetailFromMyCashback(myCashbackOnly);
         }
@@ -2154,7 +2192,7 @@ export class WithdrawService {
       mobile?: string;
       mycashback_linked_ids?: Types.ObjectId[];
     },
-  ) {
+  ): Promise<MyCashbackBalanceSnapshot> {
     let user =
       existingUser ??
       (isValidObjectId(id)
@@ -2164,18 +2202,33 @@ export class WithdrawService {
         : null);
 
     let myCashbackDataList = [];
+    // True only for "the subject is a MyCashback account that NO user holds".
+    // Distinguished from a linked user whose balance is genuinely zero, because
+    // the operator has to be able to tell "unclaimed" from "nothing left".
+    let myCashbackAccountUnlinked = false;
 
     // Admin detail routes pass a UserMyCashback `_id` when opening
-    // /withdraw/:id?from=mycashback. Resolve that document directly.
+    // /withdraw/:id?from=mycashback.
+    //
+    // #810 — resolve the OWNER from the link and then take the same
+    // link-derived path as every other caller. This used to load the requested
+    // document straight into `myCashbackDataList`, which was the one balance
+    // source in the system that no link authorised: an account nobody has
+    // claimed reported its full balance as available, and an operator
+    // adjudicating contested ownership (see
+    // scripts/backfill-mycashback-links.ts) reads exactly this figure before
+    // authorising a payout. The companion resolution was the deleted
+    // phone/email heuristic, so a recycled Thai mobile also put a stranger's
+    // identity next to that balance.
     if (!user && isValidObjectId(id)) {
       const mcbById = await this.userMyCashbackModel.findById(id).lean();
       if (mcbById) {
-        myCashbackDataList = [mcbById];
-        user = await this.findUserLinkedToMyCashback(mcbById);
+        user = await this.findUserByLinkedMyCashbackId(mcbById._id);
+        myCashbackAccountUnlinked = !user;
       }
     }
 
-    if (!user && myCashbackDataList.length < 1) {
+    if (!user && !myCashbackAccountUnlinked) {
       // Prefer 404 over 401 so admin BFF clients do not treat this as logout.
       throw new NotFoundException({ message: 'User not found' });
     }
@@ -2184,7 +2237,7 @@ export class WithdrawService {
     //   throw new UnauthorizedException({ message: 'User mobile not found' });
     // }
 
-    if (user && myCashbackDataList.length < 1) {
+    if (user) {
       // #810 — settle ONLY against explicitly linked MyCashback accounts.
       //
       // This used to match `phoneNumber` (both Thai formats) with an `email`
@@ -2215,6 +2268,11 @@ export class WithdrawService {
         availableUSD: 0,
         availableTHB: 0,
         conversionIdMyCashback: [],
+        // Present ONLY for an unclaimed account, so every existing response is
+        // byte-identical and the flag can never be read as "balance is zero".
+        ...(myCashbackAccountUnlinked
+          ? { myCashbackAccountUnlinked: true as const }
+          : {}),
       };
     }
     const myCashbackDataGroupCurrency = myCashbackDataList?.reduce(
