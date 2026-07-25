@@ -354,6 +354,56 @@ export class PointService {
     // approval resolves to the same record instead of double-paying.
     return pointDup;
   }
+
+  /**
+   * Compensating ledger row for a payout that must be undone.
+   *
+   * `getPoint` computes the balance as sum(add) - sum(remove), so a reversal
+   * appends rather than edits — history stays append-only and auditable. The
+   * idempotency key is REQUIRED (unlike the add path, which tolerates a
+   * legacy un-keyed mode): an un-keyed retry here would double-debit a user.
+   */
+  async removePointsFromUser(
+    userId: string,
+    points: number,
+    conversion_id: number,
+    action: string | undefined,
+    idempotencyKey: string,
+  ): Promise<Point> {
+    const key = idempotencyKey?.trim() ?? '';
+    if (!key || key.length > 512) {
+      throw new BadRequestException('idempotencyKey must be a nonempty string');
+    }
+    if (!Number.isSafeInteger(points) || points < 0) {
+      throw new BadRequestException('points must be a non-negative integer');
+    }
+    const pointEntry = {
+      user_id: new Types.ObjectId(userId),
+      point: points,
+      conversion_id,
+      type: 'remove',
+      action: action || 'purchase_reversal',
+      idempotency_key: key,
+    };
+    try {
+      const durable = await this.pointModel
+        .findOneAndUpdate(
+          { idempotency_key: key },
+          { $setOnInsert: pointEntry },
+          { upsert: true, new: true, setDefaultsOnInsert: true },
+        )
+        .exec();
+      return assertSamePointLedgerEffect(durable, pointEntry);
+    } catch (error) {
+      if ((error as { code?: number })?.code !== 11000) throw error;
+      const winner = await this.pointModel
+        .findOne({ idempotency_key: key })
+        .exec();
+      if (winner) return assertSamePointLedgerEffect(winner, pointEntry);
+      throw error;
+    }
+  }
+
   create(_createPointDto: CreatePointDto) {
     void _createPointDto;
     return 'This action adds a new point';
