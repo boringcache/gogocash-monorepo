@@ -102,6 +102,16 @@ describe("credit-score hide wiring across surfaces (source-pinned)", () => {
     );
   });
 
+  it('the web Dockerfile pins the credit-score ARG to "0" so an unset Railway variable cannot leak the feature', () => {
+    // eas.json only pins the native beta profile. The web image is built from
+    // this Dockerfile, where an omitted ARG resolves to undefined -> enabled
+    // (the same failure mode as the earlier beta GoGoPass leak), so the default
+    // has to live in the file rather than in the Railway dashboard.
+    expect(readMobileFile("Dockerfile.web.railway")).toMatch(
+      /^ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0$/m,
+    );
+  });
+
   it('eas.json beta profile pins credit score to "0"', () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
