@@ -40,10 +40,7 @@ import {
   DataExportRequest,
   DataExportRequestSchema,
 } from './schemas/data-export-request.schema';
-import {
-  PdpaConsent,
-  PdpaConsentSchema,
-} from './schemas/pdpa-consent.schema';
+import { PdpaConsent, PdpaConsentSchema } from './schemas/pdpa-consent.schema';
 import {
   AffiliateMintReservation,
   AffiliateMintReservationSchema,
