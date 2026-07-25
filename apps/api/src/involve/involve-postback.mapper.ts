@@ -2,6 +2,20 @@ export type InvolvePostbackQuery = Record<string, string | undefined>;
 
 const INVOLVE_DATETIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
 
+/**
+ * Sanity ceiling on a single conversion's money fields (THB-major units).
+ * Nothing legitimate in this catalogue approaches it; a value beyond it means
+ * corrupt feed data or a forged postback, so the row is flagged for review
+ * rather than silently trusted. Sign is NOT constrained — affiliate networks
+ * send negative payouts for corrections and chargebacks.
+ */
+export const MAX_CONVERSION_AMOUNT = 10_000_000;
+export const OUT_OF_RANGE_AMOUNT_REASON = 'amount_out_of_range';
+
+function isAmountOutOfRange(value: number): boolean {
+  return Math.abs(value) > MAX_CONVERSION_AMOUNT;
+}
+
 /** Express query values may be string | string[]; keep only scalar strings. */
 export function sanitizePostbackQuery(
   raw: Record<string, unknown>,
@@ -99,6 +113,13 @@ export function mapPostbackQueryToConversion(
   const offerNameRaw = firstQueryValue(query, 'offer_name') ?? '';
   const offerName = safeDecodeOfferName(offerNameRaw);
 
+  const saleAmount = parseFloatAmount(
+    firstQueryValue(query, 'sale_amount', 'sale_amount_local'),
+  );
+  const payout = parseFloatAmount(
+    firstQueryValue(query, 'payout', 'payout_local'),
+  );
+
   const payload: Record<string, unknown> = {
     conversion_id: conversionId,
     offer_id: offerId,
@@ -122,12 +143,15 @@ export function mapPostbackQueryToConversion(
     ),
     currency:
       firstQueryValue(query, 'currency', 'conversion_currency') ?? 'THB',
-    sale_amount: parseFloatAmount(
-      firstQueryValue(query, 'sale_amount', 'sale_amount_local'),
-    ),
-    payout: parseFloatAmount(firstQueryValue(query, 'payout', 'payout_local')),
+    sale_amount: saleAmount,
+    payout: payout,
     raw: { ...query, source: 'involve_postback' },
   };
+
+  if (isAmountOutOfRange(saleAmount) || isAmountOutOfRange(payout)) {
+    payload.flagged = true;
+    payload.flag_reason = OUT_OF_RANGE_AMOUNT_REASON;
+  }
 
   if (merchantId === 0) {
     payload.flagged = true;

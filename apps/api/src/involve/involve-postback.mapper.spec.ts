@@ -135,4 +135,51 @@ describe('mapPostbackQueryToConversion', () => {
 
     expect(mapped?.datetime_conversion).toBeInstanceOf(Date);
   });
+
+  describe('mapPostbackQueryToConversion > amount bounds', () => {
+    const base = { conversion_id: '1', offer_id: '2', status: 'paid' };
+
+    it('given a normal payout > is not flagged', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '250.5', sale_amount: '1000' },
+        7,
+      );
+      expect(result?.payout).toBe(250.5);
+      expect(result?.flagged).toBeUndefined();
+    });
+
+    it('given a payout above the ceiling > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '99999999999', sale_amount: '1000' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+      expect(result?.flag_reason).toBe('amount_out_of_range');
+    });
+
+    it('given a sale_amount above the ceiling > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '10', sale_amount: '99999999999' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+    });
+
+    it('given a negative payout correction within range > stays unflagged', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '-250.5', sale_amount: '-1000' },
+        7,
+      );
+      expect(result?.payout).toBe(-250.5);
+      expect(result?.flagged).toBeUndefined();
+    });
+
+    it('given a huge negative payout > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '-99999999999', sale_amount: '-10' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+    });
+  });
 });
