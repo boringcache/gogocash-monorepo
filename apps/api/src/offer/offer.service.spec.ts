@@ -1784,6 +1784,39 @@ describe('OfferService', () => {
 
       expect(offerModel.create).not.toHaveBeenCalled();
     });
+
+    it('createAdminOffer > given a javascript: tracking link > then it rejects without creating an offer', async () => {
+      await expect(
+        service.createAdminOffer({
+          brand_name: 'Hostile Brand',
+          affiliate_tracking_link: 'javascript:alert(1)',
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createAdminOffer > given a relative tracking link > then it rejects without creating an offer', async () => {
+      await expect(
+        service.createAdminOffer({
+          brand_name: 'Hostile Brand',
+          affiliate_tracking_link: '/relative/path',
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createAdminOffer > given a tracking link with embedded credentials > then it rejects without creating an offer', async () => {
+      await expect(
+        service.createAdminOffer({
+          brand_name: 'Hostile Brand',
+          affiliate_tracking_link: 'https://user:pw@invol.co/aff_m',
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(offerModel.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('getOfferExtraPoint', () => {

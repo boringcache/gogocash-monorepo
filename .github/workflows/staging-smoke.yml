@@ -31,8 +31,14 @@ jobs:
       - name: API root
         run: curl -fsS --max-time 30 "${{ env.API_URL }}/" >/dev/null
 
-      - name: GoGoTrack merchant catalog
-        run: curl -fsS --max-time 30 "${{ env.API_URL }}/gototrack/merchants" >/dev/null
+      - name: GoGoTrack merchant catalog (401 tolerated — route requires auth)
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${{ env.API_URL }}/gototrack/merchants")
+          case "$code" in
+            200) echo "GoGoTrack merchants reachable (200)" ;;
+            401) echo "GoGoTrack merchants requires authentication as expected (401) — treating as healthy" ;;
+            *) echo "::error::GoGoTrack merchants returned unexpected HTTP $code"; exit 1 ;;
+          esac
 
       - name: Admin (expect redirect or 200)
         run: |

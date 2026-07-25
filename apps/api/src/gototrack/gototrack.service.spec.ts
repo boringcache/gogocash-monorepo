@@ -55,6 +55,7 @@ function makeService() {
     find: jest
       .fn()
       .mockReturnValue(makeQueryResult([shopeeMerchant, lazadaMerchant])),
+    findOne: jest.fn().mockReturnValue(makeQueryResult(shopeeMerchant)),
   };
   const detectionEventModel = {
     create: jest.fn(async (doc) => ({
@@ -679,6 +680,146 @@ describe('GototrackService detection and activation', () => {
 
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
     expect(activationEventModel.create).not.toHaveBeenCalled();
+  });
+});
+
+function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
+  // The real Mongo query filters on `enabled: true`; this fake model has no
+  // query engine, so it emulates that filter directly on the fixture.
+  const isQueryableMerchant = Boolean(merchant) && merchant?.enabled !== false;
+  const merchantModel = {
+    findOne: jest
+      .fn()
+      .mockReturnValue(makeQueryResult(isQueryableMerchant ? merchant : null)),
+    find: jest
+      .fn()
+      .mockReturnValue(makeQueryResult(isQueryableMerchant ? [merchant] : [])),
+  };
+  const detectionEventModel = {
+    create: jest.fn(async (doc) => ({
+      _id: TEST_DETECTION_EVENT_ID,
+      ...doc,
+    })),
+    find: jest.fn().mockReturnValue(makeQueryResult([])),
+    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+  };
+  const activationEventModel = {
+    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+    create: jest.fn(async (doc) => ({ _id: 'activation-1', ...doc })),
+    find: jest.fn().mockReturnValue(makeQueryResult([])),
+    findByIdAndUpdate: jest.fn(async (id, update) => ({
+      _id: id,
+      ...update,
+    })),
+    deleteOne: jest.fn(async () => ({ deletedCount: 1 })),
+  };
+  const screenshotJobModel = {
+    create: jest.fn(async (doc) => ({
+      _id: TEST_SCREENSHOT_JOB_ID,
+      ...doc,
+    })),
+    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+  };
+  const userSettingsModel = {
+    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+    findOneAndUpdate: jest.fn().mockReturnValue(makeQueryResult(null)),
+  };
+  const involveService = {
+    createAffiliate: jest.fn(() =>
+      Promise.resolve({ deeplink: 'https://tracking.example/x' }),
+    ),
+  };
+  const analytics = {
+    capture: jest.fn(),
+  };
+
+  const service = new GototrackService(
+    merchantModel as any,
+    detectionEventModel as any,
+    activationEventModel as any,
+    screenshotJobModel as any,
+    userSettingsModel as any,
+    involveService as any,
+    analytics as any,
+  );
+
+  return { service, involveService, merchantModel };
+}
+
+describe('GototrackService activate mint identity resolution', () => {
+  const MERCHANT = {
+    merchant_id: 'shopee-th',
+    brand_slug: 'shopee',
+    merchant_name: 'Shopee TH',
+    offer_id: 4242,
+    network_merchant_id: 8888,
+    enabled: true,
+  };
+
+  it('given a client-supplied offer id > mints with the merchant record instead', async () => {
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    await service.activate('68bf99fed9667685c1637607', {
+      merchantId: 'shopee-th',
+      offerId: 1,
+      networkMerchantId: 2,
+      source: 'shop_detail',
+    } as never);
+    expect(involveService.createAffiliate).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 4242, merchant_id: 8888 }),
+      '68bf99fed9667685c1637607',
+    );
+  });
+
+  it('given no client-supplied ids at all > still mints from the merchant record', async () => {
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    await service.activate('68bf99fed9667685c1637607', {
+      merchantId: 'shopee-th',
+      source: 'shop_detail',
+    } as never);
+    expect(involveService.createAffiliate).toHaveBeenCalledWith(
+      expect.objectContaining({ offer_id: 4242, merchant_id: 8888 }),
+      '68bf99fed9667685c1637607',
+    );
+  });
+
+  it('given an unknown merchant id > rejects without calling the provider', async () => {
+    const { service, involveService } = buildServiceWithMerchant(null);
+    await expect(
+      service.activate('68bf99fed9667685c1637607', {
+        merchantId: 'nope',
+        source: 'shop_detail',
+      } as never),
+    ).rejects.toThrow(/merchant/i);
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('given a placeholder zero-id merchant > rejects without calling the provider', async () => {
+    const { service, involveService } = buildServiceWithMerchant({
+      ...MERCHANT,
+      offer_id: 0,
+      network_merchant_id: 0,
+    });
+    await expect(
+      service.activate('68bf99fed9667685c1637607', {
+        merchantId: 'shopee-th',
+        source: 'shop_detail',
+      } as never),
+    ).rejects.toThrow(/not activatable/i);
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('given a disabled merchant > rejects without calling the provider', async () => {
+    const { service, involveService } = buildServiceWithMerchant({
+      ...MERCHANT,
+      enabled: false,
+    });
+    await expect(
+      service.activate('68bf99fed9667685c1637607', {
+        merchantId: 'shopee-th',
+        source: 'shop_detail',
+      } as never),
+    ).rejects.toThrow(/merchant/i);
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
   });
 });
 

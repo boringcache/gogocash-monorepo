@@ -16,3 +16,4 @@ export {
   isCategoryIconKey,
 } from "./category-icon-keys";
 export type { CategoryIconKey } from "./category-icon-keys";
+export { GUEST_AFF_SUB_ID } from "./aff-sub";

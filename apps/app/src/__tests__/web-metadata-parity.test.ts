@@ -3,14 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { expoConversionRouteOwnership } from "@mobile/navigation/expoConversionMatrix";
-
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const publicDir = path.join(mobileRoot, "public");
-
-const siteUrl = "https://app-staging.gogocash.co";
-const locales = ["en", "th"] as const;
 
 function readPublicFile(fileName: string) {
   return fs.readFileSync(path.join(publicDir, fileName));
@@ -20,10 +15,12 @@ function readPublicText(fileName: string) {
   return readPublicFile(fileName).toString("utf8");
 }
 
-function localizedRoute(locale: (typeof locales)[number], webPath: string) {
-  return `${siteUrl}/${locale}${webPath === "/" ? "" : webPath}`;
-}
-
+/**
+ * COMMITTED public assets only — icons, the manifest, the HTML shell. The
+ * generated per-environment files (robots.txt, sitemap.xml) moved to
+ * web-metadata-content.test.ts, which asserts the generator instead of reading
+ * whatever the last `export:web` happened to leave on disk.
+ */
 describe("GoGoCash Expo web metadata parity", () => {
   it("web metadata parity > given the Next.js browser identity contract > then Expo public files expose matching GoGoCash icons and manifest", () => {
     const expectedFiles = [
@@ -35,9 +32,11 @@ describe("GoGoCash Expo web metadata parity", () => {
       "android-chrome-512x512.png",
       "site.webmanifest",
       "index.html",
-      "robots.txt",
       "home/banner.webp",
     ];
+    // robots.txt and sitemap.xml are deliberately absent: they are generated
+    // per-environment at build time and gitignored, so they do not exist in a
+    // fresh checkout. Their content is asserted in web-metadata-content.test.ts.
 
     for (const fileName of expectedFiles) {
       expect(fs.existsSync(path.join(publicDir, fileName)), fileName).toBe(true);
@@ -97,22 +96,4 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('<meta name="twitter:image:alt" content="GoGoCash — Earn Cashback on Every Spend"');
   });
 
-  it("web metadata parity > given the migrated route catalog > then sitemap exposes localized concrete customer URLs", () => {
-    const sitemap = readPublicText("sitemap.xml");
-    const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-    const concreteRoutes = expoConversionRouteOwnership
-      .filter((route) => route.owner === "expo_customer")
-      .filter((route) => !route.webPath.includes("["));
-    const expectedLocs = concreteRoutes.flatMap((route) =>
-      locales.map((locale) => localizedRoute(locale, route.webPath))
-    );
-
-    expect(sitemap).toContain('urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
-    expect(locs).toEqual(expectedLocs);
-    expect(locs).toContain("https://app-staging.gogocash.co/en");
-    expect(locs).toContain("https://app-staging.gogocash.co/th/privacy-policy");
-    expect(sitemap).not.toContain("[");
-    expect(sitemap).not.toContain("]");
-    expect(sitemap).not.toContain("& ");
-  });
 });

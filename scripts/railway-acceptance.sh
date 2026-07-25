@@ -36,7 +36,11 @@ ADMIN_JWT="${ADMIN_JWT:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
 
-# Cross-environment API-host guard (#646). FOREIGN_API_HOSTS is an EXPLICIT,
+# Cross-environment API-host guard (#646). Once a front-end has been rebuilt
+# with the build-time env manifest (see ENV_MANIFEST_PATH below) the guard reads
+# that instead and FOREIGN_API_HOSTS is not consulted at all. It remains the
+# input for the legacy bundle-substring fallback used on deploys that predate the
+# manifest. FOREIGN_API_HOSTS is an EXPLICIT,
 # per-environment list (space- or comma-separated) of API hosts that belong to
 # OTHER environments. The smoke workflows set it per env from values that
 # already exist in the repo (docs/railway-env-matrix.md, docs/RECOVERY.md):
@@ -58,6 +62,17 @@ ASSET_MAX_TIME="${ASSET_MAX_TIME:-45}"
 # WARN (ambiguous). Above it we have a real bundle, so a missing expected host is
 # a genuine misconfiguration and fails closed. The root HTML alone is a few KB.
 FRONTEND_MIN_HARVEST_BYTES="${FRONTEND_MIN_HARVEST_BYTES:-50000}"
+
+# Build-time env manifest served by each front-end (#646). Written into public/
+# at build time by apps/app/scripts/webEnvManifest.mjs and
+# apps/admin/scripts/envManifest.mjs, so it states which API host the DEPLOYED
+# artifact was actually built against. When present it replaces the bundle-grep
+# heuristic entirely — exact host comparison, no substring guessing.
+ENV_MANIFEST_PATH="${ENV_MANIFEST_PATH:-env-manifest.json}"
+ENV_MANIFEST_SCHEMA="gogocash.env-manifest/1"
+# Set to 1 once BOTH front-ends have been deployed with a manifest, to make its
+# absence release-blocking instead of falling back to the heuristic.
+REQUIRE_ENV_MANIFEST="${REQUIRE_ENV_MANIFEST:-0}"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -143,19 +158,93 @@ frontend_assets() {
       done
 }
 
+# frontend_manifest_api_url <base-url> — echo the apiUrl this front-end says it
+# was BUILT against, and return 0. Returns 1 (echoing nothing) when the deploy
+# predates the manifest or serves something else in its place.
+#
+# Deliberately pipe-free. Every false result this guard has produced came from a
+# pipeline whose consumer exited early, SIGPIPEd the producer, and turned a real
+# answer into a `write error: Broken pipe`. Bash pattern matching and
+# `[[ =~ ]]` have no producer to kill.
+frontend_manifest_api_url() {
+  local base="$1" body
+  # Cache-bust: Cloudflare fronts every one of these hosts, and a cached manifest
+  # from the previous image would report the previous build's API host.
+  body="$(curl -s -H 'Accept: application/json' -H 'Cache-Control: no-cache' \
+    --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    "${base%/}/${ENV_MANIFEST_PATH}?cb=$$-$(date -u '+%s')" 2>/dev/null || true)"
+
+  # The app-web nginx config falls back to /index.html for unknown paths and
+  # answers HTTP 200, so status alone cannot tell a manifest from the SPA shell.
+  # Requiring the schema literal does.
+  case "$body" in
+    *"\"$ENV_MANIFEST_SCHEMA\""*) : ;;
+    *) return 1 ;;
+  esac
+
+  if [[ "$body" =~ \"apiUrl\"[[:space:]]*:[[:space:]]*\"([^\"]+)\" ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  # A manifest that reports `"apiUrl": null` is a build that never received the
+  # variable. The build-time guards refuse that for a hosted build, so treat it
+  # as "no usable manifest" and let the caller fall through.
+  return 1
+}
+
 # check_frontend_hosts <label> <front-url> <expected-host> <foreign-hosts>
-# PASS : served front-end references <expected-host>.
-# FAIL : served front-end references ANY of <foreign-hosts> (space/comma sep) —
-#        the exact cross-environment build-reuse failure of #646; release-blocking.
-# WARN : neither host detected, or the front-end is unreachable (ambiguous case).
-# Foreign is checked FIRST and matched as a literal (grep -F), so the only way
-# to hard-fail is an unambiguous, known foreign-env host string in the bundle.
+#
+# Two strategies, in order:
+#  1. The build-time env manifest (/env-manifest.json). Exact: PASS when the
+#     artifact says it was built against <expected-host>, FAIL otherwise. No
+#     <foreign-hosts> needed — anything that is not this environment's own API
+#     host is wrong, in either direction.
+#  2. Bundle-substring heuristic, only when the deploy predates the manifest
+#     (set REQUIRE_ENV_MANIFEST=1 to make that a FAIL once both fronts ship it):
+#     PASS : served front-end references <expected-host>.
+#     FAIL : served front-end references ANY of <foreign-hosts> (space/comma sep).
+#     WARN : nothing substantial could be fetched (ambiguous case).
 check_frontend_hosts() {
   local label="$1" url="$2" expected="$3" foreign_list="$4"
-  local status hay f hit=""
+  local status hay f hit="" manifest_api_url manifest_host
+
+  # ── Preferred path: ask the artifact. ───────────────────────────────────────
+  # Tried BEFORE the root-reachability probe on purpose. admin-beta.gogocash.co
+  # answers 307 at `/` (its proxy redirects anonymous requests to /signin), so
+  # the old order made the admin arm of this guard permanently inert — it warned
+  # "not reachable" and returned without inspecting anything. Verified live on
+  # 2026-07-25. The manifest is an unauthenticated path, so it works there.
+  # Substring search over the bundle cannot answer "which API was this built
+  # against?" — verified against the live bundles on 2026-07-25, the production
+  # bundle carries one inert `api-staging` literal (envDefaults) and the staging
+  # bundle carries one inert `api-beta` literal (PRODUCTION_HOSTS). That is why
+  # the heuristic below needs "expected wins" precedence, and why a
+  # production-built bundle served from app-staging still reads as PASS there.
+  # The manifest states the build's own input, so the comparison is exact and
+  # symmetric in both directions.
+  if [ -n "$expected" ] && manifest_api_url="$(frontend_manifest_api_url "$url")"; then
+    manifest_host="$(url_host "$manifest_api_url")"
+    if [ "$manifest_host" = "$expected" ]; then
+      pass "$label front-end env manifest names the expected API host" \
+           "url=$url/$ENV_MANIFEST_PATH api_url=$manifest_api_url"
+    else
+      fail "$label front-end was BUILT against a foreign API host: $manifest_host" \
+           "url=$url/$ENV_MANIFEST_PATH api_url=$manifest_api_url expected_host=$expected — cross-env build reuse (#646); force a source rebuild before releasing"
+    fi
+    return 0
+  fi
+
+  if [ "$REQUIRE_ENV_MANIFEST" = "1" ]; then
+    fail "$label front-end serves no build-time env manifest" \
+         "url=$url/$ENV_MANIFEST_PATH — REQUIRE_ENV_MANIFEST=1 and this deploy predates the manifest (#646); rebuild from source"
+    return 0
+  fi
+
+  # ── Fallback: the pre-manifest heuristic, for deploys built before this landed.
   status="$(http_status "$url/")"
   if [ "$status" != "200" ]; then
-    warn "$label front-end not reachable (DNS cutover pending?)" "url=$url status=$status"
+    warn "$label front-end serves no env manifest and is not directly readable" \
+         "url=$url status=$status — deploy predates the manifest (#646); a rebuild makes this exact"
     return 0
   fi
   hay="$(frontend_assets "$url")"
@@ -288,11 +377,18 @@ else
        "url=$STAGING_API_URL status=$staging_health"
 fi
 
+merchants_status="$(http_status "$API_URL/gototrack/merchants")"
 merchants="$(http_body "$API_URL/gototrack/merchants" | head -c 500)"
-if [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
+if [ "$merchants_status" = "401" ]; then
+  warn "gototrack/merchants requires authentication (guarded since Task 10) — skipping data check" \
+       "supply a customer bearer token in this script if live data verification is needed"
+elif [ "$merchants_status" = "200" ] && [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
   pass "gototrack/merchants has data (external Mongo seeded)"
-else
+elif [ "$merchants_status" = "200" ]; then
   warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
+else
+  fail "gototrack/merchants returned unexpected status (expected 200 or 401)" \
+       "status=$merchants_status body[0:200]=$merchants"
 fi
 
 # ── Cross-environment API-host guard (#646) ───────────────────────────────────
@@ -302,11 +398,11 @@ fi
 # the top of this file, set per env by the workflows) lists the API hosts of
 # OTHER environments.
 #
-# HARD-FAIL CONDITION (the one new release-blocking check): a deployed front-end
-# whose served HTML/JS literally references a known foreign-env API host — e.g. a
-# beta build that inlined api-staging (the 2026-07-24 incident). Everything else
-# (expected host absent / front-end unreachable) stays a WARN so the gate never
-# flaps on the ambiguous case.
+# HARD-FAIL CONDITION: a deployed front-end that was BUILT against an API host
+# other than this environment's — e.g. a beta deploy serving an image built with
+# api-staging (the 2026-07-24 incident). The answer comes from the front-end's
+# own build-time env manifest when it has one; otherwise from the legacy
+# bundle-substring fallback, which stays WARN on the ambiguous cases.
 EXPECTED_API_HOST="$(url_host "$API_URL")"
 
 APP_WEB_URL="${APP_WEB_URL:-${STAGING_APP_URL:-https://app-staging.gogocash.co}}"

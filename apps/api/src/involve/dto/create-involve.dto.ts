@@ -91,6 +91,24 @@ export class OfferDto {
   directory_page: string;
 }
 
+/**
+ * `POST /involve/xtra-click` — record that we sent the authenticated user out to
+ * an Involve Xtra shop, so the postback attribution gate recognises the later
+ * conversion (see InvolveService.registerXtraClick).
+ *
+ * Deliberately carries ONLY `offer_id`. No user id (that is server-derived from
+ * the verified Firebase token — a client-named user would let a caller
+ * pre-authorise attribution for someone else) and no URL (the stored deeplink is
+ * the offer's own `tracking_link`, so no caller-chosen destination can be
+ * persisted into the affiliate cache).
+ */
+export class RegisterXtraClickDto {
+  @IsInt()
+  @IsNotEmpty()
+  @ApiProperty({ description: "Involve's numeric offer id for the Xtra shop." })
+  offer_id: number;
+}
+
 export class CreateAffiliateDto {
   @IsNumber()
   @IsNotEmpty()

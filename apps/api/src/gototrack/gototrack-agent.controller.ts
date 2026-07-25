@@ -22,6 +22,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
 import { GototrackAgentService } from './gototrack-agent.service';
+import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
 
 const getRequestUserId = (req: Request) => {
   const user = req['user'] as { sub?: string; userId?: string } | undefined;
@@ -59,8 +60,14 @@ export class GototrackAgentController {
     return this.agentService.matchMerchant(getRequestUserId(req), body);
   }
 
+  // Authentication must run first so unauthenticated traffic never consumes
+  // mint-handler capacity or reaches the external affiliate provider. This
+  // delegates to the same GototrackService.activate that
+  // GototrackController.activate protects — the budget must stay shared so
+  // the two routes to the same provider call can't drift apart.
   @Post('activate-cashback')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(ACTIVATE_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: AgentActivateCashbackDto })

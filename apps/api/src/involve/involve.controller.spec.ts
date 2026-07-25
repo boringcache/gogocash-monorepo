@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request } from 'express';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
@@ -16,7 +17,12 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
-import { CREATE_AFFILIATE_RATE_LIMIT } from './involve.controller';
+import {
+  CREATE_AFFILIATE_AI_RATE_LIMIT,
+  CREATE_AFFILIATE_RATE_LIMIT,
+  POSTBACK_RATE_LIMIT,
+  XTRA_CLICK_RATE_LIMIT,
+} from './involve.controller';
 
 /**
  * InvolveController is a thin HTTP boundary in front of InvolveService. The
@@ -40,6 +46,7 @@ describe('InvolveController', () => {
     remove: jest.Mock;
     createAffiliate: jest.Mock;
     createAffiliateAi: jest.Mock;
+    registerXtraClick: jest.Mock;
     getConversion: jest.Mock;
     getConversationAllPage: jest.Mock;
   };
@@ -62,6 +69,7 @@ describe('InvolveController', () => {
       remove: jest.fn().mockReturnValue({ removed: true }),
       createAffiliate: jest.fn().mockResolvedValue('https://deeplink.test/abc'),
       createAffiliateAi: jest.fn().mockResolvedValue({ ok: true }),
+      registerXtraClick: jest.fn().mockResolvedValue(undefined),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
       getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
     };
@@ -127,8 +135,40 @@ describe('InvolveController', () => {
       });
     }
 
-    it('createAffiliateAi > is protected by ApiKeyGuard (external/AI caller, fail-closed)', () => {
-      expect(guardsOf('createAffiliateAi')).toContain(ApiKeyGuard);
+    it('registerXtraClick > authenticates before enforcing its own budget, and does NOT share the mint bucket', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.registerXtraClick,
+        ),
+      ).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          InvolveController.prototype.registerXtraClick,
+        ),
+      ).toEqual(XTRA_CLICK_RATE_LIMIT);
+      // Must not carry an explicit `key` matching the mint routes: an Xtra click
+      // is a cheap local upsert, and sharing the paid mint's 10/min bucket would
+      // let ordinary browsing starve real mints.
+      expect(XTRA_CLICK_RATE_LIMIT).not.toMatchObject({
+        key: 'gototrack:activate-mint',
+      });
+    });
+
+    it('createAffiliateAi > authenticates via API key before enforcing the pinned mint budget', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.createAffiliateAi,
+        ),
+      ).toEqual([ApiKeyGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          InvolveController.prototype.createAffiliateAi,
+        ),
+      ).toEqual(CREATE_AFFILIATE_AI_RATE_LIMIT);
     });
 
     it('handlePostback > is protected by InvolvePostbackTokenGuard (fail-closed query token)', () => {
@@ -222,6 +262,24 @@ describe('InvolveController', () => {
         'firebase-uid-1',
       );
       expect(result).toBe('https://deeplink.test/abc');
+    });
+
+    // Same attribution boundary as createAffiliate, and higher stakes here: this
+    // row is the evidence the postback quarantine trusts. A caller who could name
+    // the user would be pre-authorising attribution for someone else — the exact
+    // forgery the quarantine exists to stop.
+    it('registerXtraClick > passes req.user.sub as the owner, ignoring any user id in the body', async () => {
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await controller.registerXtraClick(
+        { offer_id: 4242, user_id: 'attacker-supplied' } as never,
+        req,
+      );
+
+      expect(involveService.registerXtraClick).toHaveBeenCalledWith(
+        'firebase-uid-1',
+        4242,
+      );
     });
 
     // After the link is generated, the analytics event must fire with the
@@ -354,6 +412,34 @@ describe('InvolveController', () => {
         'uid-3',
       );
       expect(result).toEqual({ total: 0 });
+    });
+  });
+
+  describe('postback route guards', () => {
+    it('given the postback handler > declares a rate-limit budget', () => {
+      const options = Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        InvolveController.prototype.handlePostback,
+      );
+      expect(options).toEqual(POSTBACK_RATE_LIMIT);
+    });
+
+    it('given the postback budget > allows well above a normal conversion burst', () => {
+      expect(POSTBACK_RATE_LIMIT.max).toBeGreaterThanOrEqual(600);
+    });
+
+    it('given the postback handler > authenticates via the postback token before enforcing the rate limit, in that exact order', () => {
+      // Order-sensitive (toEqual over the array, not toContain over names):
+      // an attacker without the secret must never consume the per-IP rate
+      // limit bucket. A reversed guard order (RateLimitGuard first) would
+      // let unauthenticated traffic exhaust the shared bucket for a real
+      // Involve postback sharing the same egress IP (NAT).
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.handlePostback,
+        ),
+      ).toEqual([InvolvePostbackTokenGuard, RateLimitGuard]);
     });
   });
 });

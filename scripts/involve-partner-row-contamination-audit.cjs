@@ -401,10 +401,12 @@ async function main() {
   }
 }
 
-// REPORT_SCHEMA stays module-private: it is used internally (the report `schema`
-// field) but nothing imports it, and knip fails the dead-code gate on an export
-// with no consumer.
 module.exports = {
+  // REPORT_SCHEMA is deliberately NOT re-exported: nothing imports it, so the
+  // dead-code gate (npx knip, feeds the required ci-gate) flags it as unused.
+  // It is still used internally as the report's `schema` field. If a consumer
+  // ever needs to assert that on-the-wire value, pin the literal in
+  // involve-partner-row-contamination-audit.test.mjs rather than re-exporting.
   audit,
   detectContamination,
   embeddedOfferId,

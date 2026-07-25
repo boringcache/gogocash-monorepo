@@ -2,6 +2,26 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
 export type DeeplinkDocument = HydratedDocument<Deeplink>;
+
+/**
+ * `source` for a row that records a CLICK we sent, not a link we minted.
+ *
+ * Involve Xtra "Shop Now" reuses a shared pre-minted tracking link and appends
+ * `aff_sub` client-side, deliberately never calling `/deeplink/generate`
+ * (#711 REQ-ATTR-1 — the 1,000-unique/30-day cap). That leaves no mint record,
+ * and `ConversionIngestService.hasIssuedMint` treats a missing record as an
+ * unattributable claim, so legitimate Xtra purchases were quarantined as
+ * forgeries. `POST /involve/xtra-click` writes one of these rows instead.
+ *
+ * MUST NOT be `'involve'`. `InvolveService.findLegacyGeneralDestination` matches
+ * on "no destination_hash AND (source 'involve' OR absent) AND empty
+ * destination_url" — precisely the shape of these rows — and returns the hit as
+ * the user's tracked link for the normal mint path. Sharing the source would
+ * make a click record get served as a mint. Kept separate, these rows are
+ * invisible to every existing reader except the attribution gate, which opts in
+ * explicitly.
+ */
+export const XTRA_CLICK_SOURCE = 'involve_xtra_click';
 @Schema({ timestamps: true, autoIndex: false })
 export class Deeplink {
   @Prop({ type: Number, required: true })

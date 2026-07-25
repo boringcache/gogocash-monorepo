@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   appendUserAffSub,
   mintUserTrackingLink,
+  registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
 
 const BASE = {
@@ -174,5 +175,188 @@ describe("mintUserTrackingLink", () => {
     await expect(
       mintUserTrackingLink({ ...BASE, fetchImpl, timeoutMs: 2500 }),
     ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
+  });
+
+  describe("fallback reporting", () => {
+    // `mintUserTrackingLink` already accepts an injectable `fetchImpl`
+    // (affiliateDeeplink.ts:46,55), and the existing tests in this file use it.
+    // Inject the stub — do NOT reassign `global.fetch`, which leaks across tests.
+    const base = {
+      accessToken: "t",
+      apiUrl: "https://api.test",
+      deeplink: "https://shopee.co.th/x",
+      merchantId: 2,
+      offerId: 1,
+    };
+
+    it("given no access token > reports missing_auth", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        accessToken: "",
+        fetchImpl: vi.fn(),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBeNull();
+      expect(reasons).toEqual(["missing_auth"]);
+    });
+
+    it("given a missing offer or merchant id > reports missing_ids", async () => {
+      const reasons: string[] = [];
+      const fetchImpl = vi.fn();
+      await mintUserTrackingLink({
+        ...base,
+        offerId: undefined,
+        fetchImpl,
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["missing_ids"]);
+      // Guard clauses must short-circuit before any network call.
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("given a non-ok response > reports http_error", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 500 }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["http_error"]);
+    });
+
+    it("given a rejected fetch > reports network_error", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["network_error"]);
+    });
+
+    it("given an abort > reports timeout, not network_error", async () => {
+      const reasons: string[] = [];
+      const abortError = new Error("aborted");
+      abortError.name = "AbortError";
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(abortError),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["timeout"]);
+    });
+
+    it("given a minted url that fails validation > reports invalid_url", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "javascript:alert(1)" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["invalid_url"]);
+    });
+
+    it("given a successful mint > reports no fallback at all", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "https://tracking.test/x" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBe("https://tracking.test/x");
+      expect(reasons).toEqual([]);
+    });
+
+    it("given no callback supplied > still returns null without throwing", async () => {
+      await expect(
+        mintUserTrackingLink({
+          ...base,
+          fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        }),
+      ).resolves.toBeNull();
+    });
+  });
+});
+
+/**
+ * #711 — an Xtra click-out never mints, so the API has no record that we sent
+ * this user anywhere. The postback attribution gate reads a missing record as an
+ * unattributable claim and quarantines the conversion, which costs the member
+ * their cashback. This call is what supplies the missing evidence.
+ */
+describe("registerXtraClick", () => {
+  const BASE_CLICK = {
+    accessToken: "backend-jwt",
+    apiUrl: "https://api-staging.gogocash.co",
+    offerId: 5031,
+  };
+
+  it("posts only the offer id — the user is derived server-side from the token", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+
+    await registerXtraClick({ ...BASE_CLICK, fetchImpl });
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("https://api-staging.gogocash.co/involve/xtra-click");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer backend-jwt");
+    // A user id in the body would be ignored by the API, but sending one at all
+    // invites someone to wire it up later. Keep the payload minimal.
+    expect(JSON.parse(init.body)).toEqual({ offer_id: 5031 });
+  });
+
+  it("reports true on success so a caller can measure lost attribution", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it("given no access token > skips the call entirely (a guest has no account to credit)", async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      registerXtraClick({ ...BASE_CLICK, accessToken: undefined, fetchImpl }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given a missing offer id > skips the call (nothing to key attribution on)", async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      registerXtraClick({ ...BASE_CLICK, offerId: undefined, fetchImpl }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given the network fails > resolves false instead of throwing", async () => {
+    // This runs fire-and-forget alongside a redirect. An unhandled rejection
+    // here would surface as a crash on a screen that is already navigating away,
+    // and losing attribution must never cost the member the sale.
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("given a non-2xx response > resolves false", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
+      }),
+    ).resolves.toBe(false);
   });
 });

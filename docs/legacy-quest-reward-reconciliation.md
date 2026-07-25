@@ -289,3 +289,51 @@ back to a non-ready state through an audited incident change and preserve the
 stored manifests and reports as evidence. Do not delete or overwrite them in
 place. Determine compensating ledger actions with Finance; keyed idempotency
 prevents duplication but does not authorize silently reversing a paid reward.
+
+## Purchase cashback reversal (clawback)
+
+`reverseCompletedPurchaseConversion`
+(`apps/api/src/tasks/legacy-purchase-reversal.ts`) exists and is unit-tested,
+and **nothing calls it**. That is deliberate, not an oversight.
+
+It closes an asymmetry: the quest task-v2 path already emits a compensating
+`type: 'remove'` ledger row when a conversion reverses, while the legacy
+purchase path had none — `add_point: { $ne: true }` prevents re-crediting but
+never undoes an existing credit. So a conversion that was approved, paid out,
+and later rejected by the network left the points in place.
+
+The function mirrors `awardReconciledPurchaseConversion`'s discipline:
+
+- It reverses only the **frozen** `legacy_point_amount` as persisted, never a
+  recomputed one. An FX-rate change between payout and reversal would otherwise
+  debit a different number than was credited. A missing frozen amount is a
+  refusal, not a guess.
+- It claims the reversal with a CAS update **before** touching the ledger, so a
+  crash between the two leaves a retryable state rather than a silent
+  double-debit window.
+- The debit is idempotent under `legacy:purchase:reversal:conversion:<identity>`
+  — a namespace disjoint from both the payout key
+  (`legacy:purchase:conversion:<identity>`) and the quest task-v2 compensation
+  key, so the legacy and quest paths cannot double-debit the same user for one
+  reversed conversion.
+
+### Why the trigger is unwired
+
+It is unresolved how `legacy_point_reconciliation_status` reaches `'ready'` for
+a brand-new conversion in steady state. The only writer found is the one-time
+reconciliation planner. Until that is settled, a scanner that automatically
+reverses could fire against rows the planner is still moving.
+
+**Until it is wired, reversals are a manual operator action:** invoke the
+function against a specific conversion `_id`, with the same evidence discipline
+the rest of this runbook requires. Keyed idempotency prevents duplication but
+does not authorize silently reversing a paid reward — confirm the compensating
+action with Finance first.
+
+### Before wiring a trigger
+
+Settle the `'ready'` question above, then decide the scanner's home: extending
+the legacy cron in `apps/api/src/point/tasksService.ts`, or a separate
+reconciliation script. Whichever is chosen must be gated the same way the rest
+of the legacy payout path is, and must not reverse a conversion whose
+`legacy_point_reconciliation_status` is anything other than `'completed'`.

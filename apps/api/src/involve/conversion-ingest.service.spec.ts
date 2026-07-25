@@ -3,9 +3,11 @@ import { getModelToken } from '@nestjs/mongoose';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
@@ -14,6 +16,9 @@ describe('ConversionIngestService', () => {
   };
   let offerModel: {
     findOne: jest.Mock;
+  };
+  let deeplinkModel: {
+    exists: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
   let notifications: { dispatch: jest.Mock };
@@ -31,6 +36,13 @@ describe('ConversionIngestService', () => {
         }),
       }),
     };
+    // Existing tests in this describe predate the attribution-quarantine
+    // check; a truthy `exists()` preserves their "matched mint" expectations
+    // unchanged (see postback-attribution.spec.ts + the dedicated
+    // `attribution` describe below for the unmatched-mint paths).
+    deeplinkModel = {
+      exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+    };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
@@ -41,6 +53,7 @@ describe('ConversionIngestService', () => {
         ConversionIngestService,
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: AnalyticsService, useValue: analytics },
         { provide: NotificationService, useValue: notifications },
       ],
@@ -145,6 +158,7 @@ describe('ConversionIngestService', () => {
       offer_name: 'Offer',
       datetime_conversion: '2026-06-01 10:00:00',
       status: 'pending',
+      aff_sub: `user_id:${HEX24}`,
     });
     await service.upsertFromPostback({
       conversion_id: '1',
@@ -152,6 +166,7 @@ describe('ConversionIngestService', () => {
       offer_name: 'Offer',
       datetime_conversion: '2026-06-01 10:00:00',
       status: 'approved',
+      aff_sub: `user_id:${HEX24}`,
     });
 
     expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
@@ -165,6 +180,254 @@ describe('ConversionIngestService', () => {
 
     expect(result).toBe('skipped');
     expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('upsertFromPostback > attribution', () => {
+    const USER_HEX = '68bf99fed9667685c1637607';
+
+    function buildService(deeplinkExists: boolean) {
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn(() =>
+          Promise.resolve(deeplinkExists ? { _id: 'dl1' } : null),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+      );
+      return { service, captured, deeplinkModel };
+    }
+
+    const query = {
+      conversion_id: '999',
+      offer_id: '1',
+      status: 'paid',
+      aff_sub: `user_id:${USER_HEX}`,
+      payout: '5000',
+      sale_amount: '5000',
+    };
+
+    it('given a postback whose user+offer has an issued mint > stays approved', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given a forged postback with no issued mint > is quarantined', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a postback with no parsable aff_sub > is quarantined without a mint lookup', async () => {
+      const { service, captured, deeplinkModel } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: 'garbage' });
+      expect(deeplinkModel.exists).not.toHaveBeenCalled();
+      expect(captured[0].conversion_status).toBe('quarantined');
+    });
+
+    it('given no parsable aff_sub (hand-pasted link) > uses the unattributed reason', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: '' });
+      expect(captured[0].flag_reason).toBe('unattributed_manual_link');
+    });
+
+    it('given a logged-out guest click > uses the guest reason, not the hand-pasted-link reason', async () => {
+      // The app buckets logged-out Xtra clicks as aff_sub=user_id:guest
+      // (appendUserAffSub, #711 REQ-OPEN-3). "guest" is not 24 hex, so it does
+      // not parse to a user and lands in the same no-parsable-user branch as an
+      // admin-pasted partner link. Those are different ops follow-ups — chase a
+      // brand's missing mintable link vs. accept that anonymous traffic
+      // converts — and guest volume is the larger of the two, so sharing one
+      // label would bury the brand-config signal it exists to surface.
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: 'user_id:guest' });
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unattributed_guest_click');
+    });
+
+    it('given a parsable user with no mint (forgery) > uses the mismatch reason', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a forged postback > the quarantined row cannot match the approved balance filter', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).not.toBe('approved');
+    });
+
+    it('given a legacy mint row with no `source` field > still counts as an issued mint and stays approved', async () => {
+      // Deeplink rows minted before the `source` field existed (commit
+      // c6524b0d, 2026-07-13) have no `source` key at all — not `source: null`,
+      // simply absent. `findOne({ source: 'involve' })` never matches a
+      // missing key, so a naive equality predicate would quarantine every
+      // legacy-minted conversion as an unmatched/forged claim.
+      const legacyDeeplink = {
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 1,
+      };
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn((filter: Record<string, unknown>) =>
+          Promise.resolve(
+            matchesMongoFilter(filter, legacyDeeplink)
+              ? { _id: 'legacy-dl' }
+              : null,
+          ),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
+      expect(deeplinkModel.exists).toHaveBeenCalled();
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given an Xtra click-registration row instead of a mint > counts as attributable and stays approved', async () => {
+      // Involve Xtra "Shop Now" deliberately never mints (#711 REQ-ATTR-1 — the
+      // /deeplink/generate cap), so there is no `source: 'involve'` deeplink to
+      // find. `POST /involve/xtra-click` records the click under its own source
+      // instead, and that row is what makes a legitimate Xtra purchase
+      // attributable rather than quarantined as a forgery.
+      const xtraClickRow = {
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 1,
+        source: XTRA_CLICK_SOURCE,
+      };
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn((filter: Record<string, unknown>) =>
+          Promise.resolve(
+            matchesMongoFilter(filter, xtraClickRow)
+              ? { _id: 'xtra-click' }
+              : null,
+          ),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given a forged postback routed through the lifecycle service (production path) > the projected status is still quarantined', async () => {
+      const lifecycleCaptured: Record<string, unknown>[] = [];
+      const lifecycleStub = {
+        ingest: jest.fn((doc: Record<string, unknown>) => {
+          lifecycleCaptured.push(doc);
+          return Promise.resolve({ outcome: 'applied' });
+        }),
+      };
+      const conversionModel = { findOneAndUpdate: jest.fn() };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = { exists: jest.fn(() => Promise.resolve(null)) };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        lifecycleStub as never,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
+      // InvolveModule imports QuestTaskEngineModule, which provides
+      // QuestConversionLifecycleService — so in production the @Optional()
+      // lifecycleService IS injected, and upsertConversion routes through
+      // `this.lifecycleService.ingest(...)` instead of
+      // `conversionModel.findOneAndUpdate`. This test exercises that branch
+      // directly so the quarantine guarantee is pinned on the writer
+      // production actually uses, not only on the DI-less fallback.
+      expect(lifecycleStub.ingest).toHaveBeenCalled();
+      expect(lifecycleCaptured[0].conversion_status).toBe('quarantined');
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a postback that is BOTH out-of-range AND unmatched > quarantine wins but the amount-range signal survives in raw', async () => {
+      // Seam between Task 2 (amount bounds-checking in the mapper) and Task 1
+      // (attribution quarantine): the mapper already stamps
+      // flag_reason: 'amount_out_of_range' before this guard ever runs, since
+      // payout magnitude here (99999999999) exceeds MAX_CONVERSION_AMOUNT.
+      // The row must still land quarantined (unmatched_attribution is the
+      // primary, balance-relevant reason), but the out-of-range diagnostic
+      // must not be silently lost for ops review.
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback({ ...query, payout: '99999999999' });
+
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+      expect(
+        (captured[0].raw as Record<string, unknown>).original_flag_reason,
+      ).toBe('amount_out_of_range');
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -233,6 +496,25 @@ describe('ConversionIngestService', () => {
       await expect(
         service.upsertFromPostback(trackedPostback({ conversion_id: '9103' })),
       ).resolves.toBe('upserted');
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given a pending postback whose user+offer has NO issued mint > then no notification is dispatched', async () => {
+      // Merge seam between the attribution quarantine and this notification.
+      // A postback carries an attacker-controlled aff_sub, so anyone holding a
+      // leaked postback token could otherwise mail an arbitrary member a fake
+      // "we tracked your purchase" for a purchase that never happened. The
+      // quarantine rewrites conversion_status to 'quarantined', which must fail
+      // the `pending` gate — so upsertFromPostback has to hand
+      // notifyCashbackTracked the GUARDED payload, not the raw mapped one.
+      deeplinkModel.exists.mockResolvedValue(null);
+
+      await expect(
+        service.upsertFromPostback(trackedPostback({ conversion_id: '9104' })),
+      ).resolves.toBe('upserted');
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      // The row still persists for ops review — quarantine, not silent drop.
       expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
     });
   });

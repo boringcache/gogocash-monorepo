@@ -2,11 +2,12 @@ import {
   ArgumentsHost,
   ConflictException,
   InternalServerErrorException,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { SanitisedExceptionFilter } from './sanitised-exception.filter';
 
-function invoke(exception: unknown) {
+function invoke(exception: unknown, url = '/policy/category/abc/retire') {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
   const host = {
@@ -14,7 +15,7 @@ function invoke(exception: unknown) {
       getResponse: () => ({ status }),
       getRequest: () => ({
         method: 'POST',
-        url: '/policy/category/abc/retire',
+        url,
       }),
     }),
   } as unknown as ArgumentsHost;
@@ -97,5 +98,25 @@ describe('SanitisedExceptionFilter', () => {
     );
     expect(body.code).toBe('POLICY_CATEGORY_REFERENCED');
     expect(body.reference_counts).toBeUndefined();
+  });
+
+  it('given a request url carrying a postback secret > then never logs or echoes the secret value', () => {
+    const errorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const { body } = invoke(
+      new UnauthorizedException('Invalid postback token'),
+      '/involve/postback?token=super-secret-value&conversion_id=99',
+    );
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const loggedMessage = errorSpy.mock.calls[0][0];
+    expect(loggedMessage).not.toContain('super-secret-value');
+    expect((body as Record<string, unknown>).path).not.toContain(
+      'super-secret-value',
+    );
+
+    errorSpy.mockRestore();
   });
 });
