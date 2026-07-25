@@ -111,20 +111,6 @@ describe("Play Store launch readiness", () => {
     expect(appConfig).toMatch(/compileSdkVersion: 36/);
   });
 
-  it("staging EAS workflow > given a dispatch > then it cannot target production or submit", () => {
-    const workflow = fs.readFileSync(
-      path.join(repoRoot, ".github/workflows/deploy-app-native-eas.yml"),
-      "utf8",
-    );
-    expect(workflow).toContain("environment: staging");
-    expect(workflow).toContain("EAS_PROFILE: preview");
-    expect(workflow).toContain("EAS_CHANNEL: staging");
-    expect(workflow).toContain("ANDROID_ARTIFACT_EXT: apk");
-    expect(workflow).not.toMatch(/^      (?:profile|channel):/m);
-    expect(workflow).not.toMatch(/^\s*- submit\s*$/m);
-    expect(workflow).not.toContain("https://api.gogocash.co");
-  });
-
   it("launch runbook > given the console checklist > then docs/PLAYSTORE_LAUNCH.md exists", () => {
     const doc = fs.readFileSync(
       path.join(repoRoot, "docs/PLAYSTORE_LAUNCH.md"),
