@@ -148,7 +148,9 @@ describe("mintUserTrackingLink", () => {
         (_url: string, init?: { signal?: AbortSignal }) =>
           new Promise((_resolve, reject) => {
             init?.signal?.addEventListener("abort", () => {
-              reject(new DOMException("The operation was aborted.", "AbortError"));
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
             });
           }),
       );
@@ -169,7 +171,9 @@ describe("mintUserTrackingLink", () => {
 
   it("given a fast successful mint > then clears the timeout and returns the link", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
-      json: async () => ({ deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aabc" }),
+      json: async () => ({
+        deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aabc",
+      }),
       ok: true,
     });
     await expect(
@@ -358,5 +362,56 @@ describe("registerXtraClick", () => {
         fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
       }),
     ).resolves.toBe(false);
+  });
+});
+
+describe("registerXtraClick timeout", () => {
+  const BASE_CLICK = {
+    accessToken: "backend-jwt",
+    apiUrl: "https://api-staging.gogocash.co",
+    offerId: 5031,
+  };
+
+  it("given a request that never settles > aborts at timeoutMs and resolves false", async () => {
+    // Fires unawaited during a navigation, so a hung request is never surfaced
+    // by anything: without a bound it stays pending forever and the caller's
+    // `.then` never runs, so a lost attribution is silently NOT reported. The
+    // abort converts that silence into a `false`, which the shop-detail screen
+    // turns into a captureHandledException.
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            });
+          }),
+      );
+      const pending = registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        timeoutMs: 10_000,
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(pending).resolves.toBe(false);
+      expect(
+        (fetchImpl.mock.calls[0][1] as { signal?: AbortSignal }).signal,
+      ).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("given a fast success > clears the timer and resolves true", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+        timeoutMs: 10_000,
+      }),
+    ).resolves.toBe(true);
   });
 });
