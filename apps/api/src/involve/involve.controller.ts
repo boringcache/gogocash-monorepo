@@ -55,6 +55,18 @@ export const POSTBACK_RATE_LIMIT = {
   max: 600,
 } as const;
 
+/**
+ * `create-affiliate-ai` reaches the same private `createAffiliateForUser`
+ * mint as `/involve/create-affiliate`, `/gototrack/activate`, and
+ * `/agent/v1/gototrack/activate-cashback` — all capped at 10/min. This route
+ * carried only ApiKeyGuard, making it a fourth, uncapped front door to the
+ * same paid external Involve call. Match the sibling budget.
+ */
+export const CREATE_AFFILIATE_AI_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 10,
+} as const;
+
 @ApiTags('Involve')
 @Controller('involve')
 export class InvolveController {
@@ -145,8 +157,11 @@ export class InvolveController {
   // V-5: was fully open — minted Involve affiliate deeplinks for any email
   // (email enumeration + affiliate-API cost abuse). This is an external/AI
   // integration endpoint, so it's guarded by a shared API key (x-api-key header
-  // vs INVOLVE_AI_API_KEY), fail-closed when the secret is unset.
-  @UseGuards(ApiKeyGuard)
+  // vs INVOLVE_AI_API_KEY), fail-closed when the secret is unset. The key check
+  // must run before the rate limiter so an unauthenticated caller never
+  // consumes the shared per-IP mint budget.
+  @UseGuards(ApiKeyGuard, RateLimitGuard)
+  @RateLimit(CREATE_AFFILIATE_AI_RATE_LIMIT)
   @Post('create-affiliate-ai/:email')
   createAffiliateAi(
     @Body() createInvolveDto: CreateAffiliateAiDto,

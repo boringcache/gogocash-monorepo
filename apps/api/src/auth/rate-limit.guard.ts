@@ -21,6 +21,16 @@ export const RATE_LIMIT_KEY = 'rate-limit:config';
 export interface RateLimitOptions {
   windowMs: number;
   max: number;
+  /**
+   * Optional explicit bucket key. When set, the guard keys the per-IP hit
+   * map on this string instead of `req.route.path` — this is what lets two
+   * distinct Express routes that both reach the same downstream resource
+   * (e.g. two HTTP endpoints delegating to one paid external mint call)
+   * share a single combined budget instead of each getting its own
+   * independent bucket. Omit to keep the default per-route behavior; every
+   * existing `@RateLimit({ windowMs, max })` caller is unaffected.
+   */
+  key?: string;
 }
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
@@ -74,7 +84,8 @@ export class RateLimitGuard implements CanActivate {
     const fwd = headerIp('x-forwarded-for');
     const ip =
       cfIp?.trim() || fwd?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const routeKey = req.route?.path || context.getHandler().name;
+    const routeKey =
+      opts.key || req.route?.path || context.getHandler().name;
     const key = `${routeKey}::${ip}`;
 
     const now = Date.now();

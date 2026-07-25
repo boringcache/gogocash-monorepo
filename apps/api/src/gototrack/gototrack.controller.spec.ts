@@ -26,8 +26,12 @@ describe('GototrackController > activate route guards', () => {
     expect(options).toEqual(ACTIVATE_RATE_LIMIT);
   });
 
-  it('given the activate budget > matches the sibling mint route budget', () => {
-    expect(ACTIVATE_RATE_LIMIT).toEqual({ windowMs: 60_000, max: 10 });
+  it('given the activate budget > matches the sibling mint route budget and pins an explicit shared bucket key', () => {
+    expect(ACTIVATE_RATE_LIMIT).toEqual({
+      windowMs: 60_000,
+      max: 10,
+      key: 'gototrack:activate-mint',
+    });
   });
 
   it('given the activate handler > authenticates before enforcing the rate limit, in that exact order', () => {

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request } from 'express';
 import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
@@ -17,6 +18,7 @@ import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
 import {
+  CREATE_AFFILIATE_AI_RATE_LIMIT,
   CREATE_AFFILIATE_RATE_LIMIT,
   POSTBACK_RATE_LIMIT,
 } from './involve.controller';
@@ -130,8 +132,19 @@ describe('InvolveController', () => {
       });
     }
 
-    it('createAffiliateAi > is protected by ApiKeyGuard (external/AI caller, fail-closed)', () => {
-      expect(guardsOf('createAffiliateAi')).toContain(ApiKeyGuard);
+    it('createAffiliateAi > authenticates via API key before enforcing the pinned mint budget', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.createAffiliateAi,
+        ),
+      ).toEqual([ApiKeyGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          InvolveController.prototype.createAffiliateAi,
+        ),
+      ).toEqual(CREATE_AFFILIATE_AI_RATE_LIMIT);
     });
 
     it('handlePostback > is protected by InvolvePostbackTokenGuard (fail-closed query token)', () => {
@@ -373,14 +386,18 @@ describe('InvolveController', () => {
       expect(POSTBACK_RATE_LIMIT.max).toBeGreaterThanOrEqual(600);
     });
 
-    it('given the postback handler > still applies the token guard', () => {
-      const guards = Reflect.getMetadata(
-        '__guards__',
-        InvolveController.prototype.handlePostback,
-      );
-      const names = (guards ?? []).map((g: { name: string }) => g.name);
-      expect(names).toContain('InvolvePostbackTokenGuard');
-      expect(names).toContain('RateLimitGuard');
+    it('given the postback handler > authenticates via the postback token before enforcing the rate limit, in that exact order', () => {
+      // Order-sensitive (toEqual over the array, not toContain over names):
+      // an attacker without the secret must never consume the per-IP rate
+      // limit bucket. A reversed guard order (RateLimitGuard first) would
+      // let unauthenticated traffic exhaust the shared bucket for a real
+      // Involve postback sharing the same egress IP (NAT).
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.handlePostback,
+        ),
+      ).toEqual([InvolvePostbackTokenGuard, RateLimitGuard]);
     });
   });
 });
