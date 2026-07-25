@@ -44,13 +44,21 @@ export function applyAttributionQuarantine(
       ? (payload.raw as Record<string, unknown>)
       : {};
   // The mapper may have already set flag_reason (e.g. 'amount_out_of_range',
-  // 'missing_merchant_id') before this guard runs. The quarantine reason
-  // always wins as the primary `flag_reason` — consumers may match it
-  // exactly (see admin/transactions/transactions.service.ts) — but the prior
-  // reason is preserved for ops review, exactly parallel to how
-  // `original_conversion_status` preserves the pre-quarantine status. Only
-  // added when a prior reason actually existed, so unflagged rows don't gain
-  // an undefined-valued key.
+  // 'missing_merchant_id') before this guard runs. The quarantine reason always
+  // wins as the primary `flag_reason`, but the prior reason is preserved for ops
+  // review, exactly parallel to how `original_conversion_status` preserves the
+  // pre-quarantine status. Only added when a prior reason actually existed, so
+  // unflagged rows don't gain an undefined-valued key.
+  //
+  // `flag_reason` is NOT a machine-read field, and nothing matches these values
+  // exactly — treat them as ops-facing labels. The one other writer,
+  // `TransactionsService.flagTransaction`, $sets a free-text admin reason over
+  // whatever is here, so an admin who flags a quarantined conversion REPLACES
+  // the quarantine reason (it is not mirrored into `raw` — this branch only
+  // captures a reason that existed before the quarantine, not one written
+  // after). The machine verdict survives regardless, because that path never
+  // touches `conversion_status`, which stays 'quarantined' and keeps the row
+  // out of every balance query.
   const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
   return {
     ...payload,
