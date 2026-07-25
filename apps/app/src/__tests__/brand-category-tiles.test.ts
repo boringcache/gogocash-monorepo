@@ -87,12 +87,30 @@ describe("brand category tiles", () => {
     }
   });
 
-  it("resolveBrandCategoryTiles > given a category with no brands > drops the tile", () => {
+  // Regression: production had 3 Electronics offers out of 115, at catalogue
+  // positions 30/39/44 — outside the home grid's 20-offer first page — so the
+  // Electronics card silently disappeared with no code change. The four curated
+  // tiles are navigation and must not depend on which brands land on page 1.
+  it("resolveBrandCategoryTiles > given a category with no brands on the page > still renders its tile", () => {
     const travelOnly = CATALOG.filter((entry) => entry.category === "Travel");
+    const tiles = resolveBrandCategoryTiles(travelOnly);
 
-    expect(resolveBrandCategoryTiles(travelOnly).map((tile) => tile.label)).toEqual(["Travel"]);
+    expect(tiles.map((tile) => tile.label)).toEqual([
+      "Fashion",
+      "Travel",
+      "Electronics",
+      "Health & Beauty",
+    ]);
+    // The empty ones carry no brands, but they are still links to their category.
+    const electronics = tiles.find((tile) => tile.id === "electronics")!;
+    expect(electronics.brandCount).toBe(0);
+    expect(electronics.topCashback).toBe("");
+    expect(electronics.href).toBe("/category/Electronics");
+    expect(electronics.logos.filter(Boolean)).toHaveLength(0);
   });
 
+  // Distinct from the above: no catalogue at all means still loading or a failed
+  // fetch, so the section stays hidden instead of flashing four cards.
   it("resolveBrandCategoryTiles > given an empty catalogue > renders nothing", () => {
     expect(resolveBrandCategoryTiles([])).toEqual([]);
   });
