@@ -179,6 +179,7 @@ import { PointModule } from 'src/point/point.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
+import { NotificationModule } from 'src/notification/notification.module';
 
 @Module({
   imports: [
@@ -193,6 +194,12 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
     // dispatches offer-refresh through.
     InvolveModule,
     AffiliateModule,
+    // WithdrawService is a provider of THIS module (see providers below) and now
+    // injects NotificationService, so AdminModule needs its exporting module too
+    // — withdraw.module and tasks.module already import it. Without this, Nest
+    // fails at bootstrap with UnknownDependenciesException on WithdrawService
+    // (index 16, NotificationService), which took the staging api down.
+    NotificationModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminToken.name, schema: AdminTokenSchema },
