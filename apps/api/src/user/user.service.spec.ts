@@ -174,6 +174,24 @@ describe('UserService', () => {
       }
     });
 
+    // #832 — `email_mcb` is a MyCashback account identifier, not a contact
+    // detail. While it was self-editable a customer could point it at a
+    // stranger's address; the PDPA export used it as a join key and returned
+    // that stranger's MyCashback rows. It is server-controlled now.
+    it('updateProfile > given email_mcb in the body > then it is stripped (MyCashback identifier, not self-editable)', async () => {
+      await service.updateProfile(id, {
+        username: 'alice',
+        email_mcb: 'victim@example.com',
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ username: 'alice' });
+      expect(persisted).not.toHaveProperty('email_mcb');
+    });
+
     it('updateProfile > given legitimate profile fields > then they are persisted', async () => {
       await service.updateProfile(id, {
         username: 'alice',
