@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { EmailService } from './email.service';
 import { RESEND_CLIENT } from './resend.provider';
+import { BrandedEmailRenderer } from './branded-email.renderer';
 
 /**
  * EmailService must send through Resend (not Gmail/SMTP). These tests inject a
@@ -26,6 +27,12 @@ describe('EmailService (Resend)', () => {
           useValue: {
             get: (k: string) => (k === 'env.MAIL_FROM' ? FROM : undefined),
           },
+        },
+        {
+          provide: BrandedEmailRenderer,
+          useValue: new BrandedEmailRenderer({
+            get: () => 'https://logo.test/gogocash-logo.png',
+          } as never),
         },
       ],
     }).compile();

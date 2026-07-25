@@ -69,6 +69,11 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type QuestTabId = (typeof webQuestTabs)[number]["id"];
 
+// Desktop quest split: primary (how-to + tasks) vs leaderboard rail.
+// ~2.4:1 lands the task list near ~796px inside the 1180 account shell.
+const QUEST_DESKTOP_PRIMARY_FLEX = 2.4;
+const QUEST_DESKTOP_RAIL_FLEX = 1;
+
 export function CustomerQuestScreen({
   history = false,
 }: {
@@ -112,9 +117,19 @@ function CustomerQuestMainScreen() {
       ? mobileShellLayout.desktopContentHorizontalPadding * 2
       : mobileShellLayout.contentHorizontalPadding * 2);
   const heroHeight = contentWidth / (1200 / 675);
-  const mediaColumnWidth = isDesktop
-    ? (contentWidth - spacing.lg) / 2
+  // Desktop: tasks/how-to is the primary column (~70%), leaderboard the rail.
+  // Equal 50/50 made the task list feel cramped (~562px); keep minWidth:0 so the
+  // flex siblings still shrink instead of collapsing the neighbor to width 0.
+  const desktopSplitInner = Math.max(contentWidth - spacing.lg, 0);
+  const taskColumnWidth = isDesktop
+    ? (desktopSplitInner * QUEST_DESKTOP_PRIMARY_FLEX) /
+      (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
+  const leaderboardColumnWidth = isDesktop
+    ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
+      (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
+    : contentWidth;
+  const mediaColumnWidth = isDesktop ? taskColumnWidth : contentWidth;
 
   return (
     <AccountPageShell
@@ -158,21 +173,21 @@ function CustomerQuestMainScreen() {
       )}
       {isDesktop ? (
         <View style={[styles.questGrid, styles.questGridDesktop]}>
-          <View style={styles.questColumn}>
+          <View style={[styles.questColumn, styles.questColumnPrimary]}>
             <Image
               alt={tc("GoGoQuest how to earn illustration")}
               resizeMode="cover"
               source={questHowToEarnImage}
               style={[
                 styles.howToEarnImage,
-                { height: mediaColumnWidth / (1216 / 930) },
+                { height: taskColumnWidth / (1216 / 930) },
               ]}
             />
             <QuestTaskPanel />
           </View>
-          <View style={styles.questColumn}>
+          <View style={[styles.questColumn, styles.questColumnRail]}>
             <QuestLeaderboardPanel
-              mediaColumnWidth={mediaColumnWidth}
+              mediaColumnWidth={leaderboardColumnWidth}
               scrollable
             />
           </View>
@@ -1556,9 +1571,18 @@ function createQuestScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
     },
     questColumn: {
-      flex: 1,
       gap: spacing.md,
       minWidth: 0,
+    },
+    questColumnPrimary: {
+      flexGrow: QUEST_DESKTOP_PRIMARY_FLEX,
+      flexShrink: 1,
+      flexBasis: 0,
+    },
+    questColumnRail: {
+      flexGrow: QUEST_DESKTOP_RAIL_FLEX,
+      flexShrink: 1,
+      flexBasis: 0,
     },
     howToEarnImage: {
       borderRadius: radii.md,

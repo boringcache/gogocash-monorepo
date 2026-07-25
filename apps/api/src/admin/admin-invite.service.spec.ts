@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { AdminInviteService } from './admin-invite.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 
 const actor = { id: 'admin-1', label: 'owner@gogocash.co' };
 
@@ -73,6 +74,9 @@ function makeService(over: {
     config,
     { append, appendRequired } as never,
     connection,
+    new BrandedEmailRenderer({
+      get: () => 'https://logo.test/gogocash-logo.png',
+    } as never),
   );
   return {
     service,
