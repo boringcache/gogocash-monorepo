@@ -223,8 +223,12 @@ type AdminRoleDef = {
   permissions: string[];
 };
 
+// Keep in lockstep with apps/admin `RESOURCES` — the admin panel prefers
+// GET /admin/roles over its static matrix. Omitting a resource here strips that
+// surface for every built-in role (e.g. missing `catalog` → /catalog/shops 403).
 const ADMIN_ROLE_PERMISSIONS = [
   'dashboard',
+  'activity',
   'users',
   'adminUsers',
   'brands',
@@ -232,6 +236,10 @@ const ADMIN_ROLE_PERMISSIONS = [
   'fee',
   'conversion',
   'banner',
+  'catalog',
+  'inventory',
+  'orders',
+  'payments',
   'coupon',
   'quest',
 ] as const;
@@ -253,6 +261,7 @@ const builtInAdminRoles: AdminRoleDef[] = [
       ...allViewPermissions,
       ...allManagePermissions,
       'withdraw:approve',
+      'payments:refund',
     ],
   },
   {
@@ -266,6 +275,7 @@ const builtInAdminRoles: AdminRoleDef[] = [
         (permission) => permission !== 'adminUsers:manage',
       ),
       'withdraw:approve',
+      'payments:refund',
     ],
   },
   {
