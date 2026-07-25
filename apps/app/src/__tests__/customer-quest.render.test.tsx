@@ -348,7 +348,7 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     // task titles (e.g. "Grocery Galaxy") grow in Thai; cap the <Text style={styles.taskName}>.
     // Format-agnostic (\s+) so a Prettier one-line/multi-line reflow doesn't break the assertion.
     expect(questSource).toMatch(
-      /numberOfLines=\{1\}\s+style=\{styles\.taskName\}/,
+      /numberOfLines=\{2\}\s+style=\{styles\.taskName\}/,
     );
   });
 

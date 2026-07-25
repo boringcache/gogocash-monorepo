@@ -42,7 +42,7 @@ describe("Quest desktop two-column layout parity", () => {
     // This is the exact regression: the desktop leaderboard sibling must be wrapped so
     // it cannot starve the flex:1 content column to width 0.
     expect(normalized).toContain(
-      '<View style={styles.questColumn}> <QuestLeaderboardPanel limit={QUEST_LEADERBOARD_TOP_N} mediaColumnWidth={mediaColumnWidth} />'
+      '<View style={styles.questColumn}> <QuestLeaderboardPanel mediaColumnWidth={mediaColumnWidth} scrollable />'
     );
   });
 
@@ -62,6 +62,16 @@ describe("Quest desktop two-column layout parity", () => {
     expect(normalized).toContain("{isDesktop ? ( <View style={[styles.questGrid, styles.questGridDesktop]}>");
   });
 
+  it("desktop leaderboard rail > given many participants > then the rank list is scrollable and trophies stop after top 5", () => {
+    expect(normalized).toContain("scrollable");
+    expect(normalized).toContain("rankListScroll");
+    expect(normalized).toContain("rankTrophySpacer");
+    expect(normalized).toContain("QUEST_TROPHY_REWARD_TOP_N");
+    // Ranks 6+ used to share rank6_10.png — that reward asset must stay unused.
+    expect(questScreen).not.toContain("quest-rank/rank6_10.png");
+    expect(questScreen).not.toContain("questRank6to10");
+  });
+
   it("quest task list > given premium compact sizing > then rows and points chips stay dense", () => {
     const title = questScreen.match(/taskTitle:\s*\{([^}]*)\}/)?.[1] ?? "";
     const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
@@ -72,9 +82,14 @@ describe("Quest desktop two-column layout parity", () => {
     expect(row).toContain("minHeight: 52");
     expect(logo).toMatch(/height:\s*36/);
     expect(logo).toMatch(/width:\s*36/);
-    expect(pill).toContain("minHeight: 28");
+    expect(pill).toContain("minHeight: 22");
     // Soft badge (not a chunky solid CTA fill).
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");
+    // Visible label drops the redundant "Points" word for width; a11y keeps it.
+    expect(normalized).toContain(
+      'const label = points.replace(/\\s*Points\\b/i, "").trim();',
+    );
+    expect(normalized).toContain("accessibilityLabel={points}");
   });
 });

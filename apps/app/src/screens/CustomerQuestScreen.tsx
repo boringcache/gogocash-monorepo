@@ -7,13 +7,13 @@ import {
   Plane as PlaneIcon,
   Sparkles as SparklesIcon,
   Storefront as StorefrontIcon,
-  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
 import { useMemo, useState } from "react";
 import {
   Image,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -29,7 +29,6 @@ import questRank2 from "../../assets/quest-rank/rank2.png";
 import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
-import questRank6to10 from "../../assets/quest-rank/rank6_10.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
@@ -52,7 +51,6 @@ import {
   questHistoryPeriodOptions,
 } from "@mobile/quest/questHistoryPeriods";
 import {
-  QUEST_LEADERBOARD_TOP_N,
   useMyQuestRank,
   useQuestLeaderboard,
   useQuestWindow,
@@ -174,8 +172,8 @@ function CustomerQuestMainScreen() {
           </View>
           <View style={styles.questColumn}>
             <QuestLeaderboardPanel
-              limit={QUEST_LEADERBOARD_TOP_N}
               mediaColumnWidth={mediaColumnWidth}
+              scrollable
             />
           </View>
         </View>
@@ -399,14 +397,17 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
+  // Dense chip: drop the redundant "Points" word — the coin icon carries meaning,
+  // and the full phrase stays on accessibilityLabel for screen readers.
+  const label = points.replace(/\s*Points\b/i, "").trim();
   return (
-    <View style={styles.taskPointsPill}>
+    <View accessibilityLabel={points} style={styles.taskPointsPill}>
       <Text numberOfLines={1} style={styles.taskPointsText}>
-        {points}
+        {label}
       </Text>
       <CoinIcon
         color={colors.primaryDark}
-        size={14}
+        size={12}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -501,15 +502,14 @@ function QuestMyRankCard({
 
 function QuestLeaderboardPanel({
   mediaColumnWidth,
-  // undefined -> list EVERY ranked participant (the leaderboard tab). A number caps the
-  // rows (the compact desktop side-rail passes QUEST_LEADERBOARD_TOP_N for a glance).
-  limit,
+  // Desktop rail: keep the header sticky and scroll the rank list so every participant
+  // is reachable without capping the list to a top-N glance.
+  scrollable = false,
 }: {
   mediaColumnWidth: number;
-  limit?: number;
+  scrollable?: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   // Real quest data from the shared /point/* API. In non-backend (design/preview) builds
   // these fall back to the designed fixtures; on a backend error the leaderboard shows an
@@ -517,10 +517,8 @@ function QuestLeaderboardPanel({
   const { window: questWindow } = useQuestWindow();
   const leaderboard = useQuestLeaderboard(questWindow);
   const myRank = useMyQuestRank(questWindow);
-  const rows =
-    typeof limit === "number"
-      ? leaderboard.rows.slice(0, limit)
-      : leaderboard.rows;
+  const rows = leaderboard.rows;
+  const rankList = <QuestRankRows rows={rows} />;
   return (
     <View style={styles.leaderboardPanel}>
       <Image
@@ -542,26 +540,30 @@ function QuestLeaderboardPanel({
               pressScale={0.98}
               style={styles.historyButton}
             >
-              <TrophyIcon
-                color={colors.primaryDark}
-                size={20}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-              <Text
-                numberOfLines={1}
-                style={styles.historyLink}
-              >{`GoGoQuest ${tc("History")}`}</Text>
+              <Text numberOfLines={1} style={styles.historyLink}>
+                {tc("History")}
+              </Text>
             </MotionPressable>
           </Link>
         </View>
-        <QuestRankRows rows={rows} />
+        {scrollable ? (
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            style={styles.rankListScroll}
+          >
+            {rankList}
+          </ScrollView>
+        ) : (
+          rankList
+        )}
       </View>
     </View>
   );
 }
 
-// Web parity: rendered trophy PNGs per place (public/quest/rank{1..5}.png + rank6_10.png),
-// not a tinted flat icon. Index 0-4 map to rank1-5; rank 6+ shares rank6_10.
+// Web parity: rendered trophy PNGs for places 1–5 only (public/quest/rank{1..5}.png).
+// Ranks 6+ keep a same-size spacer so points stay aligned, but show no trophy reward.
 const rankTrophyImages = [
   questRank1,
   questRank2,
@@ -569,10 +571,18 @@ const rankTrophyImages = [
   questRank4,
   questRank5,
 ] as const;
+const QUEST_TROPHY_REWARD_TOP_N = rankTrophyImages.length;
 
 function RankTrophy({ index }: { index: number }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const source = rankTrophyImages[index] ?? questRank6to10;
+  // Only places 1–QUEST_TROPHY_REWARD_TOP_N get trophy art; later ranks keep a spacer.
+  if (index >= QUEST_TROPHY_REWARD_TOP_N) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
+  const source = rankTrophyImages[index];
+  if (!source) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
   return (
     <View style={styles.rankTrophy}>
       <Image
@@ -1573,7 +1583,6 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 18,
       fontWeight: "600",
-      letterSpacing: -0.2,
       lineHeight: 24,
       marginBottom: spacing.sm,
     },
@@ -1671,6 +1680,8 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
       lineHeight: typography.captionLineHeight,
     },
+    // Compact reward chip — secondary badge, not a CTA. Sized to sit beside
+    // 14px task labels on both mobile and desktop without dominating the row.
     taskPointsPill: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
@@ -1679,21 +1690,26 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       flexShrink: 0,
-      gap: 4,
+      gap: 3,
       justifyContent: "center",
-      minHeight: 28,
-      paddingHorizontal: 10,
-      paddingVertical: 4,
+      minHeight: 22,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
     },
     taskPointsText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: typography.caption,
+      fontSize: 11,
       fontWeight: "600",
       letterSpacing: 0.1,
+      lineHeight: 14,
     },
     leaderboardCard: {
       gap: spacing.sm,
+    },
+    // Desktop rail: ~5 rows visible, the rest scroll inside the card.
+    rankListScroll: {
+      maxHeight: 360,
     },
     myRankCard: {
       backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
@@ -1807,6 +1823,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: typography.bodyWeight,
+      textDecorationLine: "underline",
     },
     rankRow: {
       alignItems: "center",
@@ -1834,6 +1851,11 @@ function createQuestScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
     },
     rankTrophyImage: {
+      height: 48,
+      width: 44,
+    },
+    // Same footprint as the trophy image so rank 6+ points stay column-aligned.
+    rankTrophySpacer: {
       height: 48,
       width: 44,
     },

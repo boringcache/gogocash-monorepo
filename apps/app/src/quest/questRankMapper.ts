@@ -38,7 +38,7 @@ export type QuestMyRankValues = {
 export function mapQuestLeaderboardRows(
   payload: unknown,
   // undefined -> keep EVERY ranked row (the leaderboard tab lists all participants);
-  // a number caps the result (the compact desktop side-rail passes QUEST_LEADERBOARD_TOP_N).
+  // a number caps the result (e.g. history top-10 views).
   topN?: number,
 ): QuestLeaderboardRow[] {
   if (!Array.isArray(payload)) return [];

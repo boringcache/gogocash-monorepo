@@ -14,9 +14,25 @@ server {
     root   /usr/share/nginx/html;
     index  index.html;
 
+    # PWA / browser identity — browsers expect the correct MIME for these.
+    location = /site.webmanifest {
+        default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    location = /favicon.ico {
+        default_type image/x-icon;
+        expires 7d;
+        add_header Cache-Control "public";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
     # gzip the text-y assets (JS bundle is multi-MB).
     gzip            on;
-    gzip_types      text/plain text/css application/javascript application/json image/svg+xml;
+    gzip_types      text/plain text/css application/javascript application/json application/manifest+json image/svg+xml;
     gzip_min_length 1024;
 
     # Hashed static assets (_expo/static/...) are immutable — cache hard.
