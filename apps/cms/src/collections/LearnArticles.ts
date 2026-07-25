@@ -116,5 +116,15 @@ export const LearnArticles: CollectionConfig = {
         readOnly: true,
       },
     },
+    {
+      name: 'gitbookPageId',
+      type: 'text',
+      index: true,
+      admin: {
+        position: 'sidebar',
+        description: 'GitBook API page id (stable key for re-import)',
+        readOnly: true,
+      },
+    },
   ],
 }
