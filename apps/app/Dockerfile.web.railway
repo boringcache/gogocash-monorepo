@@ -52,6 +52,13 @@ ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
+# Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
+# the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
+# confirm two environments really did build the same source SHA. Railway supplies
+# it automatically, but only to builds that declare the ARG. Absent = manifest
+# reports `"commit": null`; nothing else changes.
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV RAILWAY_GIT_COMMIT_SHA=$RAILWAY_GIT_COMMIT_SHA
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_APP_ENV=$EXPO_PUBLIC_APP_ENV \
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=$EXPO_PUBLIC_ACCOUNT_DATA_SOURCE \

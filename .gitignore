@@ -27,6 +27,12 @@ apps/app/.bundle-measure/
 vars-*.json
 err-*.txt
 
+# Build-time env manifests (#646) — generated into public/ by each front-end's
+# build so the DEPLOYED artifact can state which API host it was built against.
+# Regenerated every build (they carry a timestamp); never commit one.
+apps/app/public/env-manifest.json
+apps/admin/public/env-manifest.json
+
 # misc
 .DS_Store
 *.log

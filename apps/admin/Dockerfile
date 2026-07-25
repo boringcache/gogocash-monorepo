@@ -58,6 +58,13 @@ ARG NEXT_PUBLIC_APP_URL
 # enabled, only the literal "0" hides. See the header note and featureFlags.ts.
 ARG NEXT_PUBLIC_ENABLE_CREDIT_SCORE
 ARG NEXT_PUBLIC_ENABLE_GOGOPASS
+# Not a NEXT_PUBLIC_* value and never inlined into the bundle: it is recorded in
+# the build's env manifest (#646, scripts/envManifest.mjs) so an operator can
+# confirm two environments really did build the same source SHA. Railway supplies
+# it automatically, but only to builds that declare the ARG. Absent = manifest
+# reports `"commit": null`; nothing else changes.
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV RAILWAY_GIT_COMMIT_SHA=$RAILWAY_GIT_COMMIT_SHA
 RUN test -n "$NEXT_PUBLIC_API_URL" || (echo "ERROR: NEXT_PUBLIC_API_URL build-arg is required" >&2 && exit 1)
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
