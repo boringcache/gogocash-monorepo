@@ -9,7 +9,10 @@ import {
   buildAccesstradeProvisioningAuth,
   buildAccesstradePublisherJwt,
 } from './accesstrade.auth';
-import { mapAccesstradeCampaignToOffer } from './accesstrade.mappers';
+import {
+  mapAccesstradeCampaignToOffer,
+  mapAccesstradeConversionToConversionPayload,
+} from './accesstrade.mappers';
 
 const ACCESSTRADE_TIMEOUT_MS = 10_000;
 const ACCESSTRADE_PAGE_LIMIT = 20;
@@ -265,4 +268,34 @@ export class AccesstradeService {
       });
     }
   }
+
+  /** Fetch conversion report from GET /v1/publishers/me/reports/conversion. */
+  async getConversions(
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Record<string, unknown>[]> {
+    const all: Record<string, unknown>[] = [];
+    let page = 1;
+    const params: Record<string, unknown> = {
+      limit: ACCESSTRADE_PAGE_LIMIT,
+    };
+    if (startDate) params.since = startDate;
+    if (endDate) params.until = endDate;
+
+    for (;;) {
+      const data = await this.httpGet<{ content?: Record<string, unknown>[] }>(
+        `/v1/publishers/me/reports/conversion`,
+        { ...params, page },
+      );
+      const content = Array.isArray(data?.content) ? data.content : [];
+      for (const item of content) {
+        const mapped = mapAccesstradeConversionToConversionPayload(item);
+        if (mapped) all.push(mapped);
+      }
+      if (content.length < ACCESSTRADE_PAGE_LIMIT) break;
+      page += 1;
+    }
+    return all;
+  }
 }
+

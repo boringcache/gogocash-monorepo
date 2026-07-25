@@ -4465,7 +4465,7 @@ export class WithdrawService {
 
     if (!questDate) {
       // throw new HttpException({ message: 'Quest date not found' }, 400);
-      console.log('Quest date not found for adminAddRewardConversionForQuest');
+      this.logger.warn('Quest date not found for adminAddRewardConversionForQuest');
       return;
     }
     const manifestCollection =
