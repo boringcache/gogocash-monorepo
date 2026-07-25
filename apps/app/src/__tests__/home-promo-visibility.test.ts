@@ -27,6 +27,24 @@ describe("home promo visibility", () => {
     ).toEqual([sections[0]]);
   });
 
+  it("hides the Travel and Makeup rails on the apex production hostname", () => {
+    expect(
+      filterHomePromoSectionsForSurface(sections, {
+        currentHostname: "gogocash.co",
+        frontendUrl: "https://app.gogocash.co",
+      }),
+    ).toEqual([sections[0]]);
+  });
+
+  it("hides the Travel and Makeup rails on www apex", () => {
+    expect(
+      filterHomePromoSectionsForSurface(sections, {
+        currentHostname: "www.gogocash.co",
+        frontendUrl: "https://gogocash.co",
+      }),
+    ).toEqual([sections[0]]);
+  });
+
   it("keeps the rails on staging even when another frontend URL was baked in", () => {
     expect(
       filterHomePromoSectionsForSurface(sections, {
