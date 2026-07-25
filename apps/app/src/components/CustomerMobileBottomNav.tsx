@@ -1,6 +1,13 @@
 import { useRouter } from "expo-router";
 import { type ComponentType, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   CircleUserRound as ProfileIcon,
   Home as HomeIcon,
@@ -14,6 +21,11 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
 import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
 import { filterHiddenBottomNavItems } from "@mobile/config/featureFlags";
+import {
+  GOLINK_COMING_SOON_OPACITY,
+  GoLinkSoonBadge,
+  isGoLinkComingSoonTab,
+} from "@mobile/components/goLinkNavTab";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
@@ -42,11 +54,18 @@ export function CustomerMobileBottomNav({
   activeRouteId,
   bottomInset,
   onGoLinkPress,
+  webScrollContainerChild = false,
 }: {
   activeRouteId?: BottomNavRouteId;
   bottomInset: number;
   /** When set, GoGoLink opens as a sheet overlay instead of navigating to `/golink`. */
   onGoLinkPress?: () => void;
+  /**
+   * Mobile web only: render this nav inside the page ScrollView and keep it
+   * visually fixed. Wheel/touch gestures then bubble to the actual scroller
+   * instead of being trapped by a sibling overlay.
+   */
+  webScrollContainerChild?: boolean;
 }) {
   const tc = useCopy();
   const router = useRouter();
@@ -87,6 +106,7 @@ export function CustomerMobileBottomNav({
         {
           paddingBottom: Math.max(10, bottomInset + 8),
         },
+        webScrollContainerChild ? webFixedBottomNavStyle : null,
       ]}
     >
       <View
@@ -101,16 +121,20 @@ export function CustomerMobileBottomNav({
         {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
           const active = getBottomNavRouteId(item.href) === activeRouteId;
           const emphasized = "emphasized" in item && item.emphasized;
+          const comingSoon = isGoLinkComingSoonTab(item.href);
 
           return (
             <Pressable
               accessibilityRole="button"
+              accessibilityState={comingSoon ? { disabled: true } : undefined}
+              disabled={comingSoon}
               key={item.label}
-              onPress={() => handleBottomNavPress(item.href)}
+              onPress={comingSoon ? undefined : () => handleBottomNavPress(item.href)}
               style={StyleSheet.flatten([
                 styles.bottomNavItem,
                 emphasized ? styles.bottomNavItemEmphasized : null,
                 active ? styles.bottomNavItemActive : null,
+                comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
               ])}
             >
                 <View
@@ -126,6 +150,7 @@ export function CustomerMobileBottomNav({
                     emphasized={emphasized}
                     name={item.icon}
                   />
+                  {comingSoon ? <GoLinkSoonBadge /> : null}
                 </View>
                 <Text
                   numberOfLines={1}
@@ -153,6 +178,11 @@ export function CustomerMobileBottomNav({
     </>
   );
 }
+
+const webFixedBottomNavStyle = {
+  position: "fixed",
+  zIndex: 20,
+} as unknown as ViewStyle;
 
 function BottomNavIcon({
   active,

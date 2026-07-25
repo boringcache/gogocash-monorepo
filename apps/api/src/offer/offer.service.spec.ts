@@ -1,10 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
@@ -14,6 +16,7 @@ import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { Banner } from './schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
+import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { MissionOrder } from './schemas/missing-order.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -66,6 +69,9 @@ describe('OfferService', () => {
   let allBrandBannerModel: any;
   let specificPageBannerModel: any;
   let topBrandConfigModel: any;
+  let landingRailConfigModel: any;
+  let conversionModel: any;
+  let cacheManager: any;
   let missionOrderModel: any;
   let questModel: any;
   let featuredSearchModel: any;
@@ -112,6 +118,8 @@ describe('OfferService', () => {
       find: jest.fn().mockReturnValue(makeQuery([])),
       countDocuments: jest.fn().mockResolvedValue(0),
       findByIdAndUpdate: jest.fn().mockResolvedValue({}),
+      findOneAndUpdate: jest.fn().mockResolvedValue({}),
+      exists: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
     };
     favoriteOfferModel = {
@@ -124,6 +132,13 @@ describe('OfferService', () => {
     bannerModel = { findOne: jest.fn() };
     allBrandBannerModel = { findOne: jest.fn() };
     specificPageBannerModel = { findOne: jest.fn() };
+    // #498 — default: no conversions → the Top Brands fill produces nothing, so
+    // fully/short-curated tests keep asserting only the admin brands.
+    conversionModel = { aggregate: jest.fn().mockResolvedValue([]) };
+    cacheManager = {
+      get: jest.fn().mockResolvedValue(undefined),
+      set: jest.fn().mockResolvedValue(undefined),
+    };
     topBrandConfigModel = {
       // syncOfferTopBrandMembership calls .findOne().lean().exec(); default to
       // "no curated config yet". makeQuery() is not reusable here because its
@@ -134,6 +149,16 @@ describe('OfferService', () => {
         }),
       }),
       updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+    };
+    landingRailConfigModel = {
+      find: jest.fn().mockReturnValue(makeQuery([])),
+      findOne: jest.fn().mockReturnValue({
+        lean: jest.fn().mockReturnValue({
+          exec: jest.fn().mockResolvedValue(null),
+        }),
+      }),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
     };
     // missionOrderModel is used BOTH as a constructor (`new this.missionOrderModel(...)`)
     // and as a static query holder (`this.missionOrderModel.find(...)`), so the
@@ -251,6 +276,10 @@ describe('OfferService', () => {
           useValue: topBrandConfigModel,
         },
         {
+          provide: getModelToken(LandingRailConfig.name),
+          useValue: landingRailConfigModel,
+        },
+        {
           provide: getModelToken(MissionOrder.name),
           useValue: missionOrderModel,
         },
@@ -275,6 +304,8 @@ describe('OfferService', () => {
           useValue: policyMediaRegistry,
         },
         { provide: PolicyMediaCleanupService, useValue: policyMediaCleanup },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: CACHE_MANAGER, useValue: cacheManager },
       ],
     }).compile();
 
@@ -545,11 +576,73 @@ describe('OfferService', () => {
 
       const filter = couponModel.find.mock.calls[0][0];
       expect(filter).toEqual({
+        archived_at: { $exists: false },
         $or: [
           { name: { $regex: 'save\\.\\*', $options: 'i' } },
           { code: { $regex: 'save\\.\\*', $options: 'i' } },
         ],
       });
+    });
+  });
+
+  describe('archiveCoupon', () => {
+    it('soft-archives the coupon with operator evidence instead of deleting usage history', async () => {
+      const couponId = new Types.ObjectId().toHexString();
+      couponModel.findOneAndUpdate.mockResolvedValue({ _id: couponId });
+
+      await expect(
+        service.archiveCoupon(couponId, {
+          adminEmail: 'approver@gogocash.co',
+          adminId: 'admin-42',
+        }),
+      ).resolves.toEqual({
+        alreadyArchived: false,
+        archived: true,
+        id: couponId,
+        message: 'Coupon deleted successfully.',
+      });
+
+      expect(couponModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: new Types.ObjectId(couponId),
+          archived_at: { $exists: false },
+        },
+        {
+          $set: {
+            archived_at: expect.any(Date),
+            archived_by_admin_email: 'approver@gogocash.co',
+            archived_by_admin_id: 'admin-42',
+            disabled: true,
+          },
+        },
+        { new: true },
+      );
+      expect(couponModel.exists).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent for an already archived coupon', async () => {
+      const couponId = new Types.ObjectId().toHexString();
+      couponModel.findOneAndUpdate.mockResolvedValue(null);
+      couponModel.exists.mockResolvedValue({ _id: couponId });
+
+      await expect(
+        service.archiveCoupon(couponId, { adminId: 'admin-42' }),
+      ).resolves.toEqual({
+        alreadyArchived: true,
+        archived: true,
+        id: couponId,
+        message: 'Coupon was already deleted.',
+      });
+    });
+
+    it('rejects an unknown coupon id without creating archive evidence', async () => {
+      const couponId = new Types.ObjectId().toHexString();
+      couponModel.findOneAndUpdate.mockResolvedValue(null);
+      couponModel.exists.mockResolvedValue(null);
+
+      await expect(
+        service.archiveCoupon(couponId, { adminId: 'admin-42' }),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
@@ -652,6 +745,7 @@ describe('OfferService', () => {
       );
 
       expect(couponModel.find).toHaveBeenCalledWith({
+        archived_at: { $exists: false },
         offer_id: new Types.ObjectId(offerId),
       });
       expect(query.populate).toHaveBeenCalledWith('offer_id', [
@@ -864,6 +958,7 @@ describe('OfferService', () => {
         _id: offerId,
         offer_name: 'Nike',
         tracking_link: 'https://track.example/nike',
+        is_platform: true,
         offer_display_tags: {
           brand_category_enabled: true,
           brand_category_label: 'Digital Services',
@@ -894,11 +989,16 @@ describe('OfferService', () => {
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('note_to_user'),
       );
+      // #503 — platform flag surfaced to the customer detail payload.
+      expect(query.select).toHaveBeenCalledWith(
+        expect.stringContaining('is_platform'),
+      );
       expect(result).toEqual(
         expect.objectContaining({
           _id: offerId,
           offer_name: 'Nike',
           tracking_link: 'https://track.example/nike',
+          is_platform: true,
           offer_display_tags: {
             brand_category_enabled: true,
             brand_category_label: 'Digital Services',
@@ -1283,6 +1383,7 @@ describe('OfferService', () => {
         commission_store: '7.5',
         max_cap: '500',
         is_global: 'true',
+        is_platform: 'true',
         default_country: 'Thailand',
         note_to_user: '  Book through GoGoCash for eligible cashback.  ',
         policy_category_id: '507f1f77bcf86cd799439011',
@@ -1310,6 +1411,7 @@ describe('OfferService', () => {
           status: 'approved',
           source: 'manual',
           is_global: true,
+          is_platform: true,
           default_country: 'Thailand',
           note_to_user: 'Book through GoGoCash for eligible cashback.',
           policy_category_id: '507f1f77bcf86cd799439011',
@@ -1746,7 +1848,8 @@ describe('OfferService', () => {
 
       expect(questModel.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: 'open',
+          publication_status: { $ne: 'draft' },
+          status: { $ne: 'close' },
           $and: expect.arrayContaining([
             expect.objectContaining({ $or: expect.any(Array) }),
             expect.objectContaining({ $or: expect.any(Array) }),
@@ -2497,6 +2600,219 @@ describe('OfferService', () => {
           cashback: '12.5%',
         },
       ]);
+    });
+
+    // #498 — auto-fill up to 10 with highest-conversion brands.
+    it('getDisplayTopBrands > given <10 curated + conversions > then fills to 10 by conversion rank, admin order first, deduped', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [
+            { offerId: 'id2', cashback: '10%' },
+            { offerId: 'id1', cashback: '12.5%' },
+          ],
+        }),
+      });
+      // Ranked by conversions: offer_id 1 belongs to curated id1 (must be
+      // de-duped/skipped); 101..108 are the fresh fill candidates.
+      conversionModel.aggregate.mockResolvedValue(
+        [1, 101, 102, 103, 104, 105, 106, 107, 108].map((id) => ({ _id: id })),
+      );
+      const curatedOffers = [
+        { _id: 'id2', offer_id: 2, offer_name: 'Bravo', logo: 'b.png' },
+        { _id: 'id1', offer_id: 1, offer_name: 'Alpha', logo: 'a.png' },
+      ];
+      const fillOffers = [
+        { _id: 'id1', offer_id: 1, offer_name: 'Alpha', logo: 'a.png' },
+        ...[101, 102, 103, 104, 105, 106, 107, 108].map((offerId, i) => ({
+          _id: `fill${i + 1}`,
+          offer_id: offerId,
+          offer_name: `Fill ${i + 1}`,
+          logo: `f${i + 1}.png`,
+        })),
+      ];
+      offerModel.find
+        .mockReturnValueOnce(makeQuery(curatedOffers))
+        .mockReturnValueOnce(makeQuery(fillOffers));
+
+      const result = await service.getDisplayTopBrands();
+
+      expect(conversionModel.aggregate).toHaveBeenCalledTimes(1);
+      // Reaches the minimum of 10.
+      expect(result.dataDesktop).toHaveLength(10);
+      // Admin-curated brands come first, in saved order.
+      expect(result.dataDesktop[0]._id).toBe('id2');
+      expect(result.dataDesktop[1]._id).toBe('id1');
+      // Curated id1 (offer_id 1) appears once — the conversion-ranked duplicate
+      // is skipped.
+      expect(result.dataDesktop.filter((c) => c._id === 'id1')).toHaveLength(1);
+      // Remaining 8 slots are the fill candidates in conversion-rank order.
+      expect(result.dataDesktop.slice(2).map((c) => c._id)).toEqual([
+        'fill1',
+        'fill2',
+        'fill3',
+        'fill4',
+        'fill5',
+        'fill6',
+        'fill7',
+        'fill8',
+      ]);
+      // Ranking cached for reuse.
+      expect(cacheManager.set).toHaveBeenCalled();
+    });
+
+    it('getDisplayTopBrands > given a cached fill ranking > then skips the conversion aggregation', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [{ offerId: 'id1', cashback: '12.5%' }],
+        }),
+      });
+      cacheManager.get.mockResolvedValue([201]);
+      offerModel.find
+        .mockReturnValueOnce(
+          makeQuery([
+            { _id: 'id1', offer_id: 1, offer_name: 'Alpha', logo: 'a.png' },
+          ]),
+        )
+        .mockReturnValueOnce(
+          makeQuery([
+            { _id: 'fillA', offer_id: 201, offer_name: 'FillA', logo: 'x.png' },
+          ]),
+        );
+
+      const result = await service.getDisplayTopBrands();
+
+      expect(conversionModel.aggregate).not.toHaveBeenCalled();
+      expect(result.dataDesktop.map((c) => c._id)).toEqual(['id1', 'fillA']);
+    });
+  });
+
+  describe('getDisplayLandingRails', () => {
+    it('getDisplayLandingRails > given no rails > then returns empty and skips the offer lookup', async () => {
+      landingRailConfigModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(service.getDisplayLandingRails()).resolves.toEqual({
+        data: [],
+      });
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    it('getDisplayLandingRails > given enabled rails > then returns rails ordered by position with live cashback', async () => {
+      landingRailConfigModel.find.mockReturnValue(
+        makeQuery([
+          {
+            railId: 'travel',
+            title: 'Travel Deals are Here!',
+            emoji: '✈️',
+            link: '/category/Travel',
+            cardVariant: 'brandLogoBadge',
+            position: 1,
+            brandsDesktop: [{ offerId: 'id2', cashback: 'stale' }],
+            brandsMobile: [{ offerId: 'id2', cashback: 'stale' }],
+          },
+          {
+            railId: 'trending',
+            title: 'Trending Brands',
+            link: '/brand',
+            position: 0,
+            brandsDesktop: [{ offerId: 'id1', cashback: 'stale' }],
+            brandsMobile: [],
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'id1',
+            offer_id: 1,
+            offer_name: 'Alpha',
+            logo: 'a.png',
+            commission_store: 12.5,
+          },
+          {
+            _id: 'id2',
+            offer_id: 2,
+            offer_name: 'Bravo',
+            logo: 'b.png',
+            commission_store: 10,
+          },
+        ]),
+      );
+
+      const result = await service.getDisplayLandingRails();
+
+      // position ⇒ trending (0) before travel (1)
+      expect(result.data.map((r: { railId: string }) => r.railId)).toEqual([
+        'trending',
+        'travel',
+      ]);
+      const [trending, travel] = result.data;
+      expect(trending).toEqual({
+        railId: 'trending',
+        title: 'Trending Brands',
+        emoji: '',
+        link: '/brand',
+        cardVariant: 'brandLogoBadge',
+        position: 0,
+        data: [
+          {
+            _id: 'id1',
+            offer_id: 1,
+            brand: 'Alpha',
+            logo: 'a.png',
+            cashback: '12.5%',
+          },
+        ],
+        dataDesktop: [
+          {
+            _id: 'id1',
+            offer_id: 1,
+            brand: 'Alpha',
+            logo: 'a.png',
+            cashback: '12.5%',
+          },
+        ],
+        dataMobile: [],
+      });
+      expect(travel.emoji).toBe('✈️');
+      expect(travel.dataDesktop).toEqual([
+        {
+          _id: 'id2',
+          offer_id: 2,
+          brand: 'Bravo',
+          logo: 'b.png',
+          cashback: '10%',
+        },
+      ]);
+      expect(travel.dataMobile).toEqual([
+        {
+          _id: 'id2',
+          offer_id: 2,
+          brand: 'Bravo',
+          logo: 'b.png',
+          cashback: '10%',
+        },
+      ]);
+    });
+
+    it('getDisplayLandingRails > given a rail whose offers are all inactive > then returns the rail with empty cards', async () => {
+      landingRailConfigModel.find.mockReturnValue(
+        makeQuery([
+          {
+            railId: 'trending',
+            title: 'Trending Brands',
+            position: 0,
+            brandsDesktop: [{ offerId: 'gone', cashback: '' }],
+            brandsMobile: [{ offerId: 'gone', cashback: '' }],
+          },
+        ]),
+      );
+      // Active-offer filter drops it ⇒ no offers returned.
+      offerModel.find.mockReturnValue(makeQuery([]));
+
+      const result = await service.getDisplayLandingRails();
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0].dataDesktop).toEqual([]);
+      expect(result.data[0].dataMobile).toEqual([]);
     });
   });
 

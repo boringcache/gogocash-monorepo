@@ -22,6 +22,10 @@ import {
   SocialRewardSchema,
 } from 'src/point/schemas/social-reward.schema';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
+import {
+  ReferralPayout,
+  ReferralPayoutSchema,
+} from 'src/point/schemas/referral-payout.schema';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
@@ -49,6 +53,7 @@ import {
 } from 'src/withdraw/schemas/withdraw-fee-coupon-redemption.schema';
 import { PointModule } from 'src/point/point.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
@@ -75,6 +80,10 @@ import {
     // seam as WithdrawModule. Without this import Nest fails Railway health
     // checks with UnknownDependenciesException on boot.
     AdminActivityModule,
+    // Same reason as AdminActivityModule: WithdrawService (and TasksService's
+    // cashback reconciliation) dispatch member notifications, so the provider
+    // must be resolvable here too or boot fails.
+    NotificationModule,
     // TasksController is guarded by AuthAdminGuard, which injects JwtService.
     // Without this registration Nest cannot resolve the guard's dependency and
     // the whole app fails to boot (UnknownDependenciesException). Mirrors the
@@ -90,6 +99,7 @@ import {
       { name: Quest.name, schema: QuestSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
       { name: Point.name, schema: PointSchema },
+      { name: ReferralPayout.name, schema: ReferralPayoutSchema },
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },

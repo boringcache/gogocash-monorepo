@@ -1,4 +1,6 @@
-import type { QuestTaskPayload, QuestTaskType } from "@/types/quest";
+import { type OfferLike } from "@/lib/offerDisplay";
+import { defaultQuestTaskWording } from "@/lib/questTaskWording";
+import type { QuestTask, QuestTaskPayload, QuestTaskType } from "@/types/quest";
 
 export type TaskDraft = {
   clientId: string;
@@ -19,13 +21,36 @@ export type TaskDraft = {
   target_thb_minor?: number;
 };
 
-export function buildQuestTaskPayloads(tasks: TaskDraft[]): QuestTaskPayload[] {
+// A brand_purchase task may rely on the brand's default wording — the editor's wording
+// helper promises "leave blank -> brand default". The customer app DROPS a task with no
+// wording (questTaskMapper: `if (!title) return null`), so we resolve that default at the
+// save boundary. Non-brand tasks have no brand to fall back on, so this returns "" and they
+// must carry explicit wording.
+function brandDefaultWording(
+  task: TaskDraft,
+  offersById: ReadonlyMap<string, OfferLike> | undefined,
+  locale: "en" | "th",
+): string {
+  if (task.task_type !== "brand_purchase") return "";
+  return defaultQuestTaskWording(offersById?.get(task.offer ?? ""), locale);
+}
+
+export function buildQuestTaskPayloads(
+  tasks: TaskDraft[],
+  offersById?: ReadonlyMap<string, OfferLike>,
+): QuestTaskPayload[] {
   return tasks.map((task) => {
     if (!task.task_type) {
       throw new Error("Choose a task type before saving.");
     }
-    const wordingEn = task.wording_en?.trim() ?? task.wording?.trim() ?? "";
-    const wordingTh = task.wording_th?.trim() ?? "";
+    // Blank wording on a brand task falls back to the per-language brand default so the
+    // customer Quest page renders it instead of silently dropping the task.
+    const wordingEn =
+      (task.wording_en?.trim() ?? task.wording?.trim() ?? "") ||
+      brandDefaultWording(task, offersById, "en");
+    const wordingTh =
+      (task.wording_th?.trim() ?? "") ||
+      brandDefaultWording(task, offersById, "th");
     const common = {
       ...(task.task_key ? { task_key: task.task_key } : {}),
       task_type: task.task_type,
@@ -57,6 +82,55 @@ export function buildQuestTaskPayloads(tasks: TaskDraft[]): QuestTaskPayload[] {
       spend_scope: "any_shop_via_ggc",
       target_thb_minor: Number(task.target_thb_minor),
     };
+  });
+}
+
+/**
+ * A schedule change rotates the server-owned task keys before the task editor
+ * saves its own changes. Build the old-key -> committed-key relation from the
+ * two server snapshots, then apply it to drafts by stable key. Never apply the
+ * returned keys by draft array position: admins can insert, remove, or reorder
+ * tasks in the same save.
+ */
+export function adoptCommittedQuestTaskKeys(
+  payloads: QuestTaskPayload[],
+  previousTasks: QuestTask[] | undefined,
+  committedTasks: QuestTask[] | undefined,
+): QuestTaskPayload[] {
+  if (!previousTasks?.length || !committedTasks?.length) return payloads;
+
+  const committedKeyByPreviousKey = new Map<string, string>();
+  previousTasks.forEach((previousTask, index) => {
+    const committedTask = committedTasks[index];
+    if (previousTask.task_key && committedTask?.task_key) {
+      committedKeyByPreviousKey.set(
+        previousTask.task_key,
+        committedTask.task_key,
+      );
+    }
+  });
+
+  return payloads.map((task) => {
+    if (!task.task_key) return task;
+    const committedTaskKey = committedKeyByPreviousKey.get(task.task_key);
+    return committedTaskKey ? { ...task, task_key: committedTaskKey } : task;
+  });
+}
+
+/**
+ * The task endpoint returns tasks in the exact submitted order. Once that
+ * stage succeeds, adopt its canonical keys (including keys for newly-created
+ * or economically changed tasks) so reward-stage retries never resubmit stale
+ * identities.
+ */
+export function adoptSavedQuestTaskKeys(
+  payloads: QuestTaskPayload[],
+  savedTasks: QuestTask[] | undefined,
+): QuestTaskPayload[] {
+  if (!savedTasks || savedTasks.length !== payloads.length) return payloads;
+  return payloads.map((task, index) => {
+    const savedTaskKey = savedTasks[index]?.task_key;
+    return savedTaskKey ? { ...task, task_key: savedTaskKey } : task;
   });
 }
 
@@ -107,7 +181,10 @@ export function normalizeQuestTaskPoints(
   return defaultQuestTaskPoints(offer);
 }
 
-export function validateQuestTasks(tasks: TaskDraft[]): string | null {
+export function validateQuestTasks(
+  tasks: TaskDraft[],
+  offersById?: ReadonlyMap<string, OfferLike>,
+): string | null {
   const seen = new Set<string>();
   for (const task of tasks) {
     if (!task.task_type) return "Choose a task type for every task.";
@@ -137,11 +214,18 @@ export function validateQuestTasks(tasks: TaskDraft[]): string | null {
     ) {
       return "Reach-spend tasks need a positive spend target.";
     }
-    if (
-      !task.wording?.trim() &&
-      !task.wording_en?.trim() &&
-      !task.wording_th?.trim()
-    ) {
+    const hasExplicitWording = Boolean(
+      task.wording?.trim() ||
+      task.wording_en?.trim() ||
+      task.wording_th?.trim(),
+    );
+    // Blank is allowed ONLY when a brand default can stand in (brand_purchase with an offer);
+    // referral/spend tasks have no brand, so the customer would drop them — require wording.
+    const hasBrandDefault = Boolean(
+      brandDefaultWording(task, offersById, "en") ||
+      brandDefaultWording(task, offersById, "th"),
+    );
+    if (!hasExplicitWording && !hasBrandDefault) {
       return "Each task needs English or Thai customer wording.";
     }
     if ((task.wording_en?.trim().length ?? 0) > 140) {

@@ -14,7 +14,10 @@ import {
   resolvePublicOfferLogo,
   resolveShopPageBannerUri,
 } from "@mobile/api/offerLogo";
-import { resolveOfferDisplayCategory } from "@mobile/api/offerDisplayCategory";
+import {
+  resolveExpireInDays,
+  resolveOfferDisplayCategory,
+} from "@mobile/api/offerDisplayCategory";
 import { isUpsizeActiveNow } from "@mobile/api/upsizeStatus";
 
 type ShopDetailIdentity = {
@@ -114,12 +117,16 @@ type LiveShopDetailFields = {
   /** Affiliate-network ids for minting per-user tracked links on Shop Now. */
   merchantId?: number;
   offerId?: number;
+  /** #503 — platform/marketplace brand; gates the brand-detail suggestion rails. */
+  isPlatform: boolean;
   note: string;
   noteToUser?: string;
   policyCategoryId?: string;
   productRates: ProductRate[];
   /** #472 — admin Extra Cashback tag toggle (`offer_display_tags.extra_cashback_tag`). */
   showExtraCashbackTag: boolean;
+  /** Admin "Expire in {n} days" tag; null when off. */
+  expireInDays: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
 };
 
@@ -271,6 +278,7 @@ export function mapMerchantOfferToShopDetail<
       "Final approval remains subject to the merchant and partner network.",
     extraCashback: cashback,
     id: offer._id,
+    isPlatform: offer.is_platform === true,
     logoText: initialsFromBrand(brand),
     logoUri: firstImageUri(apiBaseUrl, BRAND_LOGO_IMAGE_WIDTH, resolvePublicOfferLogo(offer)),
     merchantId: typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,
@@ -285,6 +293,7 @@ export function mapMerchantOfferToShopDetail<
         : offer.policy_category_id?.trim() || undefined,
     productRates,
     showExtraCashbackTag: offer.offer_display_tags?.extra_cashback_tag === true,
+    expireInDays: resolveExpireInDays(offer),
     // Admin/partner-configured windows when the API sends them; otherwise the
     // fixture's default 30/30 steps.
     trackingPeriod:

@@ -11,7 +11,7 @@
 # Dockerfile declares a matching ARG — hence the explicit ARG list below.
 
 # ── Stage 1: build the web export ────────────────────────────────────────────
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 
 # Metro/Expo web export exceeds Node's default container heap.
@@ -20,6 +20,12 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 # Read by expo export (app.config.ts `extra.*` + EXPO_PUBLIC inlining). Declared
 # as ARG so Railway service variables reach the build, then promoted to ENV so
 # the export subprocess sees them.
+# Marks this as a hosted build so scripts/webExportEnvGuard.mjs enforces that the
+# EXPO_PUBLIC_* URLs were actually injected. Without it a missing arg silently
+# falls back to the STAGING defaults — which is how beta.gogocash.co shipped
+# pointing at api-staging and rendered empty.
+ENV EXPO_PUBLIC_WEB_BUILD_HOSTED=1
+
 ARG EXPO_PUBLIC_API_URL
 ARG EXPO_PUBLIC_APP_ENV
 ARG EXPO_PUBLIC_ACCOUNT_DATA_SOURCE
@@ -36,7 +42,16 @@ ARG EXPO_PUBLIC_EAS_PROJECT_ID
 ARG EXPO_PUBLIC_ENABLE_GOGOPASS
 ARG EXPO_PUBLIC_ENABLE_GOTOTRACK
 ARG EXPO_PUBLIC_ENABLE_GOLINK
+# GoLink coming-soon flag: DEFAULTS to coming-soon (visible, non-clickable); set
+# EXPO_PUBLIC_GOLINK_COMING_SOON=0 on the Railway service to fully launch GoLink.
+ARG EXPO_PUBLIC_GOLINK_COMING_SOON
 ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
+# #586 — Involve Commission Xtra shops. Defaults to "0" (dark) so the web build
+# stays off until the Involve Publisher API key (Shopee TH) is approved; set the
+# Railway build ARG to "1" to enable. (Other flags default enabled; this one is
+# opt-in because its collections are empty until the sync has real credentials.)
+ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
+ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_APP_ENV=$EXPO_PUBLIC_APP_ENV \
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=$EXPO_PUBLIC_ACCOUNT_DATA_SOURCE \
@@ -53,7 +68,10 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_ENABLE_GOGOPASS=$EXPO_PUBLIC_ENABLE_GOGOPASS \
     EXPO_PUBLIC_ENABLE_GOTOTRACK=$EXPO_PUBLIC_ENABLE_GOTOTRACK \
     EXPO_PUBLIC_ENABLE_GOLINK=$EXPO_PUBLIC_ENABLE_GOLINK \
-    EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE
+    EXPO_PUBLIC_GOLINK_COMING_SOON=$EXPO_PUBLIC_GOLINK_COMING_SOON \
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE \
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 
 # Install from the single root lockfile that pins the whole workspace.
 # --ignore-scripts skips the root postinstall (patches admin assets not copied

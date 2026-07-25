@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import { resolveLinkedMyCashbackIds } from 'src/user/mycashback-link';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -49,7 +50,6 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { buildAutoMyCashbackWithdrawFields } from './withdraw-mycashback-auto';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from './schemas/conversion.schema';
@@ -57,6 +57,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
+import { NotificationService } from 'src/notification/notification.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
@@ -65,6 +66,7 @@ import {
   buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
 } from './conversion-user-id.util';
+import { cappedConversionNet } from './withdraw-conversion-cap';
 import {
   mongoEq,
   mongoFilter,
@@ -131,7 +133,52 @@ export class WithdrawService {
     private readonly pointService: PointService,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
+    private readonly notifications: NotificationService,
   ) {}
+
+  /**
+   * Fire-and-forget notification for a withdrawal lifecycle transition.
+   *
+   * Called only AFTER the state transition has durably won, so a member is never
+   * told about a transition that did not happen. Swallows every error: mail is
+   * not allowed to fail a payout that already settled on-chain. Idempotency is
+   * the notification service's job — the withdrawal id is the occurrence id, so
+   * a replayed admin action cannot email twice.
+   */
+  private async notifyWithdrawTransition(
+    event:
+      | 'withdrawal.requested'
+      | 'withdrawal.approved'
+      | 'withdrawal.paid'
+      | 'withdrawal.rejected',
+    record: {
+      _id: unknown;
+      user_id: unknown;
+      amount_net?: number;
+      currency?: string;
+      method?: string;
+    },
+  ): Promise<void> {
+    try {
+      const reference = String(record._id ?? '');
+      const amountNet = Number(record.amount_net ?? 0);
+      await this.notifications.dispatch({
+        userId: String(record.user_id ?? ''),
+        event,
+        occurrenceId: reference,
+        vars: {
+          amount: Number.isFinite(amountNet) ? amountNet.toFixed(2) : '',
+          currency: String(record.currency ?? ''),
+          method: String(record.method ?? ''),
+          reference,
+        },
+      });
+    } catch {
+      this.logger.error(
+        `Withdrawal notification dispatch threw for event ${event}; the withdrawal transition is unaffected.`,
+      );
+    }
+  }
 
   private toCouponLike(doc: WithdrawFeeCouponDocument): WithdrawFeeCouponLike {
     return {
@@ -948,9 +995,49 @@ export class WithdrawService {
 
     const [allConversions, withdrawList, walletAdjustments] = await Promise.all(
       [
-        this.conversionModel
-          .find(buildApprovedUserConversionsFilter(user._id))
-          .lean(),
+        // prod-readiness F7: join the per-offer max_cap (source-pinned lookup,
+        // identical to listCheckWithdrawNew) so the balance gate caps each
+        // conversion at offer.max_cap ?? fee.max_cap — the same ceiling the
+        // customer display applies — instead of the flat global fee.max_cap.
+        this.conversionModel.aggregate<{
+          currency?: string;
+          payout: number;
+          offer_name?: string;
+          max_cap?: number;
+          conversion_id?: string | number | null;
+          [key: string]: unknown;
+        }>([
+          { $match: buildApprovedUserConversionsFilter(user._id) },
+          {
+            $lookup: {
+              from: 'offers',
+              let: {
+                oid: '$offer_id',
+                src: { $ifNull: ['$source', 'involve'] },
+              },
+              pipeline: [
+                {
+                  $match: {
+                    $expr: {
+                      $and: [
+                        { $eq: [{ $ifNull: ['$source', 'involve'] }, '$$src'] },
+                        { $eq: ['$offer_id', '$$oid'] },
+                      ],
+                    },
+                  },
+                },
+                { $limit: 1 },
+              ],
+              as: 'offer',
+            },
+          },
+          { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
+          {
+            $addFields: {
+              max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+            },
+          },
+        ]),
         this.withdrawModel
           .find({
             user_id: new Types.ObjectId(user._id),
@@ -974,18 +1061,18 @@ export class WithdrawService {
           acc[currency] = 0;
         }
 
-        const payout =
-          item.offer_name === 'reward_conversion_quest'
-            ? item.payout
-            : item.payout >= fee.max_cap
-              ? fee.max_cap
-              : item.payout;
-        const feePercentage = fee.system;
-        const feeAmount = (payout * feePercentage) / 100;
         if (item.offer_name === 'reward_conversion_quest') {
-          acc[currency] += payout;
+          // Quest rewards are uncapped and fee-exempt (unchanged).
+          acc[currency] += item.payout;
         } else {
-          acc[currency] += payout - feeAmount;
+          // prod-readiness F7: subtract the system fee then cap at the
+          // per-offer max_cap (offer.max_cap ?? fee.max_cap, joined above),
+          // matching listCheckWithdrawNew.payoutNew. Uncapped conversions are
+          // unchanged; only conversions whose after-fee payout exceeds the
+          // per-offer cap change (previously over-credited at the global cap).
+          const maxCap =
+            typeof item.max_cap === 'number' ? item.max_cap : fee.max_cap;
+          acc[currency] += cappedConversionNet(item.payout, fee.system, maxCap);
         }
         return acc;
       },
@@ -2057,7 +2144,16 @@ export class WithdrawService {
 
   async checkWithdrawMyCashback(
     id: string,
-    existingUser?: { _id: Types.ObjectId; email?: string; mobile?: string },
+    // `mycashback_linked_ids` is part of this contract on purpose (#810): it is
+    // the ONLY input that authorises a MyCashback deduction. A caller that
+    // hands over a projected user without it resolves to zero linked accounts
+    // and silently stops deducting, so the field must be selected upstream.
+    existingUser?: {
+      _id: Types.ObjectId;
+      email?: string;
+      mobile?: string;
+      mycashback_linked_ids?: Types.ObjectId[];
+    },
   ) {
     let user =
       existingUser ??
@@ -2089,29 +2185,25 @@ export class WithdrawService {
     // }
 
     if (user && myCashbackDataList.length < 1) {
-      const mobileData = user?.mobile?.includes('+66')
-        ? user?.mobile?.slice(3)
-        : user?.mobile;
-      const mobile = '0' + mobileData;
-
-      if (user?.mobile) {
+      // #810 — settle ONLY against explicitly linked MyCashback accounts.
+      //
+      // This used to match `phoneNumber` (both Thai formats) with an `email`
+      // fallback and aggregate every hit. Because a Thai mobile is recycled and
+      // `buyerId` is unique per MyCashback account, that silently re-targeted
+      // whose balance was debited — on production 47 users matched more than one
+      // account and 11 settled withdrawals had aggregated 2-3 of them. Verifying
+      // the phone does not help: `claimVerifiedPhone` writes `mobile` and
+      // `verified_phone_e164` to the same recycled value.
+      //
+      // Fails CLOSED: an unlinked user resolves to no accounts, so the balance
+      // below is zero and the deduction query matches nothing. Both sides of
+      // the ledger are scoped to the account set this resolver returns, and
+      // nothing else — see the deduction query below for why it must not also
+      // narrow by `user_id`.
+      const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+      if (linkedMyCashbackIds.length > 0) {
         myCashbackDataList = await this.userMyCashbackModel
-          .find({
-            $or: [{ phoneNumber: user.mobile }, { phoneNumber: mobile }],
-          })
-          .lean();
-      }
-
-      // Fresh phone-OTP users have no email on the doc; `$regex: undefined`
-      // makes MongoDB throw and 500s /withdraw/check for exactly those users.
-      if (myCashbackDataList?.length < 1 && user?.email) {
-        myCashbackDataList = await this.userMyCashbackModel
-          .find({
-            email: {
-              $regex: `^${escapeRegexLiteral(user.email)}$`,
-              $options: 'i',
-            },
-          })
+          .find({ _id: { $in: linkedMyCashbackIds } })
           .lean();
       }
     }
@@ -2170,9 +2262,36 @@ export class WithdrawService {
       .map((item) => item?._id)
       .filter(Boolean)
       .map((oid) => new Types.ObjectId(String(oid)));
+    // Scoped BY ACCOUNT ONLY — the absence of a `user_id` filter is deliberate.
+    //
+    // Every satang credited above comes from an account in
+    // `myCashbackObjectIds`, so every withdrawal ever settled against those
+    // accounts must be deducted, whoever it was recorded under. A `user_id`
+    // clause narrows the deduction side but not the balance side, and a
+    // withdrawal booked against the SAME account under a DIFFERENT user then
+    // goes invisible while that account's full balance is still credited: the
+    // same real money pays out twice. That is reachable, not theoretical — the
+    // 11 pre-#810 settled withdrawals were stamped by the old phone/email
+    // heuristic and carry whichever user it happened to pick, so resolving one
+    // of backfill's `contested` accounts in favour of the other user puts a
+    // fresh user in front of an already-drawn balance. The
+    // `uniq_user_mycashback_linked_id` index does not catch it, because the two
+    // links never coexist.
+    //
+    // For rows written after #810 the clause would select nothing extra anyway:
+    // that index allows an account at most one user, and
+    // buildAutoMyCashbackWithdrawFields books the companion row under exactly
+    // that linked user. So dropping it only changes historical or cross-user
+    // rows — precisely where it under-deducted.
+    //
+    // Accepted cost, in the safe direction: a pre-#810 row stamped with 2-3
+    // account ids is returned once and its FULL `amount_net` is deducted here
+    // even when only part of that account set is linked to this user, and it is
+    // deducted again in any other linked user's balance. That under-pays rather
+    // than over-pays, is recoverable by hand, and only touches accounts that are
+    // contested to begin with.
     const withdrawListApproved = await this.withdrawModel
       .find({
-        ...(user?._id ? { user_id: new Types.ObjectId(String(user._id)) } : {}),
         mycashback_id: {
           $in: myCashbackObjectIds,
         },
@@ -3192,6 +3311,13 @@ export class WithdrawService {
           return created;
         },
       );
+      await this.notifyWithdrawTransition('withdrawal.requested', {
+        _id: record._id,
+        user_id: user._id,
+        amount_net: record.amount_net,
+        currency: record.currency,
+        method: record.method,
+      });
       return { success: true, data: record };
     } catch (err: unknown) {
       // Duplicate-key error from the partial unique index on
@@ -3458,6 +3584,15 @@ export class WithdrawService {
     }
 
     if (updated) {
+      // Only the CAS winner notifies; the already-paid early return above does
+      // not, so a replayed mark-paid sends one email.
+      await this.notifyWithdrawTransition('withdrawal.paid', {
+        _id: updated._id,
+        user_id: updated.user_id,
+        amount_net: updated.amount_net,
+        currency: updated.currency,
+        method: updated.method,
+      });
       return { success: true, data: updated };
     }
 
@@ -3584,6 +3719,15 @@ export class WithdrawService {
     );
     const updated = approval.primary;
     if (updated) {
+      // Only the CAS winner notifies. The already-approved early return above
+      // deliberately does not, so an admin double-click sends one email.
+      await this.notifyWithdrawTransition('withdrawal.approved', {
+        _id: updated._id,
+        user_id: updated.user_id,
+        amount_net: updated.amount_net,
+        currency: updated.currency,
+        method: updated.method,
+      });
       return { success: true, data: updated };
     }
 

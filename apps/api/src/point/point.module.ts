@@ -20,7 +20,12 @@ import {
   SocialReward,
   SocialRewardSchema,
 } from './schemas/social-reward.schema';
+import {
+  ReferralPayout,
+  ReferralPayoutSchema,
+} from './schemas/referral-payout.schema';
 import { MediaModule } from 'src/media/media.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
   QuestMediaWriteCommand,
@@ -38,12 +43,21 @@ import {
   MembershipTier,
   MembershipTierSchema,
 } from 'src/admin/membership/schemas/membership-tier.schema';
+import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { QuestRevisionService } from './quest-revision.service';
+import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 @Module({
   imports: [
     CacheModule.register(),
     MediaModule,
     QuestTaskEngineModule,
+    // The point TasksService cron dispatches cashback/referral notifications;
+    // without this import Nest fails bootstrap with UnknownDependenciesException
+    // (i.e. a failed deploy health check, not a local error).
+    NotificationModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },
@@ -55,6 +69,7 @@ import {
       { name: Quest.name, schema: QuestSchema },
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
+      { name: ReferralPayout.name, schema: ReferralPayoutSchema },
       {
         name: QuestMediaWriteCommand.name,
         schema: QuestMediaWriteCommandSchema,
@@ -74,6 +89,11 @@ import {
     QuestMediaWriteService,
     QuestMediaCleanupService,
     QuestMediaQaService,
+    QuestTaskCatalogService,
+    QuestEconomicMutationPolicy,
+    QuestRevisionPreflightService,
+    QuestRevisionService,
+    RateLimitGuard,
   ],
   exports: [PointService],
 })

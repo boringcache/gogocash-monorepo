@@ -3,6 +3,8 @@ import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import {
   ConflictException,
   HttpException,
+  InternalServerErrorException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -20,6 +22,7 @@ import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
+import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
@@ -83,6 +86,7 @@ describe('AdminService', () => {
   let allBrandBannerModel: any;
   let specificPageBannerModel: any;
   let topBrandConfigModel: any;
+  let landingRailConfigModel: any;
   let deeplinkModel: any;
   let storedMediaService: {
     upload: jest.Mock;
@@ -237,6 +241,12 @@ describe('AdminService', () => {
       updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
     };
+    landingRailConfigModel = {
+      find: jest.fn().mockReturnValue(makeQuery([])),
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
+      updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      deleteMany: jest.fn().mockReturnValue(makeQuery({ deletedCount: 0 })),
+    };
     deeplinkModel = { aggregate: jest.fn() };
     storedMediaService = {
       upload: jest
@@ -360,6 +370,10 @@ describe('AdminService', () => {
         {
           provide: getModelToken(TopBrandConfig.name),
           useValue: topBrandConfigModel,
+        },
+        {
+          provide: getModelToken(LandingRailConfig.name),
+          useValue: landingRailConfigModel,
         },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: StoredMediaService, useValue: storedMediaService },
@@ -2044,6 +2058,47 @@ describe('AdminService', () => {
       expect(persisted.commission_store).toBe(5.6);
     });
 
+    it('#565 > given a described product type > then the description survives the update result and a primary reload', async () => {
+      let persistedOffer: Record<string, unknown> = {
+        _id: offerId,
+        offer_name: 'Book World - CPS',
+        product_type: [],
+      };
+      offerModel.findById.mockImplementation(() =>
+        makeQuery({ ...persistedOffer }),
+      );
+      offerModel.findByIdAndUpdate.mockImplementation(
+        (_id: Types.ObjectId, update: { $set: Record<string, unknown> }) => {
+          persistedOffer = { ...persistedOffer, ...update.$set };
+          return makeQuery({ ...persistedOffer });
+        },
+      );
+
+      const rows = [
+        {
+          name: 'Books',
+          pay_in: 'cashback',
+          commission_info: '5.6',
+          description: 'Children / Comics / Manga',
+        },
+      ];
+      const saved = await service.updateOffer(offerId, {
+        product_type: rows as never,
+        all_product_types: false,
+      });
+      const reloaded = await offerModel
+        .findById(new Types.ObjectId(offerId))
+        .read('primary')
+        .exec();
+      const reloadedRows = (reloaded as { product_type: typeof rows })
+        .product_type;
+      const savedRows = (saved as { product_type: typeof rows }).product_type;
+
+      expect(savedRows).toEqual(rows);
+      expect(reloadedRows).toEqual(rows);
+      expect(reloadedRows[0].description).toBe('Children / Comics / Manga');
+    });
+
     // #516 / #518 — the admin has always submitted these two on partner-info
     // save, but nothing persisted them, so forbidNonWhitelisted rejected the
     // whole request ("property affiliate_network_id should not exist") before
@@ -2061,6 +2116,17 @@ describe('AdminService', () => {
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.affiliate_network_id).toBe('accesstrade');
       expect(persisted.deeplink_store_id).toBe('shopee_cps_new');
+    });
+
+    // #503 — platform flag persists on update (both patch builders).
+    it('updateOffer > given is_platform > then it persists', async () => {
+      offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, { is_platform: true });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.is_platform).toBe(true);
     });
 
     // Absent key must leave the stored value alone — a partial save (T&C, media,
@@ -2341,6 +2407,45 @@ describe('AdminService', () => {
       expect(persisted.extra_store).toBe(true);
       expect(persisted.commission_store).toBe(0);
       expect(persisted.max_cap).toBe(0);
+    });
+
+    // #697 — a bare Error from the durable media-write path (e.g. R2/plan
+    // mismatch, transaction backend) previously reached the admin as Nest's
+    // contentless "Internal server error". updateOffer must re-surface the real
+    // reason so the inline notice is actionable.
+    it('updateOffer > given a bare Error on the media-write path > then it surfaces the real reason, not a contentless 500', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(() => {
+        throw new Error('R2 upload response did not match the journaled plan');
+      });
+
+      const failure = await service
+        .updateOffer(offerId, {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+        })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(InternalServerErrorException);
+      expect((failure as InternalServerErrorException).message).toContain(
+        'R2 upload response did not match the journaled plan',
+      );
+    });
+
+    // #697 — typed HttpExceptions already carry an actionable message and a
+    // correct status, so they must pass through untouched (not be re-wrapped as
+    // a 500).
+    it('updateOffer > given a typed HttpException > then it passes through unchanged', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(() => {
+        throw new NotFoundException('Offer not found');
+      });
+
+      const failure = await service
+        .updateOffer(offerId, {
+          banner: { originalname: 'banner.png' } as Express.Multer.File,
+        })
+        .catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(NotFoundException);
+      expect((failure as NotFoundException).message).toBe('Offer not found');
     });
   });
 
@@ -3465,6 +3570,129 @@ describe('AdminService', () => {
         brandsDesktop: persistedDesktop,
         brandsMobile: persistedMobile,
       });
+    });
+  });
+
+  describe('saveLandingRails', () => {
+    beforeEach(() => {
+      offerModel.find.mockImplementation(
+        (filter: { _id?: { $in?: unknown[] } }) => {
+          const ids = (filter?._id?.$in ?? []).map(String);
+          return makeQuery(
+            ids.map((id) => ({ _id: id, disabled: false, status: 'approved' })),
+          );
+        },
+      );
+    });
+
+    it('saveLandingRails > given rails > then upserts each by railId and drops removed rails', async () => {
+      const result = await service.saveLandingRails({
+        rails: [
+          {
+            railId: 'Trending',
+            title: 'Trending Brands',
+            link: '/brand',
+            position: 1,
+            brandsDesktop: [{ offerId: 'offer-1', cashback: 'forged' }],
+          },
+          {
+            railId: 'travel',
+            title: 'Travel Deals are Here!',
+            emoji: '✈️',
+            position: 0,
+            brandsDesktop: [{ offerId: 'offer-2', cashback: 'forged' }],
+            brandsMobile: [{ offerId: 'offer-2', cashback: 'forged' }],
+          },
+        ],
+      });
+
+      // replace-set: deleteMany keeps only the two railIds sent.
+      expect(landingRailConfigModel.deleteMany).toHaveBeenCalledWith({
+        railId: { $nin: ['travel', 'trending'] },
+      });
+      // one upsert per rail
+      expect(landingRailConfigModel.updateOne).toHaveBeenCalledTimes(2);
+      const travelUpdate = landingRailConfigModel.updateOne.mock.calls.find(
+        (call: any[]) => call[0].railId === 'travel',
+      );
+      expect(travelUpdate[2]).toEqual({ upsert: true });
+      // cashback is never trusted from the client
+      expect(travelUpdate[1].$set.brandsDesktop).toEqual([
+        { offerId: 'offer-2', cashback: '' },
+      ]);
+      // sorted by position ⇒ travel(0) before trending(1)
+      expect(result.rails.map((r) => r.railId)).toEqual(['travel', 'trending']);
+      expect(result.success).toBe(true);
+    });
+
+    it('saveLandingRails > given a disabled offer > then rejects the save', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([{ _id: 'offer-x', disabled: true, status: 'approved' }]),
+      );
+
+      await expect(
+        service.saveLandingRails({
+          rails: [
+            {
+              railId: 'trending',
+              title: 'Trending',
+              brandsDesktop: [{ offerId: 'offer-x', cashback: '' }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/Disabled or missing offers/);
+      expect(landingRailConfigModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getLandingRails', () => {
+    it('getLandingRails > given saved rails > then returns them ordered with live cashback', async () => {
+      landingRailConfigModel.find.mockReturnValue(
+        makeQuery([
+          {
+            railId: 'trending',
+            title: 'Trending Brands',
+            position: 1,
+            brandsDesktop: [{ offerId: 'offer-1', cashback: 'stale' }],
+            brandsMobile: [],
+          },
+          {
+            railId: 'travel',
+            title: 'Travel Deals are Here!',
+            emoji: '✈️',
+            position: 0,
+            brandsDesktop: [{ offerId: 'offer-2', cashback: 'stale' }],
+            brandsMobile: [{ offerId: 'offer-2', cashback: 'stale' }],
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-1',
+            offer_id: 1,
+            offer_name: 'Alpha',
+            commission_store: 8,
+          },
+          {
+            _id: 'offer-2',
+            offer_id: 2,
+            offer_name: 'Bravo',
+            commission_store: 12,
+          },
+        ]),
+      );
+
+      const result = await service.getLandingRails();
+
+      expect(result.rails.map((r) => r.railId)).toEqual(['travel', 'trending']);
+      const travel = result.rails[0];
+      expect(travel.emoji).toBe('✈️');
+      expect(travel.brandsDesktop).toEqual([
+        { offerId: 'offer-2', cashback: '12%' },
+      ]);
+      expect(result.maxRails).toBeGreaterThan(0);
+      expect(result.maxBrands).toBeGreaterThan(0);
     });
   });
 

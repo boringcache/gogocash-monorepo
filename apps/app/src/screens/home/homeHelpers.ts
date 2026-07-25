@@ -1,8 +1,16 @@
 import { type ImageSourcePropType, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
+import {
+  fitBrandCardColumns,
+  getBrandCardLargeHeight,
+} from "@mobile/components/brandCardMetrics";
 import { resolveHeroBannerRemoteImageSource } from "@mobile/lib/heroBannerImage";
-import { getCarouselActiveIndex, getTopBrandHref } from "@mobile/design/webDesignParity";
+import {
+  getCarouselActiveIndex,
+  getTopBrandHref,
+  mobileShellLayout,
+} from "@mobile/design/webDesignParity";
 
 import { heroBannerAssets } from "./homeAssets";
 import { type CompactBrandLogoOfferCardProps, type HomeLayoutMetrics, type TopBrandCardProps } from "./homeTypes";
@@ -47,13 +55,29 @@ export function chunkCompactBrandCards(
 const ONE_ROW_PROMO_SECTION_IDS = new Set(["travel", "makeup"]);
 const ONE_ROW_PROMO_MAX_CARDS = 16;
 
+// Founder request 2026-07-23: the Trending rail served ~20 backend cards across a
+// multi-page pager / long horizontal rail. Cap it to exactly two rows per breakpoint —
+// columns-per-row (6 desktop / 4 tablet / 2 mobile) x topBrandRowsPerPage — so it fills a
+// single on-screen page; the overflow stays reachable via the section's "View all" link.
+// Capping here (not at the render) means layoutMode, page size, columns and the grid all
+// read the same trimmed list.
+const TWO_ROW_PROMO_SECTION_ID = "trending";
+
 export function getPromoSectionCards(
   sectionId: string,
-  cards: readonly CompactBrandLogoOfferCardProps[]
+  cards: readonly CompactBrandLogoOfferCardProps[],
+  homeLayout: HomeLayoutMetrics
 ) {
-  return ONE_ROW_PROMO_SECTION_IDS.has(sectionId)
-    ? cards.slice(0, ONE_ROW_PROMO_MAX_CARDS)
-    : cards;
+  if (ONE_ROW_PROMO_SECTION_IDS.has(sectionId)) {
+    return cards.slice(0, ONE_ROW_PROMO_MAX_CARDS);
+  }
+  if (sectionId === TWO_ROW_PROMO_SECTION_ID) {
+    return cards.slice(
+      0,
+      homeLayout.topBrandDesignColumns * homeLayout.topBrandRowsPerPage
+    );
+  }
+  return cards;
 }
 
 export type HomeCarouselLayoutMode = "pager" | "scroll" | "grid";
@@ -72,6 +96,80 @@ export function getPromoSectionLayoutMode(
     return "pager";
   }
   return cardCount <= PROMO_GRID_MAX_CARDS ? "grid" : "scroll";
+}
+
+/**
+ * Top Brands is the one home rail that expands fully down the phone page.
+ * Tablet keeps the adaptive grid/rail behavior and desktop keeps the pager.
+ */
+export function getTopBrandSectionLayoutMode(
+  homeLayout: Pick<HomeLayoutMetrics, "designVersion" | "isDesktop">,
+  cardCount: number,
+): HomeCarouselLayoutMode {
+  if (homeLayout.designVersion === "mobile") {
+    return "grid";
+  }
+
+  return getPromoSectionLayoutMode(homeLayout.isDesktop, cardCount);
+}
+
+/**
+ * Phone Top Brands uses the full home content frame rather than the peek-rail frame.
+ * This keeps two large cards above their measured legibility floor on normal phones;
+ * a very narrow phone falls back to one centered large card without reintroducing
+ * horizontal scrolling.
+ */
+export function getTopBrandGridMetrics(
+  homeLayout: Pick<
+    HomeLayoutMetrics,
+    | "brandSectionFrameWidth"
+    | "contentWidth"
+    | "designVersion"
+    | "topBrandCardHeight"
+    | "topBrandCardWidth"
+    | "topBrandGap"
+  >,
+) {
+  if (homeLayout.designVersion !== "mobile") {
+    return {
+      cardHeight: homeLayout.topBrandCardHeight,
+      cardWidth: getPromoGridCardWidth(
+        homeLayout.brandSectionFrameWidth,
+        homeLayout.topBrandGap,
+      ),
+      columns: 2,
+      frameWidth: undefined,
+    };
+  }
+
+  // The mobile home sheet uses 24px page padding, while `contentWidth` is
+  // calculated from the shared 16px shell inset. Remove that 16px difference so
+  // these metrics match the grid's real rendered width.
+  const gridFrameWidth = Math.max(
+    0,
+    homeLayout.contentWidth - mobileShellLayout.contentHorizontalPadding,
+  );
+  const fitted = fitBrandCardColumns({
+    contentWidth: gridFrameWidth,
+    gap: homeLayout.topBrandGap,
+    maxColumns: 2,
+    minColumns: 1,
+    size: "L",
+  });
+  const cardWidth =
+    fitted.columns === 1
+      ? Math.min(homeLayout.topBrandCardWidth, fitted.cardWidth)
+      : fitted.cardWidth;
+
+  return {
+    cardHeight:
+      cardWidth === homeLayout.topBrandCardWidth
+        ? homeLayout.topBrandCardHeight
+        : getBrandCardLargeHeight(cardWidth),
+    cardWidth,
+    columns: fitted.columns,
+    frameWidth: gridFrameWidth,
+  };
 }
 
 /** Fit-all grid: two columns filling the section frame exactly. */

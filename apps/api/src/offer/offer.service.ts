@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   InternalServerErrorException,
   Injectable,
   Logger,
@@ -9,7 +10,10 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
@@ -32,6 +36,7 @@ import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
+import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Coupon } from './schemas/coupon.schema';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import { MissionOrder } from './schemas/missing-order.schema';
@@ -45,6 +50,7 @@ import { parseProductTypeRowsField } from './product-type.util';
 import { resolvePublicOfferLogo } from './offer-logo.util';
 import { Quest, QuestTask } from 'src/point/schemas/quest.schema';
 import { effectiveQuestRewardModel } from 'src/point/quest-task.contract';
+import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
@@ -66,6 +72,11 @@ import {
   resolveDeviceBrandEntries,
   resolveOfferCashbackLabel,
 } from './top-brand.contract';
+import {
+  DEFAULT_LANDING_RAIL_CARD_VARIANT,
+  normalizeLandingRailMeta,
+  sortLandingRails,
+} from './landing-rail.contract';
 import { syncOfferTopBrandMembership } from './top-brand-membership';
 import { MISSION_ORDER_SCHEMA_VERSION } from './schemas/missing-order.schema';
 import {
@@ -79,6 +90,67 @@ const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
 };
+
+// #498 — Top Brands rail always shows at least this many; short admin curation
+// is auto-filled with the highest-conversion brands.
+const MIN_TOP_BRANDS = 10;
+const TOP_BRAND_CARD_FIELDS =
+  'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle commission_store commissions';
+// Conversion-ranking window + cache for the fill (aggregation runs at most once
+// per TTL, not per homepage request).
+const TOP_BRAND_FILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+const TOP_BRAND_FILL_CANDIDATES = 50;
+const TOP_BRAND_FILL_CACHE_KEY = 'top_brand_conversion_fill_v1';
+const TOP_BRAND_FILL_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+type TopBrandCard = {
+  _id: string;
+  offer_id: number;
+  brand: string;
+  logo: string;
+  cashback: string;
+};
+
+/** Map a selected/ranked offer document to a public Top Brands card. */
+function toTopBrandCard(offer: unknown): TopBrandCard {
+  const row = offer as {
+    _id: unknown;
+    offer_id: number;
+    offer_name: string;
+    offer_name_display?: string;
+    logo?: string;
+    logo_desktop?: string;
+    logo_mobile?: string;
+    logo_circle?: string;
+    commission_store?: unknown;
+    commissions?: unknown[];
+  };
+  return {
+    _id: String(row._id),
+    offer_id: row.offer_id,
+    brand: row.offer_name_display?.trim() || row.offer_name,
+    logo: resolvePublicOfferLogo(row),
+    cashback: resolveOfferCashbackLabel(row),
+  };
+}
+
+/** Append fill cards (already ranked) to a curated list, up to `min`, de-duped by _id. */
+function appendTopBrandFill(
+  curated: TopBrandCard[],
+  fill: TopBrandCard[],
+  min: number,
+): TopBrandCard[] {
+  if (curated.length >= min) return curated;
+  const seen = new Set(curated.map((card) => card._id));
+  const out = [...curated];
+  for (const card of fill) {
+    if (out.length >= min) break;
+    if (seen.has(card._id)) continue;
+    seen.add(card._id);
+    out.push(card);
+  }
+  return out;
+}
 
 function commandOwnedOfferAssets(
   offer: Record<string, unknown>,
@@ -109,28 +181,6 @@ function commandOwnedOfferAssets(
     assets.set(asset.object_key, asset);
   }
   return [...assets.values()];
-}
-
-function activeQuestFilter(now = new Date()) {
-  return {
-    status: 'open',
-    $and: [
-      {
-        $or: [
-          { start_date: { $exists: false } },
-          { start_date: null },
-          { start_date: { $lte: now } },
-        ],
-      },
-      {
-        $or: [
-          { end_date: { $exists: false } },
-          { end_date: null },
-          { end_date: { $gte: now } },
-        ],
-      },
-    ],
-  };
 }
 
 const PUBLIC_OFFER_DETAIL_FIELDS = [
@@ -172,6 +222,7 @@ const PUBLIC_OFFER_DETAIL_FIELDS = [
   'source',
   'brand_id',
   'is_global',
+  'is_platform',
   'default_country',
   'policy_category_id',
   'custom_terms',
@@ -595,6 +646,8 @@ export class OfferService implements OnApplicationBootstrap {
     private allBrandBannerModel: Model<Banner>,
     @InjectModel(TopBrandConfig.name)
     private topBrandConfigModel: Model<TopBrandConfig>,
+    @InjectModel(LandingRailConfig.name)
+    private landingRailConfigModel: Model<LandingRailConfig>,
     @InjectModel(MissionOrder.name)
     private missionOrderModel: Model<MissionOrder>,
     @InjectModel(Quest.name) private questModel: Model<Quest>,
@@ -609,6 +662,12 @@ export class OfferService implements OnApplicationBootstrap {
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly policyMediaCleanup: PolicyMediaCleanupService,
+    // #498 — conversion counts drive the Top Brands min-10 auto-fill ranking.
+    // Placed at the end of the required params so positional test construction
+    // stays aligned.
+    @InjectModel(Conversion.name)
+    private conversionModel: Model<Conversion>,
+    @Inject(CACHE_MANAGER) private cacheManager: Cache,
     @Optional()
     @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
     private specificPageBannerModel?: Model<Banner>,
@@ -1105,6 +1164,7 @@ export class OfferService implements OnApplicationBootstrap {
           source: 'manual',
           status: 'approved',
           is_global: parseBoolean(body.is_global, false),
+          is_platform: parseBoolean(body.is_platform, false),
           default_country:
             String(body.default_country ?? '').trim() || undefined,
           app_deeplink: String(body.app_deeplink ?? '').trim() || undefined,
@@ -1201,6 +1261,7 @@ export class OfferService implements OnApplicationBootstrap {
           source: 'manual' as const,
           status: 'approved' as const,
           is_global: parseBoolean(body.is_global, false),
+          is_platform: parseBoolean(body.is_platform, false),
           default_country:
             String(body.default_country ?? '').trim() || undefined,
           app_deeplink: String(body.app_deeplink ?? '').trim() || undefined,
@@ -1313,6 +1374,7 @@ export class OfferService implements OnApplicationBootstrap {
             extra_point: document.extra_point,
             product_type: document.product_type,
             is_global: document.is_global,
+            is_platform: document.is_platform,
             default_country: document.default_country ?? null,
             app_deeplink: document.app_deeplink ?? null,
             offer_display_tags: document.offer_display_tags ?? null,
@@ -1497,19 +1559,152 @@ export class OfferService implements OnApplicationBootstrap {
         ...mobileEntries.map((entry) => entry.offerId),
       ]),
     ];
-    if (unionIds.length === 0) {
-      return { data: [], dataDesktop: [], dataMobile: [] };
+
+    const offers = unionIds.length
+      ? await this.offerModel
+          .find({
+            _id: { $in: unionIds },
+            ...ACTIVE_OFFER_FILTER,
+          } as any)
+          .select(TOP_BRAND_CARD_FIELDS)
+          .exec()
+      : [];
+    const offerById = new Map(
+      offers.map((offer) => [String(offer._id), offer]),
+    );
+
+    const toDisplay = (entries: { offerId: string; cashback: string }[]) =>
+      entries
+        .map((entry) => {
+          const offer = offerById.get(entry.offerId);
+          return offer ? toTopBrandCard(offer) : null;
+        })
+        .filter((brand): brand is TopBrandCard => brand !== null);
+
+    let dataDesktop = toDisplay(desktopEntries);
+    let dataMobile = toDisplay(mobileEntries);
+
+    // #498 — Top Brands always display at least MIN_TOP_BRANDS. When admin
+    // curation is short, fill the remaining slots with the highest-conversion
+    // brands not already shown, preserving admin order. Only aggregate when a
+    // fill is actually needed (skips the query on a fully-curated rail).
+    if (
+      dataDesktop.length < MIN_TOP_BRANDS ||
+      dataMobile.length < MIN_TOP_BRANDS
+    ) {
+      const excluded = new Set(unionIds.map((id) => String(id)));
+      const fillCards = await this.resolveTopBrandConversionFill(excluded);
+      dataDesktop = appendTopBrandFill(dataDesktop, fillCards, MIN_TOP_BRANDS);
+      dataMobile = appendTopBrandFill(dataMobile, fillCards, MIN_TOP_BRANDS);
+    }
+
+    // `data` stays desktop-shaped for legacy clients / E2E pollers.
+    return { data: dataDesktop, dataDesktop, dataMobile };
+  }
+
+  /**
+   * #498 — highest-conversion brands to fill the Top Brands rail up to the
+   * minimum. Ranks active offers by approved-conversion count over a recent
+   * window (aggregated from the Conversion collection), excludes the given
+   * offer ObjectIds (already-curated). The ranked numeric offer-id list is
+   * cached so the aggregation runs at most once per TTL, not per request.
+   */
+  private async resolveTopBrandConversionFill(
+    excludedOfferObjectIds: Set<string>,
+  ): Promise<TopBrandCard[]> {
+    let rankedOfferIds = await this.cacheManager.get<number[]>(
+      TOP_BRAND_FILL_CACHE_KEY,
+    );
+    if (!Array.isArray(rankedOfferIds)) {
+      const since = new Date(Date.now() - TOP_BRAND_FILL_WINDOW_MS);
+      const ranked = await this.conversionModel.aggregate<{ _id: number }>([
+        {
+          $match: {
+            conversion_status: 'approved',
+            datetime_conversion: { $gte: since },
+          },
+        },
+        { $group: { _id: '$offer_id', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+        { $limit: TOP_BRAND_FILL_CANDIDATES },
+      ]);
+      rankedOfferIds = ranked
+        .map((row) => row._id)
+        .filter((id): id is number => typeof id === 'number');
+      await this.cacheManager.set(
+        TOP_BRAND_FILL_CACHE_KEY,
+        rankedOfferIds,
+        TOP_BRAND_FILL_CACHE_TTL_MS,
+      );
+    }
+    if (rankedOfferIds.length === 0) {
+      return [];
     }
 
     const offers = await this.offerModel
       .find({
-        _id: { $in: unionIds },
+        offer_id: { $in: rankedOfferIds },
         ...ACTIVE_OFFER_FILTER,
       } as any)
-      .select(
-        'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle commission_store commissions',
-      )
+      .select(TOP_BRAND_CARD_FIELDS)
       .exec();
+    const offerByNumericId = new Map(
+      offers.map((offer) => [(offer as { offer_id: number }).offer_id, offer]),
+    );
+
+    const cards: TopBrandCard[] = [];
+    for (const numericId of rankedOfferIds) {
+      const offer = offerByNumericId.get(numericId);
+      if (!offer) continue;
+      if (excludedOfferObjectIds.has(String((offer as { _id: unknown })._id))) {
+        continue;
+      }
+      cards.push(toTopBrandCard(offer));
+      if (cards.length >= MIN_TOP_BRANDS) break;
+    }
+    return cards;
+  }
+
+  /**
+   * Public home "landing rails": every enabled admin-curated rail
+   * ("Trending Brands", "Travel Deals are Here!", "Makeup Must Have!"), ordered
+   * by position, each hydrated from live offer economics exactly like
+   * {@link getDisplayTopBrands}. Rails whose curated offers all resolve to
+   * unknown/inactive offers still return (with empty cards) so the customer app
+   * can fall back to its fixture for that rail. No rails → empty list (the
+   * client falls back to fixtures entirely).
+   */
+  async getDisplayLandingRails() {
+    const rails = sortLandingRails(
+      await this.landingRailConfigModel
+        .find({ enabled: { $ne: false } })
+        .exec(),
+    );
+    if (rails.length === 0) {
+      return { data: [] };
+    }
+
+    const unionIds = [
+      ...new Set(
+        rails.flatMap((rail) => [
+          ...resolveDeviceBrandEntries(rail, 'desktop').map((e) => e.offerId),
+          ...resolveDeviceBrandEntries(rail, 'mobile').map((e) => e.offerId),
+        ]),
+      ),
+    ];
+
+    const offers =
+      unionIds.length === 0
+        ? []
+        : await this.offerModel
+            .find({
+              _id: { $in: unionIds },
+              ...ACTIVE_OFFER_FILTER,
+            } as any)
+            .select(
+              'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle commission_store commissions',
+            )
+            .exec();
     const offerById = new Map(
       offers.map((offer) => [String(offer._id), offer]),
     );
@@ -1543,10 +1738,25 @@ export class OfferService implements OnApplicationBootstrap {
         })
         .filter((brand) => brand !== null);
 
-    const dataDesktop = toDisplay(desktopEntries);
-    const dataMobile = toDisplay(mobileEntries);
-    // `data` stays desktop-shaped for legacy clients / E2E pollers.
-    return { data: dataDesktop, dataDesktop, dataMobile };
+    const data = rails.map((rail, index) => {
+      const meta = normalizeLandingRailMeta(rail, index);
+      const dataDesktop = toDisplay(resolveDeviceBrandEntries(rail, 'desktop'));
+      const dataMobile = toDisplay(resolveDeviceBrandEntries(rail, 'mobile'));
+      return {
+        railId: meta.railId,
+        title: meta.title,
+        emoji: meta.emoji,
+        link: meta.link,
+        cardVariant: meta.cardVariant || DEFAULT_LANDING_RAIL_CARD_VARIANT,
+        position: meta.position,
+        // `data` stays desktop-shaped for legacy clients / E2E pollers.
+        data: dataDesktop,
+        dataDesktop,
+        dataMobile,
+      };
+    });
+
+    return { data };
   }
 
   async updateCoupon(body: UpdateCouponDto) {
@@ -1632,25 +1842,25 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getCoupon(page: number, limit: number, search: string) {
-    const filter =
-      search.trim().length > 0
-        ? {
-            $or: [
-              {
-                name: {
-                  $regex: escapeRegexLiteral(search),
-                  $options: 'i',
-                },
-              },
-              {
-                code: {
-                  $regex: escapeRegexLiteral(search),
-                  $options: 'i',
-                },
-              },
-            ],
-          }
-        : {};
+    const filter: Record<string, unknown> = {
+      archived_at: { $exists: false },
+    };
+    if (search.trim().length > 0) {
+      filter.$or = [
+        {
+          name: {
+            $regex: escapeRegexLiteral(search),
+            $options: 'i',
+          },
+        },
+        {
+          code: {
+            $regex: escapeRegexLiteral(search),
+            $options: 'i',
+          },
+        },
+      ];
+    }
     const data = await this.couponModel
       .find(filter)
       .populate('offer_id', ['offer_name'])
@@ -1664,10 +1874,57 @@ export class OfferService implements OnApplicationBootstrap {
     return { page, limit, total, totalPages, data };
   }
 
+  async archiveCoupon(
+    id: string,
+    actor: { adminEmail?: string; adminId: string },
+  ) {
+    const couponId = requireObjectId(id, 'coupon id');
+    const archivedAt = new Date();
+    const archived = await this.couponModel.findOneAndUpdate(
+      {
+        _id: couponId,
+        archived_at: { $exists: false },
+      },
+      mongoSetUpdate({
+        archived_at: archivedAt,
+        archived_by_admin_id: actor.adminId,
+        ...(actor.adminEmail
+          ? { archived_by_admin_email: actor.adminEmail }
+          : {}),
+        disabled: true,
+      }),
+      { new: true },
+    );
+
+    if (archived) {
+      return {
+        alreadyArchived: false,
+        archived: true,
+        id: couponId.toHexString(),
+        message: 'Coupon deleted successfully.',
+      };
+    }
+
+    const existingCoupon = await this.couponModel.exists({ _id: couponId });
+    if (!existingCoupon) {
+      throw new NotFoundException('Coupon not found.');
+    }
+
+    return {
+      alreadyArchived: true,
+      archived: true,
+      id: couponId.toHexString(),
+      message: 'Coupon was already deleted.',
+    };
+  }
+
   async getCouponId(id: string, now = new Date()) {
     const offerId = requireObjectId(id, 'offer id');
     const coupons = (await this.couponModel
-      .find({ offer_id: offerId })
+      .find({
+        archived_at: { $exists: false },
+        offer_id: offerId,
+      })
       .populate('offer_id', [
         'offer_name',
         'offer_name_display',
@@ -1692,7 +1949,10 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async getOfferExtraPoint() {
-    const quest = await this.questModel.findOne(activeQuestFilter()).lean();
+    const quest = await this.questModel
+      .findOne(activeQuestFilter())
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
     const tasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>

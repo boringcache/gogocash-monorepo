@@ -21,10 +21,16 @@ describe("createPostHogClient", () => {
 
     let client: unknown;
     expect(() => {
-      client = createPostHogClient({
-        posthogKey: "phc_test_key",
-        posthogHost: "https://us.i.posthog.com",
-      });
+      client = createPostHogClient(
+        {
+          posthogKey: "phc_test_key",
+          posthogHost: "https://us.i.posthog.com",
+        },
+        // Consent granted so construction is actually attempted — the PDPA gate
+        // would otherwise short-circuit to the no-op client before the library
+        // is touched, and this test is about the crash-resilience contract.
+        { analyticsConsentGranted: true },
+      );
     }).not.toThrow();
 
     const c = client as { capture: unknown; identify: unknown; reset: unknown };
@@ -50,13 +56,35 @@ describe("createPostHogClient", () => {
       "@mobile/analytics/createPostHogClient"
     );
 
-    const client = createPostHogClient({ posthogKey: "phc_test_key" });
+    const client = createPostHogClient(
+      { posthogKey: "phc_test_key" },
+      { analyticsConsentGranted: true },
+    );
 
     expect(client).toBe(noOpPostHogClient);
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("PostHog"),
       expect.anything(),
     );
+  });
+
+  // PDPA: a configured key must NOT be enough to start tracking — analytics may
+  // only initialize after the visitor has explicitly consented. Fail closed.
+  it("given a key but NO analytics consent > then returns the no-op client without touching the library", async () => {
+    const { createPostHogClient, noOpPostHogClient } = await import(
+      "@mobile/analytics/createPostHogClient"
+    );
+
+    // Omitted flag (the pre-consent default) and an explicit denial both no-op.
+    expect(createPostHogClient({ posthogKey: "phc_test_key" })).toBe(
+      noOpPostHogClient,
+    );
+    expect(
+      createPostHogClient(
+        { posthogKey: "phc_test_key" },
+        { analyticsConsentGranted: false },
+      ),
+    ).toBe(noOpPostHogClient);
   });
 
   it("given no key configured > then returns the shared no-op client", async () => {

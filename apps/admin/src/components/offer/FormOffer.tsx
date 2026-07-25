@@ -10,6 +10,7 @@ import Input from "../form/input/InputField";
 import TimeFieldHM from "../form/input/TimeFieldHM";
 import TextArea from "../form/input/TextArea";
 import client, { fetcher } from "@/lib/axios/client";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { devError } from "@/lib/devConsole";
 import { formatDate } from "@/lib/dateFormat";
 import toast from "react-hot-toast";
@@ -22,6 +23,7 @@ import {
   OFFER_MOCK_TERMS,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
 } from "@/lib/offerPolicyTerms";
 import {
@@ -42,9 +44,12 @@ import { resolveAdminOfferLogoPath } from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ResCategoryList } from "@/types/category";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import {
+  extractDeeplinkStoreIds,
+  mergeDeeplinkStoreOptions,
+} from "@/data/deeplinkStores";
 import {
   AFFILIATE_NETWORKS,
   affiliateNetworkIdForOfferId,
@@ -77,9 +82,9 @@ import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
 import {
   formatTrackingDays,
-  isValidTrackingDayCount,
   MAX_TRACKING_PERIOD_DAYS,
   MIN_TRACKING_PERIOD_DAYS,
+  resolveManualTrackingPeriodDays,
   resolveTrackingPeriodPreview,
 } from "@/lib/offerTrackingPeriod";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
@@ -88,8 +93,10 @@ import {
   isBrandSectionDirty,
 } from "@/lib/brandSectionEdit";
 import { isDirty } from "@/lib/isDirty";
+import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
+import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 
 function formatPartnerMaxCap(offer: Offer | null): string {
@@ -346,7 +353,6 @@ const FormOffer = ({
   setForm,
   isLoading,
 }: FormOfferProps) => {
-  const queryClient = useQueryClient();
   // Platform fee % from Fee Structure (falls back to 30 while loading / on error).
   const { feePercent, isFallback: feeIsFallback } = useSystemFeePercent();
   const logoDesktopUrl = useObjectUrl(form.logo_desktop);
@@ -424,9 +430,22 @@ const FormOffer = ({
     () => AFFILIATE_NETWORKS.map((n) => ({ id: n.id, label: n.name })),
     [],
   );
+  /**
+   * The picker used to be the hardcoded DEEPLINK_STORE_OPTIONS snapshot, so any
+   * advertiser added on the network was unselectable — and `resolveDeeplinkStoreId`
+   * then keyword-guessed, silently landing on `global`. Derive the live set from
+   * the `store=` param of our own brand deeplinks (already fetched via
+   * `brandsRes`), and always include the offer's saved value.
+   */
   const advertiserSelectOptions = useMemo<IdLabelOption[]>(
-    () => DEEPLINK_STORE_OPTIONS.map((s) => ({ id: s.id, label: s.label })),
-    [],
+    () =>
+      mergeDeeplinkStoreOptions({
+        currentId: form.deeplink_store_id,
+        derivedIds: extractDeeplinkStoreIds(
+          (brandsRes?.data ?? []).map((b) => b.appDeeplink),
+        ),
+      }),
+    [brandsRes?.data, form.deeplink_store_id],
   );
 
   /** Names from Brand Info → Product Type rows, for Upsize line picker.
@@ -464,6 +483,29 @@ const FormOffer = ({
     serverSuggestedDeeplink,
     partnerPreviewDeeplink,
   ]);
+
+  /**
+   * Edit-mode raw partner tracking URL (#518). Seeded from `offer.tracking_link`
+   * (the raw affiliate URL, exposed separately from the generated app deeplink,
+   * `types/api.ts`). Scoped to `offer._id` so switching offers never reuses a
+   * stale typed URL. The GoGoCash app link stays auto-generated server-side
+   * (#517 parity) — this is the single source the admin edits.
+   */
+  const [affiliateUrlOverride, setAffiliateUrlOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+
+  const affiliateUrlDraft = useMemo(() => {
+    if (
+      affiliateUrlOverride &&
+      offer &&
+      affiliateUrlOverride.offerId === offer._id
+    ) {
+      return affiliateUrlOverride.value;
+    }
+    return offer?.tracking_link ?? "";
+  }, [affiliateUrlOverride, offer]);
 
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
@@ -725,6 +767,15 @@ const FormOffer = ({
     Boolean(form.note_to_user?.trim()),
   );
 
+  // #724/#734: automatic policy follows the GoGoCash brand category (manual
+  // override) first, then the partner feed — so a brand whose GoGoCash category
+  // differs from its partner category (TikTok: Marketplace → Shopping Platform)
+  // gets the Shopping Platform policy, not the partner Marketplace string.
+  const gogocashPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    form.offer_display_tags.brand_category_label,
+    offer?.categories,
+  );
+
   const beginEditPolicy = () => {
     const mode = inferOfferPolicyMode(form.policy_category_id);
     const savedTerms = form.custom_terms ?? "";
@@ -732,7 +783,7 @@ const FormOffer = ({
       mode === "template" ? (form.policy_category_id ?? "") : "";
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       nextTemplateCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -776,7 +827,7 @@ const FormOffer = ({
     setCustomWritingDraft(form.custom_terms ?? "");
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       templatePolicyCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -790,7 +841,7 @@ const FormOffer = ({
   const changeTemplatePolicyCategory = (categoryId: string) => {
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       categoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -913,13 +964,20 @@ const FormOffer = ({
 
   const saveTrackingPeriodEdit = async () => {
     if (!form.id) return;
+    const manualDays =
+      form.tracking_period_mode === "manual"
+        ? resolveManualTrackingPeriodDays({
+            flow_type: form.flow_type,
+            tracking_days: form.tracking_days,
+            confirm_days: form.confirm_days,
+          })
+        : null;
     if (form.tracking_period_mode === "manual") {
-      if (
-        !isValidTrackingDayCount(form.tracking_days ?? undefined) ||
-        !isValidTrackingDayCount(form.confirm_days ?? undefined)
-      ) {
+      if (!manualDays) {
         setTrackingPeriodSaveError(
-          `Enter whole day counts between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for both windows.`,
+          form.flow_type === "two_step"
+            ? `Enter a whole combined day count between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS}.`
+            : `Enter whole day counts between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for both windows.`,
         );
         return;
       }
@@ -932,8 +990,8 @@ const FormOffer = ({
       if (form.tracking_period_mode === "manual") {
         // Day counts only travel in manual mode — auto saves leave the stored
         // manual values untouched server-side (absent key = no change).
-        fd.append("tracking_days", String(form.tracking_days));
-        fd.append("confirm_days", String(form.confirm_days));
+        fd.append("tracking_days", String(manualDays!.tracking_days));
+        fd.append("confirm_days", String(manualDays!.confirm_days));
       }
       // Flow + subtitles always travel: an empty subtitle is an explicit
       // clear back to the default caption (coerceOptionalText semantics).
@@ -950,13 +1008,20 @@ const FormOffer = ({
         snapshot: {
           ...prev.snapshot,
           tracking_period_mode: form.tracking_period_mode,
-          tracking_days: form.tracking_days,
-          confirm_days: form.confirm_days,
+          tracking_days: manualDays?.tracking_days ?? form.tracking_days,
+          confirm_days: manualDays?.confirm_days ?? form.confirm_days,
           flow_type: form.flow_type,
           tracking_subtitle: form.tracking_subtitle,
           confirm_subtitle: form.confirm_subtitle,
         },
       }));
+      if (manualDays) {
+        setForm((prev) => ({
+          ...prev,
+          tracking_days: manualDays.tracking_days,
+          confirm_days: manualDays.confirm_days,
+        }));
+      }
       setEditingTrackingPeriod(false);
       fetchOffers();
       toast.success("Tracking period updated successfully");
@@ -975,6 +1040,7 @@ const FormOffer = ({
   // independent partial PATCH, separate from the form-wide "Save changes".
   const [editingMedia, setEditingMedia] = useState(false);
   const [savingMedia, setSavingMedia] = useState(false);
+  const [mediaSaveError, setMediaSaveError] = useState<string | null>(null);
   const [mediaSnapshot, setMediaSnapshot] = useState<Pick<
     OfferRequestForm,
     "logo_desktop" | "logo_mobile" | "logo_circle" | "banner" | "banner_mobile"
@@ -988,6 +1054,7 @@ const FormOffer = ({
       banner: form.banner,
       banner_mobile: form.banner_mobile,
     });
+    setMediaSaveError(null);
     setEditingMedia(true);
   };
 
@@ -995,21 +1062,23 @@ const FormOffer = ({
     if (mediaSnapshot) {
       setForm((prev) => ({ ...prev, ...mediaSnapshot }));
     }
+    setMediaSaveError(null);
     setEditingMedia(false);
   };
 
   const saveMediaEdit = async () => {
     if (!form.id) return;
     setSavingMedia(true);
+    setMediaSaveError(null);
     try {
       const fd = new FormData();
       if (form.logo_desktop) fd.append("logo_desktop", form.logo_desktop);
       if (form.banner) fd.append("banner", form.banner);
-      await client.patch(`/admin/update-offer/${form.id}`, fd, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      });
+      await client.patch(
+        `/admin/update-offer/${form.id}`,
+        fd,
+        multipartPostConfig(),
+      );
       // Re-baseline the image fields so the form-wide "Save changes" doesn't
       // re-flag these now-persisted uploads as dirty.
       setFormBaseline((prev) => ({
@@ -1028,26 +1097,16 @@ const FormOffer = ({
       toast.success("Media updated successfully");
     } catch (err) {
       devError("Failed to update media:", err);
-      toast.error("Could not update media. Please try again.");
+      const message = getApiErrorMessage(
+        err,
+        "Could not update media. Please try again, or contact an administrator if it continues.",
+      );
+      setMediaSaveError(message);
+      toast.error(message);
     } finally {
       setSavingMedia(false);
     }
   };
-  const saveOfferDeeplink = useMutation({
-    mutationFn: async (payload: { offerId: string; deeplink: string }) => {
-      const { data } = await client.patch<{ success: boolean }>(
-        "/admin/commission-management/deeplink",
-        payload,
-      );
-      return data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
-      });
-    },
-  });
-
   // Info from partner: read-only by default with its own Edit → Cancel/Save
   // (mirrors the Policy section). Save persists the affiliate network/store and
   // the tracking link(s) via a partial PATCH plus the deeplink mutation.
@@ -1057,6 +1116,7 @@ const FormOffer = ({
     affiliate_network_id: string;
     deeplink_store_id: string;
     deeplink: string | null;
+    affiliateUrl: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
@@ -1069,6 +1129,12 @@ const FormOffer = ({
       deeplink:
         deeplinkOverride && offer && deeplinkOverride.offerId === offer._id
           ? deeplinkOverride.value
+          : null,
+      affiliateUrl:
+        affiliateUrlOverride &&
+        offer &&
+        affiliateUrlOverride.offerId === offer._id
+          ? affiliateUrlOverride.value
           : null,
     });
     setTrackingSaveError(null);
@@ -1085,6 +1151,11 @@ const FormOffer = ({
       setDeeplinkOverride(
         trackingSnapshot.deeplink !== null && offer
           ? { offerId: offer._id, value: trackingSnapshot.deeplink }
+          : null,
+      );
+      setAffiliateUrlOverride(
+        trackingSnapshot.affiliateUrl !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.affiliateUrl }
           : null,
       );
     }
@@ -1110,22 +1181,22 @@ const FormOffer = ({
           JSON.stringify(serializeOfferProductTypes(form.product_types ?? [])),
         );
         fd.append("all_product_types", String(form.all_product_types));
+      } else {
+        // Single-link mode (#518): persist the raw partner tracking URL. The
+        // GoGoCash app deeplink is auto-generated server-side from offer
+        // metadata (affiliate network / advertiser store / rate) — the same
+        // generator the create flow uses (#517) — so there is no manual
+        // deeplink mutation. Only send a real URL: the API keeps the existing
+        // tracking_link when the value is empty, so an accidental blank never
+        // wipes it.
+        const raw = affiliateUrlDraft.trim();
+        if (raw) fd.append("tracking_link", raw);
       }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
         },
       });
-      // Single tracking link persists via the commission deeplink mutation.
-      if (!usePerProductTrackingLinks) {
-        const d = offerDeeplinkDraft.trim();
-        if (d) {
-          await saveOfferDeeplink.mutateAsync({
-            offerId: form.id,
-            deeplink: d,
-          });
-        }
-      }
       // Re-baseline saved fields so the form-wide "Save changes" doesn't
       // re-flag this now-persisted partner info as dirty.
       setFormBaseline((prev) => ({
@@ -1139,6 +1210,9 @@ const FormOffer = ({
             : {}),
         },
       }));
+      // Clear the local raw-URL override so the field re-reads from the
+      // now-refreshed offer.tracking_link after fetchOffers.
+      setAffiliateUrlOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
@@ -1172,6 +1246,7 @@ const FormOffer = ({
     lookup_value: string;
     disabled: boolean;
     extra_store: boolean;
+    is_platform: boolean;
     offer_display_tags: OfferDisplayTags;
     syncLookup: boolean;
   } | null>(null);
@@ -1183,6 +1258,7 @@ const FormOffer = ({
       lookup_value: form.lookup_value ?? "",
       disabled: form.disabled,
       extra_store: form.extra_store,
+      is_platform: form.is_platform ?? false,
       offer_display_tags: { ...form.offer_display_tags },
       syncLookup: syncLookupFromBrandCountry,
     });
@@ -1199,6 +1275,7 @@ const FormOffer = ({
         lookup_value: brandSnapshot.lookup_value,
         disabled: brandSnapshot.disabled,
         extra_store: brandSnapshot.extra_store,
+        is_platform: brandSnapshot.is_platform,
         offer_display_tags: brandSnapshot.offer_display_tags,
       }));
       setSyncLookupFromBrandCountry(brandSnapshot.syncLookup);
@@ -1225,7 +1302,12 @@ const FormOffer = ({
       fd.append("lookup_value", form.lookup_value ?? "");
       fd.append("disabled", String(form.disabled));
       fd.append("extra_store", String(form.extra_store));
-      fd.append("offer_display_tags", JSON.stringify(form.offer_display_tags));
+      fd.append("is_platform", String(form.is_platform ?? false));
+      // #728/#724: keep brand_category_enabled in lockstep with the picked label.
+      fd.append(
+        "offer_display_tags",
+        JSON.stringify(normalizeBrandCategoryTags(form.offer_display_tags)),
+      );
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -1240,6 +1322,7 @@ const FormOffer = ({
           lookup_value: form.lookup_value ?? "",
           disabled: form.disabled,
           extra_store: form.extra_store,
+          is_platform: form.is_platform ?? false,
           offer_display_tags: { ...form.offer_display_tags },
         },
       }));
@@ -1263,6 +1346,7 @@ const FormOffer = ({
       lookup_value: form.lookup_value ?? "",
       disabled: form.disabled,
       extra_store: form.extra_store,
+      is_platform: form.is_platform ?? false,
       offer_display_tags: form.offer_display_tags,
       syncLookup: syncLookupFromBrandCountry,
     },
@@ -1670,7 +1754,7 @@ const FormOffer = ({
     policyMode === "template"
       ? (form.policy_category_id ?? "")
       : templatePolicyCategoryId,
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
@@ -1684,7 +1768,7 @@ const FormOffer = ({
   // can fall back to sample text; Custom Writing never does.
   const policyBaseTerms = resolveOfferPolicyBaseTerms(
     form.policy_category_id ?? "",
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
@@ -1959,15 +2043,22 @@ const FormOffer = ({
                       name="offer_tag_brand_category"
                       className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                       value={form.offer_display_tags.brand_category_label}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const label = e.target.value;
                         setForm({
                           ...form,
                           offer_display_tags: {
                             ...form.offer_display_tags,
-                            brand_category_label: e.target.value,
+                            brand_category_label: label,
+                            // #728/#724: picking a GoGoCash brand category auto-
+                            // enables it as the browse + policy key (reverting to
+                            // "Use partner feed" disables it). Prevents the
+                            // "category set but Active Tags: None" gotcha where a
+                            // brand never appears on its category page.
+                            brand_category_enabled: label.trim() !== "",
                           },
-                        })
-                      }
+                        });
+                      }}
                       disabled={isLoading || policyCategoriesPending}
                     >
                       <option value="">
@@ -1994,8 +2085,8 @@ const FormOffer = ({
                       </p>
                     ) : categoriesForTagSelect.length === 0 ? (
                       <NoData className="mt-1">
-                        No categories in the system yet. Add them under Category
-                        Management, or use partner feed.
+                        No categories yet. Manage them under Policy Management
+                        (Brands → Policy tab), or use the partner feed.
                       </NoData>
                     ) : null}
                   </div>
@@ -2109,6 +2200,26 @@ const FormOffer = ({
                       </p>
                     </div>
                   </div>
+                  <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                    <Switch
+                      key={`brand-platform-${brandEditKey}`}
+                      label=""
+                      checked={form.is_platform ?? false}
+                      onChange={(checked) =>
+                        setForm((prev) => ({ ...prev, is_platform: checked }))
+                      }
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-gray-700 dark:text-gray-400">
+                        Platform brand
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                        Marketplace such as Shopee, Lazada, or TikTok Shop.
+                        Related suggestions show its own shops and products
+                        instead of similar brands.
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </>
             ) : (
@@ -2129,10 +2240,33 @@ const FormOffer = ({
                     Brand category
                   </dt>
                   <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {form.offer_display_tags.brand_category_label?.trim() ||
-                      (offer?.categories?.trim()
-                        ? `Use partner feed (${offer.categories.trim()})`
-                        : "Use partner feed")}
+                    {(() => {
+                      // #734: when a GoGoCash brand category overrides the partner
+                      // feed, show the two as a linked pair (GoGoCash value +
+                      // partner reference) rather than two unrelated labels. The
+                      // GoGoCash value is the one that drives browse + policy.
+                      const gogocash =
+                        form.offer_display_tags.brand_category_label?.trim();
+                      const partner = offer?.categories?.trim();
+                      if (!gogocash) {
+                        return partner
+                          ? `Use partner feed (${partner})`
+                          : "Use partner feed";
+                      }
+                      const overrides =
+                        partner &&
+                        partner.toLowerCase() !== gogocash.toLowerCase();
+                      return (
+                        <>
+                          {gogocash}
+                          {overrides ? (
+                            <span className="mt-0.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                              GoGoCash override — partner feed: {partner}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </dd>
                 </div>
                 <div>
@@ -2162,6 +2296,13 @@ const FormOffer = ({
                         className={`${STATUS_BADGE_BASE} bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200`}
                       >
                         Top brand
+                      </span>
+                    ) : null}
+                    {form.is_platform ? (
+                      <span
+                        className={`${STATUS_BADGE_BASE} bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200`}
+                      >
+                        Platform
                       </span>
                     ) : null}
                   </dd>
@@ -3849,6 +3990,14 @@ const FormOffer = ({
               ? "Upload a square logo for product/brand cards and a wide banner for the brand page hero."
               : "Current images. Click Edit to replace them."}
           </p>
+          {mediaSaveError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
+            >
+              {mediaSaveError}
+            </p>
+          ) : null}
 
           <div>
             <FieldLabel
@@ -3863,6 +4012,7 @@ const FormOffer = ({
                     name="logo_desktop"
                     onChange={(e) => {
                       const file = e.target.files?.[0] || null;
+                      setMediaSaveError(null);
                       setForm((prev) => ({
                         ...prev,
                         logo_desktop: file,
@@ -3900,6 +4050,7 @@ const FormOffer = ({
                     name="banner"
                     onChange={(e) => {
                       const file = e.target.files?.[0] || null;
+                      setMediaSaveError(null);
                       setForm((prev) => ({
                         ...prev,
                         banner: file,
@@ -3909,7 +4060,7 @@ const FormOffer = ({
                     }}
                   />
                   <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">
-                    Requested size: 800 × 450 px (W × H).
+                    Requested size: 1,200 × 410 px (W × H).
                   </p>
                 </div>
               )}
@@ -3917,9 +4068,9 @@ const FormOffer = ({
                 <RemoteOrBlobImage
                   src={bannerUrl ?? pathImage(persistedBannerPath)}
                   alt="Preview"
-                  width={256}
-                  height={256}
-                  className="aspect-[800/450] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                  width={1200}
+                  height={410}
+                  className="aspect-[1200/410] h-auto w-[250px] shrink-0 rounded-lg border border-gray-200 object-cover dark:border-gray-600"
                 />
               )}
             </div>
@@ -3976,7 +4127,7 @@ const FormOffer = ({
                     ? (policyCategories.find(
                         (c) => c._id === form.policy_category_id,
                       )?.name ?? form.policy_category_id)
-                    : `Automatic — use offer category (${offer?.categories ?? "—"})`}
+                    : `Automatic — follows the GoGoCash brand category (${gogocashPolicyCategoryName || "—"})`}
               </p>
               {policyPreviewBox("Terms & Conditions", policyPreviewText)}
               {form.note_to_user?.trim()
@@ -4013,7 +4164,8 @@ const FormOffer = ({
                     }
                   >
                     <option value="">
-                      Automatic — use offer category ({offer?.categories ?? "—"})
+                      Automatic — follows the GoGoCash brand category (
+                      {gogocashPolicyCategoryName || "—"})
                     </option>
                     {policyCategories.map((cat) => {
                       const hasPolicy = Boolean(policiesList[cat._id]?.trim());
@@ -4260,22 +4412,31 @@ const FormOffer = ({
                     label="Affiliate brand name"
                     description="Store on the network; sets store= in the tracking link."
                   />
-                  <select
+                  {/* input+datalist rather than <select>: `store=` is written
+                      through verbatim by buildSuggestedAppDeeplink and is not
+                      validated by the API, so a brand-new network advertiser must
+                      be enterable without a code change. The datalist still offers
+                      the curated + in-use ids. */}
+                  <input
                     id="offer-deeplink-advertiser"
                     name="offer-deeplink-advertiser"
+                    list="offer-deeplink-advertiser-options"
                     className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     value={form.deeplink_store_id}
+                    placeholder="global"
                     onChange={(e) =>
                       setForm({ ...form, deeplink_store_id: e.target.value })
                     }
                     disabled={isLoading}
-                  >
+                    autoComplete="off"
+                  />
+                  <datalist id="offer-deeplink-advertiser-options">
                     {advertiserSelectOptions.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
               {usePerProductTrackingLinks ? (
@@ -4308,26 +4469,43 @@ const FormOffer = ({
                   })}
                 </ul>
               ) : (
-                <div className="mt-4">
-                  <FieldLabel
-                    label="Tracking link"
-                    description="Prefilled from partner data (rate, currency, affiliate network); you can edit before save. If you previously saved a custom URL, that value is shown instead."
-                  />
-                  <Input
-                    type="url"
-                    name="offer_deeplink"
-                    placeholder="https://gogocash.app/open/offer/..."
-                    value={offerDeeplinkDraft}
-                    onChange={(e) =>
-                      setDeeplinkOverride(
-                        offer
-                          ? { offerId: offer._id, value: e.target.value }
-                          : null,
-                      )
-                    }
-                    disabled={isLoading || saveOfferDeeplink.isPending}
-                    autoComplete="off"
-                  />
+                <div className="mt-4 space-y-4">
+                  <div>
+                    <FieldLabel
+                      label="Affiliate tracking URL"
+                      description="Raw partner tracking URL. The GoGoCash app link is auto-generated from this on save (shared generator with Create Brand — #517/#518)."
+                    />
+                    <Input
+                      type="url"
+                      name="offer_affiliate_tracking_url"
+                      placeholder="https://…"
+                      value={affiliateUrlDraft}
+                      onChange={(e) =>
+                        setAffiliateUrlOverride(
+                          offer
+                            ? { offerId: offer._id, value: e.target.value }
+                            : null,
+                        )
+                      }
+                      disabled={isLoading}
+                      autoComplete="off"
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel
+                      label="GoGoCash app tracking link"
+                      description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
+                    />
+                    <input
+                      type="url"
+                      name="offer_deeplink_preview"
+                      value={partnerPreviewDeeplink}
+                      readOnly
+                      aria-label="GoGoCash app tracking link (auto-generated)"
+                      className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                      autoComplete="off"
+                    />
+                  </div>
                 </div>
               )}
             </>
@@ -4374,19 +4552,40 @@ const FormOffer = ({
                   })}
                 </ul>
               ) : (
-                <div>
-                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Tracking link
-                  </p>
-                  <div className="mt-0.5 flex items-start">
-                    <p className="text-sm break-all text-gray-900 dark:text-gray-100">
-                      {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                // #746 — the read-only summary previously showed a single
+                // "Tracking link" bound to the GoGoCash app deeplink, so an admin
+                // could not see the raw partner URL without entering Edit. Mirror
+                // the Create Brand / edit-mode two-spot model in this state too.
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      Affiliate tracking URL
                     </p>
-                    <CopyButton
-                      value={offerDeeplinkDraft}
-                      title="Copy tracking link"
-                      iconClassName="h-3.5 w-3.5"
-                    />
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {affiliateUrlDraft.trim() ? affiliateUrlDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={affiliateUrlDraft}
+                        title="Copy affiliate tracking URL"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      GoGoCash app tracking link
+                    </p>
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={offerDeeplinkDraft}
+                        title="Copy GoGoCash app tracking link"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
                   </div>
                 </div>
               )}
@@ -4568,89 +4767,26 @@ const FormOffer = ({
                   }))
                 }
               />
-              {form.tracking_period_mode === "manual" && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                      Tracking window (days)
-                    </label>
-                    <input
-                      type="number"
-                      min={MIN_TRACKING_PERIOD_DAYS}
-                      max={MAX_TRACKING_PERIOD_DAYS}
-                      value={form.tracking_days ?? ""}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          tracking_days: e.target.value
-                            ? Number(e.target.value)
-                            : null,
-                        }))
-                      }
-                      className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                      Confirm window (days)
-                    </label>
-                    <input
-                      type="number"
-                      min={MIN_TRACKING_PERIOD_DAYS}
-                      max={MAX_TRACKING_PERIOD_DAYS}
-                      value={form.confirm_days ?? ""}
-                      onChange={(e) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          confirm_days: e.target.value
-                            ? Number(e.target.value)
-                            : null,
-                        }))
-                      }
-                      className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                    />
-                  </div>
-                </div>
-              )}
-              {/* Step subtitles: empty = the placeholder default copy. */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Tracking subtitle
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    placeholder="from the following month"
-                    value={form.tracking_subtitle ?? ""}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        tracking_subtitle: e.target.value || null,
-                      }))
-                    }
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Confirm subtitle
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={200}
-                    placeholder="after validation"
-                    value={form.confirm_subtitle ?? ""}
-                    onChange={(e) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        confirm_subtitle: e.target.value || null,
-                      }))
-                    }
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-              </div>
+              <TrackingPeriodManualEditor
+                mode={form.tracking_period_mode}
+                flowType={form.flow_type}
+                trackingDays={form.tracking_days}
+                confirmDays={form.confirm_days}
+                trackingSubtitle={form.tracking_subtitle}
+                confirmSubtitle={form.confirm_subtitle}
+                onTrackingDaysChange={(tracking_days) =>
+                  setForm((prev) => ({ ...prev, tracking_days }))
+                }
+                onConfirmDaysChange={(confirm_days) =>
+                  setForm((prev) => ({ ...prev, confirm_days }))
+                }
+                onTrackingSubtitleChange={(tracking_subtitle) =>
+                  setForm((prev) => ({ ...prev, tracking_subtitle }))
+                }
+                onConfirmSubtitleChange={(confirm_subtitle) =>
+                  setForm((prev) => ({ ...prev, confirm_subtitle }))
+                }
+              />
             </div>
           )}
         </div>

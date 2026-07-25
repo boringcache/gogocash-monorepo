@@ -131,6 +131,39 @@ export interface PolicyCategoryRef {
   name: string;
 }
 
+/**
+ * #724 — the single partner→GoGoCash category match. Given the partner-feed
+ * category name (`offer.categories`), return the GoGoCash category whose name
+ * matches case-insensitively (trimmed), or null. This is the one source of
+ * truth for the "GoGoCash brand category = policy" auto-link — reused by the
+ * brand forms and the backfill migration so the matching rule can't drift.
+ */
+/**
+ * #724/#734 — the category name that drives an offer's GoGoCash browse + policy.
+ * The manually-set GoGoCash brand category wins over the partner-feed category,
+ * so e.g. TikTok Shop (partner "Marketplace", GoGoCash "Shopping Platform")
+ * resolves its automatic policy from Shopping Platform, not Marketplace.
+ */
+export function resolveOfferGoGoCashCategoryName(
+  brandCategoryLabel: string | null | undefined,
+  partnerCategoryName: string | null | undefined,
+): string {
+  return brandCategoryLabel?.trim() || partnerCategoryName?.trim() || "";
+}
+
+export function resolveGoGoCashCategory(
+  offerCategoryName: string | null | undefined,
+  categories: PolicyCategoryRef[],
+): PolicyCategoryRef | null {
+  const name = offerCategoryName?.trim() ?? "";
+  if (!name) return null;
+  return (
+    categories.find(
+      (candidate) => candidate.name.trim().toLowerCase() === name.toLowerCase(),
+    ) ?? null
+  );
+}
+
 function resolvePolicyCategory(
   policyId: string,
   offerCategoryName: string | null | undefined,
@@ -144,10 +177,7 @@ function resolvePolicyCategory(
   }
 
   const categoryName = offerCategoryName?.trim() ?? "";
-  const category = categories.find(
-    (candidate) =>
-      candidate.name.trim().toLowerCase() === categoryName.toLowerCase(),
-  );
+  const category = resolveGoGoCashCategory(categoryName, categories);
   return { categoryId: category?._id ?? "", categoryName };
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { OfferLike } from "@/lib/offerDisplay";
 import {
   buildQuestRewardPayloads,
   buildQuestRewardSavePayload,
@@ -10,6 +11,8 @@ import {
   toBangkokDateTimeInput,
 } from "./questDateTime";
 import {
+  adoptCommittedQuestTaskKeys,
+  adoptSavedQuestTaskKeys,
   buildQuestTaskPayloads,
   defaultQuestTaskPoints,
   normalizeQuestTaskPoints,
@@ -18,6 +21,137 @@ import {
 } from "./questTaskEditor";
 
 describe("QuestTable task helpers", () => {
+  it("adopts rotated keys by stable task identity when drafts are inserted and reordered", () => {
+    const payloads = [
+      {
+        task_type: "friend_referral" as const,
+        completion_rule: "account_created" as const,
+        points: 75,
+        enabled: true,
+        wording: "New referral",
+        wording_en: "New referral",
+        wording_th: "",
+        notes: "",
+      },
+      {
+        task_key: "task_old_second_1234",
+        task_type: "spend_target" as const,
+        spend_scope: "any_shop_via_ggc" as const,
+        target_thb_minor: 100_000,
+        points: 100,
+        enabled: true,
+        wording: "Spend",
+        wording_en: "Spend",
+        wording_th: "",
+        notes: "",
+      },
+      {
+        task_key: "task_old_first_1234",
+        task_type: "brand_purchase" as const,
+        offer: "offer-a",
+        points: 50,
+        enabled: true,
+        wording: "Shop",
+        wording_en: "Shop",
+        wording_th: "",
+        notes: "",
+      },
+    ];
+    const previousTasks = [
+      {
+        task_key: "task_old_first_1234",
+        task_type: "brand_purchase" as const,
+        offer: "offer-a",
+        offer_id: 1,
+        merchant_id: 10,
+        points: 50,
+        sort_order: 0,
+        enabled: true,
+      },
+      {
+        task_key: "task_old_second_1234",
+        task_type: "spend_target" as const,
+        spend_scope: "any_shop_via_ggc" as const,
+        target_thb_minor: 100_000,
+        points: 100,
+        sort_order: 1,
+        enabled: true,
+      },
+    ];
+    const committedTasks = [
+      {
+        ...previousTasks[0],
+        task_key: "task_rotated_first_1234",
+      },
+      {
+        ...previousTasks[1],
+        task_key: "task_rotated_second_1234",
+      },
+    ];
+
+    expect(
+      adoptCommittedQuestTaskKeys(payloads, previousTasks, committedTasks).map(
+        (task) => task.task_key,
+      ),
+    ).toEqual([
+      undefined,
+      "task_rotated_second_1234",
+      "task_rotated_first_1234",
+    ]);
+  });
+
+  it("adopts canonical keys returned by the exact task-save order", () => {
+    const payloads = [
+      {
+        task_type: "friend_referral" as const,
+        completion_rule: "account_created" as const,
+        points: 50,
+        enabled: true,
+        wording: "Invite",
+        wording_en: "Invite",
+        wording_th: "",
+        notes: "",
+      },
+      {
+        task_key: "task_schedule_rotated_1234",
+        task_type: "brand_purchase" as const,
+        offer: "offer-a",
+        points: 75,
+        enabled: true,
+        wording: "Shop",
+        wording_en: "Shop",
+        wording_th: "",
+        notes: "",
+      },
+    ];
+    const savedTasks = [
+      {
+        task_key: "task_new_referral_1234",
+        task_type: "friend_referral" as const,
+        completion_rule: "account_created" as const,
+        points: 50,
+        sort_order: 0,
+        enabled: true,
+      },
+      {
+        task_key: "task_points_rotated_1234",
+        task_type: "brand_purchase" as const,
+        offer: "offer-a",
+        offer_id: 1,
+        merchant_id: 10,
+        points: 75,
+        sort_order: 1,
+        enabled: true,
+      },
+    ];
+
+    expect(
+      adoptSavedQuestTaskKeys(payloads, savedTasks).map(
+        (task) => task.task_key,
+      ),
+    ).toEqual(["task_new_referral_1234", "task_points_rotated_1234"]);
+  });
+
   it("buildQuestTaskPayloads emits only fields valid for each task type", () => {
     const payload = buildQuestTaskPayloads([
       {
@@ -289,5 +423,79 @@ describe("QuestTable task helpers", () => {
     expect(bangkokDateTimeInputToISOString("2026-07-01T09:30")).toBe(
       "2026-07-01T02:30:00.000Z",
     );
+  });
+});
+
+// Regression: a brand_purchase task saved with BLANK wording must NOT block Save — the
+// field helper promises "leave blank -> brand default", and the customer app DROPS a task
+// with no wording (questTaskMapper: `if (!title) return null`). So blank brand wording must
+// resolve to the brand default at the save boundary. Referral/spend tasks have no brand to
+// fall back on, so they still require explicit wording.
+describe("QuestTable brand-default wording (blank -> brand default)", () => {
+  const shopeeOffers = new Map<string, OfferLike>([
+    [
+      "offer-shopee",
+      {
+        _id: "offer-shopee",
+        offer_name: "Shopee",
+        offer_name_display: "Shopee",
+        countries: "TH",
+      },
+    ],
+  ]);
+
+  const blankBrandTask = {
+    clientId: "brand-blank",
+    task_type: "brand_purchase" as const,
+    offer: "offer-shopee",
+    points: 50,
+    enabled: true,
+    wording: "",
+    wording_en: "",
+    wording_th: "",
+    notes: "",
+  };
+
+  it("validateQuestTasks > brand_purchase blank wording WITH a resolvable brand default > passes", () => {
+    // Without the offer catalog the default cannot be resolved -> still blocked (old behavior).
+    expect(validateQuestTasks([blankBrandTask])).toContain("customer wording");
+    // With the catalog, the brand default satisfies the wording requirement.
+    expect(validateQuestTasks([blankBrandTask], shopeeOffers)).toBeNull();
+  });
+
+  it("validateQuestTasks > friend_referral blank wording > still required (no brand fallback)", () => {
+    expect(
+      validateQuestTasks(
+        [
+          {
+            clientId: "ref",
+            task_type: "friend_referral",
+            completion_rule: "account_created",
+            points: 50,
+            enabled: true,
+            wording_en: "",
+            wording_th: "",
+            notes: "",
+          },
+        ],
+        shopeeOffers,
+      ),
+    ).toContain("customer wording");
+  });
+
+  it("buildQuestTaskPayloads > brand_purchase blank wording > materializes the per-language brand default", () => {
+    const [payload] = buildQuestTaskPayloads([blankBrandTask], shopeeOffers);
+    expect(payload.wording_en).toBe("Make an order on Shopee");
+    expect(payload.wording_th).toBe("สั่งซื้อที่ Shopee");
+    expect(payload.wording).toBe("Make an order on Shopee");
+  });
+
+  it("buildQuestTaskPayloads > explicit wording is never overwritten; only blank languages fill", () => {
+    const [payload] = buildQuestTaskPayloads(
+      [{ ...blankBrandTask, wording: "Buy now", wording_en: "Buy now" }],
+      shopeeOffers,
+    );
+    expect(payload.wording_en).toBe("Buy now"); // kept as typed
+    expect(payload.wording_th).toBe("สั่งซื้อที่ Shopee"); // blank -> brand default
   });
 });

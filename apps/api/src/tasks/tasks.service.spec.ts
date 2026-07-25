@@ -6,8 +6,11 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Point } from 'src/point/schemas/point.schema';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { PointService } from 'src/point/point.service';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -60,6 +63,7 @@ interface Mocks {
     getSpacialPointNextRound: jest.Mock;
     addPointsToUser: jest.Mock;
   };
+  notifications: { dispatch: jest.Mock };
   constructedPoints: Array<{ data: Record<string, unknown>; save: jest.Mock }>;
 }
 
@@ -145,6 +149,9 @@ async function buildService(): Promise<{
     getSpacialPointNextRound: jest.fn(),
     addPointsToUser: jest.fn().mockResolvedValue({}),
   };
+  const notifications = {
+    dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -153,9 +160,22 @@ async function buildService(): Promise<{
       { provide: getModelToken(Offer.name), useValue: offerModel },
       { provide: getModelToken(Quest.name), useValue: questModel },
       { provide: getModelToken(Point.name), useValue: PointModel },
+      {
+        provide: getModelToken(FeeRate.name),
+        useValue: {
+          findOne: jest
+            .fn()
+            .mockReturnValue({ lean: jest.fn().mockResolvedValue(null) }),
+        },
+      },
+      {
+        provide: getModelToken(ReferralPayout.name),
+        useValue: { updateOne: jest.fn().mockResolvedValue({}) },
+      },
       { provide: InvolveService, useValue: involveService },
       { provide: ConversionIngestService, useValue: conversionIngestService },
       { provide: PointService, useValue: pointService },
+      { provide: NotificationService, useValue: notifications },
     ],
   }).compile();
 
@@ -170,6 +190,7 @@ async function buildService(): Promise<{
       involveService,
       conversionIngestService,
       pointService,
+      notifications,
       constructedPoints: constructed,
     },
   };

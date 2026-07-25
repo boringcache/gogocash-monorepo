@@ -51,6 +51,7 @@ export type BrandCardProps =
       readonly label?: string;
       readonly logoUri?: string;
       readonly showGrabCoupon?: boolean;
+      readonly expireInDays?: number | null;
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
@@ -59,6 +60,8 @@ export type BrandCardProps =
       readonly size: "S";
       readonly cardHeight: number;
       readonly cardWidth: number;
+      /** Optional surface-specific caption; shared compact cards retain the legacy default. */
+      readonly cashbackCaption?: string;
       readonly logoVisualHeight: number;
       readonly accessibilityLabel?: string;
       /** Stable offer id for the favorite heart (falls back to href/brand). */
@@ -69,6 +72,7 @@ export type BrandCardProps =
       /** #496 — the offer/tag chip the L card carries, pinned to the image top-left. */
       readonly label?: string;
       readonly showGrabCoupon?: boolean;
+      readonly expireInDays?: number | null;
       readonly testID?: string;
     });
 
@@ -120,15 +124,30 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   };
   const compactLogoSource =
     props.size === "S" ? resolveCompactLogoSource(props) : null;
+  const cashbackCaption =
+    props.size === "S" ? props.cashbackCaption ?? "Cashback upto" : "Cashback upto";
 
   // #496 — one chip definition for both sizes: the L and S branches rendered the same
   // markup, and only L had it. Both cards pin it to the image top-left.
+  const expireDays =
+    typeof props.expireInDays === "number" && props.expireInDays > 0
+      ? props.expireInDays
+      : null;
   const couponChip =
     props.showGrabCoupon && props.label ? (
       <View style={styles.couponChip}>
         <Text style={styles.couponIcon}>🧧</Text>
         <Text numberOfLines={1} style={styles.couponText}>
           {tc(props.label)}
+        </Text>
+      </View>
+    ) : expireDays != null ? (
+      // Grab-coupon takes the single chip slot; the expiry pill shows only when
+      // no coupon chip is present (#724-adjacent expire_in_days wiring).
+      <View style={styles.couponChip}>
+        <Text style={styles.couponIcon}>⏳</Text>
+        <Text numberOfLines={1} style={styles.couponText}>
+          {`${tc("Expire in")} ${expireDays} ${tc("days")}`}
         </Text>
       </View>
     ) : null;
@@ -219,7 +238,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             numberOfLines={1}
             style={props.size === "L" ? styles.brandCashbackCaption : styles.compactCashbackCaption}
           >
-            {tc("Cashback upto")}
+            {tc(cashbackCaption)}
           </Text>
           <Text
             style={

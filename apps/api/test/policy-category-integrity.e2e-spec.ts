@@ -443,11 +443,14 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       storedMedia as never,
       service,
       mediaWrite,
       registryService,
       mediaCleanup,
+      {} as never,
+      {} as never,
     );
     const requestKey = `offer-create-real-replay:${new Types.ObjectId()}`;
     const logo = {
@@ -512,11 +515,14 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
       storedMedia as never,
       service,
       mediaWrite,
       registryService,
       mediaCleanup,
+      {} as never,
+      {} as never,
     );
     const requestKey = `offer-create-zero-file:${new Types.ObjectId()}`;
     const body = {

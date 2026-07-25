@@ -5,6 +5,10 @@ import {
   CategoryMediaAsset,
   CategoryMediaAssetSchema,
 } from 'src/offer/schemas/category.schema';
+import {
+  POLICY_MEDIA_WRITE_FOLDERS,
+  type PolicyMediaWriteFolder,
+} from 'src/media/media-folders.config';
 
 export type PolicyMediaWriteCommandDocument =
   HydratedDocument<PolicyMediaWriteCommand>;
@@ -14,8 +18,10 @@ export class PolicyMediaWritePlan {
   @Prop({ required: true })
   role: string;
 
-  @Prop({ required: true, enum: ['brands', 'categories'] })
-  folder: 'brands' | 'categories';
+  // #706 — enum derived from the folders the durable writer actually emits, so a
+  // new MEDIA_FOLDER (e.g. #493's 'brand-banners') can't be rejected here again.
+  @Prop({ type: String, required: true, enum: [...POLICY_MEDIA_WRITE_FOLDERS] })
+  folder: PolicyMediaWriteFolder;
 
   @Prop({ type: CategoryMediaAssetSchema, required: true })
   asset: CategoryMediaAsset;

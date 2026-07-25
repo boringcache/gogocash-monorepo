@@ -34,6 +34,14 @@ const questTaskE2eSource = readFileSync(
   resolve(repoRoot, "apps/api/test/quest-task-progress.e2e-spec.ts"),
   "utf8",
 );
+const rootE2eTestRunnerSource = readFileSync(
+  resolve(repoRoot, "scripts/e2e-run-tests.sh"),
+  "utf8",
+);
+const adminE2eGlobalSetupSource = readFileSync(
+  resolve(repoRoot, "apps/admin/e2e/global-setup.ts"),
+  "utf8",
+);
 const ciStagingSource = readFileSync(
   resolve(repoRoot, ".github/workflows/ci-staging.yml"),
   "utf8",
@@ -84,7 +92,7 @@ const packageJson = JSON.parse(
   readFileSync(resolve(repoRoot, "package.json"), "utf8"),
 );
 const SETUP_NODE_ACTION =
-  "actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e";
+  "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020";
 
 function indentation(line) {
   return line.match(/^ */)?.[0].length ?? 0;
@@ -199,7 +207,7 @@ function parseSteps(job) {
   }));
 }
 
-function assertPinnedNode24BeforeRun(job, expectedRun, label) {
+function assertPinnedNode26BeforeRun(job, expectedRun, label) {
   const steps = parseSteps(job);
   const setupSteps = steps
     .map((step, index) => ({ index, step }))
@@ -212,14 +220,14 @@ function assertPinnedNode24BeforeRun(job, expectedRun, label) {
   );
   assert.equal(
     parseNestedMapping(setupSteps[0].step.lines, 8, "with").get("node-version"),
-    "24",
-    `${label} must select Node 24 explicitly`,
+    "26",
+    `${label} must select Node 26 explicitly`,
   );
   const commandIndex = steps.findIndex((step) => step.run === expectedRun);
   assert.notEqual(commandIndex, -1, `${label} must run ${expectedRun}`);
   assert.ok(
     setupSteps[0].index < commandIndex,
-    `${label} must setup Node 24 before its Node command`,
+    `${label} must setup Node 26 before its Node command`,
   );
 }
 
@@ -453,6 +461,9 @@ const requiredGateNeeds = [
   "api-lint",
   "api-test",
   "api-build-smoke",
+  // #790 — builds and boots the REAL api image; the only gate that exercises
+  // the Dockerfile's --ignore-scripts install, which is how #785 shipped green.
+  "api-image-smoke",
   "e2e-root",
   "gototrack",
   "gototrack-mcp",
@@ -599,6 +610,25 @@ test("clean runner validates and executes the full root E2E harness", () => {
   );
 });
 
+test("root E2E reuses the cross-system admin session for the admin suite", () => {
+  assert.match(
+    rootE2eTestRunnerSource,
+    /E2E_REUSE_ADMIN_STORAGE_STATE=1 ADMIN_PLAYWRIGHT_NO_SERVER=1 npm run test:e2e -w gogocash-admin/,
+  );
+  assert.match(
+    adminE2eGlobalSetupSource,
+    /process\.env\.E2E_REUSE_ADMIN_STORAGE_STATE === "1"/,
+  );
+  assert.match(
+    adminE2eGlobalSetupSource,
+    /fs\.existsSync\(AUTH_FILE\)/,
+  );
+  assert.match(
+    adminE2eGlobalSetupSource,
+    /requires an existing storage state/,
+  );
+});
+
 test("weekly E2E reuses the exact-SHA clean runner", () => {
   const weeklyJobs = parseJobs(weeklyE2eWorkflowSource);
   const e2e = weeklyJobs.get("e2e");
@@ -703,6 +733,12 @@ test("workflow-contract changes are path-filtered into their own job", () => {
       "scripts/deployment/**",
       "scripts/gcp/artifact-registry-cleanup-policy.json",
       "package.json",
+      // This job also runs scripts/dependency-hygiene.test.mjs (security floors
+      // + lockfile coherence), so a lockfile-only change MUST trigger it. #785
+      // changed only package-lock.json, so the job was skipped and an
+      // unsatisfiable lockfile shipped to staging (#790).
+      "package-lock.json",
+      "scripts/dependency-hygiene.test.mjs",
     ]),
   );
 
@@ -721,7 +757,7 @@ test("workflow-contract changes are path-filtered into their own job", () => {
     ),
     "workflow-contract job must execute the root contract script",
   );
-  assertPinnedNode24BeforeRun(
+  assertPinnedNode26BeforeRun(
     contractJob,
     "npm run test:workflow-contracts",
     "workflow-contract job",
@@ -759,7 +795,7 @@ test("Expo EAS workflows are manual-only and validated by the required workflow 
       validation.continueOnError === "false",
     "EAS workflow schema validation must be blocking",
   );
-  assertPinnedNode24BeforeRun(
+  assertPinnedNode26BeforeRun(
     contractJob,
     "npm run validate:eas-workflows",
     "workflow-contract job",
@@ -801,6 +837,7 @@ test("every skippable required job is gated only by its change-filter output", (
     ["api-lint", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-test", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-build-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
+    ["api-image-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
     ["e2e-root", "${{ needs.changes.outputs.e2e == 'true' }}"],
     [
       "gototrack",
@@ -844,7 +881,7 @@ test("required CI gate accepts only success or legitimate path-filter skips", as
     parseNestedMapping(gateStep.lines, 8, "env").get("NEEDS_JSON"),
     "${{ toJSON(needs) }}",
   );
-  assertPinnedNode24BeforeRun(
+  assertPinnedNode26BeforeRun(
     gate,
     "node scripts/deployment/ci-required-gate.mjs",
     "aggregate CI gate",
@@ -1031,7 +1068,7 @@ test("manual GCP release consumes an exact SHA plus selected digest map and cann
 
 test("Cloud Run release requires the SHA tag to match the build-reported digest", () => {
   assert.match(deployCloudRunSource, /environment:\s+staging/);
-  assert.match(deployCloudRunSource, /node-version:\s+"24"/);
+  assert.match(deployCloudRunSource, /node-version:\s+"26"/);
   assert.match(
     deployCloudRunSource,
     /run: node scripts\/deployment\/gcp-image-proof\.mjs/,
@@ -1198,7 +1235,7 @@ test("native EAS scaffold is staging-only and verifies CI for the exact SHA", ()
   );
   assert.doesNotMatch(easDeploySource, /node <<'NODE'/);
   assert.match(easDeploySource, /ref:\s+\$\{\{ github\.sha \}\}/);
-  assert.match(easDeploySource, /node-version:\s+"24"/);
+  assert.match(easDeploySource, /node-version:\s+"26"/);
   assert.match(easDeploySource, /npm@10\.9\.8/);
   assert.match(easDeploySource, /eas-version:\s+"21\.0\.1"/);
   assert.match(
@@ -1289,8 +1326,8 @@ test("native EAS provider JSON is validated before build or OTA proof is surface
   assert.ok(firebaseIndex >= 0 && firebaseIndex < firstProviderWrite);
 });
 
-test("exact EAS CI proof runs on Node 24 and rejects provenance ambiguity", async () => {
-  assert.match(process.versions.node, /^24\./);
+test("exact EAS CI proof runs on Node 26 and rejects provenance ambiguity", async () => {
+  assert.match(process.versions.node, /^26\./);
   const sha = "a".repeat(40);
   const baseRun = {
     conclusion: null,

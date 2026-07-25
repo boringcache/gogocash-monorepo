@@ -63,11 +63,13 @@ describe("Expo home design parity", () => {
       "utf8"
     );
 
+    // Founder request 2026-07-22: Explore Shops + Explore Products hidden from the nav,
+    // replaced by the Digital Services + Fashion category shortcuts.
     expect(webDesktopHeaderNavItems.map((item) => item.label)).toEqual([
       "Top Brands",
       "Explore Brand",
-      "Explore Shops",
-      "Explore Products",
+      "Digital Services",
+      "Fashion",
       "Travel",
       "Electronics",
       "Health & Beauty",
@@ -137,8 +139,10 @@ describe("Expo home design parity", () => {
       expect(sourceFile).not.toContain("lucide-react-native");
       expect(sourceFile).not.toContain('from "phosphor-react-native');
       expect(sourceFile).toContain("Storefront");
-      expect(sourceFile).toContain("SquaresFour");
-      expect(sourceFile).toContain("Tag");
+      // Digital Services + Fashion nav shortcuts use the Cloud + Shirt phosphor glyphs
+      // (Explore Shops "SquaresFour" + Explore Products "Tag" were removed with those items).
+      expect(sourceFile).toContain("Cloud");
+      expect(sourceFile).toContain("Shirt");
       expect(sourceFile).toContain("AirplaneTilt");
       expect(sourceFile).toContain("DeviceMobile");
       expect(sourceFile).toContain("Heartbeat");
@@ -248,7 +252,9 @@ describe("Expo home design parity", () => {
       title: "GoGoLink – Easy to earn cashback by just copy, paste and shop!",
     });
     expect(homeFile).toContain("DesktopGoLinkBanner");
-    expect(homeFile).toContain("homeLayout.isDesktop && isGoLinkEnabled() ? (");
+    // GoLink 3-state: the desktop banner renders unless HIDDEN; coming-soon shows
+    // it visible-but-disabled via the comingSoon prop.
+    expect(homeFile).toContain('homeLayout.isDesktop && goLinkMode !== "hidden" ? (');
     expect(homeFile).toContain("MobileTabletHomeHeader");
     expect(homeFile).toContain('variant="mobileTabletHeader"');
     expect(homeFile).toContain("mobile-tablet-golink-banner");
@@ -430,15 +436,15 @@ describe("Expo home design parity", () => {
     expect(homeFile).not.toContain("contentContainerStyle={styles.brandCardRow}");
   });
 
-  it("home design parity > given staging Top Brands carousel > then desktop pages while mobile free-scrolls column flow", () => {
-    // Founder feedback 2026-07-11 gated snapping so mobile flowed columns freely while
-    // desktop kept a paged group. #498 removed the paged group entirely: the page boundary
-    // was the visible gap between cards, so BOTH now scroll one continuous column-major
-    // group and the dots became a proportional progress rail.
+  it("home design parity > given staging Top Brands > then phone expands vertically while larger layouts retain the rail", () => {
+    // Founder feedback 2026-07-23 makes Top Brands unique to this page: phones render
+    // every curated card in the fit-all grid. Tablet and desktop retain the existing
+    // continuous column rail behavior.
     const homeFile = readHomeFile();
 
     expect(homeFile).toContain("horizontal");
-    expect(homeFile).toContain("getPromoSectionLayoutMode(homeLayout.isDesktop, topBrands.length)");
+    expect(homeFile).toContain("getTopBrandSectionLayoutMode(");
+    expect(homeFile).toContain("getTopBrandSectionLayoutMode(\n    homeLayout,");
     expect(homeFile).not.toContain("snapToInterval={isPager ? homeLayout.topBrandGroupWidth : undefined}");
     expect(homeFile).not.toContain("topBrandPages.map");
     expect(homeFile).toContain("styles.topBrandScroll");
@@ -605,7 +611,10 @@ describe("Expo home design parity", () => {
     ]);
     expect(homeFile).toContain("webHomePromoSections");
     expect(homeFile).toContain('resourceId: "brandCatalog"');
-    expect(homeFile).toContain("resolveHomePromoSections");
+    // General rails prefer the admin-curated /offer/landing-rails config, while
+    // category rails are composed from the live brand catalog.
+    expect(homeFile).toContain('resourceId: "landingRails"');
+    expect(homeFile).toContain("resolveHomeLandingRails");
     expect(homeFile).not.toContain("Recommended Shops");
     expect(homeFile).not.toContain("Travel cashback stores");
     expect(homeFile).not.toContain("Beauty store rewards");

@@ -34,13 +34,25 @@ import {
   getFixtureShopDirectoryResults,
   resolveLiveDirectoryStores,
 } from "@mobile/account/directoryCatalogResource";
+import {
+  mapExploreShopsToDirectoryStores,
+  type ExploreShopsPayload,
+} from "@mobile/account/exploreShopsResource";
+import {
+  mapExploreDealsToDirectoryStores,
+  type ExploreDealsPayload,
+} from "@mobile/account/exploreDealsResource";
+import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import {
   resolveShopTerms,
   type CategoryPolicyPayload,
   type ShopTermsViewModel,
 } from "@mobile/account/policyResource";
-import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
+import {
+  appendUserAffSub,
+  mintUserTrackingLink,
+} from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
@@ -50,6 +62,11 @@ import {
 import { getMobileEnv } from "@mobile/config/env";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
+import { useReferralBonusPercent } from "@mobile/api/referralBonus";
+import {
+  buildReferralCardCopy,
+  type ReferralCardCopy,
+} from "@mobile/api/referralBonusCopy";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import {
   consumePendingShopNowIntentDetails,
@@ -105,6 +122,8 @@ type ShopDetail = Omit<
   category: string;
   customTerms?: string;
   id: string;
+  /** #503 — platform/marketplace brand; drives the suggestion rails below. */
+  isPlatform?: boolean;
   logoUri?: string;
   merchantId?: number;
   noteToUser?: string;
@@ -112,12 +131,22 @@ type ShopDetail = Omit<
   policyCategoryId?: string;
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
+  /** Admin "Expire in {n} days" tag; null/absent when off. */
+  expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
-export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
+export function CustomerShopDetailScreen({
+  shopId,
+  isXtra = false,
+}: {
+  shopId?: string;
+  /** #711 — Involve Xtra shop: "Shop Now" reuses the pre-minted trackingLink +
+   * aff_sub instead of minting a per-user link (keeps the generate cap untouched). */
+  isXtra?: boolean;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -141,6 +170,14 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
   const shop: ShopDetail = isMerchantOfferResponse(merchantResource.data)
     ? mapMerchantOfferToShopDetail(merchantResource.data, fixtureShop)
     : fixtureShop;
+  // Dynamic "Share & earn {n}%" copy from the live FeeRate.referral_bonus_percent
+  // (single source of truth). Falls back to the fixture copy until/if the public
+  // read resolves, so the card never flashes a broken or 0% bonus.
+  const referralBonusPercent = useReferralBonusPercent();
+  const referralCopy = buildReferralCardCopy(
+    referralBonusPercent,
+    shop.referral,
+  );
   const policyResource = useCustomerAccountResource<
     CategoryPolicyPayload | null,
     CategoryPolicyPayload
@@ -185,9 +222,52 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
   const redirectFallbackRef = useRef<string | undefined>(undefined);
   const allowSearchFallbackRef = useRef(true);
+  // Guards a double-open when the awaited mint and a manual "Tap here" race.
+  // Reset at the start of every redirect.
+  const redirectOpenedRef = useRef(false);
+
+  // Open the merchant exactly once + hide the overlay. `minted` is the per-user
+  // tracked link when ready; null falls back to the raw tracking link (or a
+  // brand search when allowed).
+  const openDestination = (minted: string | null) => {
+    if (redirectOpenedRef.current) return;
+    redirectOpenedRef.current = true;
+    setRedirecting(false);
+    const destination =
+      minted ||
+      redirectFallbackRef.current ||
+      (allowSearchFallbackRef.current
+        ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
+        : null);
+    if (!destination) return;
+    void Linking.openURL(destination).catch(() => undefined);
+  };
+
+  // Redirect the MOMENT the mint resolves — a ready link opens instantly; a slow
+  // one is capped by mintUserTrackingLink's AbortController, then falls back to
+  // the raw link. No fixed minimum wait.
+  const openMerchantUrl = async () => {
+    const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
+    openDestination(minted);
+  };
+
   const beginShopNowRedirect = () => {
-    redirectFallbackRef.current = shop.trackingUrl;
+    redirectOpenedRef.current = false;
     allowSearchFallbackRef.current = true;
+    // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
+    // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
+    // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
+    // the mint path only when the pre-minted link is missing.
+    if (isXtra && shop.trackingUrl) {
+      const userId = typeof session?._id === "string" ? session._id : undefined;
+      const attributed = appendUserAffSub(shop.trackingUrl, userId);
+      redirectFallbackRef.current = attributed;
+      mintedLinkRef.current = Promise.resolve(attributed);
+      setRedirecting(true);
+      void openMerchantUrl();
+      return;
+    }
+    redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -199,10 +279,12 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
       offerId: shop.offerId,
     });
     setRedirecting(true);
+    void openMerchantUrl();
   };
 
   const beginCouponRedirect = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
+    redirectOpenedRef.current = false;
     redirectFallbackRef.current = coupon.destinationUrl;
     allowSearchFallbackRef.current = false;
     mintedLinkRef.current = mintUserTrackingLink({
@@ -216,18 +298,7 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
       offerId: shop.offerId,
     });
     setRedirecting(true);
-  };
-
-  const openMerchantUrl = async () => {
-    const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
-    const destination =
-      minted ||
-      redirectFallbackRef.current ||
-      (allowSearchFallbackRef.current
-        ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
-        : null);
-    if (!destination) return;
-    void Linking.openURL(destination).catch(() => undefined);
+    void openMerchantUrl();
   };
 
   const handleShopNow = () => {
@@ -237,7 +308,10 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
 
     if (!isAuthed) {
       setPendingShopNowIntent(shop.id);
-      router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
+      // Preserve the Xtra marker so the post-login redirect still takes the
+      // pre-minted trackingLink + aff_sub path rather than minting (#711).
+      const callback = isXtra ? `/shop/${shop.id}?xtra=1` : `/shop/${shop.id}`;
+      router.push(buildLoginRedirectWithCallback(callback) as never);
       return;
     }
 
@@ -332,7 +406,10 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
         >
           <ShopCashbackRail shop={shop} />
           <ShopTrackingPeriod shop={shop} />
-          <ShopReferralCard onShare={handleShareReferral} shop={shop} />
+          <ShopReferralCard
+            onShare={handleShareReferral}
+            referralCopy={referralCopy}
+          />
           {isDesktop ? <ShopTermsPanel terms={shopTerms} /> : null}
         </View>
         <View
@@ -355,7 +432,11 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
         </View>
       </View>
       {!isDesktop ? <ShopTermsPanel terms={shopTerms} /> : null}
-      <ShopExploreRelated excludeShopId={shop.id} />
+      <ShopExploreRelated
+        excludeShopId={shop.id}
+        isPlatform={shop.isPlatform === true}
+        platformOfferId={shop.id}
+      />
     </>
   );
 
@@ -413,10 +494,8 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
         {redirecting ? (
           <ShopRedirectOverlay
             brand={shop.brand}
-            onComplete={() => {
-              setRedirecting(false);
-              void openMerchantUrl();
-            }}
+            logoUri={shop.logoUri}
+            onComplete={() => openDestination(null)}
           />
         ) : null}
       </View>
@@ -458,10 +537,8 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
       {redirecting ? (
         <ShopRedirectOverlay
           brand={shop.brand}
-          onComplete={() => {
-            setRedirecting(false);
-            void openMerchantUrl();
-          }}
+          logoUri={shop.logoUri}
+          onComplete={() => openDestination(null)}
         />
       ) : null}
     </View>
@@ -638,10 +715,23 @@ function ShopHeroSummaryCard({
   );
 }
 
+// #564 — the product-type cashback list collapses to the first 5 rows with a
+// "View more" toggle so a long platform-brand list does not dominate the rail.
+// Brands with <=5 rates show every row and no control.
+const PRODUCT_RATE_COLLAPSED_LIMIT = 5;
+
 function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const [showAllRates, setShowAllRates] = useState(false);
+  const productRates = shop.productRates;
+  const canCollapseRates = productRates.length > PRODUCT_RATE_COLLAPSED_LIMIT;
+  const visibleRates =
+    canCollapseRates && !showAllRates
+      ? productRates.slice(0, PRODUCT_RATE_COLLAPSED_LIMIT)
+      : productRates;
+  const hiddenRateCount = productRates.length - PRODUCT_RATE_COLLAPSED_LIMIT;
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
@@ -671,6 +761,16 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
             </Text>
           </View>
         ) : null}
+        {typeof shop.expireInDays === "number" && shop.expireInDays > 0 ? (
+          <View style={styles.extraTag} testID="shop-detail-expire-tag">
+            <Text style={styles.fireIcon}>⏳</Text>
+            <Text style={styles.tagText}>
+              {tc("Expire in")}{" "}
+              <Text style={styles.tagStrong}>{shop.expireInDays}</Text>{" "}
+              {tc("days")}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={styles.rateDetails}>
         <Text style={styles.disclaimer}>{tc(shop.disclaimer)}</Text>
@@ -684,12 +784,27 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
           </Text>
         </View>
         <View style={styles.productRateList}>
-          {shop.productRates.map((rate) => (
+          {visibleRates.map((rate) => (
             <View key={rate.name} style={styles.productRateRow}>
               <Text style={styles.productRateName}>{rate.name}</Text>
               <Text style={styles.productRateValue}>{rate.rate}</Text>
             </View>
           ))}
+          {canCollapseRates ? (
+            <MotionPressable
+              accessibilityRole="button"
+              onPress={() => setShowAllRates((prev) => !prev)}
+              pressScale={0.98}
+              style={styles.productRateToggle}
+              testID="shop-detail-product-rate-toggle"
+            >
+              <Text style={styles.productRateToggleText}>
+                {showAllRates
+                  ? tc("View less")
+                  : `${tc("View more")} (${hiddenRateCount})`}
+              </Text>
+            </MotionPressable>
+          ) : null}
         </View>
         <View style={styles.noteBox}>
           <Text style={styles.noteTitle}>{tc("NOTE")}</Text>
@@ -782,10 +897,10 @@ function TrackingIcon({ name }: { name: TrackingStep["icon"] }) {
 
 function ShopReferralCard({
   onShare,
-  shop,
+  referralCopy,
 }: {
   onShare: () => void;
-  shop: ShopDetail;
+  referralCopy: ReferralCardCopy;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const { colors } = useTheme();
@@ -801,12 +916,12 @@ function ShopReferralCard({
       </View>
       <View style={styles.referralCopy}>
         <Text numberOfLines={2} style={styles.referralTitle}>
-          {tc(shop.referral.title)}
+          {tc(referralCopy.title)}
         </Text>
         <Text numberOfLines={2} style={styles.referralSubtitle}>
-          {tc(shop.referral.subtitle)}
+          {tc(referralCopy.subtitle)}
         </Text>
-        <Text style={styles.referralBody}>{tc(shop.referral.body)}</Text>
+        <Text style={styles.referralBody}>{tc(referralCopy.body)}</Text>
       </View>
       <MotionPressable
         accessibilityRole="button"
@@ -817,7 +932,7 @@ function ShopReferralCard({
       >
         <ShareIcon color={colors.white} size={16} strokeWidth={2} />
         <Text style={styles.shareButtonText}>
-          {tc(shop.referral.actionLabel)}
+          {tc(referralCopy.actionLabel)}
         </Text>
       </MotionPressable>
     </View>
@@ -898,12 +1013,27 @@ const relatedCardMetrics = getScaledCompactBrandCardMetrics(
   FIXED_RELATED_CARD_WIDTH,
 );
 
-function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
+// #503 — the brand-detail suggestion rail differs by brand type: a single brand
+// suggests similar brands ("Explore more brands"); a platform/marketplace brand
+// (Shopee/Lazada/TikTok Shop) suggests its own shops ("Explore more Shops").
+function ShopExploreRelated({
+  excludeShopId,
+  isPlatform,
+  platformOfferId,
+}: {
+  excludeShopId: string;
+  isPlatform: boolean;
+  platformOfferId: string;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const tc = useCopy();
   const { region } = useLocale();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const showFavoriteHeart = authReady && isAuthed;
+  const session = useMobileSessionSnapshot();
+  // #711 REQ-ATTR-2 — orphan Xtra shops in this rail exit with per-user aff_sub.
+  const sessionUserId =
+    typeof session?._id === "string" ? session._id : undefined;
   const catalogResource = useCustomerAccountResource<
     OfferListResponse,
     OfferListResponse
@@ -911,7 +1041,30 @@ function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
     fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
     resourceId: "brandCatalog",
   });
-  const related = useMemo(() => {
+  // Only fetched for platform brands (enabled gate); a single brand never hits
+  // /explore/shops?platformOfferId. On an empty/error feed this yields [].
+  const platformShopsResource = useCustomerAccountResource<
+    ExploreShopsPayload,
+    ExploreShopsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: platformOfferId,
+    resourceId: "brandPlatformShops",
+  });
+  // #503 — the platform's own voucher deals ("Explore more Deals"). Same enabled
+  // gate as the shops rail; single brands never hit /explore/deals?platformOfferId.
+  const platformDealsResource = useCustomerAccountResource<
+    ExploreDealsPayload,
+    ExploreDealsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: platformOfferId,
+    resourceId: "brandPlatformDeals",
+  });
+
+  const relatedBrands = useMemo(() => {
     const stores =
       catalogResource.source === "backend"
         ? resolveLiveDirectoryStores(
@@ -925,33 +1078,79 @@ function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
     return stores.filter((store) => store.id !== excludeShopId).slice(0, 6);
   }, [catalogResource.data, catalogResource.source, excludeShopId, region]);
 
-  return (
-    <View style={styles.relatedSection}>
-      <Text style={styles.sectionTitle}>{tc("Explore other shops")}</Text>
-      <ScrollView
-        contentContainerStyle={styles.relatedRow}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {related.map((store) => (
-          <BrandCard
-            brand={store.brand}
-            cardHeight={relatedCardMetrics.cardHeight}
-            cardWidth={FIXED_RELATED_CARD_WIDTH}
-            cashback={store.cashback}
-            href={`/shop/${store.id}`}
-            id={store.id}
-            key={store.id}
-            logoUri={store.logoUri}
-            logoVisualHeight={relatedCardMetrics.logoVisualHeight}
-            showFavoriteHeart={showFavoriteHeart}
-            size="S"
-            tint={store.tint}
-          />
-        ))}
-      </ScrollView>
-    </View>
-  );
+  const platformShops = useMemo(() => {
+    if (!isPlatform) return [] as BrandDirectoryStore[];
+    return mapExploreShopsToDirectoryStores(
+      platformShopsResource.source === "backend"
+        ? platformShopsResource.data
+        : null,
+      sessionUserId,
+    )
+      .filter((store) => store.id !== excludeShopId)
+      .slice(0, 6);
+  }, [
+    isPlatform,
+    platformShopsResource.data,
+    platformShopsResource.source,
+    excludeShopId,
+    sessionUserId,
+  ]);
+
+  const platformDeals = useMemo(() => {
+    if (!isPlatform) return [] as BrandDirectoryStore[];
+    return mapExploreDealsToDirectoryStores(
+      platformDealsResource.source === "backend"
+        ? platformDealsResource.data
+        : null,
+    ).slice(0, 6);
+  }, [isPlatform, platformDealsResource.data, platformDealsResource.source]);
+
+  const renderRail = (
+    title: string,
+    stores: BrandDirectoryStore[],
+    useStoreHref: boolean,
+    cashbackCaption?: string,
+  ) => {
+    if (stores.length === 0) return null;
+    return (
+      <View style={styles.relatedSection}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        <ScrollView
+          contentContainerStyle={styles.relatedRow}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+        >
+          {stores.map((store) => (
+            <BrandCard
+              brand={store.brand}
+              cardHeight={relatedCardMetrics.cardHeight}
+              cardWidth={FIXED_RELATED_CARD_WIDTH}
+              cashback={store.cashback}
+              cashbackCaption={cashbackCaption}
+              href={useStoreHref ? store.href : `/shop/${store.id}`}
+              id={store.id}
+              key={store.id}
+              logoUri={store.logoUri}
+              logoVisualHeight={relatedCardMetrics.logoVisualHeight}
+              showFavoriteHeart={showFavoriteHeart}
+              size="S"
+              tint={store.tint}
+            />
+          ))}
+        </ScrollView>
+      </View>
+    );
+  };
+
+  if (isPlatform) {
+    return (
+      <>
+        {renderRail(tc("Explore more Shops"), platformShops, true)}
+        {renderRail(tc("Explore more Deals"), platformDeals, true, "Voucher")}
+      </>
+    );
+  }
+  return renderRail(tc("Explore more brands"), relatedBrands, false);
 }
 
 // Content-shaped loading placeholder handed to the shared resource-state guard's opt-in
@@ -1015,6 +1214,9 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     },
     desktopContentCap: {
       alignSelf: "center",
+      // Shared desktop page rhythm: clear the sticky header, separate sections.
+      gap: mobileShellLayout.desktopPageSectionGap,
+      paddingTop: mobileShellLayout.desktopPageTopGap,
       width: "100%",
     },
     desktopFooterCap: {
@@ -1296,6 +1498,16 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       fontFamily: typography.family,
       fontSize: 16,
+      fontWeight: "600",
+    },
+    productRateToggle: {
+      alignItems: "center",
+      paddingVertical: 12,
+    },
+    productRateToggleText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 14,
       fontWeight: "600",
     },
     noteBox: {

@@ -74,6 +74,34 @@ function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
   return payoutKey;
 }
 
+/**
+ * Optional follow-on invoked strictly AFTER the referee's cashback is durably
+ * completed. Kept as an injected callback so this purchase writer stays
+ * dependency-free and the referral bonus (MONEY / R0) is unit-tested in
+ * isolation. Absence = no referral side effects (backward compatible).
+ */
+export type ReferralBonusHook = (input: {
+  refereeUserId: string;
+  sourceCashbackAmount: number;
+  sourceConversionId: number;
+  sourcePayoutKey: string;
+}) => Promise<unknown>;
+
+/**
+ * Optional member notification for confirmed cashback, invoked strictly AFTER
+ * the conversion is completed. Same injected-callback shape as
+ * `ReferralBonusHook` so this writer stays dependency-free; absence = silent
+ * (backward compatible). The payout key is passed through as the occurrence
+ * identity so the notification layer's idempotency fence matches the money
+ * ledger's.
+ */
+export type PurchaseNotifyHook = (input: {
+  userId: string;
+  amount: number;
+  conversionId: number;
+  payoutKey: string;
+}) => Promise<unknown>;
+
 export async function awardReconciledPurchaseConversion(
   conversion: LegacyPurchaseConversion,
   dependencies: {
@@ -81,6 +109,8 @@ export async function awardReconciledPurchaseConversion(
     pointService: PointWriter;
     thbPerUsd: number;
     now?: Date;
+    referralBonus?: ReferralBonusHook;
+    notify?: PurchaseNotifyHook;
   },
 ) {
   const payoutKey = assertReadyIdentity(conversion);
@@ -162,5 +192,36 @@ export async function awardReconciledPurchaseConversion(
       throw new Error('Purchase conversion completion fence was lost');
     }
   }
+
+  // Referee cashback is now durably credited + the conversion is completed.
+  // Pay the referrer their percentage (idempotent + audited inside the hook).
+  // Only reachable for approved+completed conversions, so reversals never pay.
+  if (dependencies.referralBonus) {
+    await dependencies.referralBonus({
+      refereeUserId: userId,
+      sourceCashbackAmount: Number(amount),
+      sourceConversionId: conversion.conversion_id,
+      sourcePayoutKey: payoutKey,
+    });
+  }
+
+  // Notification is the last step and is swallowed on failure: the money is
+  // already durably credited and the conversion already marked completed, so a
+  // mail outage must not make this look like an un-reconciled conversion the
+  // next cron pass would reprocess.
+  if (dependencies.notify) {
+    try {
+      await dependencies.notify({
+        userId,
+        amount: Number(amount),
+        conversionId: conversion.conversion_id,
+        payoutKey,
+      });
+    } catch {
+      // Intentionally silent: see above. The notification ledger records the
+      // failure on the dispatch side.
+    }
+  }
+
   return { payout_key: payoutKey, amount: Number(amount) };
 }

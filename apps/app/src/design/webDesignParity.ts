@@ -1,3 +1,7 @@
+import {
+  fitBrandCardColumns,
+  type BrandCardSize,
+} from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 
 export const webHomeSectionOrder = [
@@ -37,6 +41,11 @@ export const mobileShellLayout = {
   desktopSubNavHeight: 56,
   desktopHomeTopGap: 64,
   desktopHomeStackGap: 40,
+  // Directory pages (/brand, /shops, /category, product discovery) sit under the
+  // sticky header with no hero to separate them, so they carry their own top gap
+  // and a tighter stack gap than the home page's 64/40.
+  desktopPageTopGap: 40,
+  desktopPageSectionGap: 24,
   // Space between page content and the full-bleed desktop footer band (margin + inner
   // padding). Do not also gap the scroll container before the footer — that stacks.
   desktopFooterTopMargin: 40,
@@ -337,6 +346,10 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
       ? mobileShellLayout.topBrandMobilePageCardCount
       : topBrandColumnsPerRow * topBrandRowsPerPage,
     topBrandColumns: topBrandColumnsPerRow,
+    // Per-design-version columns-per-row (6 desktop / 4 tablet / 2 mobile). Distinct from
+    // topBrandColumns, which is the 8-wide mobile paging group off-desktop. Sections that
+    // must fit one on-screen page (e.g. the two-row Trending cap) size off this instead.
+    topBrandDesignColumns: designFrame.topBrandColumns,
     topBrandRowsPerPage,
     topBrandDotCount: isMobileTopBrandGrid
       ? mobileShellLayout.topBrandMobileDotCount
@@ -593,6 +606,10 @@ export const webAuthPage = {
     login: "or sign in with",
     register: "or sign up with",
   },
+  mobileSocialDividerByMode: {
+    login: "Other ways to sign in",
+    register: "Other ways to sign up",
+  },
   otp: {
     changeNumber: "Change phone number",
     errorAria:
@@ -606,7 +623,7 @@ export const webAuthPage = {
   },
   socialProviders: [
     { id: "facebook", label: "Facebook" },
-    { id: "google", label: "Gmail" },
+    { id: "google", label: "Google" },
     { id: "line", label: "LINE" },
     { id: "telegram", label: "Telegram" },
     { id: "apple", label: "Apple" },
@@ -1163,17 +1180,17 @@ export const webDesktopHeaderNavItems = [
     active: false,
   },
   {
-    id: "all-shops",
-    label: "Explore Shops",
-    href: "/shops",
-    icon: "shops",
+    id: "digital-services",
+    label: "Digital Services",
+    href: "/category/Digital%20Services",
+    icon: "digital",
     active: false,
   },
   {
-    id: "product-discovery",
-    label: "Explore Products",
-    href: "/discover",
-    icon: "promotion",
+    id: "fashion",
+    label: "Fashion",
+    href: "/category/Fashion",
+    icon: "fashion",
     active: false,
   },
   {
@@ -1276,10 +1293,14 @@ export const webDesktopFooter = {
       ],
     },
     {
-      title: "Products",
+      title: "Company",
       items: [
-        { label: "Business Inquiries", href: "https://lin.ee/7om5sAr", external: true },
-        { label: "Careers", href: "https://lin.ee/7om5sAr", external: true },
+        { label: "Business Inquiries", href: "mailto:info@gogocash.co", external: true },
+        {
+          label: "Careers",
+          href: "https://www.linkedin.com/company/gogocash",
+          external: true,
+        },
       ],
     },
     {
@@ -1304,6 +1325,15 @@ export const webDesktopFooter = {
           href: "https://gogocash.co/privacy-policy",
           external: true,
         },
+      ],
+    },
+    {
+      title: "Agents",
+      items: [
+        { label: "sitemap.md", href: "https://gogocash.co/sitemap.md", external: true },
+        { label: "llms.txt", href: "https://gogocash.co/llms.txt", external: true },
+        { label: "skills.md", href: "https://gogocash.co/skills.md", external: true },
+        { label: "rss.xml", href: "https://gogocash.co/rss.xml", external: true },
       ],
     },
   ],
@@ -2126,13 +2156,20 @@ export function getShopDirectoryResults({
 }
 
 export function getShopDirectoryGridMetrics({
+  cardSize = "L",
   contentWidth,
   viewportWidth,
 }: {
+  /** Which BrandCard this grid renders — sets the width floor. */
+  cardSize?: BrandCardSize;
   contentWidth: number;
   viewportWidth: number;
 }) {
-  const columns =
+  // The viewport sets the DENSEST allowed grid, but both directories put a
+  // ~280px category aside beside the cards, so contentWidth can be far narrower
+  // than the viewport implies. Sizing columns off the viewport alone squeezed
+  // the desktop 5-up down to ~98px cards next to the aside (#615 follow-up).
+  const maxColumns =
     viewportWidth >= 1024
       ? 5
       : viewportWidth >= 768
@@ -2141,10 +2178,15 @@ export function getShopDirectoryGridMetrics({
           ? 3
           : 2;
   const gap = viewportWidth >= 1024 ? 24 : viewportWidth >= 640 ? 16 : 12;
-  const cardWidth = roundLayoutValue((contentWidth - gap * Math.max(0, columns - 1)) / columns);
+  const { cardWidth, columns } = fitBrandCardColumns({
+    contentWidth,
+    gap,
+    maxColumns,
+    size: cardSize,
+  });
 
   return {
-    cardWidth,
+    cardWidth: roundLayoutValue(cardWidth),
     columns,
     gap,
   };
@@ -2746,7 +2788,7 @@ export const webCategoryExploreHealthBeauty = {
     "Find cashback deals from brands in Health & Beauty. Search and sort to narrow results.",
   searchPlaceholder: "Search within Health & Beauty",
   sortLabel: "Sort by:",
-  storeCountLabel: "13 brands in this category",
+  storeCountLabel: "13 brands",
   categories: [
     "All",
     "Digital Services",
@@ -3132,10 +3174,15 @@ export const webAccountSettingsPage = {
   notifications: {
     title: "Receive Notifications about Updates",
     comingSoonLabel: "Coming soon",
+    // `comingSoon` is per-row now that email has a real transport (Resend) and a
+    // real per-user preference behind it. LINE still has no sender, so its row
+    // keeps the badge and stays disabled.
     rows: [
-      { id: "line", label: "Notifications via Line", enabled: false },
-      { id: "email", label: "Notifications via Email", enabled: true },
+      { id: "line", label: "Notifications via Line", comingSoon: true },
+      { id: "email", label: "Notifications via Email", comingSoon: false },
     ],
+    unverifiedEmailNote:
+      "Verify your email address to receive email notifications.",
   },
   community: {
     title: "Join our Community",

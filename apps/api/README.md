@@ -101,7 +101,7 @@ A money/auth hardening pass landed — see [`/SECURITY_HARDENING.md`](../../SECU
 ## 2. Tech Stack
 
 - **Framework**: NestJS
-- **Runtime**: Node.js 24 LTS (`engines.node >= 24`; Docker image `node:24-alpine`)
+- **Runtime**: Node.js 26 (`engines.node >= 24`; Docker image `node:26-alpine`)
 - **Language**: TypeScript
 - **DB**: MongoDB via Mongoose (mongoose 9)
 - **Scheduler**: `@nestjs/schedule` cron jobs
@@ -245,6 +245,13 @@ These are referenced in code and should be defined in `.env` for local/prod:
 - `QUEST_TASK_V2_ENABLED` — enables the quest task-v2 consumer. `true` on
   Railway dev + staging since 2026-07-18; NOT enabled in production. Setting
   it to `false` is the instant rollback path (consumer no-ops).
+- `QUEST_REVISION_WORKFLOW_ENABLED` — enables superadmin creation of future
+  quest revision drafts. It is fail-closed and defaults to `false`; creating a
+  draft never changes the source quest.
+- `QUEST_REVISION_PUBLISH_READY` — independent publication readiness gate.
+  Keep it `false` until serialized publication/overlap acceptance is approved.
+  Publication also requires `QUEST_TASK_V2_ENABLED=true`. Legacy drafts omit
+  the ambiguous 300-point rule and expose it as a blocked product decision.
 
 ## 6. Security Architecture
 
@@ -372,8 +379,9 @@ Important endpoints:
 
 Core behavior:
 
-- `getBalanceMyCashback()` resolves user’s MyCashback accounts by mobile/email matching and aggregates balances per currency.
-- Handles Thai mobile normalization (`+66` to `0...`) during matching.
+- `getBalanceMyCashback()` resolves the user’s MyCashback accounts from the explicit link persisted on the user (`mycashback_linked_ids`, read only through `resolveLinkedMyCashbackIds()`), then aggregates balances per currency.
+- No mobile/email matching and no Thai mobile normalization (#810): a Thai mobile is recycled, so matching one is not evidence of owning the account. Resolution fails closed — an unlinked user has a zero MyCashback balance and nothing to deduct, never a fallback match.
+- A MyCashback account may be linked to at most one user, enforced by the `uniq_user_mycashback_linked_id` unique index (`npm run migrate:mycashback-link-index` for existing databases). Links are written by `npm run backfill:mycashback-links:apply`.
 
 ---
 

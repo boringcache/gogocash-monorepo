@@ -10,6 +10,7 @@ import {
   UploadedFiles,
   UseGuards,
   UseInterceptors,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { OfferService } from './offer.service';
 import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
@@ -30,6 +31,7 @@ import {
   FileFieldsInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { resolveDeploymentProof } from './deployment-proof';
 @Controller('offer')
 export class OfferController {
@@ -66,14 +68,25 @@ export class OfferController {
     return this.offerService.getDisplayTopBrands();
   }
 
+  @Get('landing-rails')
+  getLandingRails() {
+    // Public home curated rails — admin-managed via PUT /admin/landing-rails.
+    return this.offerService.getDisplayLandingRails();
+  }
+
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'logo_desktop', maxCount: 1 },
-      { name: 'logo_mobile', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-      { name: 'logo_circle', maxCount: 1 },
-      { name: 'banner_mobile', maxCount: 1 },
-    ]),
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(
+      [
+        { name: 'logo_desktop', maxCount: 1 },
+        { name: 'logo_mobile', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+        { name: 'logo_circle', maxCount: 1 },
+        { name: 'banner_mobile', maxCount: 1 },
+      ],
+      { limits: { fileSize: resolveMaxUploadBytes() } },
+    ),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
@@ -129,6 +142,26 @@ export class OfferController {
     // console.log('user', request);
     // const id = user.sub;
     return this.offerService.updateCoupon(body);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Delete('coupons/:id')
+  async archiveCoupon(@Req() request: Request, @Param('id') id: string) {
+    const user = request['user'] as
+      { email?: string; sub?: string } | undefined;
+    if (!user?.sub) {
+      throw new UnauthorizedException(
+        'Authenticated admin identity is required to delete a coupon.',
+      );
+    }
+
+    return this.offerService.archiveCoupon(id, {
+      adminEmail: user.email,
+      adminId: user.sub,
+    });
   }
 
   @Get()

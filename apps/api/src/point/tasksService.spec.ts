@@ -7,6 +7,7 @@ jest.mock('src/utils/helper', () => ({
 describe('Point TasksService legacy purchase writer', () => {
   let service: TasksService;
   let pointService: { addPointsToUser: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
   let conversionModel: {
     find: jest.Mock;
     findOne: jest.Mock;
@@ -41,7 +42,26 @@ describe('Point TasksService legacy purchase writer', () => {
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
     };
-    service = new TasksService(pointService as never, conversionModel as never);
+    // Referral bonus is OFF by default (REFERRAL_BONUS_ENABLED unset), so the
+    // hook short-circuits before touching these models — bare stubs suffice.
+    const pointModel = {
+      findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
+    };
+    const feeRateModel = {
+      findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
+    };
+    const referralPayoutModel = { updateOne: jest.fn() };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
+    service = new TasksService(
+      pointService as never,
+      conversionModel as never,
+      pointModel as never,
+      feeRateModel as never,
+      referralPayoutModel as never,
+      notifications as never,
+    );
   });
 
   describe('scheduledHandleCron CRON_ENABLED gate', () => {
@@ -90,6 +110,23 @@ describe('Point TasksService legacy purchase writer', () => {
     );
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
     expect(conversionModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  // Wiring proof for the cashback.confirmed notification: the cron composes the
+  // notify hook and passes it into the purchase writer.
+  it('given a reconciled conversion > then dispatches cashback.confirmed keyed on the payout key', async () => {
+    conversionModel.find.mockReturnValue({
+      lean: jest.fn().mockResolvedValue([conversion]),
+    });
+
+    await service.handleCron();
+
+    expect(notifications.dispatch).toHaveBeenCalledWith({
+      userId: '507f1f77bcf86cd799439011',
+      event: 'cashback.confirmed',
+      occurrenceId: conversion.legacy_point_payout_key,
+      vars: { amount: '250', currency: 'points', reference: '701' },
+    });
   });
 
   it('uses the same durable purchase key in concurrent workers', async () => {
@@ -150,5 +187,57 @@ describe('Point TasksService legacy purchase writer', () => {
       'legacy:purchase:conversion:involve:default:701',
       'legacy:purchase:conversion:optimise:default:701',
     ]);
+  });
+
+  describe('referral bonus wiring (REFERRAL_BONUS_ENABLED)', () => {
+    const original = process.env.REFERRAL_BONUS_ENABLED;
+    afterEach(() => {
+      if (original === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+      else process.env.REFERRAL_BONUS_ENABLED = original;
+    });
+
+    it('credits the referrer their % after the referee cashback completes', async () => {
+      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      const referrerId = '507f1f77bcf86cd7994390ff';
+      const pointModel = {
+        // referrerLookup: friend's signup referral row -> referrer user_id
+        findOne: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ user_id: referrerId }),
+        }),
+      };
+      const feeRateModel = {
+        findOne: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 10 }),
+        }),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        pointModel as never,
+        feeRateModel as never,
+        referralPayoutModel as never,
+        notifications as never,
+      );
+      conversionModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([conversion]),
+      });
+
+      await svc.handleCron();
+
+      // referee purchase credit + referrer bonus credit
+      const calls = pointService.addPointsToUser.mock.calls;
+      const bonusCall = calls.find((c) => c[3] === 'referral_bonus');
+      expect(bonusCall).toBeDefined();
+      expect(bonusCall[0]).toBe(referrerId);
+      expect(bonusCall[1]).toBe(25); // floor(250 * 10%)
+      expect(bonusCall[4]).toBe(
+        'referral:bonus:v1:source:legacy:purchase:conversion:involve:default:701',
+      );
+      // one immutable audit row
+      expect(referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -34,21 +34,27 @@ export function isDesktopSelfChromePathname(pathname: string) {
 }
 
 /**
- * #436 / #463 / #495 — every directory page that owns a page-scoped search; hide the
- * global header search so users are not bounced to homepage search.
- *
- * /shops and /discover are exact paths (their detail routes are the singular /shop/:id
- * and /product/:slug, which have no search of their own and must keep the header search).
+ * Pages that ship their own search field. `/category` covers every category stage,
+ * since they are one pattern (same layout, same page-scoped search).
  */
-export function shouldHideDesktopHeaderSearch(pathname: string) {
+const pageScopedSearchPathnames = ["/brand", "/shops", "/discover", "/category"] as const;
+
+/**
+ * Founder call (2026-07-23), reversing the 2026-07-22 "show it on every desktop stage"
+ * request and restoring the behaviour of #436/#463/#495.
+ *
+ * The global header search is bound to the home stage: using it from a directory or
+ * category page throws the reader back to the homepage. On pages that already own a
+ * page-scoped search it was therefore both a duplicate and a trapdoor. Keep it on the
+ * home stage and anywhere without its own search; hide it where the page has one.
+ */
+export function shouldHideDesktopHeaderSearch(pathname: string): boolean {
   const normalizedPathname = normalizeDesktopPathname(pathname);
-  return (
-    normalizedPathname === "/category" ||
-    normalizedPathname.startsWith("/category/") ||
-    normalizedPathname === "/brand" ||
-    normalizedPathname.startsWith("/brand/") ||
-    normalizedPathname === "/shops" ||
-    normalizedPathname === "/discover"
+
+  return pageScopedSearchPathnames.some(
+    (searchPathname) =>
+      normalizedPathname === searchPathname ||
+      normalizedPathname.startsWith(`${searchPathname}/`),
   );
 }
 

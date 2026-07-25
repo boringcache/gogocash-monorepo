@@ -30,8 +30,49 @@ export function getMobileEnv(): MobileEnv {
   });
 }
 
+/**
+ * Production hosts, matched independently of `appEnv`.
+ *
+ * `envDefaults.appEnv` is "staging", so a deploy that forgot
+ * EXPO_PUBLIC_APP_ENV resolved to "staging" and every check below was skipped —
+ * on a build that was nevertheless pointed at the production API. Treating the
+ * URLs themselves as evidence of production means the guards cannot be disabled
+ * by omitting a variable.
+ */
+const PRODUCTION_HOSTS = [
+  // Post-cutover hosts.
+  "api.gogocash.co",
+  "app.gogocash.co",
+  // The hosts production ACTUALLY serves today. Omitting these defeated the
+  // whole point of this fallback: the live production build runs on
+  // beta.gogocash.co + api-beta.gogocash.co with EXPO_PUBLIC_APP_ENV left at
+  // "staging", so isProductionMobileEnv() returned false and every guard keyed
+  // off it stayed inert — including shouldBlockProductionFixtureData, which is
+  // the protection against production silently serving mock data.
+  "beta.gogocash.co",
+  "api-beta.gogocash.co",
+] as const;
+
+function isProductionHost(url: string): boolean {
+  try {
+    const { host } = new URL(url);
+    return PRODUCTION_HOSTS.some((production) => host === production);
+  } catch {
+    return false;
+  }
+}
+
+/** True when this build is production by declaration OR by where it points. */
+export function isProductionMobileEnv(env: MobileEnv): boolean {
+  return (
+    env.appEnv === "production" ||
+    isProductionHost(env.apiUrl) ||
+    isProductionHost(env.frontendUrl)
+  );
+}
+
 export function validateMobileEnv(env: MobileEnv): MobileEnv {
-  if (env.appEnv !== "production") {
+  if (!isProductionMobileEnv(env)) {
     return env;
   }
 

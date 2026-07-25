@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
@@ -29,6 +30,7 @@ import TextArea from "@/components/form/input/TextArea";
 import { fetcher } from "@/lib/axios/client";
 import type { ResCategoryList } from "@/types/category";
 import { OfferPolicyModeSwitch } from "./OfferPolicyModeSwitch";
+import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
 import {
   CUSTOM_POLICY_CATEGORY_ID,
   type OfferPolicyMode,
@@ -45,9 +47,9 @@ import {
 import {
   DEFAULT_FLOW_TYPE,
   formatTrackingDays,
-  isValidTrackingDayCount,
   MAX_TRACKING_PERIOD_DAYS,
   MIN_TRACKING_PERIOD_DAYS,
+  resolveManualTrackingPeriodDays,
   resolveTrackingPeriodPreview,
 } from "@/lib/offerTrackingPeriod";
 
@@ -102,8 +104,8 @@ const CREATE_BRAND_INITIAL_CATEGORY = "Shopping";
 
 /**
  * Product-type row plus per-row commission-entry UI state. `entry_mode` and
- * `commission_raw` are editing-only and stripped from the submit payload —
- * the saved row shape stays {name, commission_info, deeplink}.
+ * `commission_raw` are editing-only and stripped from the submit payload;
+ * user-facing fields such as `description` survive finalization.
  */
 type CreateBrandProductTypeRow = OfferProductTypeEntry & {
   entry_mode?: "manual" | "auto";
@@ -134,7 +136,9 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   affiliateNetworkId: "involve_asia",
   deeplinkStoreId: "global",
   trackingLink: "",
-  countries: "Thailand",
+  // #519 — a country-specific brand can target multiple countries. Stored as a
+  // list; the API + admin table already treat `countries` as a comma-separated string.
+  countries: ["Thailand"] as string[],
   currency: "THB",
   lookupValue: "",
   syncLookupFromBrandCountry: true,
@@ -142,6 +146,7 @@ const CREATE_BRAND_INITIAL_SNAPSHOT = {
   disabledOffer: false,
   topBrands: false,
   isGlobal: false,
+  isPlatform: false,
   commissionEntryMode: "manual" as "manual" | "auto",
   commissionPercentInput: "",
   commissionRawInput: "",
@@ -186,7 +191,8 @@ export default function CreateBrandForm() {
   const [affiliateNetworkId, setAffiliateNetworkId] = useState("involve_asia");
   const [deeplinkStoreId, setDeeplinkStoreId] = useState("global");
   const [trackingLink, setTrackingLink] = useState("");
-  const [countries, setCountries] = useState("Thailand");
+  // #519 — country-specific availability supports multiple countries (chips below).
+  const [countries, setCountries] = useState<string[]>(["Thailand"]);
   const [currency, setCurrency] = useState("THB");
   const [lookupValue, setLookupValue] = useState("");
   const [syncLookupFromBrandCountry, setSyncLookupFromBrandCountry] =
@@ -198,6 +204,9 @@ export default function CreateBrandForm() {
   // otherwise only customers whose country matches `countries` see it. Global brands fall
   // back to the fixed Thailand variant for users whose country has no dedicated line.
   const [isGlobal, setIsGlobal] = useState(false);
+  // Platform/marketplace brand (Shopee/Lazada/TikTok Shop) vs single brand.
+  // Drives brand-detail related suggestions (own shops/products vs similar brands). See #503.
+  const [isPlatform, setIsPlatform] = useState(false);
   const [commissionEntryMode, setCommissionEntryMode] = useState<
     "manual" | "auto"
   >("manual");
@@ -237,7 +246,7 @@ export default function CreateBrandForm() {
   const resetCountryVariantFields = () => {
     // Country-specific fields — wiped after save when "Add another country" is on.
     // Global brands fall back to the fixed Thailand default, so start there too.
-    setCountries("Thailand");
+    setCountries(["Thailand"]);
     setCurrency("THB");
     setTrackingLink("");
     setLookupValue("");
@@ -290,6 +299,7 @@ export default function CreateBrandForm() {
           disabledOffer,
           topBrands,
           isGlobal,
+          isPlatform,
           commissionEntryMode,
           commissionPercentInput,
           commissionRawInput,
@@ -326,6 +336,7 @@ export default function CreateBrandForm() {
       disabledOffer,
       topBrands,
       isGlobal,
+      isPlatform,
       commissionEntryMode,
       commissionPercentInput,
       commissionRawInput,
@@ -440,12 +451,14 @@ export default function CreateBrandForm() {
   const logoPreview = useObjectPreviewUrl(logoFile);
   const bannerPreview = useObjectPreviewUrl(bannerFile);
 
+  // #519 — the default lookup slug no longer depends on country (always the "_in"
+  // market suffix), so the sync effect only tracks the brand name.
   useEffect(() => {
     if (!syncLookupFromBrandCountry) return;
     queueMicrotask(() => {
-      setLookupValue(defaultLookupFromBrandAndCountry(brandName, countries));
+      setLookupValue(defaultLookupFromBrandAndCountry(brandName));
     });
-  }, [syncLookupFromBrandCountry, brandName, countries]);
+  }, [syncLookupFromBrandCountry, brandName]);
 
   const applyLookupDefaultOnce = () => {
     const name = brandName.trim();
@@ -453,7 +466,16 @@ export default function CreateBrandForm() {
       toast.error("Enter a brand name first.");
       return;
     }
-    setLookupValue(defaultLookupFromBrandAndCountry(brandName, countries));
+    setLookupValue(defaultLookupFromBrandAndCountry(brandName));
+  };
+
+  // #519 — add/remove country chips for the country-specific availability list.
+  const addCountry = (value: string) => {
+    if (!value) return;
+    setCountries((prev) => (prev.includes(value) ? prev : [...prev, value]));
+  };
+  const removeCountry = (value: string) => {
+    setCountries((prev) => prev.filter((c) => c !== value));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -467,6 +489,13 @@ export default function CreateBrandForm() {
     }
     if (!link) {
       toast.error("Affiliate tracking URL is required.");
+      return;
+    }
+    // #519 — a country-specific brand must target at least one country.
+    if (!isGlobal && countries.length === 0) {
+      toast.error(
+        "Select at least one country, or choose Global availability.",
+      );
       return;
     }
 
@@ -528,7 +557,8 @@ export default function CreateBrandForm() {
     formData.append("brand_name", name);
     formData.append("affiliate_network_id", affiliateNetworkId);
     formData.append("affiliate_tracking_link", link);
-    formData.append("countries", countries);
+    // #519 — comma-separated; API + table split/trim on comma.
+    formData.append("countries", countries.join(", ") || "Thailand");
     formData.append("currency", currency);
     formData.append("deeplink_store_id", deeplinkStoreId);
     formData.append("disabled", String(disabledOffer));
@@ -541,7 +571,15 @@ export default function CreateBrandForm() {
     formData.append("product_types", JSON.stringify(productTypeRows));
     if (max_cap != null) formData.append("max_cap", String(max_cap));
     formData.append("note_to_user", noteToUser.trim());
-    formData.append("offer_display_tags", JSON.stringify(offerDisplayTags));
+    // #728/#724: the Switch gates whether a category applies; clear the label
+    // when it is off, then the shared rule keeps enabled ⟺ label present.
+    const normalizedDisplayTags = normalizeBrandCategoryTags({
+      ...offerDisplayTags,
+      brand_category_label: offerDisplayTags.brand_category_enabled
+        ? offerDisplayTags.brand_category_label
+        : "",
+    });
+    formData.append("offer_display_tags", JSON.stringify(normalizedDisplayTags));
     formData.append(
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
@@ -551,6 +589,7 @@ export default function CreateBrandForm() {
       policyMode === "custom" ? customTerms : effectiveTemplateTerms,
     );
     formData.append("is_global", String(isGlobal));
+    formData.append("is_platform", String(isPlatform));
     if (isGlobal) {
       // default_country is only relevant for global brands; sending it for country-specific
       // brands would be misleading (the single-country variant is implicitly the default).
@@ -569,17 +608,21 @@ export default function CreateBrandForm() {
 
     formData.append("tracking_period_mode", trackingPeriodMode);
     if (trackingPeriodMode === "manual") {
-      if (
-        !isValidTrackingDayCount(trackingDays ?? undefined) ||
-        !isValidTrackingDayCount(confirmDays ?? undefined)
-      ) {
+      const manualDays = resolveManualTrackingPeriodDays({
+        flow_type: flowType,
+        tracking_days: trackingDays,
+        confirm_days: confirmDays,
+      });
+      if (!manualDays) {
         toast.error(
-          `Enter whole day counts between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for both windows.`,
+          flowType === "two_step"
+            ? `Enter a whole combined day count between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS}.`
+            : `Enter whole day counts between ${MIN_TRACKING_PERIOD_DAYS} and ${MAX_TRACKING_PERIOD_DAYS} for both windows.`,
         );
         return;
       }
-      formData.append("tracking_days", String(trackingDays));
-      formData.append("confirm_days", String(confirmDays));
+      formData.append("tracking_days", String(manualDays.tracking_days));
+      formData.append("confirm_days", String(manualDays.confirm_days));
     }
     formData.append("flow_type", flowType);
     formData.append("tracking_subtitle", trackingSubtitle ?? "");
@@ -594,7 +637,7 @@ export default function CreateBrandForm() {
       });
       if (addAnotherCountry) {
         toast.success(
-          `${name} (${countries}) saved. Add another country variant.`,
+          `${name} (${countries.join(", ")}) saved. Add another country variant.`,
         );
         resetCountryVariantFields();
         // Scroll back to the country select so the admin can immediately fill the next variant.
@@ -690,18 +733,27 @@ export default function CreateBrandForm() {
             >
               Advertiser (tracking link store)
             </label>
-            <select
+            {/* input+datalist, matching Edit Brand: `store=` is written through
+                verbatim and not validated by the API, so a brand-new network
+                advertiser must be enterable without shipping a code change. */}
+            <input
               id="create-brand-store"
+              list="create-brand-store-options"
               value={deeplinkStoreId}
+              placeholder="global"
               onChange={(e) => setDeeplinkStoreId(e.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            >
-              {DEEPLINK_STORE_OPTIONS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              autoComplete="off"
+            />
+            <datalist id="create-brand-store-options">
+              {mergeDeeplinkStoreOptions({ currentId: deeplinkStoreId }).map(
+                (s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ),
+              )}
+            </datalist>
           </div>
           <div>
             <label
@@ -768,27 +820,58 @@ export default function CreateBrandForm() {
                     Country-specific
                   </span>
                   <span className="block text-xs text-gray-500 dark:text-gray-400">
-                    Only customers whose country is {countries} will see this
-                    brand. Customers in other countries won&apos;t see it on
-                    home, search, or category pages.
+                    Only customers whose country is one of{" "}
+                    {countries.length > 0 ? countries.join(", ") : "(none yet)"}{" "}
+                    will see this brand. Customers in other countries won&apos;t
+                    see it on home, search, or category pages.
                   </span>
                 </span>
               </label>
               {!isGlobal && (
-                <div className="mt-2 ml-7">
+                <div className="mt-2 ml-7 space-y-2">
                   <label
                     htmlFor="create-brand-country"
-                    className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300"
+                    className="block text-xs font-medium text-gray-700 dark:text-gray-300"
                   >
-                    Country (which country this brand applies to)
+                    Countries (which countries this brand applies to)
                   </label>
+                  {countries.length > 0 ? (
+                    <div
+                      className="flex flex-wrap gap-2"
+                      data-testid="create-brand-country-chips"
+                    >
+                      {countries.map((c) => (
+                        <span
+                          key={c}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-100"
+                        >
+                          {c}
+                          <button
+                            type="button"
+                            aria-label={`Remove ${c}`}
+                            onClick={() => removeCountry(c)}
+                            className="flex h-4 w-4 items-center justify-center rounded-full text-gray-500 hover:bg-gray-300 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-600 dark:hover:text-white"
+                          >
+                            &times;
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-red-500">
+                      Select at least one country.
+                    </p>
+                  )}
                   <select
                     id="create-brand-country"
-                    value={countries}
-                    onChange={(e) => setCountries(e.target.value)}
+                    value=""
+                    onChange={(e) => addCountry(e.target.value)}
                     className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                   >
-                    {COUNTRY_OPTIONS.map((c) => (
+                    <option value="">Add a country…</option>
+                    {COUNTRY_OPTIONS.filter(
+                      (c) => !countries.includes(c.value),
+                    ).map((c) => (
                       <option key={c.value} value={c.value}>
                         {c.label}
                       </option>
@@ -818,6 +901,53 @@ export default function CreateBrandForm() {
             </div>
           </div>
 
+          {/* Brand type — single brand vs marketplace/platform. Drives the
+              brand-detail related-suggestions rail (#503). */}
+          <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
+            <FieldLabel
+              label="Brand type"
+              description="Platform brands are marketplaces (Shopee, Lazada, TikTok Shop) whose related suggestions show the platform's own shops and products. Single brands suggest similar brands instead."
+            />
+            <div className="mt-3 space-y-2">
+              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                <input
+                  type="radio"
+                  name="create-brand-type"
+                  checked={!isPlatform}
+                  onChange={() => setIsPlatform(false)}
+                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                />
+                <span className="text-sm">
+                  <span className="font-medium text-gray-800 dark:text-gray-200">
+                    Single brand
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    Provides its own specific products and services. Related
+                    suggestions show similar brands.
+                  </span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-md p-2 hover:bg-gray-100/50 dark:hover:bg-gray-800/40">
+                <input
+                  type="radio"
+                  name="create-brand-type"
+                  checked={isPlatform}
+                  onChange={() => setIsPlatform(true)}
+                  className="text-brand-600 focus:ring-brand-500 mt-0.5 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-900"
+                />
+                <span className="text-sm">
+                  <span className="font-medium text-gray-800 dark:text-gray-200">
+                    Platform / marketplace
+                  </span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    Shopee, Lazada, TikTok Shop, etc. Related suggestions show
+                    the platform&apos;s own shops and products.
+                  </span>
+                </span>
+              </label>
+            </div>
+          </div>
+
           <div>
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <label
@@ -840,10 +970,7 @@ export default function CreateBrandForm() {
                       setSyncLookupFromBrandCountry(on);
                       if (on) {
                         setLookupValue(
-                          defaultLookupFromBrandAndCountry(
-                            brandName,
-                            countries,
-                          ),
+                          defaultLookupFromBrandAndCountry(brandName),
                         );
                       }
                     }}
@@ -874,7 +1001,7 @@ export default function CreateBrandForm() {
                   : undefined
               }
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 read-only:bg-gray-50 read-only:text-gray-700 dark:border-gray-600 dark:bg-gray-900 dark:text-white dark:read-only:bg-gray-800 dark:read-only:text-gray-200"
-              placeholder="my_brand_th — used in app open URLs"
+              placeholder="bangkok_airways_in — used in app open URLs"
             />
             <p
               id="create-brand-lookup-hint"
@@ -882,10 +1009,13 @@ export default function CreateBrandForm() {
             >
               With the default option on, the slug stays{" "}
               <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
-                brandname_countrycode
+                brandname_in
               </code>{" "}
-              (lowercase, non-alphanumeric → underscore) and updates when brand
-              or country changes.
+              (lowercase, non-alphanumeric → underscore, international{" "}
+              <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                _in
+              </code>{" "}
+              suffix) and updates when the brand name changes.
             </p>
           </div>
         </section>
@@ -1012,7 +1142,14 @@ export default function CreateBrandForm() {
                   if (!on) {
                     setProductTypes((prev) =>
                       prev.length === 0
-                        ? [{ name: "", commission_info: "", deeplink: "" }]
+                        ? [
+                            {
+                              name: "",
+                              commission_info: "",
+                              deeplink: "",
+                              description: "",
+                            },
+                          ]
                         : prev,
                     );
                   }
@@ -1044,7 +1181,12 @@ export default function CreateBrandForm() {
                 onClick={() =>
                   setProductTypes((prev) => [
                     ...prev,
-                    { name: "", commission_info: "", deeplink: "" },
+                    {
+                      name: "",
+                      commission_info: "",
+                      deeplink: "",
+                      description: "",
+                    },
                   ])
                 }
                 disabled={allProductTypes}
@@ -1106,6 +1248,28 @@ export default function CreateBrandForm() {
                         value={row.name}
                         onChange={(e) =>
                           updateProductTypeRow(i, { name: e.target.value })
+                        }
+                        autoComplete="off"
+                        enterKeyHint="next"
+                        className="min-h-11 w-full min-w-0 touch-manipulation !text-base sm:!text-sm"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <label
+                        htmlFor={`${baseId}-description`}
+                        className="mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-300"
+                      >
+                        Product description
+                      </label>
+                      <Input
+                        id={`${baseId}-description`}
+                        type="text"
+                        placeholder="e.g. Phones, laptops & accessories"
+                        value={row.description ?? ""}
+                        onChange={(e) =>
+                          updateProductTypeRow(i, {
+                            description: e.target.value,
+                          })
                         }
                         autoComplete="off"
                         enterKeyHint="next"
@@ -1399,8 +1563,8 @@ export default function CreateBrandForm() {
                       </p>
                     ) : categoriesForTagSelect.length === 0 ? (
                       <NoData className="mt-1">
-                        No categories in the system yet. Add them under Category
-                        Management, or use partner feed.
+                        No categories yet. Manage them under Policy Management
+                        (Brands → Policy tab), or use the partner feed.
                       </NoData>
                     ) : null}
                   </div>
@@ -1710,76 +1874,18 @@ export default function CreateBrandForm() {
                 setFlowType(checked ? "two_step" : "three_step")
               }
             />
-            {trackingPeriodMode === "manual" && (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Tracking window (days)
-                  </label>
-                  <input
-                    type="number"
-                    min={MIN_TRACKING_PERIOD_DAYS}
-                    max={MAX_TRACKING_PERIOD_DAYS}
-                    value={trackingDays ?? ""}
-                    onChange={(e) =>
-                      setTrackingDays(
-                        e.target.value ? Number(e.target.value) : null,
-                      )
-                    }
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Confirm window (days)
-                  </label>
-                  <input
-                    type="number"
-                    min={MIN_TRACKING_PERIOD_DAYS}
-                    max={MAX_TRACKING_PERIOD_DAYS}
-                    value={confirmDays ?? ""}
-                    onChange={(e) =>
-                      setConfirmDays(
-                        e.target.value ? Number(e.target.value) : null,
-                      )
-                    }
-                    className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                  />
-                </div>
-              </div>
-            )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                  Tracking subtitle
-                </label>
-                <input
-                  type="text"
-                  maxLength={200}
-                  placeholder="from the following month"
-                  value={trackingSubtitle ?? ""}
-                  onChange={(e) =>
-                    setTrackingSubtitle(e.target.value || null)
-                  }
-                  className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                  Confirm subtitle
-                </label>
-                <input
-                  type="text"
-                  maxLength={200}
-                  placeholder="after validation"
-                  value={confirmSubtitle ?? ""}
-                  onChange={(e) =>
-                    setConfirmSubtitle(e.target.value || null)
-                  }
-                  className="h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                />
-              </div>
-            </div>
+            <TrackingPeriodManualEditor
+              mode={trackingPeriodMode}
+              flowType={flowType}
+              trackingDays={trackingDays}
+              confirmDays={confirmDays}
+              trackingSubtitle={trackingSubtitle}
+              confirmSubtitle={confirmSubtitle}
+              onTrackingDaysChange={setTrackingDays}
+              onConfirmDaysChange={setConfirmDays}
+              onTrackingSubtitleChange={setTrackingSubtitle}
+              onConfirmSubtitleChange={setConfirmSubtitle}
+            />
           </div>
         </section>
 

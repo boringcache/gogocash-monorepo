@@ -4,7 +4,7 @@ import {
   ChevronUp as ChevronUpIcon,
   Search as SearchIcon,
 } from "@mobile/theme/icons";
-import { Animated, RefreshControl, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { Animated, Platform, RefreshControl, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -28,7 +28,10 @@ import {
   openGoLinkTracked,
   useGoLinkResolution,
 } from "@mobile/features/useGoLinkResolution";
-import { resolveHomePromoSections, resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
+import {
+  resolveHomeLandingRails,
+  resolveLiveBrandCards,
+} from "@mobile/account/brandCatalogResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
 import {
@@ -49,17 +52,20 @@ import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { CustomerMobileBottomNav } from "./home/CustomerMobileBottomNav";
-import { isGoLinkEnabled } from "@mobile/config/featureFlags";
+import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
+import { filterHomePromoSectionsForSurface } from "./home/homePromoVisibility";
 import type { SearchAnchorFrame } from "./home/searchPopoverFrame";
 import { HomeScreenThemeProvider } from "./home/homeScreenHooks";
 import { BrowseShortcuts } from "./home/BrowseShortcuts";
 import { MobileTabletHomeHeader } from "./home/MobileTabletHomeHeader";
 import { PromoSection } from "./home/PromoSection";
 import { TopBrandSection } from "./home/TopBrandSection";
+import { BrandCategorySection } from "./home/BrandCategorySection";
+import { resolveBrandCategoryTiles } from "./home/brandCategoryTiles";
 
 export function CustomerHomeScreen() {
   const { colors, resolved } = useTheme();
@@ -98,9 +104,17 @@ export function CustomerHomeScreen() {
   const [searchAnchorFrame, setSearchAnchorFrame] = useState<SearchAnchorFrame | null>(null);
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
+  const goLinkMode = resolveGoLinkMode();
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
+  });
+  // Admin-curated homepage rails (GET /offer/landing-rails). Prefer these; the
+  // fixture is the fallback when the API is unavailable / not in backend mode.
+  const landingRailsResource = useCustomerAccountResource({
+    fixtureData: { data: [] },
+    resourceId: "landingRails",
   });
   const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
   const homeRefreshControl = (
@@ -110,16 +124,27 @@ export function CustomerHomeScreen() {
       tintColor={colors.primaryDark}
     />
   );
-  const promoSections = resolveHomePromoSections(
-    brandCatalogResource.source,
-    brandCatalogResource.data,
-    webHomePromoSections,
-    region,
+  const promoSections = filterHomePromoSectionsForSurface(
+    resolveHomeLandingRails(
+      brandCatalogResource.source,
+      landingRailsResource.data,
+      brandCatalogResource.data,
+      webHomePromoSections,
+      region,
+    ),
+    {
+      currentHostname:
+        Platform.OS === "web" && typeof window !== "undefined"
+          ? window.location.hostname
+          : undefined,
+      frontendUrl: getMobileEnv().frontendUrl,
+    },
   );
   const liveCards = useMemo(
     () => resolveLiveBrandCards(brandCatalogResource.source, brandCatalogResource.data, [], region),
     [brandCatalogResource.source, brandCatalogResource.data, region],
   );
+  const brandCategoryTiles = useMemo(() => resolveBrandCategoryTiles(liveCards), [liveCards]);
   const searchTopPadding = Math.max(8, insets.top + 8);
   const searchPopoverTop = searchTopPadding + 62;
   const openMobileSearch = useCallback(() => {
@@ -182,8 +207,9 @@ export function CustomerHomeScreen() {
       {webHomeSectionOrder.includes("banner") ? (
         <HomeHeroBanners homeLayout={homeLayout} />
       ) : null}
-      {homeLayout.isDesktop && isGoLinkEnabled() ? (
+      {homeLayout.isDesktop && goLinkMode !== "hidden" ? (
         <DesktopGoLinkBanner
+          comingSoon={goLinkMode === "comingSoon"}
           onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
           onResultHref={setDesktopGoLinkResultHref}
         />
@@ -199,6 +225,7 @@ export function CustomerHomeScreen() {
       {webHomeSectionOrder.includes("extra") ? (
         <TopBrandSection brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
       ) : null}
+      <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
       {promoSections.filter((section) => section.cards.length > 0).map((section) => (
         <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
       ))}

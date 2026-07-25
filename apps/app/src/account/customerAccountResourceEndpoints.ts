@@ -94,7 +94,8 @@ export function resolveCustomerAccountResourceEndpoint({
     return "/offer/banner-home";
   }
 
-  const specificPageBannerTarget = resolveSpecificPageBannerTargetForResource(resourceId);
+  const specificPageBannerTarget =
+    resolveSpecificPageBannerTargetForResource(resourceId);
   if (specificPageBannerTarget) {
     return `/offer/banner-specific-page/${specificPageBannerTarget}`;
   }
@@ -103,8 +104,39 @@ export function resolveCustomerAccountResourceEndpoint({
     return "/offer/top-brands";
   }
 
+  if (resourceId === "exploreXtraShops") {
+    // #586 — Involve Commission Xtra shops (TH v1). Region → ?country=.
+    return appendCountryQueryParam(
+      "/explore/shops?limit=40&page=1",
+      regionCode,
+    );
+  }
+
+  if (resourceId === "brandPlatformShops") {
+    // #503 — a platform brand's own shops for the brand-detail "Explore more
+    // Shops" rail. merchantId carries the parent platform offer id.
+    return appendCountryQueryParam(
+      `/explore/shops?platformOfferId=${encodeURIComponent(merchantId)}&limit=40&page=1`,
+      regionCode,
+    );
+  }
+
+  if (resourceId === "brandPlatformDeals") {
+    // #503 — a platform brand's own voucher deals for the "Explore more Deals"
+    // rail. /explore/deals takes no country param (campaigns are not region-
+    // scoped); merchantId carries the parent platform offer id.
+    return `/explore/deals?platformOfferId=${encodeURIComponent(merchantId)}&limit=40&page=1`;
+  }
+
+  if (resourceId === "landingRails") {
+    return "/offer/landing-rails";
+  }
+
   if (resourceId === "merchant") {
-    return merchantEndpointTemplate.replace("${merchantId}", encodeURIComponent(merchantId));
+    return merchantEndpointTemplate.replace(
+      "${merchantId}",
+      encodeURIComponent(merchantId),
+    );
   }
 
   if (resourceId === "merchantCoupons") {
@@ -134,7 +166,11 @@ export function resolveCustomerAccountResourceRequest({
   resourceId: CustomerAccountResourceId;
 }): CustomerAccountResourceRequest {
   if (resourceId === "offers") {
-    return { body: { limit: 10, page: 1 }, method: "POST", path: "/offer/my-offers" };
+    return {
+      body: { limit: 10, page: 1 },
+      method: "POST",
+      path: "/offer/my-offers",
+    };
   }
 
   if (resourceId === "wallet") {
@@ -147,6 +183,10 @@ export function resolveCustomerAccountResourceRequest({
 
   return {
     method: "GET",
-    path: resolveCustomerAccountResourceEndpoint({ merchantId, regionCode, resourceId }),
+    path: resolveCustomerAccountResourceEndpoint({
+      merchantId,
+      regionCode,
+      resourceId,
+    }),
   };
 }

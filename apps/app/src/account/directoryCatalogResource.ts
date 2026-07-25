@@ -40,6 +40,7 @@ export function mapCatalogBrandsToDirectoryStores(
     popularity: index + 1,
     position: index + 1,
     showGrabCoupon: brand.showGrabCoupon,
+    expireInDays: brand.expireInDays,
     shopType: "normal" as const,
     tint: brand.tint,
   }));

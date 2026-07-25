@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   HttpException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -14,6 +16,7 @@ import {
   ProductTypeDto,
   ADMIN_ASSIGNABLE_ROLES,
   SaveTopBrandsDto,
+  SaveLandingRailsDto,
   UpdateAdminDto,
   UpdateBannerHomeDto,
   UpdateSpecificPageBannerDto,
@@ -45,6 +48,7 @@ import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { Offer } from 'src/offer/schemas/offer.schema';
@@ -57,12 +61,21 @@ import { ALL_BRAND_BANNER_MODEL } from 'src/offer/schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
 import { TopBrandConfig } from 'src/offer/schemas/top-brand-config.schema';
+import { LandingRailConfig } from 'src/offer/schemas/landing-rail-config.schema';
 import {
   MAX_TOP_BRANDS,
   normalizeTopBrandEntries,
   resolveDeviceBrandEntries,
   resolveOfferCashbackLabel,
 } from 'src/offer/top-brand.contract';
+import {
+  MAX_LANDING_RAILS,
+  MAX_LANDING_RAIL_BRANDS,
+  landingRailMemberIds,
+  normalizeLandingRailMeta,
+  normalizeLandingRailsForSave,
+  sortLandingRails,
+} from 'src/offer/landing-rail.contract';
 import {
   mirrorTopBrandExtraStoreFlags,
   syncOfferTopBrandMembership,
@@ -107,6 +120,7 @@ type AdminOfferUpdateData = {
   commission_store?: number;
   max_cap?: number;
   extra_store?: boolean;
+  is_platform?: boolean;
   tracking_link?: string;
   /** Affiliate network for this brand line; absent key leaves it unchanged. */
   affiliate_network_id?: string;
@@ -223,6 +237,8 @@ export class AdminService {
     private specificPageBannerModel: Model<Banner>,
     @InjectModel(TopBrandConfig.name)
     private topBrandConfigModel: Model<TopBrandConfig>,
+    @InjectModel(LandingRailConfig.name)
+    private landingRailConfigModel: Model<LandingRailConfig>,
     @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
 
     private readonly storedMediaService: StoredMediaService,
@@ -1066,6 +1082,26 @@ export class AdminService {
     return this.feeRateModel.find().exec();
   }
 
+  /**
+   * Public read of the referral bonus percentage for the customer app copy.
+   * FeeRate is a singleton (admin uses find()[0]); this returns just the
+   * percentage so the app never sees admin-only fee internals. Falls back to
+   * the schema default when no singleton exists yet.
+   */
+  async getReferralBonusPercent(): Promise<{ referral_bonus_percent: number }> {
+    const feeRate = await this.feeRateModel
+      .findOne()
+      .select('referral_bonus_percent')
+      .lean();
+    const value = feeRate?.referral_bonus_percent;
+    return {
+      referral_bonus_percent:
+        typeof value === 'number' && Number.isFinite(value)
+          ? value
+          : REFERRAL_BONUS_DEFAULT_PERCENT,
+    };
+  }
+
   async updateFeeRate(updateFeeRateDto: UpdateFeeRateDto, id: string) {
     const objectId = requireObjectId(id);
     const update = buildFeeRateUpdate(updateFeeRateDto);
@@ -1083,23 +1119,52 @@ export class AdminService {
   }
 
   async updateOffer(id: string, updateData: AdminOfferUpdateData) {
-    // #475 — enable Top Brand only after curated list accepts the offer
-    // (throws at max capacity before we persist a divergent extra_store flag).
-    if (updateData.extra_store === true) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+    try {
+      // #475 — enable Top Brand only after curated list accepts the offer
+      // (throws at max capacity before we persist a divergent extra_store flag).
+      if (updateData.extra_store === true) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, true);
+      }
+      const updated = await this.categoryIntegrity.withNormalWrite({
+        legacy: () => this.updateOfferLegacy(id, updateData),
+        enforced: () => this.updateOfferWithIntegrity(id, updateData),
+      });
+      if (updateData.extra_store === false) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+      }
+      // #479 — disabling an offer pulls it out of curated Top brands.
+      if (updateData.disabled === true) {
+        await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
+      }
+      return updated;
+    } catch (error) {
+      // #697 — the brand media-write path (durable R2 upload + integrity
+      // transaction) could throw a bare Error, which Nest renders as a
+      // contentless "Internal server error" — the same generic-error
+      // anti-pattern as #278/#279/#289/#560. Typed HttpExceptions already carry
+      // an actionable message, so pass those through untouched; wrap anything
+      // else so the admin's inline notice (via getApiErrorMessage) names the
+      // real reason instead of a mystery 500.
+      if (error instanceof HttpException) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      // #706 — a Mongoose validation dump from the durable media-write command
+      // (e.g. an unlisted `folder` enum value) is a server misconfiguration, not
+      // admin-actionable input. Surface a short, actionable notice and keep the
+      // full path detail in the API logs (anti-pattern #278/#279/#289/#560).
+      if (
+        /PolicyMediaWriteCommand validation failed|is not a valid enum value for path '(folder|role|upload_state)'/i.test(
+          reason,
+        )
+      ) {
+        new Logger('AdminService').error(
+          `Brand media-write validation failure (update-offer ${id}): ${reason}`,
+        );
+        throw new InternalServerErrorException(
+          'Brand media storage is misconfigured — contact engineering.',
+        );
+      }
+      throw new InternalServerErrorException(`Brand update failed: ${reason}`);
     }
-    const updated = await this.categoryIntegrity.withNormalWrite({
-      legacy: () => this.updateOfferLegacy(id, updateData),
-      enforced: () => this.updateOfferWithIntegrity(id, updateData),
-    });
-    if (updateData.extra_store === false) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
-    }
-    // #479 — disabling an offer pulls it out of curated Top brands.
-    if (updateData.disabled === true) {
-      await syncOfferTopBrandMembership(this.topBrandConfigModel, id, false);
-    }
-    return updated;
   }
 
   /** #479 — Top brands may only reference active (non-disabled) offers. */
@@ -1149,7 +1214,7 @@ export class AdminService {
     updateData: AdminOfferUpdateData,
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
-    if (!offer) throw new Error('Offer not found');
+    if (!offer) throw new NotFoundException('Offer not found');
     // #493 — the wide hero and the square logo need different width caps.
     const logoFolder = MEDIA_FOLDER.BRANDS;
     const bannerFolder = MEDIA_FOLDER.BRAND_BANNERS;
@@ -1205,6 +1270,7 @@ export class AdminService {
             updateData.commission_store ?? offer.commission_store ?? 0,
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
+          is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           tracking_link: trackingLink,
           // Absent key = leave unchanged, so a partial save (T&C, media, …) can
           // never blank the network or advertiser line (#516/#518).
@@ -1265,7 +1331,7 @@ export class AdminService {
   ) {
     const offer = await this.offerModel.findById(requireObjectId(id)).exec();
     if (!offer) {
-      throw new Error('Offer not found');
+      throw new NotFoundException('Offer not found');
     }
     if (updateData.policy_category_id !== undefined) {
       await this.categoryIntegrity.assertPolicyCategoryAssignmentReady(
@@ -1317,6 +1383,7 @@ export class AdminService {
           updateData.commission_store ?? offer.commission_store ?? 0,
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
+        is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         tracking_link: trackingLink,
         // Mirrors updateOfferLegacy — this file keeps two patch builders and a
         // field added to only one silently works on the legacy path and not the
@@ -1376,15 +1443,18 @@ export class AdminService {
       let currentForCleanup = offer;
       if (cleanupRequestKey) {
         if (!session) {
-          throw new Error(
-            'Offer media replacement requires an integrity transaction',
+          throw new ServiceUnavailableException(
+            'Brand media could not be saved: the integrity-write transaction ' +
+              'was unavailable (a database session is required for media ' +
+              'replacement). Please retry; if it persists the durable ' +
+              'integrity/transaction backend needs attention.',
           );
         }
         const current = await this.offerModel
           .findById(requireObjectId(id))
           .session(session)
           .lean();
-        if (!current) throw new Error('Offer not found');
+        if (!current) throw new NotFoundException('Offer not found');
         currentForCleanup = current as typeof offer;
       }
       const { unset_policy_category_id, ...assignmentSet } = assignment;
@@ -1490,7 +1560,7 @@ export class AdminService {
               .session(session)
               .select('categories')
               .lean();
-            if (!current) throw new Error('Offer not found');
+            if (!current) throw new NotFoundException('Offer not found');
             assignment =
               await this.categoryIntegrity.policyCategoryAssignmentInSession(
                 updateData.policy_category_id,
@@ -1514,7 +1584,7 @@ export class AdminService {
                   .session(session)
                   .select('categories')
                   .lean();
-                if (!current) throw new Error('Offer not found');
+                if (!current) throw new NotFoundException('Offer not found');
                 return current.categories;
               },
               save,
@@ -2392,6 +2462,126 @@ export class AdminService {
       brandsDesktop: normalizedBrands,
       brandsMobile: normalizedBrands,
     };
+  }
+
+  /**
+   * Admin read for the curated homepage rails ("Trending Brands", "Travel
+   * Deals are Here!", "Makeup Must Have!"). Mirrors {@link getTopBrands}: each
+   * rail's device lists are returned with live-recomputed cashback, and a
+   * shared `items` offer catalog lets the panel render brand names/logos.
+   */
+  async getLandingRails() {
+    const rails = sortLandingRails(
+      await this.landingRailConfigModel.find().lean().exec(),
+    );
+
+    const unionIds = [
+      ...new Set(
+        rails.flatMap((rail) => [
+          ...resolveDeviceBrandEntries(rail, 'desktop').map((e) => e.offerId),
+          ...resolveDeviceBrandEntries(rail, 'mobile').map((e) => e.offerId),
+        ]),
+      ),
+    ];
+
+    const offers =
+      unionIds.length === 0
+        ? []
+        : await this.offerModel.find({ _id: { $in: unionIds } }).exec();
+    const offerById = new Map(
+      offers.map((offer) => [String(offer._id), offer]),
+    );
+
+    const withLiveCashback = (
+      entries: { offerId: string; cashback: string }[],
+    ) =>
+      entries.map((entry) => ({
+        offerId: entry.offerId,
+        cashback: resolveOfferCashbackLabel(offerById.get(entry.offerId)),
+      }));
+
+    return {
+      rails: rails.map((rail, index) => {
+        const meta = normalizeLandingRailMeta(rail, index);
+        const brandsDesktop = withLiveCashback(
+          resolveDeviceBrandEntries(rail, 'desktop'),
+        );
+        const brandsMobile = withLiveCashback(
+          resolveDeviceBrandEntries(rail, 'mobile'),
+        );
+        return {
+          railId: meta.railId,
+          title: meta.title,
+          emoji: meta.emoji,
+          link: meta.link,
+          cardVariant: meta.cardVariant,
+          position: meta.position,
+          enabled: meta.enabled,
+          orderDesktop: brandsDesktop.map((b) => b.offerId),
+          orderMobile: brandsMobile.map((b) => b.offerId),
+          brandsDesktop,
+          brandsMobile,
+        };
+      }),
+      items: unionIds
+        .map((offerId) => offerById.get(offerId))
+        .filter((offer) => offer != null),
+      maxRails: MAX_LANDING_RAILS,
+      maxBrands: MAX_LANDING_RAIL_BRANDS,
+    };
+  }
+
+  /**
+   * Save the full set of curated homepage rails. Replace-set semantics: the
+   * admin panel always sends the complete list, so rails whose `railId` is no
+   * longer present are removed, and the remaining rails are upserted by
+   * `railId`. Each rail's curated offers are validated for eligibility exactly
+   * like Top brands. Cashback is never trusted from the client.
+   */
+  async saveLandingRails(input: SaveLandingRailsDto | null | undefined) {
+    const rails = normalizeLandingRailsForSave(input?.rails);
+
+    for (const rail of rails) {
+      if (
+        rail.brandsDesktop.length > MAX_LANDING_RAIL_BRANDS ||
+        rail.brandsMobile.length > MAX_LANDING_RAIL_BRANDS
+      ) {
+        throw new BadRequestException(
+          `Each landing rail is limited to ${MAX_LANDING_RAIL_BRANDS} offers.`,
+        );
+      }
+    }
+
+    await this.assertTopBrandOffersEligible(landingRailMemberIds(rails));
+
+    const keepRailIds = rails.map((rail) => rail.railId);
+    // Remove rails the admin dropped from the list (replace-set semantics).
+    await this.landingRailConfigModel
+      .deleteMany({ railId: { $nin: keepRailIds } })
+      .exec();
+
+    for (const rail of rails) {
+      await this.landingRailConfigModel.updateOne(
+        { railId: rail.railId },
+        {
+          $set: {
+            railId: rail.railId,
+            title: rail.title,
+            emoji: rail.emoji,
+            link: rail.link,
+            cardVariant: rail.cardVariant,
+            position: rail.position,
+            enabled: rail.enabled,
+            brands: rail.brands,
+            brandsDesktop: rail.brandsDesktop,
+            brandsMobile: rail.brandsMobile,
+          },
+        },
+        { upsert: true },
+      );
+    }
+
+    return { success: true, rails };
   }
 
   /**

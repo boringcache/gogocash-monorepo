@@ -8,6 +8,10 @@
 // Floors map to the repo's Dependabot alerts:
 //   #24 postcss  < 8.5.10            (GHSA-qx2v-qp2m-jg93)
 //   #25 ws       >= 8.0.0, < 8.20.1  (GHSA-58qx-3vcg-4xpx)
+//   #39 js-yaml  >= 4.0.0, < 4.3.0   (merge-key quadratic CPU, dev scope)
+//   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
+//   #69 brace-expansion <= 5.0.7     (GHSA-mh99-v99m-4gvg, unbounded expansion DoS)
+//   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -62,5 +66,131 @@ test("lockfile > ws > no copy in the vulnerable 8.0.0–8.20.0 range (Dependabot
     vulnerable,
     [],
     "ws inside the GHSA-58qx-3vcg-4xpx range — restore the package-lock.json resolution (see issue #61)",
+  );
+});
+
+// js-yaml has two independent advisories on two release lines, so the floor is
+// per-line: 4.x must reach 4.3.0 and 5.x must reach 5.2.2. A single ">= 4.3.0"
+// check would wrongly pass a vulnerable 5.2.1.
+test("lockfile > js-yaml > no 4.x copy below 4.3.0 (Dependabot #39)", () => {
+  const stale = lockEntriesFor("js-yaml").filter(
+    ({ version }) =>
+      compareVersions(version, "4.0.0") >= 0 &&
+      compareVersions(version, "4.3.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "js-yaml 4.x below the 4.3.0 merge-key floor — restore the package-lock.json pin (npm overrides are ignored in this workspaces repo; see issue #61)",
+  );
+});
+
+test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (Dependabot #68)", () => {
+  const vulnerable = lockEntriesFor("js-yaml").filter(
+    ({ version }) =>
+      compareVersions(version, "5.0.0") >= 0 &&
+      compareVersions(version, "5.2.2") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "js-yaml 5.x below 5.2.2 (flow-collection exponential parse) — restore the package-lock.json pin (see issue #61)",
+  );
+});
+
+// GHSA-mh99-v99m-4gvg is fixed only in 5.0.8; upstream did not backport to the
+// 1.x/2.x lines, so this floor intentionally covers ONLY the 5.x copies that can
+// actually be pinned forward. The remaining 1.1.x/2.1.x copies are transitive
+// deps of dev tooling (eslint, jest, glob, rimraf, firebase-tools) whose parents
+// pin those majors; forcing them to 5.x is a breaking upgrade tracked separately.
+test("lockfile > brace-expansion > no 5.x copy below 5.0.8 (Dependabot #69)", () => {
+  const stale = lockEntriesFor("brace-expansion").filter(
+    ({ version }) =>
+      compareVersions(version, "5.0.0") >= 0 &&
+      compareVersions(version, "5.0.8") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "brace-expansion 5.x below the GHSA-mh99-v99m-4gvg floor — restore the package-lock.json pin (see issue #61)",
+  );
+});
+
+// sharp reaches libvips, so the floor covers BOTH the wrapper and its @img/*
+// platform binaries — bumping sharp alone would leave the vulnerable libvips
+// binaries installed. next pins sharp as an optionalDependency at ^0.34.5, so the
+// root copy is held here by a lockfile pin until next widens the range (its
+// canary already requires ^0.35.3).
+test("lockfile > sharp > every copy is >= 0.35.0 (Dependabot #43)", () => {
+  const stale = lockEntriesFor("sharp").filter(
+    ({ version }) => compareVersions(version, "0.35.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "sharp below the libvips-CVE floor — restore the package-lock.json pin (npm overrides are ignored in this workspaces repo; see issue #61 and #778)",
+  );
+});
+
+test("lockfile > @img/sharp-libvips-* > every copy is >= 1.3.2 (Dependabot #43)", () => {
+  const stale = Object.entries(lock.packages ?? {})
+    .filter(([path]) => /node_modules\/@img\/sharp-libvips-/.test(path))
+    .map(([path, meta]) => ({ path, version: meta.version }))
+    .filter(({ version }) => compareVersions(version, "1.3.2") < 0);
+  assert.deepEqual(
+    stale,
+    [],
+    "@img/sharp-libvips-* below 1.3.2 — the vulnerable libvips binaries would still be installed even with sharp bumped (see #778)",
+  );
+});
+
+// COHERENCE, not just floors (#790).
+//
+// The floors above only read `version` fields, so they pass on a lockfile that
+// is internally contradictory. #785 hand-edited the pins: it bumped
+// version/resolved/integrity but left the NESTED specs behind, so
+// @img/sharp-linux-x64@0.35.3 still demanded @img/sharp-libvips-linux-x64
+// exactly "1.2.4" while the tree carried 1.3.2.
+//
+// npm skips an unsatisfiable OPTIONAL subtree silently — no install error — so
+// the api image (which installs with `--ignore-scripts` and therefore depends
+// entirely on these prebuilt platform packages) resolved 6 fewer packages and
+// crashed at runtime with `Cannot find module 'sharp'`. CI never saw it: CI runs
+// a bare `npm ci`, so sharp's install script runs and papers over the gap.
+//
+// Rule: when a package pins an optional dependency to an EXACT version and that
+// dependency IS present in the tree, the versions must agree. A dependency that
+// is absent entirely is left alone — that is npm's normal "skip this platform"
+// behaviour, not a contradiction.
+test("lockfile > exact optional-dependency pins agree with the tree (#790)", () => {
+  const packages = Object.entries(lock.packages ?? {});
+  const versionsByName = new Map();
+  for (const [path, meta] of packages) {
+    const at = path.lastIndexOf("node_modules/");
+    if (at === -1 || !meta?.version) continue;
+    const name = path.slice(at + "node_modules/".length);
+    if (!versionsByName.has(name)) versionsByName.set(name, new Set());
+    versionsByName.get(name).add(meta.version);
+  }
+
+  const contradictions = [];
+  for (const [path, meta] of packages) {
+    for (const [dep, spec] of Object.entries(meta?.optionalDependencies ?? {})) {
+      if (!/^\d+\.\d+\.\d+$/.test(spec)) continue; // exact pins only
+      const present = versionsByName.get(dep);
+      if (!present || present.has(spec)) continue; // absent => legitimately skipped
+      contradictions.push({
+        requiredBy: path || "(root)",
+        dependency: dep,
+        wants: spec,
+        treeHas: [...present].sort().join(", "),
+      });
+    }
+  }
+
+  assert.deepEqual(
+    contradictions,
+    [],
+    "a package pins an optional dependency to an exact version the tree does not provide — npm will SILENTLY skip that subtree, so the binary goes missing only at runtime in the --ignore-scripts api image. Regenerate the affected subtree with npm instead of editing package-lock.json by hand (see #785, #788, #790)",
   );
 });

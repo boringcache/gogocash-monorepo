@@ -11,6 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import toast from "react-hot-toast";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Offer, OfferRequestForm } from "@/types/api";
@@ -43,7 +44,9 @@ vi.mock("@/hooks/useObjectUrl", () => ({
 }));
 
 vi.mock("@/components/common/RemoteOrBlobImage", () => ({
-  RemoteOrBlobImage: (props: { alt: string }) => <span>{props.alt}</span>,
+  RemoteOrBlobImage: (props: { alt: string; src: string }) => (
+    <span data-image-src={props.src}>{props.alt}</span>
+  ),
 }));
 
 vi.mock("react-hot-toast", () => ({
@@ -277,6 +280,60 @@ describe("FormOffer behavior", () => {
     });
   });
 
+  it("shows the GoGoCash brand category as a linked override of the partner feed (#734)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // TikTok-shaped: partner feed "Marketplace", GoGoCash override "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const summary = screen.getByLabelText("Brand Info summary");
+    // Linked pair: the GoGoCash value plus its partner-feed reference.
+    expect(summary).toHaveTextContent("Shopping Platform");
+    expect(summary).toHaveTextContent(
+      "GoGoCash override — partner feed: Marketplace",
+    );
+  });
+
+  it("policy Automatic follows the GoGoCash brand category, not the partner feed (#724 pt3)", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    // Partner feed "Marketplace" but GoGoCash brand category "Shopping Platform".
+    const loadedOffer = offer("offer-1", "Marketplace");
+    const baseForm = form();
+    const loadedForm = {
+      ...baseForm,
+      policy_category_id: "", // automatic
+      offer_display_tags: {
+        ...baseForm.offer_display_tags,
+        brand_category_enabled: true,
+        brand_category_label: "Shopping Platform",
+      },
+    };
+
+    render(root(queryClient, loadedForm, loadedOffer));
+
+    const policy = section("offer-section-policy");
+    // Single source: the automatic policy names the GoGoCash brand category.
+    expect(policy).toHaveTextContent(
+      "Automatic — follows the GoGoCash brand category (Shopping Platform)",
+    );
+    // The disconnected partner category no longer drives the policy label.
+    expect(policy).not.toHaveTextContent("Marketplace");
+  });
+
   it("derives delayed template terms, preserves an edit across refresh, and saves exact FormData plus local state", async () => {
     const firstPolicy = deferred<unknown>();
     const refreshedPolicy = deferred<unknown>();
@@ -378,6 +435,79 @@ describe("FormOffer behavior", () => {
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
   });
 
+  it("surfaces the media API error inline and preserves the saved banner after a failed replacement", async () => {
+    mocks.fetcher.mockResolvedValue([]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const loadedOffer = {
+      ...offer(),
+      banner: "https://media.example/brand-banners/existing.webp",
+      banner_mobile: "https://media.example/brand-banners/existing.webp",
+    };
+    const user = userEvent.setup();
+    mocks.patch.mockRejectedValueOnce({
+      response: {
+        data: {
+          message: "Media storage is unavailable for brand-banners.",
+        },
+      },
+    });
+
+    render(root(queryClient, form(), loadedOffer));
+    const mediaSection = section("offer-section-media");
+    await user.click(
+      within(mediaSection).getByRole("button", { name: "Edit" }),
+    );
+
+    expect(mediaSection).toHaveTextContent(
+      "Requested size: 1,200 × 410 px (W × H).",
+    );
+    const bannerInput = mediaSection.querySelector('input[name="banner"]');
+    if (!(bannerInput instanceof HTMLInputElement)) {
+      throw new Error("Expected the banner upload input to render");
+    }
+    const replacement = new File(["new-banner"], "replacement.webp", {
+      type: "image/webp",
+    });
+    fireEvent.change(bannerInput, { target: { files: [replacement] } });
+    await user.click(
+      within(mediaSection).getByRole("button", { name: "Save" }),
+    );
+
+    const expectedError = "Media storage is unavailable for brand-banners.";
+    await waitFor(() => {
+      expect(within(mediaSection).getByRole("alert")).toHaveTextContent(
+        expectedError,
+      );
+    });
+    expect(toast.error).toHaveBeenCalledWith(expectedError);
+    expect(mocks.fetchOffers).not.toHaveBeenCalled();
+    expect(loadedOffer.banner).toBe(
+      "https://media.example/brand-banners/existing.webp",
+    );
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("banner")).toBe(replacement);
+    expect(mocks.patch).toHaveBeenCalledWith(
+      "/admin/update-offer/offer-1",
+      submitted,
+      {
+        timeout: 120_000,
+        headers: {},
+      },
+    );
+
+    await user.click(
+      within(mediaSection).getByRole("button", { name: "Cancel" }),
+    );
+    expect(within(mediaSection).queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      mediaSection.querySelector(
+        '[data-image-src="https://media.example/brand-banners/existing.webp"]',
+      ),
+    ).not.toBeNull();
+  });
+
   it("reconciles fallback/configured fees and clears authored-raw ownership when the offer id changes", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
       Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
@@ -431,5 +561,238 @@ describe("FormOffer behavior", () => {
       expect(rawCommissionInput()).toHaveValue("10");
       expect(screen.getByTestId("commission-store")).toHaveTextContent("8");
     });
+  });
+
+  // #518 — Edit Brand exposes the raw affiliate URL and auto-generates the app
+  // link, replacing the old hand-editable app-deeplink input.
+  function trackingInput(name: string): HTMLInputElement | null {
+    return section("offer-section-tracking").querySelector(
+      `input[name="${name}"]`,
+    ) as HTMLInputElement | null;
+  }
+
+  // #746 — the collapsed (non-edit) summary used to show a single "Tracking
+  // link" holding the GoGoCash app deeplink, so an admin could not see the raw
+  // partner URL without entering Edit. Both must be surfaced in this state.
+  it("read-only summary shows the raw Affiliate tracking URL alongside the GoGoCash app tracking link", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(root(queryClient, form(), offer()));
+
+    const tracking = within(section("offer-section-tracking"));
+    // Not in edit mode — no inputs, just the summary.
+    expect(tracking.getByText("Affiliate tracking URL")).toBeInTheDocument();
+    expect(
+      tracking.getByText("GoGoCash app tracking link"),
+    ).toBeInTheDocument();
+    // The raw partner URL is visible without clicking Edit.
+    expect(
+      tracking.getByText("https://merchant.example/track"),
+    ).toBeInTheDocument();
+    // The old single ambiguous label is gone.
+    expect(tracking.queryByText("Tracking link")).toBeNull();
+  });
+
+  // The Affiliate brand name picker used to be a hardcoded 9-item list, so an
+  // advertiser added on the network was unselectable and silently keyword-guessed
+  // to `global`. It now derives the live ids from the `store=` param of our own
+  // brand deeplinks, and accepts a custom id (input + datalist, not a <select>).
+  it("Affiliate brand name offers store ids derived from our brand deeplinks", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    // The brands endpoint that backs `brandsRes`.
+    mocks.get.mockResolvedValue({
+      data: {
+        data: [
+          {
+            id: "o1",
+            appDeeplink:
+              "https://gogocash.app/open/offer/klook?bestRate=7&store=klook_travel",
+          },
+        ],
+      },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    const input = section("offer-section-tracking").querySelector(
+      'input[name="offer-deeplink-advertiser"]',
+    ) as HTMLInputElement | null;
+    expect(input).not.toBeNull();
+    // Free text is possible — the API writes `store=` through verbatim.
+    expect(input?.tagName).toBe("INPUT");
+    expect(input?.getAttribute("list")).toBe(
+      "offer-deeplink-advertiser-options",
+    );
+
+    const list = document.getElementById("offer-deeplink-advertiser-options");
+    const values = Array.from(list?.querySelectorAll("option") ?? []).map(
+      (o) => (o as HTMLOptionElement).value,
+    );
+    // Curated ids remain...
+    expect(values).toContain("shopee_cps");
+    // ...plus the id discovered in our own brand deeplink.
+    await waitFor(() => {
+      expect(
+        Array.from(
+          document
+            .getElementById("offer-deeplink-advertiser-options")
+            ?.querySelectorAll("option") ?? [],
+        ).map((o) => (o as HTMLOptionElement).value),
+      ).toContain("klook_travel");
+    });
+  });
+
+  it("edit mode prefills the raw Affiliate tracking URL from offer.tracking_link and shows the app link read-only", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    const raw = trackingInput("offer_affiliate_tracking_url");
+    expect(raw).not.toBeNull();
+    expect(raw).toHaveValue("https://merchant.example/track");
+
+    // The app link is a read-only auto-generated preview — the old editable
+    // app-deeplink input must be gone in single-link mode.
+    expect(trackingInput("offer_deeplink")).toBeNull();
+    const preview = trackingInput("offer_deeplink_preview");
+    expect(preview).not.toBeNull();
+    expect(preview).toHaveAttribute("readonly");
+  });
+
+  it("saves the raw tracking_link via update-offer without a manual deeplink mutation", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(root(queryClient, form(), offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    const raw = trackingInput("offer_affiliate_tracking_url");
+    if (!raw) throw new Error("Expected the raw affiliate URL input to render");
+    fireEvent.change(raw, {
+      target: { value: "https://partner.example/new?aff=42" },
+    });
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/admin/update-offer/offer-1",
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+        }),
+      );
+    });
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("tracking_link")).toBe(
+      "https://partner.example/new?aff=42",
+    );
+    // #516 regression guard: the whitelisted partner fields must still be sent.
+    expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
+    expect(submitted.get("deeplink_store_id")).toBe("global");
+    // Single-link mode carries no product_types.
+    expect(submitted.get("product_types")).toBeNull();
+    // The manual commission-deeplink mutation is gone — the app link is
+    // auto-generated server-side.
+    const deeplinkCall = mocks.patch.mock.calls.find(
+      (c) => c[0] === "/admin/commission-management/deeplink",
+    );
+    expect(deeplinkCall).toBeUndefined();
+    expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
+  });
+
+  it("per-product mode still serializes product_types and omits tracking_link", async () => {
+    mocks.fetcher.mockImplementation((path: string) =>
+      Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
+    );
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const perProductForm: OfferRequestForm = {
+      ...form("offer-1", 5),
+      all_product_types: false,
+      // commission_store seeded to the per-row max (5) so the component's
+      // "sync commission_store to highest row cashback" adjust-during-render
+      // pass is already satisfied and does not re-render in a loop.
+      product_types: [
+        {
+          name: "Shoes",
+          commission_info: "5",
+          deeplink: "https://partner.example/shoes",
+          is_tagline: false,
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    render(root(queryClient, perProductForm, offer()));
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Edit",
+      }),
+    );
+
+    // No single-link raw URL field in per-product mode.
+    expect(trackingInput("offer_affiliate_tracking_url")).toBeNull();
+
+    await user.click(
+      within(section("offer-section-tracking")).getByRole("button", {
+        name: "Save changes",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/admin/update-offer/offer-1",
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+        }),
+      );
+    });
+    const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
+    expect(submitted.get("product_types")).not.toBeNull();
+    expect(submitted.get("all_product_types")).toBe("false");
+    expect(submitted.get("tracking_link")).toBeNull();
+    expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
   });
 });

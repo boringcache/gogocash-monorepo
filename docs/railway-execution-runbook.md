@@ -43,7 +43,7 @@
 - **1.3** `[USER-ONLY: secret]` `gogocash-admin`: `NEXTAUTH_SECRET` (`openssl rand -base64 32`).
 - **1.4** `[CLAUDE-CAN-DO]` non-secret admin vars: `NEXTAUTH_URL=https://gogocash-admin-production.up.railway.app`, `NEXT_PUBLIC_API_URL=https://gogocash-api-production.up.railway.app` (build-time → `railway redeploy --service gogocash-admin`).
 - **1.5** `[CLAUDE-CAN-DO]` `CORS_EXTRA_ORIGINS` on `gogocash-api` (admin + app-web preview hosts).
-- **1.6** `[USER-ONLY: secret]` feature secrets as needed: `INVOLVE_SECRET`, `INVOLVE_POSTBACK_SECRET` (fails closed empty), `INVOLVE_AI_API_KEY` (fails closed), `RESEND_API_KEY`, `FIREBASE_PROJECT_ID`, `POSTHOG_KEY`, `EXPO_PUBLIC_FIREBASE_*`. Leave `TELEGRAM_BOT_TOKEN` unset to keep Telegram off. Code reads `INVOLVE_*` (the `.env.example` `INVOVLE_*` is a typo).
+- **1.6** `[USER-ONLY: secret]` feature secrets as needed: `INVOLVE_SECRET`, `INVOLVE_POSTBACK_SECRET` (fails closed empty), `INVOLVE_AI_API_KEY` (fails closed), `RESEND_API_KEY`, `FIREBASE_PROJECT_ID`, `POSTHOG_KEY`, `EXPO_PUBLIC_FIREBASE_*`. Leave both Telegram tokens unset until their separate rollouts are approved: `TELEGRAM_LOGIN_BOT_TOKEN` enables only Login Widget signature verification, while `TELEGRAM_BOT_TOKEN` enables Mini App verification and makes that API the Telegram poller owner. Never set the poller token on more than one API instance. Code reads `INVOLVE_*` (the `.env.example` `INVOVLE_*` is a typo).
 
 Use `scripts/railway-apply-secrets.sh` (reads gitignored `.env.railway.production`; `--dry-run` first; never prints values). Template: `.env.railway.production.example`.
 
@@ -204,8 +204,96 @@ See [railway-mongo-replica-set.md](railway-mongo-replica-set.md). Summary: stop 
 - **R2 public-route drift** — a write can succeed while a wrong
   `R2_PUBLIC_BASE_URL` makes the resulting object unreadable; C1/C2 must use the
   same marker-owned key.
-- **Build-time inlining** — `*_API_URL` take effect only on rebuild; API flips last.
+- **Build-time inlining** — `*_API_URL` take effect only on rebuild; API flips last. Railway **Skipped Builds** can re-serve another env's cached bundle → cross-env API host. Recovery + permanent fix: **§8**.
 - **Reversibility** — every cutover step is DNS-reversible only while Cloud Run is scaled-to-zero (not deleted) — keep the ≥7-day window.
+
+## 8. Cross-environment build reuse — force-rebuild recovery & permanent setting (#646)
+
+**Symptom.** A front-end serves *another* environment's API host: production
+`beta.gogocash.co` / `admin-beta.gogocash.co` call `api-staging.gogocash.co`
+(customer Quest fails with CORS; admin-beta can read/write the staging API), or
+`app-staging.gogocash.co` / `admin-staging.gogocash.co` call `api-beta.gogocash.co`.
+
+**Root cause.** Railway [Skipped Builds](https://docs.railway.com/builds/skipped-builds)
+deployed a **cached image built in another environment**. `NEXT_PUBLIC_API_URL`
+(admin) and `EXPO_PUBLIC_API_URL` (app-web) are inlined at **build** time, so the
+reused bundle keeps the *other* env's API host even though this env's service
+variables are correct — variable changes are applied at runtime and do **not**
+re-trigger a build. Observed 2026-07-24 after production PR #641.
+
+Only the two build-time-inlined front-ends are affected: `gogocash-admin`
+(d51b463c) and `@gogocash/mobile` / app-web (eb0903f8). `gogocash-api`
+(912b6753) reads config at runtime and is not.
+
+### 8a. Recovery — force a source rebuild in the affected environment
+
+Run in the **exact environment** serving the wrong host (production **and/or**
+staging — repeat per env). A plain `railway redeploy` is **not sufficient**: it
+"redeploys the most recent deployment without uploading new code", so with
+Skipped Builds on it can re-serve the same cached image (this is why
+`scripts/railway-rebuild-frontends.sh`, which prints `railway redeploy`, does not
+by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
+
+- **8a.1** `[CLAUDE-CAN-DO]` Confirm this env's build-time vars are correct FIRST
+  — a rebuild bakes in whatever is set at build time:
+  - production (beta): `NEXT_PUBLIC_API_URL=https://api-beta.gogocash.co` on
+    `gogocash-admin`; `EXPO_PUBLIC_API_URL=https://api-beta.gogocash.co` on app-web.
+  - staging: both `…=https://api-staging.gogocash.co`.
+
+  Full set: `docs/railway-env-matrix.md` (Staging vs Production (beta) column).
+- **8a.2** `[USER-ONLY: dashboard]` Force a full rebuild of **both**
+  `gogocash-admin` and `@gogocash/mobile` (app-web) in the affected environment.
+  Each of these **always** rebuilds even with Skipped Builds enabled:
+  - Service → **Deployments** tab → **Redeploy**, **or**
+  - Command Palette (`CMD/CTRL + K`) → **"Deploy Latest Commit"**.
+
+  This is the recovery the owner ran on 2026-07-24 (production customer deploy
+  `e065ad11-9c54-42b7-a26a-4406f4a4fad6`, admin `47bb5977-defc-406e-bd2b-010c45cc7328`).
+- **8a.3** `[CLAUDE-CAN-DO]` CLI equivalent, from a checkout with the service
+  linked — `railway up` **always uploads and builds** (never reuses a cached
+  image); prefer this over `railway redeploy` for this recovery:
+  ```bash
+  railway up --service gogocash-admin      --environment production --ci
+  railway up --service @gogocash/mobile    --environment production --ci
+  ```
+  Swap `--environment staging` to rebuild staging.
+- **8a.4** `[CLAUDE-CAN-DO]` Verify the rebuilt bundle no longer serves a foreign
+  host. `scripts/railway-acceptance.sh` now **fails closed** on a cross-env API
+  host (guard wired into `.github/workflows/{staging,production}-smoke.yml`). The
+  expected host comes from `API_URL`; `FOREIGN_API_HOSTS` names the other env's
+  API host:
+  ```bash
+  # production (beta): expected api-beta, foreign = staging
+  API_URL=https://api-beta.gogocash.co ADMIN_URL=https://admin-beta.gogocash.co \
+  APP_WEB_URL=https://beta.gogocash.co FOREIGN_API_HOSTS=api-staging.gogocash.co \
+    ./scripts/railway-acceptance.sh
+
+  # staging: expected api-staging, foreign = beta
+  API_URL=https://api-staging.gogocash.co ADMIN_URL=https://admin-staging.gogocash.co \
+  APP_WEB_URL=https://app-staging.gogocash.co FOREIGN_API_HOSTS=api-beta.gogocash.co \
+    ./scripts/railway-acceptance.sh
+  ```
+  Exit is non-zero (and the guard prints `FAIL … serves a FOREIGN environment API
+  host`) if the reused bundle is still live; force the rebuild again.
+
+### 8b. Permanent setting — stop cross-env image reuse recurring
+
+- **8b.1** `[USER-ONLY: dashboard]` **Disable Skipped Builds** for the two
+  build-time-inlined front-ends. Per service: **Settings → Feature Flags →
+  Skipped Builds → OFF** for `gogocash-admin` and `@gogocash/mobile` (app-web).
+  Railway's own guidance: *only enable skipped builds when the build output is
+  independent of environment variables; if the build inlines variables
+  (`NEXT_PUBLIC_*`, `EXPO_PUBLIC_*`, `VITE_*`), keep skipped builds disabled.*
+  Leave it enabled only for env-independent services (e.g. `gogocash-api`) so
+  their unrelated builds still skip normally — matching the issue's "keep
+  API-only watch patterns" intent.
+- **8b.2** Follow-up (**out of scope for #646's partial fix, track separately**):
+  replace the build-time public config with a **runtime** contract so one image
+  is safe across envs — read `API_URL` on the server and expose it to the client
+  via `window.__env` instead of inlining `NEXT_PUBLIC_API_URL` /
+  `EXPO_PUBLIC_API_URL` (Railway → Skipped Builds → "Inject environment variables
+  at runtime"). Only after that lands can Skipped Builds be safely re-enabled for
+  the front-ends.
 
 ## Appendix A — Staging DNS cutover (current)
 

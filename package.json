@@ -14,6 +14,9 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "postinstall": "npm run postinstall -w apps/admin",
+    "prepare": "node scripts/setup-git-hooks.mjs",
+    "hooks:install": "node scripts/setup-git-hooks.mjs",
+    "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "knip": "knip --no-progress",
@@ -29,8 +32,9 @@
     "e2e:seed": "mkdir -p .e2e && MONGO_URI=mongodb://localhost:27017/gogocash-e2e?replicaSet=rs0 JWT_SECRET=e2e-local-jwt-secret-change-me JWT_ADMIN_SECRET=e2e-local-admin-jwt-secret-change-me E2E_SEED_OUT=$PWD/.e2e/seed.json npm run seed:e2e -w gogocash-api",
     "e2e:stack": "bash scripts/e2e-stack.sh",
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
-    "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-run-tests.sh",
-    "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs"
+    "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
+    "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
+    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",
@@ -41,13 +45,13 @@
     "@playwright/test": "^1.55.0",
     "@swc/core": "^1.15.43",
     "cache-manager": "^7.2.9",
-    "happy-dom": "^20.10.6",
-    "knip": "^6.26.0",
-    "expo": "^57.0.4",
+    "happy-dom": "^20.11.0",
+    "knip": "^6.27.0",
+    "expo": "^57.0.7",
     "mongoose": "9.7.4",
     "react": "19.2.7",
     "react-dom": "19.2.7",
-    "react-native-screens": "4.25.2",
+    "react-native-screens": "4.26.2",
     "react-test-renderer": "19.2.7",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
@@ -55,6 +59,7 @@
   },
   "overrides": {
     "undici": "^6.27.0",
+    "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
     },
@@ -62,16 +67,16 @@
       "@google-cloud/pubsub": {
         "@opentelemetry/core": "2.8.0"
       },
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "@istanbuljs/load-nyc-config@1.1.0": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "@nestjs/platform-express@11.1.27": {
       "multer": "2.2.0"
     },
     "@nestjs/swagger@11.4.5": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "viem@2.33.1": {
       "ws": "8.21.0"

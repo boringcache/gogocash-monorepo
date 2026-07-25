@@ -92,15 +92,19 @@ export const REGISTRATION_SOURCE_MANIFEST: readonly RegistrationSourceDecision[]
     },
     {
       source: 'telegram',
-      enabled: false,
+      enabled: true,
       central_transaction_required: true,
-      reason: 'Telegram is hidden and disabled in backend scope.',
+      reason:
+        'Telegram Login Widget callbacks are verified server-side with the ' +
+        'SHA256(bot_token) HMAC before a user is created.',
     },
     {
       source: 'telegram_bot',
-      enabled: false,
+      enabled: true,
       central_transaction_required: true,
-      reason: 'The Telegram bot may not create customer accounts directly.',
+      reason:
+        'Telegram Mini App initData is verified server-side with the ' +
+        'WebAppData-keyed HMAC plus an auth_date freshness window.',
     },
     {
       source: 'minipay_siwe',

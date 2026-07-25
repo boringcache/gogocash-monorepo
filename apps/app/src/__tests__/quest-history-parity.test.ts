@@ -113,7 +113,33 @@ describe("Quest History parity", () => {
     expect(questScreen).toContain("Player quest summary");
     expect(questScreen).toContain("truncateQuestName");
     // Only the top 10 ranks are listed, and the point coin matches the web (bath.svg port).
-    expect(questScreen).toContain("QUEST_HISTORY_LEADERBOARD.slice(0, 10)");
+    // The cap moved from an inline `.slice(0, 10)` to a named constant when the leaderboard
+    // gained a live-data branch (both branches must share one limit), so assert the limit and
+    // its application separately instead of the old single literal.
+    expect(questScreen).toContain("QUEST_HISTORY_RANK_ROW_LIMIT = 10");
+    expect(questScreen).toContain(
+      "QUEST_HISTORY_LEADERBOARD.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT)",
+    );
+    expect(questScreen).toContain(
+      "leaderboard.rows.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT)",
+    );
     expect(questScreen).toContain("QuestCoinIcon");
+  });
+
+  it("quest history > given the period picker > then the selected period drives the API window, not just the label", () => {
+    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    // Regression guard for the reported bug: picking "March 2026"/"February 2026" left the rank,
+    // points, and rows unchanged because the chips were hardcoded strings and the ranking came
+    // from a static constant. The picker must derive real windows and feed them to the hooks.
+    expect(questScreen).toContain("questHistoryPeriodOptions(");
+    expect(questScreen).toContain("useQuestLeaderboard(selectedPeriod.window)");
+    expect(questScreen).toContain("useMyQuestRank(selectedPeriod.window)");
+    // No hardcoded month chips and no hardcoded "This round" date range in the picker.
+    expect(questScreen).not.toContain("QUEST_HISTORY_LEADERBOARD_PERIODS");
+    expect(questScreen).not.toContain(
+      "period: selectedPeriod === \"This round\"",
+    );
+    // An empty period states that it is empty rather than falling through to other rows.
+    expect(questScreen).toContain("No ranking recorded for this period.");
   });
 });

@@ -538,6 +538,13 @@ export interface CreateBrandFromAffiliatePayload {
    */
   is_global?: boolean;
   /**
+   * When `true`, this brand is a marketplace/platform (e.g. Shopee, Lazada,
+   * TikTok Shop) whose related suggestions should be its own shops/products
+   * rather than similar brands. When `false` (default) it is a single brand.
+   * See #503.
+   */
+  is_platform?: boolean;
+  /**
    * Fallback country (matches `countries` value, e.g. `Thailand`) used when a global brand
    * is opened by a customer whose country has no dedicated variant.
    */
@@ -607,6 +614,12 @@ export interface Offer {
   banner_mobile: string;
   /** When true, treat as top-brand placement (API field name: extra_store). */
   extra_store: boolean;
+  /**
+   * When `true`, this offer's brand is a marketplace/platform (Shopee, Lazada,
+   * TikTok Shop, …). Mirrors the brand-level flag; edited via the offer form.
+   * See #503.
+   */
+  is_platform?: boolean;
   /** Quest task bonus points. Values > 1 show on the customer Quest task list in legacy mode. */
   extra_point?: number;
   /** Active policy (from category; optional if API provides it) */
@@ -675,6 +688,8 @@ export interface OfferRequestForm {
   banner_mobile: File | null;
   /** Top brands toggle (persisted as extra_store). */
   extra_store: boolean;
+  /** Platform/marketplace brand flag (Shopee/Lazada/TikTok Shop). See #503. */
+  is_platform?: boolean;
   /** Upsize event */
   upsize_start_date: string | null;
   upsize_end_date: string | null;
@@ -781,6 +796,52 @@ export interface SaveTopBrandsResponse {
   brands: TopBrandConfigEntry[];
   brandsDesktop?: TopBrandConfigEntry[];
   brandsMobile?: TopBrandConfigEntry[];
+  message?: string;
+}
+
+/** One curated homepage landing rail (admin view). */
+export interface LandingRailAdmin {
+  railId: string;
+  title: string;
+  emoji: string;
+  link: string;
+  cardVariant: string;
+  position: number;
+  enabled: boolean;
+  orderDesktop: string[];
+  orderMobile: string[];
+  brandsDesktop: TopBrandConfigEntry[];
+  brandsMobile: TopBrandConfigEntry[];
+}
+
+export interface LandingRailsAdminResponse {
+  rails: LandingRailAdmin[];
+  /** Resolved offer catalog for every curated offerId across all rails. */
+  items: Offer[];
+  maxRails: number;
+  maxBrands: number;
+}
+
+/** One rail in a save payload. Brand lists reuse the Top brands entry shape. */
+export interface SaveLandingRailPayload {
+  railId: string;
+  title?: string;
+  emoji?: string;
+  link?: string;
+  cardVariant?: string;
+  position?: number;
+  enabled?: boolean;
+  brandsDesktop?: TopBrandConfigEntry[];
+  brandsMobile?: TopBrandConfigEntry[];
+}
+
+export interface SaveLandingRailsPayload {
+  rails: SaveLandingRailPayload[];
+}
+
+export interface SaveLandingRailsResponse {
+  success: boolean;
+  rails: LandingRailAdmin[];
   message?: string;
 }
 
@@ -914,6 +975,8 @@ export interface ResponseFee {
   global_withdraw_fee?: number;
   global_minimum_withdraw?: number;
   global_withdraw_currency?: string;
+  /** Referrer earns this % of a referred friend's approved cashback (0-100). */
+  referral_bonus_percent?: number;
 }
 
 export interface FeeSettingsForm {
@@ -933,4 +996,6 @@ export interface FeeSettingsForm {
   global_withdraw_fee: number;
   global_minimum_withdraw: number;
   global_withdraw_currency: string;
+  /** Referrer earns this % of a referred friend's approved cashback (0-100). */
+  referral_bonus_percent: number;
 }

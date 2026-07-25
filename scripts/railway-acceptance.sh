@@ -36,6 +36,29 @@ ADMIN_JWT="${ADMIN_JWT:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
 
+# Cross-environment API-host guard (#646). FOREIGN_API_HOSTS is an EXPLICIT,
+# per-environment list (space- or comma-separated) of API hosts that belong to
+# OTHER environments. The smoke workflows set it per env from values that
+# already exist in the repo (docs/railway-env-matrix.md, docs/RECOVERY.md):
+#   staging smoke     -> FOREIGN_API_HOSTS="api-beta.gogocash.co"
+#   production smoke  -> FOREIGN_API_HOSTS="api-staging.gogocash.co"
+# Empty (the default) leaves the guard inert and preserves the prior warn-only
+# behavior. The "expected" host for this env is derived from $API_URL below.
+FOREIGN_API_HOSTS="${FOREIGN_API_HOSTS:-}"
+# Bounds for how much of each front-end we fetch when hunting for an inlined API
+# host (the literal usually lives in a JS chunk, not the root HTML). Kept small
+# so the guard stays fast and can never hang a smoke run.
+FRONTEND_MAX_SCRIPTS="${FRONTEND_MAX_SCRIPTS:-6}"
+# The Expo web bundle is ~10.5 MB and the inlined API host sits ~760 KB in, so
+# this must comfortably exceed the offset we care about. It is a safety bound on
+# a runaway download, NOT a sampling window.
+FRONTEND_MAX_ASSET_BYTES="${FRONTEND_MAX_ASSET_BYTES:-12000000}"
+ASSET_MAX_TIME="${ASSET_MAX_TIME:-45}"
+# Below this much harvested content we assume the fetch itself failed and stay in
+# WARN (ambiguous). Above it we have a real bundle, so a missing expected host is
+# a genuine misconfiguration and fails closed. The root HTML alone is a few KB.
+FRONTEND_MIN_HARVEST_BYTES="${FRONTEND_MIN_HARVEST_BYTES:-50000}"
+
 PASS_COUNT=0
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -75,6 +98,113 @@ http_status() {
 http_body() {
   curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "$1" 2>/dev/null || true
+}
+
+# url_host <url> — bare hostname (strip scheme, path, port, query, fragment).
+url_host() {
+  printf '%s' "$1" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##; s#[/:?#].*$##'
+}
+
+# frontend_assets <base-url> — echo the served root HTML plus a bounded set of
+# the first-party JS bundles it references. Build-time inlined *_API_URL values
+# almost always live in a JS chunk rather than the root HTML, so scanning the
+# HTML alone (the old heuristic) would miss them. Best-effort: any fetch error
+# simply contributes nothing and never aborts the script.
+frontend_assets() {
+  local base="$1" html js_url
+  html="$(http_body "$base/")"
+  printf '%s\n' "$html"
+  # NOTE: no `head` in these pipelines. `head` exits as soon as its limit is hit
+  # and SIGPIPEs the upstream producer; that is what made this guard miss the
+  # 2026-07-25 beta outage — the run logged
+  #   `printf: write error: Broken pipe`
+  # harvested nothing from the bundle, and downgraded a real cross-env
+  # misconfiguration to a WARN (job green). `awk` applies the same bound but
+  # drains its input, so the producer is never killed.
+  printf '%s' "$html" \
+    | grep -oE '(src|href)="[^"]+"' \
+    | sed -E 's/^[^"]*"//; s/"$//' \
+    | grep -E '\.[mc]?js([?#]|$)' \
+    | awk -v n="$FRONTEND_MAX_SCRIPTS" 'NR<=n' \
+    | while IFS= read -r js_url; do
+        [ -n "$js_url" ] || continue
+        case "$js_url" in
+          http://*|https://*) : ;;
+          //*)  js_url="https:${js_url}" ;;
+          /*)   js_url="${base%/}${js_url}" ;;
+          *)    js_url="${base%/}/${js_url}" ;;
+        esac
+        # `--max-filesize` refuses an oversized asset outright rather than
+        # truncating mid-stream, so there is no early pipe close and no SIGPIPE.
+        curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$ASSET_MAX_TIME" \
+          --max-filesize "$FRONTEND_MAX_ASSET_BYTES" \
+          "$js_url" 2>/dev/null || true
+        printf '\n'
+      done
+}
+
+# check_frontend_hosts <label> <front-url> <expected-host> <foreign-hosts>
+# PASS : served front-end references <expected-host>.
+# FAIL : served front-end references ANY of <foreign-hosts> (space/comma sep) —
+#        the exact cross-environment build-reuse failure of #646; release-blocking.
+# WARN : neither host detected, or the front-end is unreachable (ambiguous case).
+# Foreign is checked FIRST and matched as a literal (grep -F), so the only way
+# to hard-fail is an unambiguous, known foreign-env host string in the bundle.
+check_frontend_hosts() {
+  local label="$1" url="$2" expected="$3" foreign_list="$4"
+  local status hay f hit=""
+  status="$(http_status "$url/")"
+  if [ "$status" != "200" ]; then
+    warn "$label front-end not reachable (DNS cutover pending?)" "url=$url status=$status"
+    return 0
+  fi
+  hay="$(frontend_assets "$url")"
+
+  # EXPECTED WINS. The app bundle always contains the envDefaults fallback
+  # constant — `{accountDataSource:"fixtures",apiUrl:"https://api-staging..."}` —
+  # so a foreign-host substring is present even in a correctly built production
+  # bundle. Checking foreign first therefore fails forever once the real fix
+  # lands (verified 2026-07-25: the repaired bundle carries api-beta x3 AND that
+  # one api-staging literal). A bundle that references its OWN environment's API
+  # host is correctly wired; stray fallback constants are noise.
+  if [ -n "$expected" ] && grep -qF -- "$expected" <<<"$hay"; then
+    pass "$label front-end references expected API host" "url=$url host=$expected"
+    return 0
+  fi
+
+  # Match with a herestring, NOT `printf ... | grep`. `grep -q` exits on its first
+  # match and SIGPIPEs the producer; under `set -o pipefail` that can turn a
+  # successful match into a non-zero pipeline status, so the hit is discarded. The
+  # 2026-07-25 production run harvested the full 10.5 MB bundle, which does contain
+  # api-staging, yet logged `line 165: printf: write error: Broken pipe` and fell
+  # through to the expected-host branch. A herestring has no producer to kill.
+  for f in $(printf '%s' "$foreign_list" | tr ',' ' '); do
+    [ -n "$f" ] || continue
+    if grep -qF -- "$f" <<<"$hay"; then
+      hit="$f"
+      break
+    fi
+  done
+  if [ -n "$hit" ]; then
+    fail "$label front-end serves a FOREIGN environment API host: $hit" \
+         "url=$url expected_host=$expected — cross-env build reuse (#646); force a source rebuild before releasing"
+    return 0
+  fi
+
+  if [ -n "$expected" ] && [ "${#hay}" -gt "$FRONTEND_MIN_HARVEST_BYTES" ]; then
+    # We fetched a real bundle and it names NEITHER this environment's API host
+    # nor a known foreign one. That is not ambiguity — a front-end that never
+    # references its own API cannot be correctly configured. Warning here is what
+    # let beta.gogocash.co serve a staging-wired bundle behind a green run, so
+    # this fails closed.
+    fail "$label front-end never references its own API host ($expected)" \
+         "url=$url harvested_bytes=${#hay} — the bundle is wired to some other environment (#646); force a source rebuild"
+  else
+    # Genuinely ambiguous: nothing substantial came back (asset blocked, oversized,
+    # or the page ships no JS), so there is nothing to judge.
+    warn "$label front-end assets could not be inspected" \
+         "url=$url harvested_bytes=${#hay} expected_host=$expected"
+  fi
 }
 
 echo "================================================================"
@@ -165,20 +295,27 @@ else
   warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
 fi
 
+# ── Cross-environment API-host guard (#646) ───────────────────────────────────
+# EXPECTED_API_HOST is the host THIS environment must talk to, derived from
+# $API_URL — the same explicit per-env input the checks above already use (the
+# smoke workflows set API_URL per environment). FOREIGN_API_HOSTS (configured at
+# the top of this file, set per env by the workflows) lists the API hosts of
+# OTHER environments.
+#
+# HARD-FAIL CONDITION (the one new release-blocking check): a deployed front-end
+# whose served HTML/JS literally references a known foreign-env API host — e.g. a
+# beta build that inlined api-staging (the 2026-07-24 incident). Everything else
+# (expected host absent / front-end unreachable) stays a WARN so the gate never
+# flaps on the ambiguous case.
+EXPECTED_API_HOST="$(url_host "$API_URL")"
+
 APP_WEB_URL="${APP_WEB_URL:-${STAGING_APP_URL:-https://app-staging.gogocash.co}}"
-app_status="$(http_status "$APP_WEB_URL/")"
-if [ "$app_status" = "200" ]; then
-  app_snippet="$(http_body "$APP_WEB_URL/" | head -c 4000)"
-  api_host="$(printf '%s' "$API_URL" | sed -E 's#^https?://##; s#/.*##')"
-  if printf '%s' "$app_snippet" | grep -q "$api_host"; then
-    pass "app-web bundle references API host" "url=$APP_WEB_URL host=$api_host"
-  else
-    warn "app-web did not reference expected API host in first 4KB" \
-         "url=$APP_WEB_URL expected_host=$api_host"
-  fi
-else
-  warn "app-web not reachable (DNS cutover pending?)" "url=$APP_WEB_URL status=$app_status"
-fi
+check_frontend_hosts "app-web" "$APP_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
+
+# The admin front-end inlines the same API host (NEXT_PUBLIC_API_URL) at build
+# time, so it is subject to the identical cross-env reuse failure — guard it too.
+ADMIN_WEB_URL="${ADMIN_WEB_URL:-$ADMIN_URL}"
+check_frontend_hosts "admin" "$ADMIN_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
 
 echo "----------------------------------------------------------------"
 printf 'RESULT: %s passed, %s failed, %s warnings\n' \

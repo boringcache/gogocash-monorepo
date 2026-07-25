@@ -33,8 +33,53 @@ export function isGoGoTrackEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK);
 }
 
+// #586 — Involve Commission Xtra shops on the Explore Shops directory. Same
+// "only the literal '0' hides it" contract; eas.json pins "0" on the beta
+// profile until the Involve Publisher API key (Shopee TH) is approved, so the
+// surface stays dark by default. When on but the feed is empty/errors, the
+// mapper yields no stores and the directory shows the existing offer path
+// (REQ-APP-7 fallback) — never a blank rail.
+export function resolveInvolveXtraShopsEnabled(
+  value: string | undefined,
+): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isInvolveXtraShopsEnabled(): boolean {
+  return resolveFeatureEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS,
+  );
+}
+
+// ── GoLink 3-state rollout (2026-07) ────────────────────────────────────────
+// Founder decision: GoLink ships VISIBLE but NON-CLICKABLE ("coming soon") on
+// mobile until launch. Two env vars compose the mode:
+//   EXPO_PUBLIC_ENABLE_GOLINK === "0"   -> "hidden"     (fully removed; wins over all)
+//   EXPO_PUBLIC_GOLINK_COMING_SOON      -> "comingSoon" by DEFAULT; only "0" opts out
+//   otherwise                           -> "enabled"    (fully clickable / live flow)
+// Coming-soon DEFAULTS ON so beta flips into the coming-soon state with NO env
+// change. TO FULLY LAUNCH GoLink later, set EXPO_PUBLIC_GOLINK_COMING_SOON=0.
+export type GoLinkMode = "hidden" | "comingSoon" | "enabled";
+
+// Mirrors the "only the literal '0' flips it" contract above, but INVERTED: this
+// flag defaults ON (coming-soon), so an unset env can never accidentally ship the
+// live flow before launch — only an explicit "0" opts out into "enabled".
+export function isGoLinkComingSoon(): boolean {
+  return process.env.EXPO_PUBLIC_GOLINK_COMING_SOON !== "0";
+}
+
+export function resolveGoLinkMode(): GoLinkMode {
+  if (process.env.EXPO_PUBLIC_ENABLE_GOLINK === "0") {
+    return "hidden";
+  }
+  return isGoLinkComingSoon() ? "comingSoon" : "enabled";
+}
+
+// "Enabled" now means the mode is FULLY clickable (live flow) — NOT merely
+// "not hidden". Callers gating the live GoLink flow use this; surfaces that must
+// stay visible-but-disabled read resolveGoLinkMode() instead.
 export function isGoLinkEnabled(): boolean {
-  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_GOLINK);
+  return resolveGoLinkMode() === "enabled";
 }
 
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
@@ -67,11 +112,15 @@ export function filterHiddenProfileMenuItems<
  */
 export const filterGoGoPassMenuItems = filterHiddenProfileMenuItems;
 
-/** Drops the GoGoLink (/golink) tab from the mobile bottom nav when hidden. */
-export function filterHiddenBottomNavItems<
-  T extends { readonly href: string },
->(items: readonly T[]): readonly T[] {
-  return isGoLinkEnabled()
-    ? items
-    : items.filter((item) => item.href !== "/golink");
+/**
+ * Drops the GoGoLink (/golink) tab from the mobile bottom nav ONLY when hidden.
+ * In "comingSoon" mode the tab STAYS (rendered disabled/badged by the nav
+ * components) so the surface is visible but non-clickable.
+ */
+export function filterHiddenBottomNavItems<T extends { readonly href: string }>(
+  items: readonly T[],
+): readonly T[] {
+  return resolveGoLinkMode() === "hidden"
+    ? items.filter((item) => item.href !== "/golink")
+    : items;
 }

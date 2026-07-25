@@ -1,6 +1,11 @@
 import { getApps, initializeApp } from "firebase/app";
 import type { FirebaseApp } from "firebase/app";
-import { browserLocalPersistence, getAuth, setPersistence } from "firebase/auth";
+import {
+  browserLocalPersistence,
+  getAuth,
+  setPersistence,
+  signOut,
+} from "firebase/auth";
 import type { Auth } from "firebase/auth";
 import { Platform } from "react-native";
 
@@ -94,5 +99,24 @@ export async function getFirebaseIdToken(forceRefresh = false): Promise<string |
     return await user.getIdToken(forceRefresh);
   } catch {
     return null;
+  }
+}
+
+// Sign out of the Firebase client. SECURITY (prod-readiness F5): on web,
+// browserLocalPersistence keeps the Firebase user — and an auto-refreshing ID
+// token the API client prefers over the backend JWT — alive across app logout.
+// Logout must call this so a lingering credential can't outlive the session
+// (e.g. a different account logging in on a shared browser would otherwise send
+// the previous user's Firebase token). Best-effort and a no-op when Firebase is
+// not configured; the caller clears the ID-token cache separately (that module
+// imports this one, so keep this cache-free to avoid a cycle).
+export async function signOutFirebaseClient(): Promise<void> {
+  if (!isFirebaseConfigured()) {
+    return;
+  }
+  try {
+    await signOut(getClientAuth());
+  } catch {
+    // Sign-out is best-effort; never block logout on it.
   }
 }
