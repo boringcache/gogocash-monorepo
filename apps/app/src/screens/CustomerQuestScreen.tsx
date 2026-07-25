@@ -61,8 +61,8 @@ import {
   useQuestWindow,
 } from "@mobile/quest/questRankResource";
 import {
+  getAccountShellFrameMetrics,
   mobileShellLayout,
-  webAccountPageSurface,
   webQuestHistory,
   webQuestMyRank,
   webQuestTabs,
@@ -75,9 +75,10 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type QuestTabId = (typeof webQuestTabs)[number]["id"];
 
-// Desktop quest split matches prod: equal tasks | My Rank + leaderboard columns.
+// Desktop quest: equal-width columns (sub+tasks | tips+leaderboard) with a 96px gap.
 const QUEST_DESKTOP_PRIMARY_FLEX = 1;
 const QUEST_DESKTOP_RAIL_FLEX = 1;
+const QUEST_DESKTOP_COLUMN_GAP = 96;
 // Scroll viewport shows ~10 rank rows; the list itself targets ~20 participants.
 const QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10;
 const QUEST_LEADERBOARD_ROW_MIN_HEIGHT = 72;
@@ -114,26 +115,23 @@ function CustomerQuestMainScreen() {
   const [activeTab, setActiveTab] = useState<QuestTabId>("how-to-win");
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const shellWidth = Math.min(
-    width,
-    isDesktop
-      ? webAccountPageSurface.desktopContentMaxWidth
-      : mobileShellLayout.contentMaxWidth,
+  // Same content frame as homepage / navbar (1440 cap + responsive side gutters).
+  const frameMetrics = getAccountShellFrameMetrics(width, {
+    alignToNavbarShell: isDesktop,
+    tabletFluid: true,
+  });
+  const contentWidth = Math.max(
+    0,
+    Math.min(width, frameMetrics.maxWidth) - frameMetrics.paddingHorizontal * 2,
   );
-  const contentWidth =
-    shellWidth -
-    (isDesktop
-      ? mobileShellLayout.desktopContentHorizontalPadding * 2
-      : mobileShellLayout.contentHorizontalPadding * 2);
   const heroHeight = contentWidth / (1200 / 675);
-  // Desktop: equal tasks | leaderboard columns (prod parity). minWidth:0 keeps
-  // either sibling from collapsing the other to width 0 under RN-web flex.
-  const desktopSplitInner = Math.max(contentWidth - spacing.lg, 0);
-  const leaderboardColumnWidth = isDesktop
+  // Equal columns with a fixed 96px gutter (prod reference layout).
+  const desktopSplitInner = Math.max(contentWidth - QUEST_DESKTOP_COLUMN_GAP, 0);
+  const columnWidth = isDesktop
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
-  const howToEarnHeight = contentWidth / (1216 / 930);
+  const howToEarnHeight = columnWidth / (1216 / 930);
   // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
   // fallbacks when the window is missing or a role has no upload yet.
   const { window: questWindow } = useQuestWindow();
@@ -159,6 +157,7 @@ function CustomerQuestMainScreen() {
       tabletContentMode="fluid"
       title={tc("Quest")}
     >
+      {/* 1. Quest banner — fills the page content width (homepage gutters). */}
       <Image
         alt={tc("GoGoQuest bonus banner")}
         resizeMode="cover"
@@ -185,7 +184,6 @@ function CustomerQuestMainScreen() {
                 <Text
                   style={[styles.tabText, active ? styles.tabTextActive : null]}
                 >
-                  {"icon" in tab ? "🏆 " : ""}
                   {tc(tab.label)}
                 </Text>
               </MotionPressable>
@@ -194,28 +192,28 @@ function CustomerQuestMainScreen() {
         </View>
       )}
       {isDesktop ? (
-        <View style={styles.questGrid}>
-          {/* How-to sits full-width above the split so Tasks title aligns with My Rank. */}
-          <Image
-            alt={tc("GoGoQuest how to earn illustration")}
-            resizeMode="cover"
-            source={questMedia.howToEarn}
-            style={[styles.howToEarnImage, { height: howToEarnHeight }]}
-          />
-          <View style={[styles.questGrid, styles.questGridDesktop]}>
-            <View style={[styles.questColumn, styles.questColumnPrimary]}>
-              <QuestTaskPanel />
-            </View>
-            <View style={[styles.questColumn, styles.questColumnRail]}>
-              <QuestLeaderboardPanel
-                mediaColumnWidth={leaderboardColumnWidth}
-                promoSource={questMedia.promo}
-                scrollable
-              />
-            </View>
+        // 2. Equal columns @ 96px gap: sub banner + tasks | tips + leaderboard.
+        <View style={[styles.questGrid, styles.questGridDesktop]}>
+          <View style={[styles.questColumn, styles.questColumnPrimary]}>
+            <Image
+              alt={tc("GoGoQuest how to earn illustration")}
+              resizeMode="cover"
+              source={questMedia.howToEarn}
+              style={[styles.howToEarnImage, { height: howToEarnHeight }]}
+            />
+            <QuestTaskPanel />
+          </View>
+          <View style={[styles.questColumn, styles.questColumnRail]}>
+            <QuestLeaderboardPanel
+              mediaColumnWidth={columnWidth}
+              promoSource={questMedia.promo}
+              scrollable
+            />
           </View>
         </View>
       ) : (
+        // Mobile: single-column tabs — How to score (sub) | Task | Leaderboard
+        // (tips + My Rank + player list). Mirrors the desktop column split.
         <View style={styles.questGrid}>
           {activeTab === "how-to-win" ? (
             <View style={styles.questColumn}>
@@ -225,8 +223,6 @@ function CustomerQuestMainScreen() {
                 source={questMedia.howToEarn}
                 style={[styles.howToEarnImage, { height: howToEarnHeight }]}
               />
-              {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
-              <QuestTaskPanel />
             </View>
           ) : null}
           {activeTab === "tasks" ? (
@@ -235,7 +231,6 @@ function CustomerQuestMainScreen() {
             </View>
           ) : null}
           {activeTab === "leaderboard" ? (
-            // Full leaderboard: list every ranked participant (no limit).
             <QuestLeaderboardPanel
               mediaColumnWidth={contentWidth}
               promoSource={questMedia.promo}
@@ -426,7 +421,7 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
     <View style={[styles.taskLogo, { backgroundColor: fallbackTint }]}>
       <Glyph
         color={colors.primaryDark}
-        size={18}
+        size={22}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -436,8 +431,9 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
-  // Dense chip: drop the redundant "Points" word — the coin icon carries meaning,
-  // and the full phrase stays on accessibilityLabel for screen readers.
+  // Drop the redundant "Points" word — the coin icon carries meaning, and the
+  // full phrase stays on accessibilityLabel for screen readers. Sized to match
+  // the leaderboard rank-row type scale (avatar/name/points ~18px).
   const label = points.replace(/\s*Points\b/i, "").trim();
   return (
     <View accessibilityLabel={points} style={styles.taskPointsPill}>
@@ -446,7 +442,7 @@ function TaskPointsPill({ points }: { points: string }) {
       </Text>
       <CoinIcon
         color={colors.primaryDark}
-        size={12}
+        size={18}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -1604,6 +1600,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     questGridDesktop: {
       flexDirection: "row",
+      gap: QUEST_DESKTOP_COLUMN_GAP,
     },
     questColumn: {
       gap: spacing.md,
@@ -1631,8 +1628,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: spacing.lg,
       width: "100%",
     },
-    // Compact premium task list — denser rows for desktop/mobile without losing
-    // tap targets on the row itself (pill is a badge, not the primary hit area).
+    // Task rows share the leaderboard rank-row size pattern (avatar/name/points).
     taskPanel: {
       gap: 0,
       paddingTop: spacing.md,
@@ -1684,17 +1680,17 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: spacing.sm,
-      minHeight: 52,
-      paddingVertical: 10,
+      gap: spacing.md,
+      minHeight: 72,
+      paddingVertical: spacing.md,
     },
     taskLogo: {
       alignItems: "center",
       borderRadius: radii.chip,
-      height: 36,
+      height: 46,
       justifyContent: "center",
       overflow: "hidden",
-      width: 36,
+      width: 46,
     },
     taskCopy: {
       flex: 1,
@@ -1704,9 +1700,9 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.label,
+      fontSize: 18,
       fontWeight: typography.labelWeight,
-      lineHeight: typography.labelLineHeight,
+      lineHeight: 24,
     },
     taskProgress: {
       color: colors.muted,
@@ -1734,8 +1730,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
       lineHeight: typography.captionLineHeight,
     },
-    // Compact reward chip — secondary badge, not a CTA. Sized to sit beside
-    // 14px task labels on both mobile and desktop without dominating the row.
+    // Reward chip — secondary badge sized with the rank-row points scale.
     taskPointsPill: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
@@ -1744,19 +1739,19 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       flexShrink: 0,
-      gap: 3,
+      gap: spacing.xs,
       justifyContent: "center",
-      minHeight: 22,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
     },
     taskPointsText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: "600",
+      fontSize: 18,
+      fontWeight: "500",
       letterSpacing: 0.1,
-      lineHeight: 14,
+      lineHeight: 22,
     },
     leaderboardCard: {
       gap: spacing.sm,
