@@ -16,6 +16,7 @@ import {
 } from "@mobile/api/offerLogo";
 import { resolveOfferDisplayCategory } from "@mobile/api/offerDisplayCategory";
 import { isUpsizeActiveNow } from "@mobile/api/upsizeStatus";
+import { safeHttpUrl } from "./safeHttpUrl";
 
 type ShopDetailIdentity = {
   brand: string;
@@ -292,6 +293,6 @@ export function mapMerchantOfferToShopDetail<
     // fixture's default 30/30 steps.
     trackingPeriod:
       buildTrackingPeriodSteps(offer.tracking_period) ?? fixtureShop.trackingPeriod,
-    trackingUrl: offer.tracking_link?.trim() || undefined,
+    trackingUrl: safeHttpUrl(offer.tracking_link) ?? undefined,
   };
 }

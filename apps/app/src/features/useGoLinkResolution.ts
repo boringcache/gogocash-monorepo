@@ -6,6 +6,7 @@ import {
   fetchGoLinkPreview,
   type GoLinkProductPreview,
 } from "@mobile/api/golinkPreview";
+import { safeHttpUrl } from "../api/safeHttpUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   buildGoLinkTrackingUrl,
@@ -119,7 +120,7 @@ export async function openGoLinkTracked(
     offerId: offer.offer_id,
   });
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
-  if (target) {
-    await Linking.openURL(target).catch(() => undefined);
-  }
+  const safeTarget = safeHttpUrl(target);
+  if (!safeTarget) return;
+  await Linking.openURL(safeTarget).catch(() => undefined);
 }
