@@ -3,7 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
-import { Deeplink } from './schemas/deeplink.schema';
+import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
@@ -321,6 +321,55 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
 
       expect(deeplinkModel.exists).toHaveBeenCalled();
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given an Xtra click-registration row instead of a mint > counts as attributable and stays approved', async () => {
+      // Involve Xtra "Shop Now" deliberately never mints (#711 REQ-ATTR-1 — the
+      // /deeplink/generate cap), so there is no `source: 'involve'` deeplink to
+      // find. `POST /involve/xtra-click` records the click under its own source
+      // instead, and that row is what makes a legitimate Xtra purchase
+      // attributable rather than quarantined as a forgery.
+      const xtraClickRow = {
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 1,
+        source: XTRA_CLICK_SOURCE,
+      };
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn((filter: Record<string, unknown>) =>
+          Promise.resolve(
+            matchesMongoFilter(filter, xtraClickRow)
+              ? { _id: 'xtra-click' }
+              : null,
+          ),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
       expect(captured[0].conversion_status).toBe('approved');
       expect(captured[0].flagged).toBeUndefined();
     });

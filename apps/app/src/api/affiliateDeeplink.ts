@@ -90,6 +90,56 @@ export function appendUserAffSub(
   return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${sub}`)}`;
 }
 
+/**
+ * Tell the API we sent this user out to an Involve Xtra shop.
+ *
+ * The Xtra flow deliberately never mints (#711 REQ-ATTR-1 — the
+ * /deeplink/generate cap), so the API has no record that the click happened. Its
+ * postback attribution gate reads a missing record as an unattributable claim
+ * and quarantines the conversion, which costs the member their cashback. This
+ * call supplies the missing evidence. It is NOT part of the redirect: callers
+ * fire it alongside the navigation and never await it, because a member must
+ * never wait on bookkeeping to reach the merchant.
+ *
+ * Sends only `offer_id`. The owner is derived server-side from the bearer token —
+ * a client-named user would let a caller pre-authorise attribution for someone
+ * else, which is the forgery the quarantine exists to stop.
+ *
+ * Resolves `false` rather than throwing on any failure: this runs unawaited
+ * during a navigation, so a rejection would surface as an unhandled crash on a
+ * screen already going away. `false` means attribution may be lost, which is
+ * worth reporting but never worth losing the sale over.
+ */
+export async function registerXtraClick({
+  accessToken,
+  apiUrl,
+  fetchImpl = fetch,
+  offerId,
+}: {
+  accessToken: string | undefined;
+  apiUrl: string;
+  fetchImpl?: typeof fetch;
+  offerId: number | undefined;
+}): Promise<boolean> {
+  // A logged-out click has no account to credit, so there is nothing to record —
+  // the API buckets it as aff_sub=user_id:guest either way.
+  if (!accessToken || !offerId) return false;
+  try {
+    const response = await fetchImpl(`${apiUrl}/involve/xtra-click`, {
+      body: JSON.stringify({ offer_id: offerId }),
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    });
+    return Boolean(response?.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,

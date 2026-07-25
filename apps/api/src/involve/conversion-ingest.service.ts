@@ -22,7 +22,7 @@ import {
   ConversionLifecycleOptions,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
-import { Deeplink } from './schemas/deeplink.schema';
+import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
   UNATTRIBUTED_GUEST_REASON,
@@ -86,7 +86,11 @@ export class ConversionIngestService {
    */
   async hasIssuedMint(userId: string, offerId: number): Promise<boolean> {
     const found = await this.deeplinkModel.exists({
-      $or: [{ source: 'involve' }, { source: { $exists: false } }],
+      $or: [
+        { source: 'involve' },
+        { source: { $exists: false } },
+        { source: XTRA_CLICK_SOURCE },
+      ],
       user_id: new Types.ObjectId(userId),
       offer_id: offerId,
     });

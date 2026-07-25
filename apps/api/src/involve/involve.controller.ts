@@ -17,6 +17,7 @@ import {
   // ConversionData,
   CreateAffiliateAiDto,
   CreateAffiliateDto,
+  RegisterXtraClickDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
@@ -90,6 +91,23 @@ export const POSTBACK_RATE_LIMIT = {
 export const CREATE_AFFILIATE_AI_RATE_LIMIT = {
   windowMs: 60_000,
   max: 10,
+} as const;
+
+/**
+ * Xtra click-registration budget. Generous on purpose and NOT shared with any
+ * mint bucket: this route is a single local upsert with no provider call, and a
+ * member browsing an Xtra directory legitimately fires it once per shop they
+ * open. Sizing it like the paid mint (10/min) would make ordinary browsing fail
+ * to register clicks, which silently costs the member their cashback — the exact
+ * failure this route exists to prevent.
+ *
+ * Still bounded, because each call writes to `deeplinks`, the collection the
+ * postback path already collection-scans (see
+ * `ConversionIngestService.hasIssuedMint`).
+ */
+export const XTRA_CLICK_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 60,
 } as const;
 
 @ApiTags('Involve')
@@ -177,6 +195,33 @@ export class InvolveController {
 
         return deeplink;
       });
+  }
+
+  /**
+   * Record an Involve Xtra click-out. See `InvolveService.registerXtraClick` for
+   * why this exists: the Xtra flow never mints, so without this row the postback
+   * attribution gate quarantines legitimate Xtra purchases as forgeries.
+   *
+   * Auth runs before the limiter so unauthenticated traffic can never consume a
+   * member's click budget. The owner is `req.user.sub` from the verified token —
+   * never the body.
+   */
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(XTRA_CLICK_RATE_LIMIT)
+  @ApiBody({ type: RegisterXtraClickDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiResponse({ status: 201, description: 'Xtra click recorded' })
+  @Post('xtra-click')
+  registerXtraClick(
+    @Body() dto: RegisterXtraClickDto,
+    @Req() req: Request,
+  ): Promise<void> {
+    const user = req['user'] as { sub?: string } | undefined;
+    return this.involveService.registerXtraClick(
+      user?.sub as string,
+      +dto.offer_id,
+    );
   }
 
   // V-5: was fully open — minted Involve affiliate deeplinks for any email
