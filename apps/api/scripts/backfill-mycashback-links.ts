@@ -4,34 +4,67 @@
  * no other user also resolves to.
  *
  * Why: money used to settle against a per-request heuristic — match
- * `usermycashbacks.phoneNumber` in either Thai format, fall back to a
- * case-insensitive `email`, then aggregate every hit. #810 replaced that with an
- * explicit persisted link on the user (`mycashback_linked_ids`, read only
- * through `resolveLinkedMyCashbackIds`). No user carries a link yet, so
- * MyCashback withdrawals currently fail CLOSED for everyone. This script re-runs
- * the legacy match once, offline, and persists it only where it is provably
- * unambiguous.
+ * `usermycashbacks.phoneNumber` against the user's stored `mobile` and one
+ * derived form of it, fall back to a case-insensitive `email`, then aggregate
+ * every hit. #810 replaced that with an explicit persisted link on the user
+ * (`mycashback_linked_ids`, read only through `resolveLinkedMyCashbackIds`). No
+ * user carries a link yet, so MyCashback withdrawals currently fail CLOSED for
+ * everyone. This script re-runs the legacy match once, offline, and persists it
+ * only where it is provably unambiguous.
  *
- * Classification (measured on production 2026-07-25 — 746 users vs 1,410,613
- * `usermycashbacks`):
- *   zero        (326) → 0 candidates. Nothing to link; left unlinked.
- *   unambiguous (373) → exactly 1 candidate for that user. Of these, 349 are
- *                       LINKED and 24 are `contested` (below) and withheld.
- *   ambiguous   ( 47) → more than 1 candidate. NEVER auto-linked; printed for
- *                       manual review. A recycled Thai mobile means "matches" is
- *                       not "owns", so picking one of several would hand a
- *                       stranger's balance to whoever asked first — the exact
- *                       failure #810 closed.
- *   contested   ( 24) → unambiguous PER USER, but the account they resolved to is
- *                       also the one another user resolved to. Withheld from
- *                       EVERY claimant and printed for manual review.
+ * The point of re-running the LEGACY match specifically is that a link must
+ * record the account the user was already drawing against. `legacyPhoneVariants`
+ * / `legacyEmailQueryValue` in `src/user/mycashback-backfill-claims.ts` therefore
+ * transcribe the deleted money-path query verbatim, garbage variants and all — a
+ * "better" matcher here produces a link that is a fresh guess rather than a
+ * record, and `resolveLegacyMyCashbackCandidates` explains why widening even one
+ * stage silently re-points the answer.
+ *
+ * Classification — every scanned user lands in exactly one class:
+ *   zero        → 0 candidates. Nothing to link; left unlinked.
+ *   unambiguous → exactly 1 candidate for that user. Linked unless one of the
+ *                 three cross-checks below withholds it.
+ *   ambiguous   → more than 1 candidate. NEVER auto-linked; printed for manual
+ *                 review. A recycled Thai mobile means "matches" is not "owns",
+ *                 so picking one of several would hand a stranger's balance to
+ *                 whoever asked first — the exact failure #810 closed.
+ * and each `unambiguous` user is then either linked or withheld by exactly one
+ * of:
+ *   contested                 → the account they resolved to is also the one
+ *                               another user resolved to. Withheld from EVERY
+ *                               claimant (see below).
+ *   account-already-claimed   → another user already HOLDS a link to it.
+ *   withdraw-history-conflict → a SETTLED withdrawal already contradicts the
+ *                               attribution (see below).
+ *
+ * NO COUNTS ARE QUOTED HERE ANY MORE. The 373 unambiguous / 361 distinct
+ * accounts / 12 contested accounts / 24 contested users previously reported from
+ * production were produced by an earlier version of this script whose phone
+ * matcher was NOT the legacy one (it derived a `0…` → `+66…` variant the money
+ * path never used) and which never consulted `withdraws` at all. Those figures
+ * are blind to both and WILL change. Re-measure with a dry run before applying.
  *
  * WHY CONTESTED IS ITS OWN CLASS: `unambiguous` counts candidates for ONE user,
  * and per-user uniqueness is not ownership. Two users whose stored mobiles are
- * the two Thai formats of the same number (`+66812345678` and `0812345678`) each
- * match exactly one account — the SAME account. On production the 373
- * unambiguous users resolve to only 361 distinct accounts: 12 accounts are each
- * claimed by 2 different users, 24 users in total.
+ * the two Thai formats of the same number (`+66812345678` and `0812345678`) both
+ * resolve `0812345678` as a candidate, so an account stored under that number is
+ * the single match for each of them — the SAME account. Each looks unambiguous
+ * alone; together they are a contest.
+ *
+ * WHY WITHDRAW HISTORY IS ITS OWN CLASS: `contested` and `account-already-claimed`
+ * both ask "does another LINK point here?". Links are new (#810); `withdraws` is
+ * where money that has already MOVED is recorded, and every settled row carries
+ * the `mycashback_id` set it settled against. Two disqualifying shapes: the
+ * candidate account has settled rows under a different `user_id` (somebody has
+ * already been paid out of that balance), or this user's own settled rows are
+ * stamped with a set of accounts DISJOINT from the candidate (so the candidate is
+ * not what they were drawing against — and because
+ * `getMyCashbackBalance` scopes its deduction to the linked ids, the new link
+ * would stop those historical rows being subtracted at all, making
+ * already-withdrawn money withdrawable a second time). An OVERLAPPING stamp set
+ * is deliberately fine: legacy aggregated every match, so one person's migration
+ * duplicates were routinely stamped 2-3 ids onto one withdrawal. See
+ * `src/user/mycashback-withdraw-history.ts`.
  *
  * WHY NOT FIRST-WRITER-WINS: refusing only the SECOND writer (the earlier
  * `already claimed` check below, kept as defence-in-depth) still links ONE
@@ -46,10 +79,13 @@
  *
  * That verdict cannot be reached one user at a time, so the run is TWO-PASS:
  *   pass 1 → classify every user and record each unambiguous claim. No writes.
- *   pass 2 → link only the accounts exactly one user claimed.
+ *   pass 2 → link only the accounts exactly one user claimed, minus the ones
+ *            settled withdraw history contradicts.
  * Pass 1 holds one small claim record per unambiguous user (~750 users) and
  * never reads the 1.4M-document MyCashback collection into memory — it keeps
- * only the single candidate each user resolved to.
+ * only the single candidate each user resolved to. Between the passes, ONE
+ * server-side aggregation reduces `withdraws` to a row per (user, account,
+ * currency) that has already settled; the raw collection is never loaded either.
  *
  * SAFE BY DEFAULT: writes require an explicit `--apply`. No flags (or
  * `--dry-run`) is a zero-write preview, and `--dry-run` wins when both are
@@ -76,19 +112,33 @@
  */
 
 import 'dotenv/config';
-import mongoose, { Model, Types } from 'mongoose';
+import mongoose, { Model, PipelineStage, Types } from 'mongoose';
 import { User, UserSchema } from '../src/user/schemas/user.schema';
 import {
   UserMyCashback,
   UserMyCashbackSchema,
 } from '../src/user/schemas/user-my-cashback.schema';
+import {
+  Withdraw,
+  WithdrawSchema,
+} from '../src/withdraw/schemas/withdraw.schema';
 import { escapeRegexLiteral } from '../src/common/escape-regex';
 import {
   maskTail,
   partitionMyCashbackClaims,
-  phoneVariants,
+  resolveLegacyMyCashbackCandidates,
 } from '../src/user/mycashback-backfill-claims';
-import type { MyCashbackClaim } from '../src/user/mycashback-backfill-claims';
+import type {
+  LegacyMyCashbackLookup,
+  MyCashbackClaim,
+} from '../src/user/mycashback-backfill-claims';
+import {
+  buildSettledMyCashbackWithdrawPipeline,
+  findMyCashbackHistoryConflict,
+  formatMyCashbackHistoryConflict,
+  indexSettledMyCashbackWithdraws,
+} from '../src/user/mycashback-withdraw-history';
+import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
 
 /** Provenance stamped on every link this script creates (audit trail for #810). */
 const LINKED_BY = 'backfill:unambiguous-phone';
@@ -115,47 +165,30 @@ function formatBalances(row: MyCashbackRow): string {
 }
 
 /**
- * Reproduces the legacy match exactly: phone first (both Thai formats), and the
- * anchored case-insensitive email ONLY when the phone matched nothing.
+ * The Mongo half of the legacy money-path match. The STAGE ORDER — phone first,
+ * email only when the phone stage found nothing, first non-empty stage wins — is
+ * `resolveLegacyMyCashbackCandidates`, so that precedence is unit-tested; this
+ * only supplies the two queries the deleted code issued.
  */
-async function findLegacyCandidates(
+function legacyCandidateLookup(
   myCashbackModel: Model<UserMyCashback>,
-  row: UserRow,
-): Promise<{
-  candidates: MyCashbackRow[];
-  matchedBy: 'phone' | 'email' | 'none';
-}> {
+): LegacyMyCashbackLookup<MyCashbackRow> {
   const projection = { _id: 1, buyerId: 1, balance: 1 } as const;
-
-  const variants = phoneVariants(row.mobile);
-  if (variants.length > 0) {
-    const byPhone = (await myCashbackModel
-      .find({ phoneNumber: { $in: variants } }, projection)
-      .lean()) as unknown as MyCashbackRow[];
-    if (byPhone.length > 0) {
-      return { candidates: byPhone, matchedBy: 'phone' };
-    }
-  }
-
-  const email = typeof row.email === 'string' ? row.email.trim() : '';
-  if (email.length > 0) {
-    const byEmail = (await myCashbackModel
-      .find(
-        {
-          email: {
-            $regex: `^${escapeRegexLiteral(email)}$`,
-            $options: 'i',
+  return {
+    findByPhone: async (variants) =>
+      (await myCashbackModel
+        .find({ phoneNumber: { $in: variants } }, projection)
+        .lean()) as unknown as MyCashbackRow[],
+    findByEmail: async (email) =>
+      (await myCashbackModel
+        .find(
+          {
+            email: { $regex: `^${escapeRegexLiteral(email)}$`, $options: 'i' },
           },
-        },
-        projection,
-      )
-      .lean()) as unknown as MyCashbackRow[];
-    if (byEmail.length > 0) {
-      return { candidates: byEmail, matchedBy: 'email' };
-    }
-  }
-
-  return { candidates: [], matchedBy: 'none' };
+          projection,
+        )
+        .lean()) as unknown as MyCashbackRow[],
+  };
 }
 
 async function main() {
@@ -182,6 +215,9 @@ async function main() {
       UserMyCashback.name,
       UserMyCashbackSchema,
     )) as Model<UserMyCashback>;
+  const WithdrawModel = (mongoose.models[Withdraw.name] ??
+    mongoose.model(Withdraw.name, WithdrawSchema)) as Model<Withdraw>;
+  const candidateLookup = legacyCandidateLookup(MyCashbackModel);
 
   let scanned = 0;
   let alreadyLinked = 0;
@@ -193,11 +229,13 @@ async function main() {
   let linked = 0;
   let linkRaceSkipped = 0;
   let alreadyClaimed = 0;
+  let withdrawHistoryConflict = 0;
   let duplicateKeySkipped = 0;
   let matchedByEmail = 0;
   let errors = 0;
   const ambiguousReport: string[] = [];
   const claimedReport: string[] = [];
+  const historyConflictReport: string[] = [];
   const claims: MyCashbackClaim[] = [];
 
   // PASS 1 — classify every user, write nothing. A candidate account cannot be
@@ -232,9 +270,9 @@ async function main() {
       noContact += 1;
     }
 
-    const { candidates, matchedBy } = await findLegacyCandidates(
-      MyCashbackModel,
+    const { candidates, matchedBy } = await resolveLegacyMyCashbackCandidates(
       row,
+      candidateLookup,
     );
 
     if (candidates.length === 0) {
@@ -282,7 +320,25 @@ async function main() {
   const { linkable, contested, contestedUserCount } =
     partitionMyCashbackClaims(claims);
 
-  // PASS 2 — link only the accounts exactly one user claimed.
+  // Existing LINKS are not the only record of who owns an account: `withdraws`
+  // records money that has already MOVED, and every settled row carries the
+  // `mycashback_id` set it settled against. One grouped aggregation gives the
+  // whole picture — Mongo returns a single small row per (user, account,
+  // currency) that already settled, so this never loads the collection.
+  const settledHistory = indexSettledMyCashbackWithdraws(
+    (await WithdrawModel.aggregate(
+      // The pipeline builder is deliberately mongoose-free so it can be unit
+      // tested as plain data; this is the one cast at the driver boundary.
+      buildSettledMyCashbackWithdrawPipeline() as unknown as PipelineStage[],
+    )) as SettledMyCashbackWithdrawRow[],
+  );
+
+  // PASS 2 — link only the accounts exactly one user claimed, and only where no
+  // settled withdrawal already contradicts the attribution.
+  //
+  // The three skip reasons below are checked in a fixed order and every claim
+  // lands in exactly ONE of them or gets linked, so the summary counters stay
+  // disjoint and sum to `linkable.length` (asserted at the end of the run).
   for (const claim of linkable) {
     const userId = new Types.ObjectId(claim.userId);
     const candidateId = new Types.ObjectId(claim.mycashbackId);
@@ -302,6 +358,22 @@ async function main() {
         } matched_by=${claim.matchedBy} mycashback_id=${
           claim.mycashbackId
         } already_linked_to_user=${String(claimedBy._id)}`,
+      );
+      continue;
+    }
+
+    // Money already moved against one of these two, and it disagrees with the
+    // link we were about to write. Withheld — see `mycashback-withdraw-history.ts`
+    // for why a merely OVERLAPPING stamp set is not treated as disagreement.
+    // Checked in dry-run too, so the preview counts are the real ones.
+    const historyConflict = findMyCashbackHistoryConflict(settledHistory, {
+      userId: claim.userId,
+      mycashbackId: claim.mycashbackId,
+    });
+    if (historyConflict) {
+      withdrawHistoryConflict += 1;
+      historyConflictReport.push(
+        ...formatMyCashbackHistoryConflict(historyConflict, claim),
       );
       continue;
     }
@@ -392,15 +464,41 @@ async function main() {
     }
   }
 
+  if (historyConflictReport.length > 0) {
+    console.log(
+      `[backfill-mycashback-links] WITHDRAW HISTORY CONFLICT — ${withdrawHistoryConflict} user(s) were NOT linked because a SETTLED withdrawal (status approved/pending/paid) already contradicts the attribution: either the candidate account has settled withdrawals under a different user, or this user's own settled withdrawals are stamped with a disjoint set of accounts. Linking anyway would either pay the same balance to a second person or stop the historical deduction from applying, making already-withdrawn money withdrawable again. An operator must reconcile each one:`,
+    );
+    for (const line of historyConflictReport) {
+      console.log(line);
+    }
+  }
+
   console.log(
     `[backfill-mycashback-links] done (${
       dryRun ? 'DRY RUN' : 'APPLY'
     }) — scanned=${scanned} already-linked(skipped)=${alreadyLinked} zero=${zero} (no-contact=${noContact}) unambiguous=${unambiguous} (matched-by-email=${matchedByEmail}) ambiguous(needs-review)=${ambiguous} contested(needs-review)=${contestedUserCount} (contested-accounts=${
       contested.length
-    }) account-already-claimed(needs-review)=${alreadyClaimed} ${
+    }) account-already-claimed(needs-review)=${alreadyClaimed} withdraw-history-conflict(needs-review)=${withdrawHistoryConflict} ${
       dryRun ? 'would-link' : 'linked'
     }=${dryRun ? wouldLink : linked} link-race-skipped=${linkRaceSkipped} duplicate-key-skipped=${duplicateKeySkipped} errors=${errors}`,
   );
+
+  // The classes above are meant to be exhaustive and mutually exclusive. If they
+  // stop adding up, a user has been silently dropped or double-counted and the
+  // counts an operator is about to make a money decision from are wrong.
+  const pass1Total = alreadyLinked + zero + ambiguous + unambiguous;
+  const pass2Total =
+    alreadyClaimed +
+    withdrawHistoryConflict +
+    (dryRun ? wouldLink : linked) +
+    linkRaceSkipped +
+    duplicateKeySkipped +
+    errors;
+  if (pass1Total !== scanned || pass2Total !== linkable.length) {
+    console.warn(
+      `[backfill-mycashback-links] COUNTER MISMATCH — pass1 buckets=${pass1Total} vs scanned=${scanned}, pass2 buckets=${pass2Total} vs linkable=${linkable.length}. Treat the counts above as unreliable.`,
+    );
+  }
   if (dryRun) {
     console.log(
       '[backfill-mycashback-links] DRY RUN — no writes. Re-run with --apply to link the unambiguous users.',

@@ -4,9 +4,10 @@
  * `scripts/backfill-mycashback-links.ts` links a user to the single MyCashback
  * account its legacy phone/email heuristic resolves to. "Exactly one candidate"
  * is a PER-USER count, and per-user uniqueness is not ownership: two users whose
- * stored mobiles are the two Thai formats of the same number
- * (`+66812345678` and `0812345678`) each resolve to exactly one account — the
- * SAME one. Both look unambiguous in isolation.
+ * stored mobiles are the two Thai formats of the same number (`+66812345678` and
+ * `0812345678`) both produce `0812345678` as a lookup value, so an account stored
+ * under that number is the single match for EACH of them. Both look unambiguous
+ * in isolation.
  *
  * A MyCashback link is the only thing authorising a real-money deduction, so the
  * account has to be unique ACROSS users too. That cannot be known until every
@@ -130,19 +131,114 @@ export function maskTail(value: string | undefined | null): string {
 }
 
 /**
- * The two Thai formats the legacy heuristic matched on: `mobile` exactly as
- * stored, plus its counterpart (`+66xxxxxxxxx` ⇄ `0xxxxxxxxx`). Both directions
- * are derived on purpose — a wider candidate set can only push a user into
- * `ambiguous` (skipped), never into a wrong auto-link.
+ * The EXACT phone candidate set the legacy MONEY PATH matched on.
+ *
+ * Transcribed from the query #831 deleted from
+ * `withdraw.service.ts#getMyCashbackBalance` — the one whose result was stamped
+ * onto `withdraws.mycashback_id` and is what later deductions are scoped by:
+ *
+ * ```js
+ * const mobileData = user?.mobile?.includes('+66')
+ *   ? user?.mobile?.slice(3)
+ *   : user?.mobile;
+ * const mobile = '0' + mobileData;
+ * if (user?.mobile) {
+ *   ...find({ $or: [{ phoneNumber: user.mobile }, { phoneNumber: mobile }] })
+ * }
+ * ```
+ *
+ * So the set is `{ mobile as stored, '0' + mobile-with-a-'+66'-dropped }`.
+ *
+ * THREE DELIBERATE ODDITIES, kept because fidelity to what the money path
+ * actually matched is the requirement — not a tidy phone normaliser:
+ *
+ *  1. `'0' + mobileData` is applied UNCONDITIONALLY, so a stored `0812345678`
+ *     yielded `00812345678` — a number that cannot exist. Dropping it would be
+ *     tidier and wrong: a stored `812345678` yielded the real `0812345678`, and
+ *     that IS a lookup the money path performed. The two cases are the same
+ *     line of legacy code; you cannot keep one and drop the other.
+ *  2. `includes('+66')`, not `startsWith`, and then a positional `slice(3)`.
+ *     A stored `0+66812345678` therefore yielded `06812345678`. Reproduced.
+ *  3. No trimming, and the phone stage was gated on raw truthiness
+ *     (`if (user?.mobile)`), so an all-whitespace mobile DID run the query
+ *     (matching nothing) while an absent or empty one skipped it.
+ *
+ * There was never a `0…` → `+66…` derivation. Adding one is not a harmless
+ * widening: `findLegacyCandidates` early-returns as soon as the phone stage
+ * finds anything, so a newly reachable `+66…` row SUPPRESSES the email stage and
+ * silently re-points the link at a different account than the money path used.
  */
-export function phoneVariants(mobile: string | undefined | null): string[] {
-  const raw = typeof mobile === 'string' ? mobile.trim() : '';
-  if (raw.length === 0) return [];
-  const variants = new Set<string>([raw]);
-  if (raw.startsWith('+66') && raw.length > 3) {
-    variants.add(`0${raw.slice(3)}`);
-  } else if (raw.startsWith('0') && raw.length > 1) {
-    variants.add(`+66${raw.slice(1)}`);
+export function legacyPhoneVariants(
+  mobile: string | undefined | null,
+): string[] {
+  if (typeof mobile !== 'string' || mobile.length === 0) return [];
+  const mobileData = mobile.includes('+66') ? mobile.slice(3) : mobile;
+  // De-duplicated only where legacy's two `$or` clauses were already identical,
+  // which Mongo treats as the single clause anyway — so this changes nothing.
+  return [...new Set<string>([mobile, `0${mobileData}`])];
+}
+
+/**
+ * The email value the legacy money path anchored its case-insensitive regex to,
+ * or `null` when it never ran that stage.
+ *
+ * Legacy was `if (myCashbackDataList?.length < 1 && user?.email)` followed by
+ * `{ $regex: '^' + escapeRegexLiteral(user.email) + '$', $options: 'i' }`:
+ * raw truthiness, and the value used VERBATIM. Trimming here would invent a
+ * match the money path never made — a stored `' a@b.com '` was searched with its
+ * spaces and found nothing.
+ */
+export function legacyEmailQueryValue(
+  email: string | undefined | null,
+): string | null {
+  if (typeof email !== 'string' || email.length === 0) return null;
+  return email;
+}
+
+/** The two stage queries, injected so the ordering can be tested without Mongo. */
+export type LegacyMyCashbackLookup<T> = {
+  /** `usermycashbacks.phoneNumber` ∈ `variants`. */
+  findByPhone(variants: string[]): Promise<T[]>;
+  /** `usermycashbacks.email` anchored, case-insensitive, on `email` verbatim. */
+  findByEmail(email: string): Promise<T[]>;
+};
+
+export type LegacyMyCashbackResolution<T> = {
+  candidates: T[];
+  matchedBy: 'phone' | 'email' | 'none';
+};
+
+/**
+ * The legacy money-path resolution order: phone, then email ONLY if the phone
+ * stage returned nothing.
+ *
+ * THE ORDER IS THE BEHAVIOUR, not an optimisation. The first non-empty stage
+ * wins outright, so it is not true that "a wider candidate set can only push a
+ * user into `ambiguous`" — that holds for the LAST stage only. Widening the
+ * PHONE stage instead changes which stage wins: a user whose legacy candidate
+ * was email-matched account E gets phone-matched account P ≠ E, and the link —
+ * the one thing authorising a deduction — then names an account the user was
+ * never drawing against. Their historical withdraw rows stay stamped `[E]`, so
+ * `getMyCashbackBalance`, which scopes deduction to the linked ids, stops
+ * subtracting them entirely.
+ *
+ * Lives here rather than in the script so the precedence is covered by tests.
+ */
+export async function resolveLegacyMyCashbackCandidates<T>(
+  contact: { mobile?: string | null; email?: string | null },
+  lookup: LegacyMyCashbackLookup<T>,
+): Promise<LegacyMyCashbackResolution<T>> {
+  const variants = legacyPhoneVariants(contact.mobile);
+  if (variants.length > 0) {
+    const byPhone = await lookup.findByPhone(variants);
+    if (byPhone.length > 0) return { candidates: byPhone, matchedBy: 'phone' };
   }
-  return [...variants];
+
+  const email = legacyEmailQueryValue(contact.email);
+  if (email !== null) {
+    const byEmail = await lookup.findByEmail(email);
+    if (byEmail.length > 0) return { candidates: byEmail, matchedBy: 'email' };
+  }
+
+  return { candidates: [], matchedBy: 'none' };
 }
