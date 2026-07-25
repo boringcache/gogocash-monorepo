@@ -8,6 +8,7 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   appendOptimiseUid,
   mapOptimiseCampaignToOffer,
+  mapOptimiseConversionToConversionPayload,
 } from './optimise.mappers';
 
 const OPTIMISE_TIMEOUT_MS = 10_000;
@@ -246,4 +247,40 @@ export class OptimiseService {
     );
     return typeof data?.deeplinkUrl === 'string' ? data.deeplinkUrl : '';
   }
+
+  /** Fetch conversion range from GET /conversions/ respecting 5 req/min throttle. */
+  async getConversions(
+    startDate?: string,
+    endDate?: string,
+  ): Promise<Record<string, unknown>[]> {
+    const all: Record<string, unknown>[] = [];
+    let offset = 0;
+    const params: Record<string, unknown> = {
+      contactId: this.contactId(),
+      agencyId: this.agencyId(),
+      limit: OPTIMISE_PAGE_LIMIT,
+    };
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+
+    for (;;) {
+      const { data, headers } = await this.httpGet<Record<string, unknown>[]>(
+        '/conversions/',
+        { ...params, offset },
+      );
+      const page = Array.isArray(data) ? data : [];
+      for (const item of page) {
+        const mapped = mapOptimiseConversionToConversionPayload(item);
+        if (mapped) all.push(mapped);
+      }
+      const total = Number(
+        headers['x-total-count'] ?? headers['X-Total-Count'],
+      );
+      offset += OPTIMISE_PAGE_LIMIT;
+      if (page.length < OPTIMISE_PAGE_LIMIT) break;
+      if (Number.isFinite(total) && offset >= total) break;
+    }
+    return all;
+  }
 }
+

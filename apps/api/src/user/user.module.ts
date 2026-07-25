@@ -9,17 +9,25 @@ import {
   UserMyCashbackSchema,
 } from './schemas/user-my-cashback.schema';
 import { MediaModule } from 'src/media/media.module';
+import { EmailModule } from 'src/email/email.module';
+import { MyCashbackClaimService } from './mycashback-claim.service';
+import {
+  MyCashbackClaimOtp,
+  MyCashbackClaimOtpSchema,
+} from './schemas/mycashback-claim-otp.schema';
 
 @Module({
   imports: [
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
     ]),
     MediaModule,
+    EmailModule,
   ],
   controllers: [UserController],
-  providers: [UserService, JwtService],
+  providers: [UserService, JwtService, MyCashbackClaimService],
   exports: [UserService],
 })
 export class UserModule {}

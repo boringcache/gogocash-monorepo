@@ -8,6 +8,8 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { InvolveModule } from 'src/involve/involve.module';
+import { OptimiseModule } from 'src/optimise/optimise.module';
+import { AccesstradeModule } from 'src/accesstrade/accesstrade.module';
 import {
   UserContactOtp,
   UserContactOtpSchema,
@@ -58,6 +60,8 @@ import {
     CacheModule.register(),
     PointModule,
     InvolveModule,
+    OptimiseModule,
+    AccesstradeModule,
     AdminActivityModule,
     EmailModule,
     NotificationModule,

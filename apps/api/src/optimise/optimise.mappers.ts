@@ -133,3 +133,78 @@ export function mapOptimiseCampaignToOffer(
 
   return offer;
 }
+
+export function normalizeOptimiseStatus(status: unknown): string {
+  const s = asString(status)?.toLowerCase() ?? 'pending';
+  if (s === 'approved' || s === 'paid' || s === 'validated') return 'approved';
+  if (s === 'rejected' || s === 'declined' || s === 'cancelled') return 'rejected';
+  return 'pending';
+}
+
+export function mapOptimiseConversionToConversionPayload(
+  raw: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const providerConversionId =
+    asString(raw.conversionId) ??
+    asString(raw.conversion_id) ??
+    asString(raw.id);
+  if (!providerConversionId) return null;
+
+  const productId =
+    asFiniteNumber(raw.productId) ??
+    asFiniteNumber(raw.campaignId) ??
+    asFiniteNumber(raw.offer_id) ??
+    0;
+
+  const uniqueIds = record(raw.uniqueIds);
+  const rawUid =
+    asString(uniqueIds.uid) ??
+    asString(raw.uid) ??
+    asString(raw.aff_sub1) ??
+    asString(raw.subId);
+
+  let affSub1: string | undefined;
+  if (rawUid) {
+    affSub1 = rawUid.startsWith('user_id:') ? rawUid : `user_id:${rawUid}`;
+  }
+
+  const rawDate =
+    asString(raw.conversionDate) ??
+    asString(raw.created_at) ??
+    asString(raw.date);
+  const conversionDate = rawDate ? new Date(rawDate) : new Date();
+
+  const stringId = `opt:${providerConversionId}`;
+  let hash = 0;
+  for (let i = 0; i < stringId.length; i++) {
+    hash = (hash << 5) - hash + stringId.charCodeAt(i);
+    hash |= 0;
+  }
+  const numericHash = Math.abs(hash);
+
+  return {
+    conversion_id: numericHash,
+    provider_conversion_id: providerConversionId,
+    source: 'optimise',
+    offer_id: productId,
+    offer_name:
+      asString(raw.campaignName) ??
+      asString(raw.name) ??
+      `Optimise Offer ${productId}`,
+    merchant_id: asFiniteNumber(raw.advertiserId) ?? productId,
+    aff_sub1: affSub1,
+    conversion_status: normalizeOptimiseStatus(
+      raw.status ?? raw.conversion_status,
+    ),
+    datetime_conversion: Number.isNaN(conversionDate.getTime())
+      ? new Date()
+      : conversionDate,
+    currency: asString(raw.currency) ?? 'THB',
+    sale_amount:
+      asFiniteNumber(raw.orderValue) ?? asFiniteNumber(raw.sale_amount) ?? 0,
+    payout:
+      asFiniteNumber(raw.commission) ?? asFiniteNumber(raw.payout) ?? 0,
+    raw: { ...raw, source: 'optimise_pull' },
+  };
+}
+

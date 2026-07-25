@@ -1,15 +1,15 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
-import { delay } from 'rxjs';
+import { OptimiseService } from 'src/optimise/optimise.service';
+import { AccesstradeService } from 'src/accesstrade/accesstrade.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 
 @Injectable()
 export class JobService {
+  private readonly logger = new Logger(JobService.name);
   private start_date = new Date().setDate(new Date().getDate() - 30);
   private end_date = new Date().setDate(new Date().getDate());
-  // private start_date = new Date('2026-02-01'); //
-  // private end_date = new Date('2026-02-28'); //
   private start: string;
   private end: string;
 
@@ -17,6 +17,8 @@ export class JobService {
     private readonly involveService: InvolveService,
     private readonly conversionIngestService: ConversionIngestService,
     private readonly analytics: AnalyticsService,
+    @Optional() private readonly optimiseService?: OptimiseService,
+    @Optional() private readonly accesstradeService?: AccesstradeService,
   ) {
     this.start = new Date(this.start_date).toISOString().split('T')[0];
     this.end = new Date(this.end_date).toISOString().split('T')[0];
@@ -58,14 +60,13 @@ export class JobService {
       allConversions = allConversions.concat(nextConversions.data.data);
       allOffers.data.nextPage = nextConversions.data.nextPage;
     }
-    // console.log('allConversions new', allConversions);
-    console.log('allConversions new', allConversions?.length);
+    this.logger.log(`allConversions new count: ${allConversions?.length}`);
 
     if (allConversions?.length === 0) return;
     for (const conversion of allConversions) {
       await this.conversionIngestService.upsertConversion(conversion);
     }
-    console.log('done', allConversions?.length);
+    this.logger.log(`done: ${allConversions?.length}`);
   }
 
   async syncConversionByConversionId(conversion_ids?: string) {
@@ -96,14 +97,13 @@ export class JobService {
       allConversions = allConversions.concat(nextConversions.data.data);
       allOffers.data.nextPage = nextConversions.data.nextPage;
     }
-    // console.log('allConversions new', allConversions);
-    console.log('allConversions new', allConversions?.length);
+    this.logger.log(`allConversions new count: ${allConversions?.length}`);
 
     if (allConversions?.length === 0) return;
     for (const conversion of allConversions) {
       await this.conversionIngestService.upsertConversion(conversion);
     }
-    console.log('done', allConversions?.length);
+    this.logger.log(`done: ${allConversions?.length}`);
   }
 
   async syncConversionOld() {
@@ -136,11 +136,53 @@ export class JobService {
       allConversions = allConversions.concat(nextConversions.data.data);
       allOffers.data.nextPage = nextConversions.data.nextPage;
     }
-    console.log('allConversions Old', allConversions?.length);
+    this.logger.log(`allConversions Old count: ${allConversions?.length}`);
 
     for (const conversion of allConversions) {
       await this.conversionIngestService.upsertConversion(conversion);
-      delay(1000);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+
+  async syncOptimiseConversions(startDate?: string, endDate?: string) {
+    if (process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION !== 'true') {
+      return;
+    }
+    if (!this.optimiseService) return;
+
+    const start =
+      startDate ||
+      new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+    const end = endDate || new Date().toISOString().split('T')[0];
+
+    const conversions = await this.optimiseService.getConversions(start, end);
+    this.logger.log(`Optimise conversions found: ${conversions.length}`);
+    for (const conversion of conversions) {
+      await this.conversionIngestService.upsertConversion(conversion);
+    }
+  }
+
+  async syncAccesstradeConversions(startDate?: string, endDate?: string) {
+    if (process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION !== 'true') {
+      return;
+    }
+    if (!this.accesstradeService) return;
+
+    const start =
+      startDate ||
+      new Date(Date.now() - 7 * 24 * 60 * 60 * 1000)
+        .toISOString()
+        .split('T')[0];
+    const end = endDate || new Date().toISOString().split('T')[0];
+
+    const conversions = await this.accesstradeService.getConversions(start, end);
+    this.logger.log(`Accesstrade conversions found: ${conversions.length}`);
+    for (const conversion of conversions) {
+      await this.conversionIngestService.upsertConversion(conversion);
     }
   }
 }
+
+

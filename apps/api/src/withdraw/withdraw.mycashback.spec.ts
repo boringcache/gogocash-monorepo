@@ -229,6 +229,9 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       expect(query).toEqual({
         mycashback_id: { $in: [cashbackId] },
         status: { $in: ['approved', 'pending', 'paid'] },
+        // #810 — voided companions stop settling. `null` matches null AND a
+        // missing field, so rows written before the field existed are unaffected.
+        mycashback_voided_at: null,
       });
       // Spelled out separately: `toEqual` above already rejects an extra key,
       // but this is the assertion whose failure names the actual defect.

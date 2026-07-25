@@ -2,22 +2,21 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseService } from './optimise.service';
+import { OptimiseController } from './optimise.controller';
 
-/**
- * Owns the Optimise Media network service + its Mongo models, mirroring
- * InvolveModule. Exports the service so the affiliate seam's
- * OptimiseAffiliateProvider (declared in AffiliateModule) can delegate to it —
- * keeping AffiliateModule model-free and the dependency edge one-way.
- */
 @Module({
   imports: [
+    InvolveModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
     ]),
   ],
+  controllers: [OptimiseController],
   providers: [OptimiseService],
   exports: [OptimiseService],
 })
 export class OptimiseModule {}
+

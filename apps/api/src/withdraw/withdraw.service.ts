@@ -2363,6 +2363,10 @@ export class WithdrawService {
         },
         // 'paid' included so settled MyCashback withdrawals stay deducted.
         status: { $in: ['approved', 'pending', 'paid'] },
+        // #810 — a companion an operator has voided stops settling. `null`
+        // matches BOTH null and a missing field in Mongo, so every row written
+        // before this field existed still settles and nothing changes for them.
+        mycashback_voided_at: null,
       })
       .lean();
     const totalWithdrawnUSD = withdrawListApproved.reduce((sum, w) => {
@@ -4465,7 +4469,7 @@ export class WithdrawService {
 
     if (!questDate) {
       // throw new HttpException({ message: 'Quest date not found' }, 400);
-      console.log('Quest date not found for adminAddRewardConversionForQuest');
+      this.logger.warn('Quest date not found for adminAddRewardConversionForQuest');
       return;
     }
     const manifestCollection =

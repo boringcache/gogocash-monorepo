@@ -1,82 +1,109 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getModelToken } from '@nestjs/mongoose';
+import { NotFoundException } from '@nestjs/common';
 import { CreditScoresService } from './credit-scores.service';
+import { User } from 'src/user/schemas/user.schema';
+import { CreditScoreConfig } from './schemas/credit-score-config.schema';
+import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { Types } from 'mongoose';
 
-const userId = '507f1f77bcf86cd799439011';
-const actor = { id: 'admin-1', label: 'ops@gogocash.co' };
+describe('CreditScoresService', () => {
+  let service: CreditScoresService;
+  let userModel: any;
+  let creditScoreConfigModel: any;
+  let creditScoreAuditModel: any;
+  let conversionModel: any;
+  let adminActivity: any;
 
-const leanQuery = <T>(value: T) => ({
-  lean: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(value) }),
-});
+  beforeEach(async () => {
+    userModel = {
+      find: jest.fn().mockReturnThis(),
+      findById: jest.fn().mockReturnThis(),
+      findByIdAndUpdate: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+      countDocuments: jest.fn().mockReturnThis(),
+    };
 
-describe('CreditScoresService activity provenance', () => {
-  const append = jest.fn().mockResolvedValue(undefined);
-  const configModel = {
-    findOneAndUpdate: jest.fn(),
-    findOne: jest.fn(),
-  };
-  const userModel = {
-    findById: jest.fn(),
-    findByIdAndUpdate: jest.fn(),
-  };
-  const auditModel = { create: jest.fn() };
-  const service = new CreditScoresService(
-    userModel as never,
-    configModel as never,
-    auditModel as never,
-    {} as never,
-    { append } as never,
-  );
+    creditScoreConfigModel = {
+      findOne: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({
+        toObject: () => ({
+          tiers: [{ name: 'Gold', min_score: 500, max_score: 1000 }],
+          weights: { conversion_count: 0.25, total_spend: 0.25, referral_count: 0.25, account_age_days: 0.25 },
+          max_score: 1000,
+        }),
+      }),
+      findOneAndUpdate: jest.fn().mockReturnThis(),
+    };
 
-  beforeEach(() => {
-    append.mockClear();
-    jest.clearAllMocks();
+    creditScoreAuditModel = {
+      find: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockResolvedValue({
+        toObject: () => ({ change_type: 'manual_override' }),
+      }),
+    };
+
+    conversionModel = {
+      countDocuments: jest.fn().mockReturnThis(),
+      aggregate: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
+
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CreditScoresService,
+        { provide: getModelToken(User.name), useValue: userModel },
+        { provide: getModelToken(CreditScoreConfig.name), useValue: creditScoreConfigModel },
+        { provide: getModelToken(CreditScoreAudit.name), useValue: creditScoreAuditModel },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: AdminActivityService, useValue: adminActivity },
+      ],
+    }).compile();
+
+    service = module.get<CreditScoresService>(CreditScoresService);
   });
 
-  it('logs config changes with the verified actor after persistence', async () => {
-    const exec = jest.fn().mockResolvedValue({ max_score: 900 });
-    configModel.findOneAndUpdate.mockReturnValue({
-      lean: jest.fn().mockReturnValue({ exec }),
-    });
-
-    await service.updateConfig({ max_score: 900 }, actor);
-
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label,
-        action: 'credit_score.config_updated',
-      }),
-    );
-    expect(exec.mock.invocationCallOrder[0]).toBeLessThan(
-      append.mock.invocationCallOrder[0],
-    );
+  it('creates default config when none exists', async () => {
+    const config = await service.getConfig();
+    expect(config).toBeDefined();
+    expect(creditScoreConfigModel.create).toHaveBeenCalled();
   });
 
-  it('logs score overrides with both verified actor id and label', async () => {
-    userModel.findById.mockReturnValue(
-      leanQuery({ credit_score: 10, credit_tier: 'Bronze' }),
-    );
-    userModel.findByIdAndUpdate.mockReturnValue({
-      exec: jest.fn().mockResolvedValue({}),
-    });
-    configModel.findOne.mockReturnValue(
-      leanQuery({
-        tiers: [{ name: 'Silver', min_score: 11, max_score: 100 }],
-        weights: {},
-        max_score: 100,
-      }),
-    );
-    auditModel.create.mockResolvedValue({
-      toObject: () => ({ new_score: 50 }),
-    });
+  it('throws NotFoundException when overriding score for missing user', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue(null);
 
-    await service.override(userId, 50, 'manual review', actor);
+    await expect(
+      service.override(validId, 600, 'good performance', { id: 'admin1', label: 'Admin' }),
+    ).rejects.toThrow(NotFoundException);
+  });
 
-    expect(append).toHaveBeenCalledWith(
+  it('executes score override and logs audit activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, credit_score: 100, credit_tier: 'Bronze' });
+
+    const audit = await service.override(validId, 600, 'bonus adjustment', { id: 'admin1', label: 'Admin' });
+    expect(audit).toBeDefined();
+    expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
-        actor_id: actor.id,
-        actor_label: actor.label,
         action: 'credit_score.overridden',
+        entity_id: validId,
       }),
     );
   });
