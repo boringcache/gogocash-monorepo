@@ -24,7 +24,10 @@ jobs:
   smoke:
     name: HTTP smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
       - name: API root
         run: curl -fsS --max-time 30 "${{ env.API_URL }}/" >/dev/null
 
@@ -53,3 +56,15 @@ jobs:
           url="${{ env.API_URL }}/involve/postback?token=${INVOLVE_POSTBACK_TEST_TOKEN}&conversion_id=ci_smoke&offer_id=ci&offer_name=ci&datetime_conversion=ci&sale_amount_local=0&payout_local=0&conversion_currency=THB&aff_sub=ci&status=pending"
           body=$(curl -fsS --max-time 30 "$url")
           echo "$body" | grep -q 'OK' || { echo "::error::Unexpected postback body: $body"; exit 1; }
+
+      # Cross-environment API-host guard (#646). Runs the read-only acceptance
+      # gate; its foreign-host check FAILS CLOSED (non-zero exit -> red job) if a
+      # deployed staging front-end serves a *production/beta* API host — the
+      # cross-env build-reuse failure from 2026-07-24. Expected host comes from
+      # API_URL (this env); FOREIGN_API_HOSTS names the beta API host explicitly.
+      - name: Cross-env API host guard (railway-acceptance.sh)
+        env:
+          # API_URL / ADMIN_URL are inherited from the workflow env above.
+          APP_WEB_URL: ${{ env.APP_URL }}
+          FOREIGN_API_HOSTS: api-beta.gogocash.co
+        run: bash scripts/railway-acceptance.sh

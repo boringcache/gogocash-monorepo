@@ -36,6 +36,22 @@ ADMIN_JWT="${ADMIN_JWT:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
 
+# Cross-environment API-host guard (#646). FOREIGN_API_HOSTS is an EXPLICIT,
+# per-environment list (space- or comma-separated) of API hosts that belong to
+# OTHER environments. The smoke workflows set it per env from values that
+# already exist in the repo (docs/railway-env-matrix.md, docs/RECOVERY.md):
+#   staging smoke     -> FOREIGN_API_HOSTS="api-beta.gogocash.co"
+#   production smoke  -> FOREIGN_API_HOSTS="api-staging.gogocash.co"
+# Empty (the default) leaves the guard inert and preserves the prior warn-only
+# behavior. The "expected" host for this env is derived from $API_URL below.
+FOREIGN_API_HOSTS="${FOREIGN_API_HOSTS:-}"
+# Bounds for how much of each front-end we fetch when hunting for an inlined API
+# host (the literal usually lives in a JS chunk, not the root HTML). Kept small
+# so the guard stays fast and can never hang a smoke run.
+FRONTEND_MAX_SCRIPTS="${FRONTEND_MAX_SCRIPTS:-6}"
+FRONTEND_MAX_ASSET_BYTES="${FRONTEND_MAX_ASSET_BYTES:-2000000}"
+ASSET_MAX_TIME="${ASSET_MAX_TIME:-15}"
+
 PASS_COUNT=0
 FAIL_COUNT=0
 WARN_COUNT=0
@@ -75,6 +91,77 @@ http_status() {
 http_body() {
   curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "$1" 2>/dev/null || true
+}
+
+# url_host <url> — bare hostname (strip scheme, path, port, query, fragment).
+url_host() {
+  printf '%s' "$1" | sed -E 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##; s#[/:?#].*$##'
+}
+
+# frontend_assets <base-url> — echo the served root HTML plus a bounded set of
+# the first-party JS bundles it references. Build-time inlined *_API_URL values
+# almost always live in a JS chunk rather than the root HTML, so scanning the
+# HTML alone (the old heuristic) would miss them. Best-effort: any fetch error
+# simply contributes nothing and never aborts the script.
+frontend_assets() {
+  local base="$1" html js_url
+  html="$(http_body "$base/")"
+  printf '%s\n' "$html"
+  printf '%s' "$html" \
+    | grep -oE '(src|href)="[^"]+"' \
+    | sed -E 's/^[^"]*"//; s/"$//' \
+    | grep -E '\.[mc]?js([?#]|$)' \
+    | head -n "$FRONTEND_MAX_SCRIPTS" \
+    | while IFS= read -r js_url; do
+        [ -n "$js_url" ] || continue
+        case "$js_url" in
+          http://*|https://*) : ;;
+          //*)  js_url="https:${js_url}" ;;
+          /*)   js_url="${base%/}${js_url}" ;;
+          *)    js_url="${base%/}/${js_url}" ;;
+        esac
+        curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$ASSET_MAX_TIME" \
+          "$js_url" 2>/dev/null | head -c "$FRONTEND_MAX_ASSET_BYTES"
+        printf '\n'
+      done
+}
+
+# check_frontend_hosts <label> <front-url> <expected-host> <foreign-hosts>
+# PASS : served front-end references <expected-host>.
+# FAIL : served front-end references ANY of <foreign-hosts> (space/comma sep) —
+#        the exact cross-environment build-reuse failure of #646; release-blocking.
+# WARN : neither host detected, or the front-end is unreachable (ambiguous case).
+# Foreign is checked FIRST and matched as a literal (grep -F), so the only way
+# to hard-fail is an unambiguous, known foreign-env host string in the bundle.
+check_frontend_hosts() {
+  local label="$1" url="$2" expected="$3" foreign_list="$4"
+  local status hay f hit=""
+  status="$(http_status "$url/")"
+  if [ "$status" != "200" ]; then
+    warn "$label front-end not reachable (DNS cutover pending?)" "url=$url status=$status"
+    return 0
+  fi
+  hay="$(frontend_assets "$url")"
+
+  for f in $(printf '%s' "$foreign_list" | tr ',' ' '); do
+    [ -n "$f" ] || continue
+    if printf '%s' "$hay" | grep -qF "$f"; then
+      hit="$f"
+      break
+    fi
+  done
+  if [ -n "$hit" ]; then
+    fail "$label front-end serves a FOREIGN environment API host: $hit" \
+         "url=$url expected_host=$expected — cross-env build reuse (#646); force a source rebuild before releasing"
+    return 0
+  fi
+
+  if [ -n "$expected" ] && printf '%s' "$hay" | grep -qF "$expected"; then
+    pass "$label front-end references expected API host" "url=$url host=$expected"
+  else
+    warn "$label front-end did not reference expected API host (no foreign host seen either)" \
+         "url=$url expected_host=$expected"
+  fi
 }
 
 echo "================================================================"
@@ -165,20 +252,27 @@ else
   warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
 fi
 
+# ── Cross-environment API-host guard (#646) ───────────────────────────────────
+# EXPECTED_API_HOST is the host THIS environment must talk to, derived from
+# $API_URL — the same explicit per-env input the checks above already use (the
+# smoke workflows set API_URL per environment). FOREIGN_API_HOSTS (configured at
+# the top of this file, set per env by the workflows) lists the API hosts of
+# OTHER environments.
+#
+# HARD-FAIL CONDITION (the one new release-blocking check): a deployed front-end
+# whose served HTML/JS literally references a known foreign-env API host — e.g. a
+# beta build that inlined api-staging (the 2026-07-24 incident). Everything else
+# (expected host absent / front-end unreachable) stays a WARN so the gate never
+# flaps on the ambiguous case.
+EXPECTED_API_HOST="$(url_host "$API_URL")"
+
 APP_WEB_URL="${APP_WEB_URL:-${STAGING_APP_URL:-https://app-staging.gogocash.co}}"
-app_status="$(http_status "$APP_WEB_URL/")"
-if [ "$app_status" = "200" ]; then
-  app_snippet="$(http_body "$APP_WEB_URL/" | head -c 4000)"
-  api_host="$(printf '%s' "$API_URL" | sed -E 's#^https?://##; s#/.*##')"
-  if printf '%s' "$app_snippet" | grep -q "$api_host"; then
-    pass "app-web bundle references API host" "url=$APP_WEB_URL host=$api_host"
-  else
-    warn "app-web did not reference expected API host in first 4KB" \
-         "url=$APP_WEB_URL expected_host=$api_host"
-  fi
-else
-  warn "app-web not reachable (DNS cutover pending?)" "url=$APP_WEB_URL status=$app_status"
-fi
+check_frontend_hosts "app-web" "$APP_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
+
+# The admin front-end inlines the same API host (NEXT_PUBLIC_API_URL) at build
+# time, so it is subject to the identical cross-env reuse failure — guard it too.
+ADMIN_WEB_URL="${ADMIN_WEB_URL:-$ADMIN_URL}"
+check_frontend_hosts "admin" "$ADMIN_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
 
 echo "----------------------------------------------------------------"
 printf 'RESULT: %s passed, %s failed, %s warnings\n' \
