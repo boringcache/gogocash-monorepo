@@ -6,7 +6,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -453,7 +453,13 @@ describe('PointService', () => {
           return { exec: () => Promise.resolve(doc) };
         },
       });
-      await service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1');
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
       expect(captured[0].type).toBe('remove');
       expect(captured[0].point).toBe(250);
       expect(captured[0].idempotency_key).toBe('k1');
@@ -467,12 +473,19 @@ describe('PointService', () => {
           return {
             exec: () =>
               Promise.resolve(
-                (update as { $setOnInsert: Record<string, unknown> }).$setOnInsert,
+                (update as { $setOnInsert: Record<string, unknown> })
+                  .$setOnInsert,
               ),
           };
         },
       });
-      await service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1');
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
       // The dedup guarantee is the unique index plus $setOnInsert — assert the
       // write shape can only insert, never mutate a row that already exists.
       expect(updates[0]).toHaveProperty('$setOnInsert');
@@ -490,7 +503,8 @@ describe('PointService', () => {
       };
       const service = buildPointService({
         findOneAndUpdate: () => ({
-          exec: () => Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
+          exec: () =>
+            Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
         }),
         findOne: () => ({ exec: () => Promise.resolve(winner) }),
       });
@@ -504,7 +518,13 @@ describe('PointService', () => {
         findOneAndUpdate: () => ({ exec: () => Promise.resolve({}) }),
       });
       await expect(
-        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', '   '),
+        service.removePointsFromUser(
+          USER,
+          250,
+          999,
+          'purchase_reversal',
+          '   ',
+        ),
       ).rejects.toThrow();
     });
 
