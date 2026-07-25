@@ -1,15 +1,16 @@
 /**
- * Import https://gogocash.gitbook.io/doc into Payload learn-* collections.
+ * Import GoGoCash GitBook space into Payload learn-* collections.
  *
- * Usage (from apps/cms or workspace root):
- *   npm run seed:learn-from-gitbook -w @gogocash/cms
+ * Primary source: GitBook API (listPages + getPageById markdown)
+ *   Requires GITBOOK_API_TOKEN — recovers Thai pages with path slug `undefined`.
+ * Fallback: public llms.txt scrape (skips /undefined stubs).
  *
- * Env:
- *   DATABASE_URI / DATABASE_URL  — dedicated Learn Mongo
- *   PAYLOAD_SECRET               — required by Payload
- *   GITBOOK_LLMS_URL             — override (default GitBook llms.txt)
- *   DRY_RUN=1                    — parse + fetch counts only, no writes
- *   PUBLISH=1                    — set _status published (default draft)
+ * Usage:
+ *   GITBOOK_API_TOKEN=… npm run seed:learn-from-gitbook -w @gogocash/cms
+ *   DRY_RUN=1 GITBOOK_API_TOKEN=… npm run seed:learn-from-gitbook -w @gogocash/cms
+ *   PUBLISH=1 …  — publish on upsert (default draft)
+ *
+ * Space defaults: see src/lib/gitbookSpace.ts (org XBOW0lbQBGPONEGmpmFV / space W1hAeEGPXD0ZWI9rIIBz)
  */
 
 import 'dotenv/config'
@@ -17,15 +18,18 @@ import 'dotenv/config'
 import { getPayload } from 'payload'
 
 import config from '../src/payload.config'
+import { fetchGitbookPageMarkdown, listGitbookSpacePages } from '../src/lib/gitbookApi'
 import {
   categoryTitleFromSlug,
+  flattenGitbookApiPages,
   hubDescFromMarkdown,
   normalizeGitbookMarkdown,
   parseGitbookLlmsTxt,
   type ParsedGitbookEntry,
 } from '../src/lib/gitbookImport'
+import { GITBOOK_SITE_URL, resolveGitbookSpaceId } from '../src/lib/gitbookSpace'
 
-const DEFAULT_LLMS = 'https://gogocash.gitbook.io/doc/llms.txt'
+const DEFAULT_LLMS = `${GITBOOK_SITE_URL}/llms.txt`
 
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, {
@@ -37,9 +41,27 @@ async function fetchText(url: string): Promise<string> {
   return res.text()
 }
 
+async function loadEntries(): Promise<{
+  source: 'api' | 'llms'
+  entries: ParsedGitbookEntry[]
+}> {
+  if (process.env.GITBOOK_API_TOKEN?.trim()) {
+    const spaceId = resolveGitbookSpaceId()
+    console.log(`GitBook API · space ${spaceId}`)
+    const tree = await listGitbookSpacePages(spaceId)
+    return { source: 'api', entries: flattenGitbookApiPages(tree) }
+  }
+
+  const llmsUrl = process.env.GITBOOK_LLMS_URL || DEFAULT_LLMS
+  console.log(`GITBOOK_API_TOKEN unset — falling back to ${llmsUrl}`)
+  const llms = await fetchText(llmsUrl)
+  return { source: 'llms', entries: parseGitbookLlmsTxt(llms) }
+}
+
 async function upsertCategory(
   payload: Awaited<ReturnType<typeof getPayload>>,
   slug: string,
+  title: string,
   order: number,
 ) {
   const existing = await payload.find({
@@ -48,13 +70,24 @@ async function upsertCategory(
     limit: 1,
     overrideAccess: true,
   })
-  const title = categoryTitleFromSlug(slug)
+  const data = {
+    slug,
+    title: title || categoryTitleFromSlug(slug),
+    order,
+    description: `Imported from GitBook · ${title || slug}`,
+  }
   if (existing.docs[0]) {
+    await payload.update({
+      collection: 'learn-categories',
+      id: existing.docs[0].id,
+      data,
+      overrideAccess: true,
+    })
     return String(existing.docs[0].id)
   }
   const created = await payload.create({
     collection: 'learn-categories',
-    data: { slug, title, order, description: `Imported from GitBook · ${title}` },
+    data,
     overrideAccess: true,
   })
   return String(created.id)
@@ -69,7 +102,8 @@ async function upsertArticle(
   publish: boolean,
 ) {
   const body = normalizeGitbookMarkdown(markdown, entry.title)
-  const hubDesc = hubDescFromMarkdown(body)
+  const hubDesc =
+    entry.description?.trim() || hubDescFromMarkdown(body)
   const data = {
     title: entry.title,
     slug: entry.articleSlug,
@@ -82,7 +116,29 @@ async function upsertArticle(
     order,
     featured: false,
     gitbookPath: entry.path,
+    gitbookPageId: entry.pageId || undefined,
     ...(publish ? { _status: 'published' as const } : { _status: 'draft' as const }),
+  }
+
+  // Prefer stable GitBook page id when re-importing
+  if (entry.pageId) {
+    const byPage = await payload.find({
+      collection: 'learn-articles',
+      where: { gitbookPageId: { equals: entry.pageId } },
+      limit: 1,
+      overrideAccess: true,
+      draft: true,
+    })
+    if (byPage.docs[0]) {
+      await payload.update({
+        collection: 'learn-articles',
+        id: byPage.docs[0].id,
+        data,
+        overrideAccess: true,
+        draft: !publish,
+      })
+      return 'updated' as const
+    }
   }
 
   const existing = await payload.find({
@@ -113,51 +169,77 @@ async function upsertArticle(
   return 'created' as const
 }
 
+async function resolveMarkdown(entry: ParsedGitbookEntry, source: 'api' | 'llms'): Promise<string> {
+  if (source === 'api' && entry.pageId) {
+    const page = await fetchGitbookPageMarkdown(entry.pageId)
+    return page.markdown
+  }
+  return fetchText(entry.url.endsWith('.md') ? entry.url : `${entry.url}.md`)
+}
+
 async function main() {
-  const llmsUrl = process.env.GITBOOK_LLMS_URL || DEFAULT_LLMS
   const dryRun = process.env.DRY_RUN === '1'
   const publish = process.env.PUBLISH === '1'
 
-  if (!process.env.PAYLOAD_SECRET) {
-    throw new Error('PAYLOAD_SECRET is required')
-  }
-  if (!process.env.DATABASE_URI && !process.env.DATABASE_URL) {
-    throw new Error('DATABASE_URI (or DATABASE_URL) is required')
+  if (!dryRun) {
+    if (!process.env.PAYLOAD_SECRET) {
+      throw new Error('PAYLOAD_SECRET is required')
+    }
+    if (!process.env.DATABASE_URI && !process.env.DATABASE_URL) {
+      throw new Error('DATABASE_URI (or DATABASE_URL) is required')
+    }
+  } else if (process.env.GITBOOK_API_TOKEN?.trim()) {
+    // dry-run API path only needs the token
   }
 
-  console.log(`Fetching ${llmsUrl}`)
-  const llms = await fetchText(llmsUrl)
-  const entries = parseGitbookLlmsTxt(llms)
+  const { source, entries } = await loadEntries()
   const actionable = entries.filter((e) => !e.skip)
   const skipped = entries.filter((e) => e.skip)
 
   console.log(
-    `Parsed ${entries.length} links · import ${actionable.length} · skip ${skipped.length}`,
+    `Source=${source} · pages ${entries.length} · import ${actionable.length} · skip ${skipped.length}`,
   )
-  for (const s of skipped.slice(0, 10)) {
+  for (const s of skipped.slice(0, 12)) {
     console.log(`  skip ${s.path}: ${s.skipReason}`)
   }
 
-  const categoryOrder = new Map<string, number>()
+  const thaiViaApi = actionable.filter((e) => e.locale === 'th' && e.pageId).length
+  if (source === 'api') {
+    console.log(`Thai pages recoverable via pageId: ${thaiViaApi}`)
+  }
+
+  const categoryMeta = new Map<string, { title: string; order: number }>()
   for (const e of actionable) {
-    if (!categoryOrder.has(e.categorySlug)) {
-      categoryOrder.set(e.categorySlug, categoryOrder.size)
+    if (!categoryMeta.has(e.categorySlug)) {
+      categoryMeta.set(e.categorySlug, {
+        title: e.categoryTitle,
+        order: categoryMeta.size,
+      })
     }
   }
 
   if (dryRun) {
-    console.log('DRY_RUN=1 — categories:', [...categoryOrder.keys()].join(', '))
-    console.log('Sample slugs:', actionable.slice(0, 5).map((e) => e.articleSlug).join(', '))
+    console.log(
+      'DRY_RUN=1 — categories:',
+      [...categoryMeta.entries()].map(([slug, m]) => `${slug}(${m.title})`).join(', '),
+    )
+    console.log(
+      'Sample:',
+      actionable
+        .slice(0, 8)
+        .map((e) => `${e.articleSlug}[${e.locale}]${e.pageId ? `#${e.pageId.slice(0, 6)}` : ''}`)
+        .join(', '),
+    )
     return
   }
 
   const payload = await getPayload({ config })
   const categoryIds = new Map<string, string>()
 
-  for (const [slug, order] of categoryOrder) {
-    const id = await upsertCategory(payload, slug, order)
+  for (const [slug, meta] of categoryMeta) {
+    const id = await upsertCategory(payload, slug, meta.title, meta.order)
     categoryIds.set(slug, id)
-    console.log(`category ${slug} → ${id}`)
+    console.log(`category ${slug} (${meta.title}) → ${id}`)
   }
 
   let created = 0
@@ -172,7 +254,7 @@ async function main() {
       continue
     }
     try {
-      const markdown = await fetchText(entry.url)
+      const markdown = await resolveMarkdown(entry, source)
       const result = await upsertArticle(
         payload,
         entry,

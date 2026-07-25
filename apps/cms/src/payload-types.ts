@@ -216,6 +216,10 @@ export interface LearnArticle {
    * Source path from gogocash.gitbook.io (import metadata)
    */
   gitbookPath?: string | null;
+  /**
+   * GitBook API page id (stable key for re-import)
+   */
+  gitbookPageId?: string | null;
   updatedAt: string;
   createdAt: string;
   _status?: ('draft' | 'published') | null;
@@ -370,6 +374,7 @@ export interface LearnArticlesSelect<T extends boolean = true> {
   order?: T;
   featured?: T;
   gitbookPath?: T;
+  gitbookPageId?: T;
   updatedAt?: T;
   createdAt?: T;
   _status?: T;
