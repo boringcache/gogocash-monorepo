@@ -5,6 +5,7 @@ import { Types } from 'mongoose';
 import { Request, Response } from 'express';
 import { UserController } from './user.controller';
 import { UserService } from './user.service';
+import { MyCashbackClaimService } from './mycashback-claim.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 
@@ -17,12 +18,25 @@ describe('UserController', () => {
     uploadProfileAvatar: jest.fn(),
     streamProfileAvatar: jest.fn(),
   };
+  // #810 claim routes live on this controller; the service itself is covered by
+  // mycashback-claim.spec.ts, so here it only has to satisfy the injector.
+  const myCashbackClaimService = {
+    requestEmailClaim: jest.fn().mockResolvedValue({ success: true }),
+    verifyEmailClaim: jest.fn().mockResolvedValue({ success: true }),
+    claimByPhoneToken: jest.fn().mockResolvedValue({ success: true }),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [UserController],
-      providers: [{ provide: UserService, useValue: userService }],
+      providers: [
+        { provide: UserService, useValue: userService },
+        {
+          provide: MyCashbackClaimService,
+          useValue: myCashbackClaimService,
+        },
+      ],
     })
       .overrideGuard(FirebaseAuthGuard)
       .useValue({ canActivate: () => true })

@@ -306,7 +306,7 @@ export class TelegramAuthController {
       return res.status(HttpStatus.NOT_FOUND).send('Not found');
     }
     try {
-      console.log('sessionId', sessionId);
+      this.logger.debug(`sessionId: ${sessionId}`);
       //   const data = this.verificationData.get(sessionId);
       const data = await this.telegramBotService.getLoginSession(12345);
       if (!data) {

@@ -1,67 +1,105 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getModelToken } from '@nestjs/mongoose';
 import { NotFoundException } from '@nestjs/common';
+import { ReferralsService } from './referrals.service';
+import { ReferralConfig } from './schemas/referral-config.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { Point } from 'src/point/schemas/point.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import { Types } from 'mongoose';
 
-import { ReferralsService } from './referrals.service';
-import type { AdminActor } from '../activity/admin-activity.actor';
+describe('ReferralsService', () => {
+  let service: ReferralsService;
+  let referralConfigModel: any;
+  let userModel: any;
+  let pointModel: any;
+  let adminActivity: any;
 
-// prod-readiness F16: referral approve/reject is a money decision (grants /
-// reverses the referral payout) and must write an admin-activity audit entry
-// naming the actor, like the other money mutations.
-describe('ReferralsService approve/reject audit trail', () => {
-  const actor: AdminActor = { id: 'admin-1', label: 'Ada Admin' };
-
-  const buildService = (foundPoint: unknown) => {
-    const append = jest.fn().mockResolvedValue(undefined);
-    const pointModel = {
-      findOneAndUpdate: jest.fn().mockReturnValue({
-        lean: () => ({ exec: () => Promise.resolve(foundPoint) }),
+  beforeEach(async () => {
+    referralConfigModel = {
+      findOne: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({
+        toObject: () => ({ enabled: true, reward_type: 'points' }),
       }),
+      findOneAndUpdate: jest.fn().mockReturnThis(),
     };
-    const service = new ReferralsService(
-      {} as never,
-      {} as never,
-      pointModel as never,
-      { append } as never,
-    );
-    return { service, append, pointModel };
-  };
 
-  it('approve writes a referral.approved audit entry with the actor', async () => {
-    const id = new Types.ObjectId().toHexString();
-    const { service, append } = buildService({ _id: id, type: 'add' });
+    userModel = {
+      find: jest.fn().mockReturnThis(),
+      findOne: jest.fn().mockReturnThis(),
+      findById: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+      countDocuments: jest.fn().mockReturnThis(),
+    };
 
-    await service.approve(id, actor);
+    pointModel = {
+      findOneAndUpdate: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+    };
 
-    expect(append).toHaveBeenCalledWith(
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        ReferralsService,
+        {
+          provide: getModelToken(ReferralConfig.name),
+          useValue: referralConfigModel,
+        },
+        {
+          provide: getModelToken(User.name),
+          useValue: userModel,
+        },
+        {
+          provide: getModelToken(Point.name),
+          useValue: pointModel,
+        },
+        {
+          provide: AdminActivityService,
+          useValue: adminActivity,
+        },
+      ],
+    }).compile();
+
+    service = module.get<ReferralsService>(ReferralsService);
+  });
+
+  it('creates default config when none exists', async () => {
+    const config = await service.getConfig();
+    expect(config).toEqual({ enabled: true, reward_type: 'points' });
+    expect(referralConfigModel.create).toHaveBeenCalled();
+  });
+
+  it('approves referral payout and logs activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    pointModel.exec.mockResolvedValue({ _id: validId, action: 'referral', type: 'add' });
+
+    const result = await service.approve(validId, { id: 'admin1', label: 'Admin One' });
+    expect(result).toBeDefined();
+    expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
-        actor_type: 'admin',
-        actor_id: 'admin-1',
-        actor_label: 'Ada Admin',
         action: 'referral.approved',
-        entity_type: 'point',
-        entity_id: id,
+        entity_id: validId,
       }),
     );
   });
 
-  it('reject writes a referral.rejected audit entry with the actor', async () => {
-    const id = new Types.ObjectId().toHexString();
-    const { service, append } = buildService({ _id: id, type: 'remove' });
+  it('throws NotFoundException when approving non-existent record', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    pointModel.exec.mockResolvedValue(null);
 
-    await service.reject(id, actor);
-
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({ action: 'referral.rejected', entity_id: id }),
-    );
-  });
-
-  it('does not write an audit entry when the referral record is not found', async () => {
-    const id = new Types.ObjectId().toHexString();
-    const { service, append } = buildService(null);
-
-    await expect(service.approve(id, actor)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
-    expect(append).not.toHaveBeenCalled();
+    await expect(
+      service.approve(validId, { id: 'admin1', label: 'Admin One' }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

@@ -1,6 +1,8 @@
 import {
   mapAccesstradeCampaignStatus,
   mapAccesstradeCampaignToOffer,
+  mapAccesstradeConversionToConversionPayload,
+  normalizeAccesstradeStatus,
 } from './accesstrade.mappers';
 
 describe('mapAccesstradeCampaignStatus', () => {
@@ -69,3 +71,42 @@ describe('mapAccesstradeCampaignToOffer', () => {
     expect(result).not.toHaveProperty('logo');
   });
 });
+
+describe('mapAccesstradeConversionToConversionPayload', () => {
+  it('normalizes status correctly', () => {
+    expect(normalizeAccesstradeStatus('approved')).toBe('approved');
+    expect(normalizeAccesstradeStatus('success')).toBe('approved');
+    expect(normalizeAccesstradeStatus('cancel')).toBe('rejected');
+    expect(normalizeAccesstradeStatus('pending')).toBe('pending');
+  });
+
+  it('maps raw Accesstrade conversion into internal Conversion payload', () => {
+    const raw = {
+      conversionId: 'AT-ORD-998',
+      campaignId: 42,
+      campaignName: 'Lazada Mega',
+      status: 'success',
+      conversionTime: '2026-07-21T15:30:00Z',
+      currency: 'THB',
+      totalAmount: 1200,
+      reward: 60,
+      subIds: [{ label: 'uid', value: '66a1b2c3d4e5f67890123456' }],
+    };
+
+    const payload = mapAccesstradeConversionToConversionPayload(raw);
+    expect(payload).not.toBeNull();
+    expect(payload?.provider_conversion_id).toBe('AT-ORD-998');
+    expect(payload?.source).toBe('accesstrade');
+    expect(payload?.offer_id).toBe(42);
+    expect(payload?.offer_name).toBe('Lazada Mega');
+    expect(payload?.aff_sub1).toBe('user_id:66a1b2c3d4e5f67890123456');
+    expect(payload?.conversion_status).toBe('approved');
+    expect(payload?.sale_amount).toBe(1200);
+    expect(payload?.payout).toBe(60);
+  });
+
+  it('returns null if conversionId/orderId is missing', () => {
+    expect(mapAccesstradeConversionToConversionPayload({})).toBeNull();
+  });
+});
+

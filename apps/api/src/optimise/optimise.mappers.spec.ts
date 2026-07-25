@@ -2,6 +2,8 @@ import {
   appendOptimiseUid,
   mapOptimiseCampaignStatus,
   mapOptimiseCampaignToOffer,
+  mapOptimiseConversionToConversionPayload,
+  normalizeOptimiseStatus,
 } from './optimise.mappers';
 
 describe('mapOptimiseCampaignStatus', () => {
@@ -120,3 +122,43 @@ describe('mapOptimiseCampaignToOffer', () => {
     expect(result).not.toHaveProperty('commissions');
   });
 });
+
+describe('mapOptimiseConversionToConversionPayload', () => {
+  it('normalizes status correctly', () => {
+    expect(normalizeOptimiseStatus('approved')).toBe('approved');
+    expect(normalizeOptimiseStatus('paid')).toBe('approved');
+    expect(normalizeOptimiseStatus('rejected')).toBe('rejected');
+    expect(normalizeOptimiseStatus('pending')).toBe('pending');
+  });
+
+  it('maps a raw Optimise conversion into internal Conversion payload', () => {
+    const raw = {
+      conversionId: 'OPT12345',
+      productId: 1001,
+      campaignName: 'Shopee Promo',
+      advertiserId: 50,
+      status: 'validated',
+      conversionDate: '2026-07-20T10:00:00Z',
+      currency: 'THB',
+      orderValue: 500,
+      commission: 25,
+      uniqueIds: { uid: '66a1b2c3d4e5f67890123456' },
+    };
+
+    const payload = mapOptimiseConversionToConversionPayload(raw);
+    expect(payload).not.toBeNull();
+    expect(payload?.provider_conversion_id).toBe('OPT12345');
+    expect(payload?.source).toBe('optimise');
+    expect(payload?.offer_id).toBe(1001);
+    expect(payload?.offer_name).toBe('Shopee Promo');
+    expect(payload?.aff_sub1).toBe('user_id:66a1b2c3d4e5f67890123456');
+    expect(payload?.conversion_status).toBe('approved');
+    expect(payload?.sale_amount).toBe(500);
+    expect(payload?.payout).toBe(25);
+  });
+
+  it('returns null if conversionId is missing', () => {
+    expect(mapOptimiseConversionToConversionPayload({})).toBeNull();
+  });
+});
+

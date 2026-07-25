@@ -1757,7 +1757,7 @@ export class InvolveService {
   }
 
   update(id: number, updateInvolveDto: UpdateInvolveDto) {
-    console.log(updateInvolveDto);
+    this.logger.debug(`updateInvolveDto: ${JSON.stringify(updateInvolveDto)}`);
 
     return `This action updates a #${id} involve`;
   }
@@ -1931,7 +1931,7 @@ export class InvolveService {
       if (filter) {
         filters = { ...filters, ...filter };
       }
-      console.log('filter', filters);
+      this.logger.debug(`filters: ${JSON.stringify(filters)}`);
 
       const res = await axios.post(
         `${this.endpoint}/conversions/range`,

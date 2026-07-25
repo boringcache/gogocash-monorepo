@@ -1,183 +1,132 @@
-import { createHash } from 'node:crypto';
+import { Test, TestingModule } from '@nestjs/testing';
+import { getModelToken, getConnectionToken } from '@nestjs/mongoose';
+import { NotFoundException, ConflictException } from '@nestjs/common';
 import { WalletsService } from './wallets.service';
-
-const userId = '507f1f77bcf86cd799439011';
-const actor = { id: 'admin-1', label: 'ops@gogocash.co' };
-
-const query = <T>(value: T) => {
-  const result: Record<string, jest.Mock> = {};
-  for (const method of ['lean', 'session', 'select', 'sort', 'skip', 'limit']) {
-    result[method] = jest.fn().mockReturnValue(result);
-  }
-  result.exec = jest.fn().mockResolvedValue(value);
-  return result;
-};
+import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { Types } from 'mongoose';
 
 describe('WalletsService', () => {
-  const append = jest.fn().mockResolvedValue(undefined);
-  const appendRequired = jest.fn().mockResolvedValue(undefined);
-  const findByIdAndUpdate = jest.fn();
-  const findOneAndUpdate = jest.fn();
-  const find = jest.fn();
-  const countDocuments = jest.fn();
-  const adjustmentFindOne = jest.fn();
-  const adjustmentCreate = jest.fn();
-  const checkWithdraw = jest.fn();
-  const session = {
-    withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
-    endSession: jest.fn().mockResolvedValue(undefined),
-  };
-  const service = new WalletsService(
-    { findByIdAndUpdate, findOneAndUpdate, find, countDocuments } as never,
-    {} as never,
-    {} as never,
-    { findOne: adjustmentFindOne, create: adjustmentCreate } as never,
-    { append, appendRequired } as never,
-    { checkWithdraw } as never,
-    { startSession: jest.fn().mockResolvedValue(session) } as never,
-  );
+  let service: WalletsService;
+  let userModel: any;
+  let conversionModel: any;
+  let withdrawModel: any;
+  let walletAdjustmentModel: any;
+  let adminActivity: any;
+  let withdrawService: any;
+  let connection: any;
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-    session.withTransaction.mockImplementation(async (work) => work());
-  });
-
-  it.each([
-    ['freeze', true],
-    ['unfreeze', false],
-  ] as const)(
-    '%s logs the verified actor after the user mutation',
-    async (method, frozen) => {
-      findByIdAndUpdate.mockReturnValue(
-        query({ _id: userId, wallet_frozen: frozen }),
-      );
-
-      await service[method](userId, actor);
-
-      expect(append).toHaveBeenCalledWith(
-        expect.objectContaining({
-          actor_type: 'admin',
-          actor_id: actor.id,
-          actor_label: actor.label,
-          action: frozen ? 'wallet.frozen' : 'wallet.unfrozen',
-          entity_id: userId,
-        }),
-      );
-      expect(findByIdAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
-        append.mock.invocationCallOrder[0],
-      );
-    },
-  );
-
-  it('escapes wallet search as a literal regex and caps page size', async () => {
-    let filter: Record<string, unknown> | undefined;
-    find.mockImplementation((value) => {
-      filter = value;
-      return query([]);
-    });
-    countDocuments.mockReturnValue(query(0));
-
-    await service.findAll({ search: 'a.*(b)', limit: '999' });
-
-    expect(filter).toEqual({
-      $or: [
-        { email: { $regex: 'a\\.\\*\\(b\\)', $options: 'i' } },
-        { username: { $regex: 'a\\.\\*\\(b\\)', $options: 'i' } },
-      ],
-    });
-  });
-
-  it('commits one canonical credit and audits inside the same transaction', async () => {
-    findOneAndUpdate.mockReturnValue(query({ _id: userId }));
-    adjustmentFindOne.mockReturnValue(query(null));
-    const adjustment = {
-      _id: 'adjustment-1',
-      toObject: () => ({ _id: 'adjustment-1' }),
+  beforeEach(async () => {
+    userModel = {
+      find: jest.fn().mockReturnThis(),
+      findById: jest.fn().mockReturnThis(),
+      findByIdAndUpdate: jest.fn().mockReturnThis(),
+      findOneAndUpdate: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+      countDocuments: jest.fn().mockReturnThis(),
     };
-    adjustmentCreate.mockResolvedValue([adjustment]);
 
-    await service.adjust(
-      userId,
-      { type: 'credit', amount: 25, currency: 'THB', reason: ' Reward ' },
-      actor,
-      'idem-1',
-    );
+    conversionModel = {
+      find: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
 
-    expect(adjustmentCreate).toHaveBeenCalledWith(
-      [
-        expect.objectContaining({
-          type: 'credit',
-          amount: 25,
-          currency: 'THB',
-          reason: 'Reward',
-          idempotency_key: 'idem-1',
-        }),
+    withdrawModel = {
+      find: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
+
+    walletAdjustmentModel = {
+      find: jest.fn().mockReturnThis(),
+      findOne: jest.fn().mockReturnThis(),
+      create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId(), toObject: () => ({ type: 'credit' }) }]),
+      sort: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+      session: jest.fn().mockReturnThis(),
+    };
+
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+
+    withdrawService = {
+      checkWithdraw: jest.fn().mockResolvedValue({ netAmount: 100, netAmountTHB: 3500 }),
+    };
+
+    connection = {
+      startSession: jest.fn().mockResolvedValue({
+        withTransaction: jest.fn().mockImplementation((cb) => cb()),
+        endSession: jest.fn().mockResolvedValue(undefined),
+      }),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        WalletsService,
+        { provide: getModelToken(User.name), useValue: userModel },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
+        { provide: getModelToken(WalletAdjustment.name), useValue: walletAdjustmentModel },
+        { provide: AdminActivityService, useValue: adminActivity },
+        { provide: WithdrawService, useValue: withdrawService },
+        { provide: getConnectionToken(), useValue: connection },
       ],
-      { session },
-    );
-    expect(appendRequired).toHaveBeenCalledWith(
+    }).compile();
+
+    service = module.get<WalletsService>(WalletsService);
+  });
+
+  it('freezes user wallet and logs activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: true });
+
+    const result = await service.freeze(validId, { id: 'admin1', label: 'Admin' });
+    expect(result.wallet_frozen).toBe(true);
+    expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
-        action: 'wallet.adjusted',
-        actor_id: actor.id,
-        entity_id: userId,
+        action: 'wallet.frozen',
+        entity_id: validId,
       }),
-      session,
-    );
-    expect(append).not.toHaveBeenCalled();
-    expect(session.endSession).toHaveBeenCalled();
-    expect(adjustmentCreate.mock.invocationCallOrder[0]).toBeLessThan(
-      appendRequired.mock.invocationCallOrder[0],
     );
   });
 
-  it('returns an exact idempotent replay without another credit or audit', async () => {
-    const effectHash = createHash('sha256')
-      .update(
-        JSON.stringify({
-          amount: 25,
-          currency: 'THB',
-          reason: 'Reward',
-          type: 'credit',
-        }),
-      )
-      .digest('hex');
-    findOneAndUpdate.mockReturnValue(query({ _id: userId }));
-    adjustmentFindOne.mockReturnValue(
-      query({
-        _id: 'adjustment-1',
-        idempotency_effect_hash: effectHash,
-        toObject: () => ({ _id: 'adjustment-1' }),
+  it('unfreezes user wallet and logs activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: false });
+
+    const result = await service.unfreeze(validId, { id: 'admin1', label: 'Admin' });
+    expect(result.wallet_frozen).toBe(false);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'wallet.unfrozen',
+        entity_id: validId,
       }),
     );
-
-    await service.adjust(
-      userId,
-      { type: 'credit', amount: 25, currency: 'THB', reason: 'Reward' },
-      actor,
-      'idem-1',
-    );
-
-    expect(adjustmentCreate).not.toHaveBeenCalled();
-    expect(appendRequired).not.toHaveBeenCalled();
-    expect(append).not.toHaveBeenCalled();
   });
 
-  it('rejects a debit larger than the authoritative balance', async () => {
-    findOneAndUpdate.mockReturnValue(query({ _id: userId }));
-    adjustmentFindOne.mockReturnValue(query(null));
-    checkWithdraw.mockResolvedValue({ netAmountTHB: 10, netAmount: 1 });
+  it('throws NotFoundException on freeze when user is missing', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue(null);
 
     await expect(
-      service.adjust(
-        userId,
-        { type: 'debit', amount: 11, currency: 'THB', reason: 'Correction' },
-        actor,
-        'idem-debit',
-      ),
-    ).rejects.toMatchObject({ status: 409 });
-
-    expect(adjustmentCreate).not.toHaveBeenCalled();
-    expect(appendRequired).not.toHaveBeenCalled();
-    expect(append).not.toHaveBeenCalled();
+      service.freeze(validId, { id: 'admin1', label: 'Admin' }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

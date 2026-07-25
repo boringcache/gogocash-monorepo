@@ -96,3 +96,106 @@ export function mapAccesstradeCampaignToOffer(
 
   return offer;
 }
+
+export function normalizeAccesstradeStatus(status: unknown): string {
+  const s = asString(status)?.toLowerCase() ?? 'pending';
+  if (s === 'approved' || s === 'success' || s === 'paid') return 'approved';
+  if (s === 'rejected' || s === 'cancel' || s === 'failed') return 'rejected';
+  return 'pending';
+}
+
+export function mapAccesstradeConversionToConversionPayload(
+  raw: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const providerConversionId =
+    asString(raw.conversionId) ??
+    asString(raw.orderId) ??
+    asString(raw.id) ??
+    asString(raw.rk);
+  if (!providerConversionId) return null;
+
+  const campaignId =
+    asFiniteNumber(raw.campaignId) ??
+    asFiniteNumber(raw.offer_id) ??
+    asFiniteNumber(raw.siteId) ??
+    0;
+
+  let rawUid: string | undefined;
+  if (Array.isArray(raw.subIds)) {
+    for (const sub of raw.subIds) {
+      if (sub && typeof sub === 'object') {
+        const item = sub as Record<string, unknown>;
+        if (asString(item.label) === 'uid' || asString(item.name) === 'uid') {
+          rawUid = asString(item.value);
+          if (rawUid) break;
+        }
+      }
+    }
+  }
+  if (!rawUid && Array.isArray(raw.parameters)) {
+    for (const param of raw.parameters) {
+      if (param && typeof param === 'object') {
+        const item = param as Record<string, unknown>;
+        if (asString(item.name) === 'uid' || asString(item.label) === 'uid') {
+          rawUid = asString(item.value);
+          if (rawUid) break;
+        }
+      }
+    }
+  }
+  if (!rawUid) {
+    rawUid = asString(raw.uid) ?? asString(raw.aff_sub1);
+  }
+
+  let affSub1: string | undefined;
+  if (rawUid) {
+    affSub1 = rawUid.startsWith('user_id:') ? rawUid : `user_id:${rawUid}`;
+  }
+
+  const rawDate =
+    asString(raw.conversionTime) ??
+    asString(raw.created_at) ??
+    asString(raw.datetime_conversion) ??
+    asString(raw.date);
+  const conversionDate = rawDate ? new Date(rawDate) : new Date();
+
+  const stringId = `act:${providerConversionId}`;
+  let hash = 0;
+  for (let i = 0; i < stringId.length; i++) {
+    hash = (hash << 5) - hash + stringId.charCodeAt(i);
+    hash |= 0;
+  }
+  const numericHash = Math.abs(hash);
+
+  return {
+    conversion_id: numericHash,
+    provider_conversion_id: providerConversionId,
+    source: 'accesstrade',
+    offer_id: campaignId,
+    offer_name:
+      asString(raw.campaignName) ??
+      asString(raw.name) ??
+      `Accesstrade Offer ${campaignId}`,
+    merchant_id: campaignId,
+    aff_sub1: affSub1,
+    conversion_status: normalizeAccesstradeStatus(
+      raw.status ?? raw.conversion_status,
+    ),
+    datetime_conversion: Number.isNaN(conversionDate.getTime())
+      ? new Date()
+      : conversionDate,
+    currency: asString(raw.currency) ?? 'THB',
+    sale_amount:
+      asFiniteNumber(raw.totalAmount) ??
+      asFiniteNumber(raw.price) ??
+      asFiniteNumber(raw.sale_amount) ??
+      0,
+    payout:
+      asFiniteNumber(raw.reward) ??
+      asFiniteNumber(raw.commission) ??
+      asFiniteNumber(raw.payout) ??
+      0,
+    raw: { ...raw, source: 'accesstrade_pull' },
+  };
+}
+
