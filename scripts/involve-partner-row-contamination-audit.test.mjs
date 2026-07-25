@@ -10,6 +10,7 @@ const {
   isContaminated,
   scanIsInconclusive,
   validateUri,
+  REPORT_SCHEMA,
 } = require("./involve-partner-row-contamination-audit.cjs");
 
 // FALSE-NEGATIVE GUARD. Railway's Mongo connection string often carries no
@@ -36,6 +37,23 @@ test("scanIsInconclusive > given offers were scanned > then the run is conclusiv
   ]);
 
   assert.equal(scanIsInconclusive(report), false);
+});
+
+// Mirrors the REPORT_SCHEMA assertion in affiliate-mint-reconciliation.spec.ts —
+// this codebase tags every audit/reconciliation report with a schema string so
+// external tooling can key off it. Pin it here, not just export it, so a
+// future rename is a deliberate choice rather than a silent break.
+test("detectContamination > given offers were scanned > then the report is tagged with REPORT_SCHEMA", () => {
+  const report = detectContamination([
+    {
+      _id: "a",
+      offer_id: 1001,
+      tracking_link: "https://invol.co/aff_m?offer_id=1001",
+      commissions: [{ Commission: "2.80%" }],
+    },
+  ]);
+
+  assert.equal(report.schema, REPORT_SCHEMA);
 });
 
 // The usage example in the header uses a <beta-uri> placeholder. Running it
