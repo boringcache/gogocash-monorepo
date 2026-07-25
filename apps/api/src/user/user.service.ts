@@ -298,6 +298,24 @@ export class UserService {
    * fails (transient), the user is skipped and retried on the next run so we
    * never orphan a live credential against an anonymized record. PII fields
    * are blanked; the doc (and financial history keyed on _id) survives.
+   *
+   * The purge also RELEASES the MyCashback authorisation grant (#810). That is
+   * not a financial record — `withdraws` already holds the immutable history of
+   * what moved, stamped with the `mycashback_id` set each row settled against,
+   * and none of it is touched here. `mycashback_linked_ids` is a standing
+   * permission to move money in the future, and it is enforced by the GLOBAL
+   * unique index `uniq_user_mycashback_linked_id`: at most one user may hold a
+   * given MyCashback account. Since there is no unlink flow anywhere in the
+   * monorepo (the audited backfill is the only writer), leaving the grant on a
+   * purged document makes a dead account squat a live MyCashback account
+   * permanently — the real owner can never be linked without DB surgery, and
+   * `PdpaGatherService.findMyCashbacks` would keep resolving that account's rows
+   * from an anonymized user. Releasing it is also what anonymization means.
+   *
+   * Deduction stays correct after the release because the balance side is scoped
+   * BY ACCOUNT, not by user: `checkWithdrawMyCashback` sums the withdraws
+   * carrying each `mycashback_id`, whoever they were booked under. So money this
+   * user already drew is still deducted from whoever is linked next.
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async purgeDueAccountDeletionsCron() {
@@ -333,6 +351,10 @@ export class UserService {
         }
       }
 
+      // Read before the write so the released grant can be logged. `find()`
+      // above is unprojected, so the field is present.
+      const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+
       await this.userModel.updateOne(
         { _id: user._id },
         {
@@ -357,9 +379,32 @@ export class UserService {
             state: '',
             username: '',
             zip: '',
+            // Release the MyCashback authorisation grant. `[]` rather than
+            // unset: it matches the schema default, and the unique index keys
+            // on `mycashback_linked_ids.0`, so an empty array drops out of the
+            // index and frees the account for its genuine owner.
+            //
+            // `mycashback_linked_at` / `mycashback_linked_by` are deliberately
+            // NOT cleared. They record which operation granted an authorisation
+            // that moved real money, and a settled withdrawal can still be
+            // disputed after the account is gone — that is exactly when the
+            // provenance matters, since the contact fields are blanked. Neither
+            // identifies the data subject: one is a timestamp, the other names
+            // an operation (`backfill:unambiguous-phone`, `admin:<id>`).
+            ...(releasedMyCashbackIds.length > 0
+              ? { mycashback_link_released_at: now }
+              : {}),
+            mycashback_linked_ids: [],
           },
         },
       );
+      if (releasedMyCashbackIds.length > 0) {
+        this.deletionLogger.log(
+          `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
+            .map(String)
+            .join(', ')}`,
+        );
+      }
       purged += 1;
     }
     return purged;

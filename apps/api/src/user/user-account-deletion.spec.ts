@@ -151,6 +151,82 @@ describe('UserService account deletion', () => {
     expect(purged).toBe(1);
   });
 
+  /**
+   * #810 follow-up. `mycashback_linked_ids` is the ONLY thing authorising a
+   * MyCashback deduction, and `uniq_user_mycashback_linked_id` is GLOBAL — one
+   * account, at most one user. There is no unlink flow anywhere in the monorepo
+   * (the audited backfill is the sole writer), so a purged document that keeps
+   * its grant squats that MyCashback account forever: the genuine owner can
+   * never be linked without DB surgery, and the PDPA export would still resolve
+   * the account's rows from an anonymized user.
+   */
+  it('purgeDueAccountDeletions > given a linked MyCashback account > then releases the link and stamps the release', async () => {
+    const linkedA = new Types.ObjectId();
+    const linkedB = new Types.ObjectId();
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-linked',
+      mycashback_linked_ids: [linkedA, linkedB],
+      mycashback_linked_at: new Date('2026-07-25T00:00:00Z'),
+      mycashback_linked_by: 'backfill:unambiguous-phone',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    const now = new Date('2026-08-11T00:00:00Z');
+
+    await service.purgeDueAccountDeletions(now);
+
+    const [, update] = updateOne.mock.calls[0];
+    // Empty array, not unset: the unique index keys on `mycashback_linked_ids.0`,
+    // so `[]` drops out of the index and frees the account.
+    expect(update.$set.mycashback_linked_ids).toEqual([]);
+    expect(update.$set.mycashback_link_released_at).toEqual(now);
+    // Grant provenance survives the revocation — a settled withdrawal can still
+    // be disputed after the account is gone, and neither field identifies the
+    // data subject.
+    expect(update.$set).not.toHaveProperty('mycashback_linked_at');
+    expect(update.$set).not.toHaveProperty('mycashback_linked_by');
+  });
+
+  it('purgeDueAccountDeletions > given no MyCashback link > then still empties the field but records no release', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-unlinked',
+      mycashback_linked_ids: [],
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    await service.purgeDueAccountDeletions(new Date());
+
+    const [, update] = updateOne.mock.calls[0];
+    expect(update.$set.mycashback_linked_ids).toEqual([]);
+    // Present only when a grant actually existed, so it distinguishes
+    // "granted then released" from "never linked".
+    expect(update.$set).not.toHaveProperty('mycashback_link_released_at');
+  });
+
+  it('purgeDueAccountDeletions > given a linked MyCashback account > then leaves withdraw history untouched', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-history',
+      mycashback_linked_ids: [new Types.ObjectId()],
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+    await service.purgeDueAccountDeletions(new Date());
+
+    // Releasing the grant must not touch what already moved. The purge issues
+    // exactly ONE write, to the user document, and it is additive (`$set` only —
+    // no `$unset`/`$pull` that could strip a stamped `mycashback_id`). Settled
+    // withdrawals therefore stay auditable, still carrying the account set they
+    // settled against — which is also why deduction stays correct afterwards:
+    // `checkWithdrawMyCashback` scopes the deduction by account, not by user
+    // (see `withdraw.mycashback.spec.ts`, "recorded under ANOTHER user_id").
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = updateOne.mock.calls[0];
+    expect(filter).toEqual({ _id: dueUser._id });
+    expect(Object.keys(update)).toEqual(['$set']);
+  });
+
   it('purgeDueAccountDeletions > given a Firebase delete failure > then skips that user for the next run', async () => {
     const dueUser = {
       _id: new Types.ObjectId(),

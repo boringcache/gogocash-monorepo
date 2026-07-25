@@ -3809,21 +3809,6 @@ export class WithdrawService {
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    // const chek = createWithdrawDto?.mycashback_id
-    //   ? {
-    //       mycashback_id: {
-    //         $in: createWithdrawDto.mycashback_id?.map(
-    //           (id) => new Types.ObjectId(id),
-    //         ),
-    //       },
-    //     }
-    //   : { conversion_id: createWithdrawDto.conversion_ids };
-    // const conversionIdsWithdrawed = await this.withdrawModel
-    //   .find({
-    //     user_id: new Types.ObjectId(user._id),
-    //     ...chek,
-    //   })
-    //   .lean();
     // New clients persist a command key. Older installed clients are reconciled
     // by effect inside the same per-user serialized transaction for a bounded
     // retry window, so a lost response does not create a second payout.
