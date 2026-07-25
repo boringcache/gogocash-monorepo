@@ -10,8 +10,10 @@
 
 ## Global Constraints
 
-- Test runner: `npm test -w gogocash-api -- <path>` (jest, `--runInBand`, `testRegex: .*\.spec\.ts$`).
-- App tests: `npm test -w gogocash-app -- <path>`.
+- API tests: `npm test -w gogocash-api -- <path>` — **jest**, `--runInBand`, `testRegex: .*\.spec\.ts$`, `rootDir: src`.
+- App tests: `npm test -w @gogocash/mobile -- <path>` — the workspace is named **`@gogocash/mobile`**, not `gogocash-app`. It runs **vitest**, not jest (`vitest run --config vitest.config.ts`), with `include: ["src/**/*.test.ts"]` — so app test files end in **`.test.ts`**, not `.spec.ts`.
+- **Vitest globals are NOT enabled.** Every app test file must import what it uses: `import { describe, expect, it, vi } from "vitest";`. Use **`vi.fn()`**, never `jest.fn()` — any `jest.*` reference in an app test is a hard failure, not a style preference.
+- Admin tests: `npm test -w gogocash-admin`.
 - Never commit red. Commit at each green step.
 - `autoIndex: false` on both `ConversionSchema` and `DeeplinkSchema` — **no task in this plan may add a new index**, because index creation is a separate controlled migration in this repo. Reuse existing indexes only.
 - `conversion_status` is a free-form `String` prop (`conversion.schema.ts:87-88`). Adding the value `'quarantined'` requires no schema migration.
@@ -1019,6 +1021,8 @@ The minted path validates via `credentialFreeHttpUrl` (`affiliateDeeplink.ts:14-
 Create `apps/app/src/api/safeHttpUrl.test.ts`:
 
 ```ts
+import { describe, expect, it } from "vitest";
+
 import { safeHttpUrl } from "./safeHttpUrl";
 
 describe("safeHttpUrl", () => {
@@ -1062,7 +1066,7 @@ describe("safeHttpUrl", () => {
 
 - [ ] **Step 2: Run the test and watch it fail for the right reason**
 
-Run: `npm test -w gogocash-app -- src/api/safeHttpUrl.test.ts`
+Run: `npm test -w @gogocash/mobile -- src/api/safeHttpUrl.test.ts`
 Expected: FAIL — cannot resolve `./safeHttpUrl`.
 
 - [ ] **Step 3: Implement the shared guard**
@@ -1097,7 +1101,7 @@ export function safeHttpUrl(value: unknown): string | null {
 
 - [ ] **Step 4: Run the test and confirm green**
 
-Run: `npm test -w gogocash-app -- src/api/safeHttpUrl.test.ts`
+Run: `npm test -w @gogocash/mobile -- src/api/safeHttpUrl.test.ts`
 Expected: PASS.
 
 - [ ] **Step 5: Apply it at the tracking-link boundary**
@@ -1131,7 +1135,7 @@ and guard the final target immediately before the `Linking.openURL` call in `ope
 - [ ] **Step 6: Run the app suite, typecheck, commit**
 
 ```bash
-npm test -w gogocash-app && npm run typecheck -w gogocash-app
+npm test -w @gogocash/mobile && npm run typecheck -w @gogocash/mobile
 git add apps/app/src/api/safeHttpUrl.ts apps/app/src/api/safeHttpUrl.test.ts apps/app/src/api/merchantMapper.ts apps/app/src/features/useGoLinkResolution.ts
 git commit -m "fix(app): validate raw tracking-link fallback before opening"
 ```
@@ -1172,7 +1176,7 @@ Match the real method names and spec-construction helpers in those files — rea
 - [ ] **Step 8: Run both suites, typecheck, lint, commit**
 
 ```bash
-npm test -w gogocash-api && npm test -w gogocash-app \
+npm test -w gogocash-api && npm test -w @gogocash/mobile \
   && npm run typecheck -w gogocash-api && npm run lint:ci -w gogocash-api
 git add apps/api/src/admin/dto/update-admin.dto.ts apps/api/src/offer/ apps/api/src/admin/admin.service.spec.ts
 git commit -m "fix(api): validate admin-supplied tracking links at write time"
@@ -1198,31 +1202,48 @@ Append inside the existing outermost `describe` in `apps/app/src/__tests__/affil
 
 ```ts
   describe("fallback reporting", () => {
+    // `mintUserTrackingLink` already accepts an injectable `fetchImpl`
+    // (affiliateDeeplink.ts:46,55), and the existing tests in this file use it.
+    // Inject the stub — do NOT reassign `global.fetch`, which leaks across tests.
+    const base = {
+      accessToken: "t",
+      apiUrl: "https://api.test",
+      deeplink: "https://shopee.co.th/x",
+      merchantId: 2,
+      offerId: 1,
+    };
+
     it("given no access token > reports missing_auth", async () => {
       const reasons: string[] = [];
       const result = await mintUserTrackingLink({
+        ...base,
         accessToken: "",
-        apiUrl: "https://api.test",
-        deeplink: "https://shopee.co.th/x",
-        offerId: 1,
-        merchantId: 2,
+        fetchImpl: vi.fn(),
         onFallback: (reason) => reasons.push(reason),
       });
       expect(result).toBeNull();
       expect(reasons).toEqual(["missing_auth"]);
     });
 
+    it("given a missing offer or merchant id > reports missing_ids", async () => {
+      const reasons: string[] = [];
+      const fetchImpl = vi.fn();
+      await mintUserTrackingLink({
+        ...base,
+        offerId: undefined,
+        fetchImpl,
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["missing_ids"]);
+      // Guard clauses must short-circuit before any network call.
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
     it("given a non-ok response > reports http_error", async () => {
       const reasons: string[] = [];
-      global.fetch = jest.fn(() =>
-        Promise.resolve({ ok: false, status: 500 } as Response),
-      ) as unknown as typeof fetch;
       await mintUserTrackingLink({
-        accessToken: "t",
-        apiUrl: "https://api.test",
-        deeplink: "https://shopee.co.th/x",
-        offerId: 1,
-        merchantId: 2,
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 500 }),
         onFallback: (reason) => reasons.push(reason),
       });
       expect(reasons).toEqual(["http_error"]);
@@ -1230,58 +1251,69 @@ Append inside the existing outermost `describe` in `apps/app/src/__tests__/affil
 
     it("given a rejected fetch > reports network_error", async () => {
       const reasons: string[] = [];
-      global.fetch = jest.fn(() =>
-        Promise.reject(new Error("offline")),
-      ) as unknown as typeof fetch;
       await mintUserTrackingLink({
-        accessToken: "t",
-        apiUrl: "https://api.test",
-        deeplink: "https://shopee.co.th/x",
-        offerId: 1,
-        merchantId: 2,
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
         onFallback: (reason) => reasons.push(reason),
       });
       expect(reasons).toEqual(["network_error"]);
     });
 
-    it("given an abort > reports timeout", async () => {
+    it("given an abort > reports timeout, not network_error", async () => {
       const reasons: string[] = [];
       const abortError = new Error("aborted");
       abortError.name = "AbortError";
-      global.fetch = jest.fn(() =>
-        Promise.reject(abortError),
-      ) as unknown as typeof fetch;
       await mintUserTrackingLink({
-        accessToken: "t",
-        apiUrl: "https://api.test",
-        deeplink: "https://shopee.co.th/x",
-        offerId: 1,
-        merchantId: 2,
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(abortError),
         onFallback: (reason) => reasons.push(reason),
       });
       expect(reasons).toEqual(["timeout"]);
     });
 
+    it("given a minted url that fails validation > reports invalid_url", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "javascript:alert(1)" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["invalid_url"]);
+    });
+
+    it("given a successful mint > reports no fallback at all", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "https://tracking.test/x" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBe("https://tracking.test/x");
+      expect(reasons).toEqual([]);
+    });
+
     it("given no callback supplied > still returns null without throwing", async () => {
-      global.fetch = jest.fn(() =>
-        Promise.reject(new Error("offline")),
-      ) as unknown as typeof fetch;
       await expect(
         mintUserTrackingLink({
-          accessToken: "t",
-          apiUrl: "https://api.test",
-          deeplink: "https://shopee.co.th/x",
-          offerId: 1,
-          merchantId: 2,
+          ...base,
+          fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
         }),
       ).resolves.toBeNull();
     });
   });
 ```
 
+Read the existing tests in that file first and match how they shape the `fetchImpl` stub's resolved value — the exact `json()` / response shape above is written from `affiliateDeeplink.ts`'s usage, but the file's own established fixtures are authoritative if they differ. The `invalid_url` case depends on `credentialFreeHttpUrl` rejecting a non-http(s) scheme; confirm that is what the current code does before relying on it.
+
 - [ ] **Step 2: Run the test and watch it fail for the right reason**
 
-Run: `npm test -w gogocash-app -- src/__tests__/affiliate-deeplink.test.ts`
+Run: `npm test -w @gogocash/mobile -- src/__tests__/affiliate-deeplink.test.ts`
 Expected: FAIL — `onFallback` is not part of the parameter type, and `reasons` stays empty.
 
 - [ ] **Step 3: Thread the reason through**
@@ -1351,7 +1383,7 @@ and the bare `catch` becomes:
 
 - [ ] **Step 4: Run the test and confirm green**
 
-Run: `npm test -w gogocash-app -- src/__tests__/affiliate-deeplink.test.ts`
+Run: `npm test -w @gogocash/mobile -- src/__tests__/affiliate-deeplink.test.ts`
 Expected: PASS.
 
 - [ ] **Step 5: Wire the callback to observability at the two call sites**
@@ -1371,7 +1403,7 @@ importing `captureHandledException` from `apps/app/src/observability/client` in 
 - [ ] **Step 6: Run the app suite, typecheck, commit**
 
 ```bash
-npm test -w gogocash-app && npm run typecheck -w gogocash-app
+npm test -w @gogocash/mobile && npm run typecheck -w @gogocash/mobile
 git add apps/app/src/api/affiliateDeeplink.ts apps/app/src/__tests__/affiliate-deeplink.test.ts apps/app/src/screens/CustomerShopDetailScreen.tsx apps/app/src/features/useGoLinkResolution.ts
 git commit -m "feat(app): report affiliate mint fallback reason to observability"
 ```
@@ -2348,7 +2380,7 @@ The MCP server calls `/agent/v1/gototrack/merchants/search` (`packages/gototrack
 `mapGoGoTrackMerchants` reads `offer_id`/`network_merchant_id` but assigns them only when defined (`apps/app/src/gototrack/useGoGoTrackMerchants.ts`, the `if (offerId !== undefined)` guards), so their absence yields a merchant object without those keys — no crash. After Task 9, nothing consumes them. Run the app suite to confirm no test asserts their presence:
 
 ```bash
-npm test -w gogocash-app -- src/__tests__/gototrack-merchants.test.ts
+npm test -w @gogocash/mobile -- src/__tests__/gototrack-merchants.test.ts
 ```
 
 Update any assertion that requires `offerId`/`networkMerchantId` on a mapped merchant; that expectation is now obsolete by design.
@@ -2356,7 +2388,7 @@ Update any assertion that requires `offerId`/`networkMerchantId` on a mapped mer
 - [ ] **Step 12: Run both suites, typecheck, lint, commit**
 
 ```bash
-npm test -w gogocash-api && npm test -w gogocash-app \
+npm test -w gogocash-api && npm test -w @gogocash/mobile \
   && npm run typecheck -w gogocash-api && npm run lint:ci -w gogocash-api
 git add apps/api/src/gototrack/ apps/app/src/gototrack/
 git commit -m "fix(api): authenticate gototrack merchants routes and drop internal ids"
