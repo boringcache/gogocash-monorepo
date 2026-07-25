@@ -23,7 +23,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Offer } from '../offer/schemas/offer.schema';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
-import { Deeplink } from './schemas/deeplink.schema';
+import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+import { requireObjectId } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
@@ -547,6 +548,74 @@ export class InvolveService {
       throw new NotFoundException('User not found');
     }
     return this.createAffiliateForUser(createInvolveDto, user._id.toString());
+  }
+
+  /**
+   * Record that we sent this user out to an Involve Xtra shop.
+   *
+   * WHY THIS EXISTS. Xtra "Shop Now" reuses a shared pre-minted tracking link
+   * and appends `aff_sub` client-side, deliberately never calling
+   * `/deeplink/generate` (#711 REQ-ATTR-1 — the 1,000-unique/30-day cap). So
+   * unlike every other click-out there is no mint, and
+   * `ConversionIngestService.hasIssuedMint` reads a missing mint as an
+   * unattributable claim — which quarantined legitimate Xtra purchases as
+   * forgeries. This writes the missing evidence directly: a click record, not a
+   * mint. It is the only reason those conversions can pay out.
+   *
+   * DOES NOT CONTACT INVOLVE, and must never start doing so — a provider call
+   * here would reintroduce exactly the cap pressure the Xtra flow exists to
+   * avoid.
+   *
+   * `userId` comes from the verified Firebase token at the controller, never
+   * from the request body. A caller who could name the user would be able to
+   * pre-authorise attribution for someone else, turning the endpoint into the
+   * forgery lever the quarantine was added to close.
+   *
+   * The offer must already exist in our catalogue, and the stored `deeplink` is
+   * the offer's OWN `tracking_link` — the caller supplies no URL, so this can
+   * never persist an attacker-chosen destination into the affiliate cache.
+   */
+  async registerXtraClick(userId: string, offerId: number): Promise<void> {
+    const userObjectId = requireObjectId(userId, 'user id');
+    if (!Number.isInteger(offerId)) {
+      throw new BadRequestException('offer_id must be an integer');
+    }
+    const offer = await this.offerModel
+      .findOne({ offer_id: offerId }, 'offer_id merchant_id tracking_link')
+      .lean<{
+        merchant_id?: number;
+        tracking_link?: string;
+      } | null>();
+    if (!offer) {
+      throw new NotFoundException('Offer not found');
+    }
+
+    // Upsert on the (source, user, offer) identity so repeat browsing keeps one
+    // row — `hasIssuedMint` only asks whether one exists, and a row per click
+    // would bloat the collection it already scans. `click_date` still grows, so
+    // click history stays available for attribution debugging.
+    //
+    // destination_url / destination_hash are deliberately left unset: this is
+    // not an exact-destination mint, and the hashless shape keeps it outside the
+    // `affiliate_destination_identity_unique_v1` partial index.
+    await this.deeplinkModel.updateOne(
+      {
+        source: XTRA_CLICK_SOURCE,
+        user_id: userObjectId,
+        offer_id: offerId,
+      },
+      {
+        $setOnInsert: {
+          source: XTRA_CLICK_SOURCE,
+          user_id: userObjectId,
+          offer_id: offerId,
+          merchant_id: offer.merchant_id ?? 0,
+          deeplink: offer.tracking_link ?? '',
+        },
+        $push: { click_date: new Date() },
+      },
+      { upsert: true },
+    );
   }
 
   async createAffiliateAi(

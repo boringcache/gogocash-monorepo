@@ -21,6 +21,7 @@ import {
   CREATE_AFFILIATE_AI_RATE_LIMIT,
   CREATE_AFFILIATE_RATE_LIMIT,
   POSTBACK_RATE_LIMIT,
+  XTRA_CLICK_RATE_LIMIT,
 } from './involve.controller';
 
 /**
@@ -45,6 +46,7 @@ describe('InvolveController', () => {
     remove: jest.Mock;
     createAffiliate: jest.Mock;
     createAffiliateAi: jest.Mock;
+    registerXtraClick: jest.Mock;
     getConversion: jest.Mock;
     getConversationAllPage: jest.Mock;
   };
@@ -67,6 +69,7 @@ describe('InvolveController', () => {
       remove: jest.fn().mockReturnValue({ removed: true }),
       createAffiliate: jest.fn().mockResolvedValue('https://deeplink.test/abc'),
       createAffiliateAi: jest.fn().mockResolvedValue({ ok: true }),
+      registerXtraClick: jest.fn().mockResolvedValue(undefined),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
       getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
     };
@@ -131,6 +134,27 @@ describe('InvolveController', () => {
         expect(guardsOf(method)).toContain(AuthAdminGuard);
       });
     }
+
+    it('registerXtraClick > authenticates before enforcing its own budget, and does NOT share the mint bucket', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.registerXtraClick,
+        ),
+      ).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          InvolveController.prototype.registerXtraClick,
+        ),
+      ).toEqual(XTRA_CLICK_RATE_LIMIT);
+      // Must not carry an explicit `key` matching the mint routes: an Xtra click
+      // is a cheap local upsert, and sharing the paid mint's 10/min bucket would
+      // let ordinary browsing starve real mints.
+      expect(XTRA_CLICK_RATE_LIMIT).not.toMatchObject({
+        key: 'gototrack:activate-mint',
+      });
+    });
 
     it('createAffiliateAi > authenticates via API key before enforcing the pinned mint budget', () => {
       expect(
@@ -238,6 +262,24 @@ describe('InvolveController', () => {
         'firebase-uid-1',
       );
       expect(result).toBe('https://deeplink.test/abc');
+    });
+
+    // Same attribution boundary as createAffiliate, and higher stakes here: this
+    // row is the evidence the postback quarantine trusts. A caller who could name
+    // the user would be pre-authorising attribution for someone else — the exact
+    // forgery the quarantine exists to stop.
+    it('registerXtraClick > passes req.user.sub as the owner, ignoring any user id in the body', async () => {
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await controller.registerXtraClick(
+        { offer_id: 4242, user_id: 'attacker-supplied' } as never,
+        req,
+      );
+
+      expect(involveService.registerXtraClick).toHaveBeenCalledWith(
+        'firebase-uid-1',
+        4242,
+      );
     });
 
     // After the link is generated, the analytics event must fire with the

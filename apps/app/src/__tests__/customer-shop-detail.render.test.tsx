@@ -11,6 +11,7 @@ import { Linking } from "react-native";
 const couponRedirectMocks = vi.hoisted(() => ({
   auth: { isAuthed: true, ready: true },
   mintUserTrackingLink: vi.fn(),
+  registerXtraClick: vi.fn(),
   routerPush: vi.fn(),
   session: {
     current: { access_token: "backend-jwt" } as
@@ -48,6 +49,7 @@ vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
   return {
     ...actual,
     mintUserTrackingLink: couponRedirectMocks.mintUserTrackingLink,
+    registerXtraClick: couponRedirectMocks.registerXtraClick,
   };
 });
 
@@ -200,6 +202,8 @@ describe("CustomerShopDetailScreen (render)", () => {
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
     couponRedirectMocks.mintUserTrackingLink.mockReset();
+    couponRedirectMocks.registerXtraClick.mockReset();
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
       "https://attributed.example/user-coupon-link",
     );
@@ -443,6 +447,47 @@ describe("CustomerShopDetailScreen (render)", () => {
       );
     });
     expect(openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("Xtra 'Shop Now' registers the click so the conversion is attributable, without blocking the redirect", async () => {
+    // The no-mint design leaves the API with no record of this click, and its
+    // postback attribution gate quarantines conversions it cannot tie to one —
+    // the member silently loses the cashback. This registration is the only
+    // thing that makes an Xtra purchase payable.
+    couponRedirectMocks.session.current = {
+      access_token: "backend-jwt",
+      _id: "6a49f3e6ce2e0da81d6dc375",
+    };
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375-offer",
+      merchant_id: 7339,
+      offer_name: "Shopee Xtra Store",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    // Never resolves: proves the redirect does not await the registration. A
+    // member must not wait on bookkeeping to reach the merchant.
+    couponRedirectMocks.registerXtraClick.mockReturnValue(new Promise(() => {}));
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+    );
+
+    expect(couponRedirectMocks.registerXtraClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "backend-jwt",
+        offerId: 339,
+      }),
+    );
+    // Still opens even though the registration is hanging.
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      );
+    });
   });
 
   it("shows the GoGoCash -> brand-partner logos on the redirect interstitial", () => {

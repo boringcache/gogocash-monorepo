@@ -52,6 +52,7 @@ import {
 import {
   appendUserAffSub,
   mintUserTrackingLink,
+  registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
@@ -262,6 +263,28 @@ export function CustomerShopDetailScreen({
     if (isXtra && shop.trackingUrl) {
       const userId = typeof session?._id === "string" ? session._id : undefined;
       const attributed = appendUserAffSub(shop.trackingUrl, userId);
+      // Because this path never mints, the API has no record of the click, and
+      // its postback attribution gate quarantines the resulting conversion as
+      // unattributable — the member silently loses the cashback. Register the
+      // click so the gate recognises it.
+      //
+      // NOT awaited, deliberately: the member must never wait on bookkeeping to
+      // reach the merchant, and the postback arrives long after this resolves.
+      // A failure only costs attribution, so it is reported, not surfaced.
+      void registerXtraClick({
+        accessToken:
+          typeof session?.access_token === "string"
+            ? session.access_token
+            : undefined,
+        apiUrl: getMobileEnv().apiUrl,
+        offerId: shop.offerId,
+      }).then((recorded) => {
+        if (!recorded) {
+          captureHandledException(new Error("xtra_click_register_failed"), {
+            offerId: shop.offerId,
+          });
+        }
+      });
       redirectFallbackRef.current = attributed;
       mintedLinkRef.current = Promise.resolve(attributed);
       setRedirecting(true);
