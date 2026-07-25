@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ChevronUp as ChevronUpIcon,
   Search as SearchIcon,
 } from "@mobile/theme/icons";
-import { Animated, Platform, RefreshControl, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Animated,
+  findNodeHandle,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -66,6 +75,10 @@ import { PromoSection } from "./home/PromoSection";
 import { TopBrandSection } from "./home/TopBrandSection";
 import { BrandCategorySection } from "./home/BrandCategorySection";
 import { resolveBrandCategoryTiles } from "./home/brandCategoryTiles";
+import {
+  isHomeTopBrandsSection,
+  scrollHomeTopBrandsIntoView,
+} from "./home/homeSectionFocus";
 
 export function CustomerHomeScreen() {
   const { colors, resolved } = useTheme();
@@ -81,10 +94,16 @@ export function CustomerHomeScreen() {
   const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false);
   const reducedMotion = useReducedMotion();
   const goLinkToggleProgress = useRef(new Animated.Value(0)).current;
+  const desktopScrollRef = useRef<ScrollView>(null);
+  const mobileScrollRef = useRef<ScrollView>(null);
+  const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
   const { region } = useLocale();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { section: homeSectionParam } = useLocalSearchParams<{
+    section?: string | string[];
+  }>();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
@@ -202,6 +221,33 @@ export function CustomerHomeScreen() {
     outputRange: ["0deg", "180deg"],
   });
 
+  const scrollToTopBrands = useCallback(() => {
+    const scroll = homeLayout.isDesktop
+      ? desktopScrollRef.current
+      : mobileScrollRef.current;
+    const anchor = topBrandsAnchorRef.current;
+    scrollHomeTopBrandsIntoView(() => {
+      if (!scroll || !anchor) return;
+      const scrollHandle = findNodeHandle(scroll);
+      if (!scrollHandle) return;
+      anchor.measureLayout(
+        scrollHandle,
+        (_x, y) => {
+          scroll.scrollTo({ animated: true, y: Math.max(0, y - 16) });
+        },
+        () => undefined,
+      );
+    });
+  }, [homeLayout.isDesktop]);
+
+  // Quest tips CTA (and similar) land on /?section=top-brands — scroll once the
+  // Top Brands block has laid out.
+  useEffect(() => {
+    if (!isHomeTopBrandsSection(homeSectionParam)) return;
+    const timer = setTimeout(scrollToTopBrands, 80);
+    return () => clearTimeout(timer);
+  }, [homeSectionParam, scrollToTopBrands]);
+
   const homeSections = (
     <>
       {webHomeSectionOrder.includes("banner") ? (
@@ -223,7 +269,9 @@ export function CustomerHomeScreen() {
         </View>
       ) : null}
       {webHomeSectionOrder.includes("extra") ? (
-        <TopBrandSection brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
+        <View collapsable={false} ref={topBrandsAnchorRef}>
+          <TopBrandSection brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
+        </View>
       ) : null}
       <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
       {promoSections.filter((section) => section.cards.length > 0).map((section) => (
@@ -255,6 +303,7 @@ export function CustomerHomeScreen() {
                   paddingTop: mobileShellLayout.desktopHomeTopGap,
                 },
               ]}
+              ref={desktopScrollRef}
               refreshControl={homeRefreshControl}
               showsVerticalScrollIndicator={false}
             >
@@ -328,6 +377,7 @@ export function CustomerHomeScreen() {
           <ScrollView
             style={styles.mobileTabletPageScroll}
             contentContainerStyle={styles.mobileTabletPageScrollContent}
+            ref={mobileScrollRef}
             refreshControl={homeRefreshControl}
             showsVerticalScrollIndicator={false}
           >

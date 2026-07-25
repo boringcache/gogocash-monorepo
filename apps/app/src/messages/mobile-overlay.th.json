@@ -491,5 +491,6 @@
   "mobileAgeVerifyAlreadyVerified": "ยืนยันอายุของคุณเรียบร้อยแล้ว เราจะไม่ถามอีก",
   "mobileAgeVerifySaving": "กำลังบันทึกการยืนยันของคุณ…",
   "mobileAgeVerifySaveFailed": "ไม่สามารถบันทึกการยืนยันของคุณได้ กรุณาลองอีกครั้ง",
-  "mobileAgeVerifyStoredBirthdateLabel": "วันเกิดที่ยืนยันแล้ว"
+  "mobileAgeVerifyStoredBirthdateLabel": "วันเกิดที่ยืนยันแล้ว",
+  "mobileQuestShopTopBrands": "ช้อปแบรนด์ยอดนิยม"
 }
