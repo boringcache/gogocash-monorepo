@@ -2307,4 +2307,59 @@ describe('InvolveService', () => {
       expect(offerModel.updateMany).not.toHaveBeenCalled();
     });
   });
+
+  // The admin "Auto applying with N% fee" button routes here via
+  // InvolveAffiliateProvider.refreshOffer, and commission-management's
+  // mergePartnerFeed PERSISTS whatever comes back onto the brand being edited.
+  // Unlike Optimise/Accesstrade — which look a campaign up by id
+  // (GET /campaigns/{id}) — Involve has no single-offer endpoint, so this reads
+  // the LIST endpoint POST /offers/all with `limit: 1` and takes row [0]. If
+  // upstream ignores or mishandles the `offer_id` filter, row [0] is simply the
+  // first offer of the whole approved/active/CPS catalogue — the SAME row for
+  // every brand — and its commissions get written into every brand an admin
+  // clicks the button on.
+  describe('findOfferByOfferId', () => {
+    beforeEach(() => {
+      cache.get.mockResolvedValue('token-involve');
+    });
+
+    it('findOfferByOfferId > given the upstream row is a different offer > then returns null instead of the wrong merchant', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: {
+          data: {
+            data: [
+              {
+                offer_id: 999,
+                offer_name: 'Some other merchant',
+                commissions: [{ Commission: '2.80%' }],
+              },
+            ],
+          },
+        },
+      } as never);
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toBeNull();
+    });
+
+    it('findOfferByOfferId > given the upstream row is the requested offer > then returns that row', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: {
+          data: {
+            data: [
+              {
+                offer_id: 1234,
+                offer_name: 'The requested merchant',
+                commissions: [{ Commission: '6.50%' }],
+              },
+            ],
+          },
+        },
+      } as never);
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toMatchObject({
+        offer_id: 1234,
+        commissions: [{ Commission: '6.50%' }],
+      });
+    });
+  });
 });
