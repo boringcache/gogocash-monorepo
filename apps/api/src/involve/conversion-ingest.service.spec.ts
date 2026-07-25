@@ -251,6 +251,20 @@ describe('ConversionIngestService', () => {
       expect(captured[0].flag_reason).toBe('unattributed_manual_link');
     });
 
+    it('given a logged-out guest click > uses the guest reason, not the hand-pasted-link reason', async () => {
+      // The app buckets logged-out Xtra clicks as aff_sub=user_id:guest
+      // (appendUserAffSub, #711 REQ-OPEN-3). "guest" is not 24 hex, so it does
+      // not parse to a user and lands in the same no-parsable-user branch as an
+      // admin-pasted partner link. Those are different ops follow-ups — chase a
+      // brand's missing mintable link vs. accept that anonymous traffic
+      // converts — and guest volume is the larger of the two, so sharing one
+      // label would bury the brand-config signal it exists to surface.
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: 'user_id:guest' });
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unattributed_guest_click');
+    });
+
     it('given a parsable user with no mint (forgery) > uses the mismatch reason', async () => {
       const { service, captured } = buildService(false);
       await service.upsertFromPostback(query);

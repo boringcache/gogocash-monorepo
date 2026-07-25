@@ -1,3 +1,5 @@
+import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
+
 /**
  * Per-user affiliate tracking links.
  *
@@ -70,9 +72,12 @@ export type MintFallbackReason =
  * the mongo `_id` "guest", so it can never mis-credit, while still distinguishing
  * guest-driven Xtra volume from truly-unattributed clicks in reporting. A blank
  * `trackingLink` yields "" (nothing to attribute).
+ *
+ * The sentinel comes from @gogocash/contracts because the API parses it back off
+ * the conversion postback to pick a quarantine reason. Nothing in the app ->
+ * Involve -> API round trip validates the string, so a rename here would not
+ * fail anything — it would silently mis-file guest conversions.
  */
-const GUEST_AFF_SUB_ID = "guest";
-
 export function appendUserAffSub(
   trackingLink: string,
   userId: string | null | undefined,

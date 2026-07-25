@@ -17,6 +17,28 @@ export function parseUserIdFromAffSub1(
   return match ? match[1] : null;
 }
 
+/**
+ * Runtime copy of `GUEST_AFF_SUB_ID` from @gogocash/contracts. Duplicated on
+ * purpose: the API's SWC build cannot load that source-consumed package (same
+ * reason `CATEGORY_ICON_KEYS` lives twice). `guest-aff-sub.contract-parity.spec.ts`
+ * turns drift between the two into a red build.
+ */
+const GUEST_AFF_SUB = 'user_id:guest';
+
+/**
+ * True for the sentinel the app writes when a logged-out user clicks out
+ * (`appendUserAffSub`, #711 REQ-OPEN-3).
+ *
+ * Distinct from "aff_sub did not parse": both are unattributable, but a guest
+ * click is EXPECTED anonymous traffic, while an unparsable aff_sub means either
+ * a hand-pasted partner link or a malformed/forged claim. They get different
+ * quarantine reasons so ops isn't chasing brand config for ordinary logged-out
+ * volume, which is the higher-cardinality of the two.
+ */
+export function isGuestAffSub(affSub: string | null | undefined): boolean {
+  return typeof affSub === 'string' && affSub.trim() === GUEST_AFF_SUB;
+}
+
 function toUserObjectId(userId: string | Types.ObjectId): Types.ObjectId {
   return typeof userId === 'string' ? new Types.ObjectId(userId) : userId;
 }

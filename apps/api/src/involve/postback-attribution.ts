@@ -20,6 +20,14 @@ export const UNMATCHED_ATTRIBUTION_REASON = 'unmatched_attribution';
  * above so ops can triage "possible forgery" apart from "brand has no
  * mintable link yet", which are very different follow-ups. */
 export const UNATTRIBUTED_LINK_REASON = 'unattributed_manual_link';
+/**
+ * aff_sub was the explicit guest sentinel (`user_id:guest`) the app writes for a
+ * logged-out click-out. Also unattributable, but EXPECTED — there is no account
+ * to credit and no bug to chase. Kept apart from UNATTRIBUTED_LINK_REASON
+ * because guest volume is ordinary traffic and would otherwise bury the
+ * brand-has-no-mintable-link signal that reason exists to raise.
+ */
+export const UNATTRIBUTED_GUEST_REASON = 'unattributed_guest_click';
 
 export function applyAttributionQuarantine(
   payload: Record<string, unknown>,

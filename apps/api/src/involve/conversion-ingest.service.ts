@@ -5,6 +5,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
   enrichConversionWithUserId,
+  isGuestAffSub,
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -24,6 +25,7 @@ import {
 import { Deeplink } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
@@ -118,13 +120,17 @@ export class ConversionIngestService {
       claimedUserId !== null &&
       typeof payload.offer_id === 'number' &&
       (await this.hasIssuedMint(claimedUserId, payload.offer_id));
-    // No parsable user at all is the hand-pasted-link signature; a parsable
-    // user with no mint is the forgery/mismatch signature. Different triage.
+    // Three distinct triage buckets, all unattributable but not equally
+    // interesting: an explicit guest sentinel is expected anonymous traffic; no
+    // parsable user is the hand-pasted-link signature; a parsable user with no
+    // mint is the forgery/mismatch signature.
     const guarded = applyAttributionQuarantine(
       payload,
       matched,
       claimedUserId === null
-        ? UNATTRIBUTED_LINK_REASON
+        ? isGuestAffSub(affSub)
+          ? UNATTRIBUTED_GUEST_REASON
+          : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
 
