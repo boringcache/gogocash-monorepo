@@ -468,6 +468,112 @@ jobs:
           QUEST_RS_CONTAINER: gogocash-quest-rs0-${{ github.run_id }}-${{ github.run_attempt }}
         run: docker rm --force "$QUEST_RS_CONTAINER" 2>/dev/null || true
 
+  # ── api IMAGE smoke — the only check that proves what deploy proves (#790) ──
+  #
+  # `api build + boot smoke` above installs via setup-node-monorepo
+  # (`npm ci --include=dev`), so package install scripts RUN and sharp's
+  # install script fetches/builds its binary. apps/api/Dockerfile installs with
+  # `--ignore-scripts` and has no such fallback — it depends entirely on the
+  # lockfile's prebuilt @img/* platform packages being coherent.
+  #
+  # #785 shipped a lockfile where they were not: every gate above passed, then
+  # staging crashed on boot with `Cannot find module 'sharp'`. This job closes
+  # that gap by building and booting the REAL image.
+  #
+  # Scoped to the same `api` filter as the other api gates (root config —
+  # including package-lock.json — plus apps/api/**), so unrelated PRs pay
+  # nothing and the #776 cache work is preserved.
+  api-image-smoke:
+    name: api image build + boot (required)
+    needs: changes
+    if: ${{ needs.changes.outputs.api == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      mongo:
+        image: mongo:8.0.4
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
+      - name: Build the api image exactly as Railway builds it
+        run: docker build -f apps/api/Dockerfile -t gogocash-api:ci .
+
+      - name: Assert sharp loads AND its native binding works inside the image
+        # The precise #785 failure, checked before boot so the diagnostic is
+        # unambiguous: with --ignore-scripts, sharp is only present if the
+        # lockfile's prebuilt platform packages resolved.
+        #
+        # This encodes a 2x2 PNG rather than just require()-ing, because a bare
+        # require can succeed while the platform binary is missing or mismatched —
+        # the actual libvips call is what proves the @img/* package is usable.
+        # Do NOT `require('sharp/package.json')` to print a version: sharp's
+        # `exports` map does not expose that subpath, and it fails with
+        # ERR_PACKAGE_PATH_NOT_EXPORTED (this job's first run died that way).
+        run: |
+          docker run --rm --entrypoint node gogocash-api:ci -e "
+            const sharp = require('sharp');
+            if (typeof sharp !== 'function') { throw new Error('sharp did not load as a function'); }
+            sharp({ create: { width: 2, height: 2, channels: 3, background: '#000000' } })
+              .png().toBuffer()
+              .then((buf) => { console.log('sharp OK — libvips encoded', buf.length, 'bytes'); })
+              .catch((err) => { console.error('sharp native binding failed:', err.message); process.exit(1); });
+          "
+
+      - name: Boot the image and probe it
+        # Mirrors the compiled-artifact smoke above: same dummy secrets (RESEND_API_KEY
+        # must be non-empty — its client constructor throws on an empty key), and
+        # --network host so the container reaches the mongo service on localhost.
+        run: |
+          set -uo pipefail
+          docker run -d --name api-ci --network host \
+            -e NODE_ENV=production \
+            -e PORT=8080 \
+            -e MONGO_URI=mongodb://localhost:27017/smoke \
+            -e JWT_SECRET=ci-smoke-dummy \
+            -e JWT_ADMIN_SECRET=ci-smoke-dummy \
+            -e FIREBASE_PROJECT_ID=demo-smoke \
+            -e RESEND_API_KEY=re_ci_smoke_dummy \
+            gogocash-api:ci
+          ok=0
+          for _ in $(seq 1 60); do
+            if ! docker ps --filter name=api-ci --filter status=running --quiet | grep -q .; then
+              echo "::error::Container exited during boot — the image cannot start"
+              echo "----- container log -----"; docker logs api-ci || true
+              exit 1
+            fi
+            if curl -fsS "http://localhost:8080/" >/dev/null 2>&1; then ok=1; break; fi
+            sleep 1
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "::error::Image did not become reachable on / within 60s"
+            echo "----- container log -----"; docker logs api-ci || true
+            exit 1
+          fi
+          echo "Image booted and responded on / — this is what Railway will run."
+
+      - name: Container log (always)
+        # Quiet when the container was never created (e.g. the build or the sharp
+        # assertion failed first) — otherwise this logs a confusing
+        # "No such container" on top of the real error.
+        if: ${{ always() }}
+        run: |
+          if docker container inspect api-ci >/dev/null 2>&1; then
+            docker logs api-ci 2>&1 | tail -60
+          else
+            echo "container api-ci was never started — see the failing step above"
+          fi
+
+      - name: Remove container
+        if: ${{ always() }}
+        run: docker rm --force api-ci 2>/dev/null || true
+
   # ── GoGoTrack (gate when api or app changes) ───────────────────────────────
   gototrack:
     name: gototrack tests
@@ -529,6 +635,7 @@ jobs:
       - api-lint
       - api-test
       - api-build-smoke
+      - api-image-smoke
       - e2e-root
       - gototrack
       - gototrack-mcp

@@ -103,6 +103,31 @@ describe("GoGoCash mobile API client", () => {
     });
   });
 
+  it("mobile api client > given a PUT > then sends the JSON body with the bearer token", async () => {
+    // PUT /user/profile is the API's self-service profile update verb (the age gate persists the
+    // verified birthdate through it), so the client has to be able to speak PUT at all.
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchMock,
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(client.put("/user/profile", { birthdate: "1990-01-01" })).resolves.toEqual({
+      ok: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith("https://api-staging.gogocash.co/user/profile", {
+      body: JSON.stringify({ birthdate: "1990-01-01" }),
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer mobile-token",
+        "Content-Type": "application/json",
+      },
+      method: "PUT",
+    });
+  });
+
   it("mobile api client > given server failure > then throws typed ApiError", async () => {
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",

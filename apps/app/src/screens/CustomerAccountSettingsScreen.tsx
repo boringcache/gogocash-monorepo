@@ -6,7 +6,7 @@ import {
   Trash as TrashIcon,
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -33,6 +33,11 @@ import { toastErrorMessages, userErrorMessageFromUnknown } from "@mobile/i18n/to
 import { useToast } from "@mobile/hooks/useToast";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { createPdpaApi } from "@mobile/pdpa/api";
+import {
+  createNotificationsApi,
+  notificationPreferencesFallback,
+  type NotificationPreferences,
+} from "@mobile/notifications/api";
 import { mobileShellLayout, webAccountSettingsPage } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -146,16 +151,74 @@ function SubscriptionSection() {
   );
 }
 
+// Email notifications are live (Resend transport + per-user opt-in persisted by
+// the API). The toggle reflects SERVER state, never a hardcoded default: the
+// backend treats "no stored preference" as opted-out, so showing ON locally
+// would promise emails that never arrive. LINE stays "Coming soon" — no sender.
 function NotificationSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
-  // Defaults match the web (Figma): Line off, Email on. The toggles are display-only
-  // ("Coming soon"), so the value is fixed — there is no setter wired.
-  const [isLineEnabled] = useState(false);
-  const [isEmailEnabled] = useState(true);
-  const enabledById: Record<NotificationRowModel["id"], boolean> = {
-    email: isEmailEnabled,
-    line: isLineEnabled,
+  const toast = useToast();
+  const [preferences, setPreferences] = useState<NotificationPreferences>(
+    notificationPreferencesFallback
+  );
+  const [loaded, setLoaded] = useState(false);
+  const [pendingChannel, setPendingChannel] = useState<NotificationRowModel["id"] | null>(
+    null
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+        if (!client) {
+          return;
+        }
+        const next = await createNotificationsApi(client).getPreferences();
+        if (!cancelled) {
+          setPreferences(next);
+        }
+      } catch {
+        // Leave the fail-safe fallback in place; a read failure must not render
+        // the toggle as ON.
+      } finally {
+        if (!cancelled) {
+          setLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const submitEmailToggle = async (nextEnabled: boolean) => {
+    if (pendingChannel) {
+      return;
+    }
+    setPendingChannel("email");
+    // Optimistic flip so the switch feels immediate; rolled back on failure.
+    const previous = preferences;
+    setPreferences({
+      ...previous,
+      email: { ...previous.email, enabled: nextEnabled },
+    });
+    try {
+      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+      if (!client) {
+        throw new Error("No session client");
+      }
+      const confirmed = await createNotificationsApi(client).updatePreferences({
+        email: nextEnabled,
+      });
+      setPreferences(confirmed);
+    } catch (error) {
+      setPreferences(previous);
+      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+    } finally {
+      setPendingChannel(null);
+    }
   };
 
   return (
@@ -163,23 +226,44 @@ function NotificationSection() {
       <Text style={styles.sectionTitle}>{tc(webAccountSettingsPage.notifications.title)}</Text>
       <View style={styles.notificationStack}>
         {webAccountSettingsPage.notifications.rows.map((row) => (
-          <NotificationRow enabled={enabledById[row.id]} key={row.id} row={row} />
+          <NotificationRow
+            enabled={row.id === "email" ? preferences.email.enabled : false}
+            key={row.id}
+            // Disabled until the server state has arrived, so a tap cannot race
+            // the initial read and write a value the member never saw.
+            interactive={row.id === "email" && loaded && preferences.email.available}
+            onToggle={row.id === "email" ? submitEmailToggle : undefined}
+            pending={pendingChannel === row.id}
+            row={row}
+          />
         ))}
       </View>
+      {loaded && !preferences.email.available && !preferences.email.comingSoon ? (
+        <Text style={styles.notificationNote}>
+          {tc(webAccountSettingsPage.notifications.unverifiedEmailNote)}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 function NotificationRow({
   enabled,
+  interactive,
+  onToggle,
+  pending,
   row,
 }: {
   enabled: boolean;
+  interactive: boolean;
+  onToggle?: (next: boolean) => Promise<void>;
+  pending: boolean;
   row: NotificationRowModel;
 }) {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const disabled = !interactive || pending;
 
   return (
     <View style={styles.notificationRow}>
@@ -193,17 +277,22 @@ function NotificationRow({
         <Text numberOfLines={1} style={styles.notificationLabel}>
           {tc(row.label)}
         </Text>
-        <View style={styles.comingSoonPill}>
-          <Text style={styles.comingSoonText}>
-            {tc(webAccountSettingsPage.notifications.comingSoonLabel)}
-          </Text>
-        </View>
+        {row.comingSoon ? (
+          <View style={styles.comingSoonPill}>
+            <Text style={styles.comingSoonText}>
+              {tc(webAccountSettingsPage.notifications.comingSoonLabel)}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <Switch
         accessibilityLabel={tc(row.label)}
-        disabled
+        disabled={disabled}
         ios_backgroundColor={colors.border}
-        style={styles.switchDisabled}
+        onValueChange={(next) => {
+          void onToggle?.(next);
+        }}
+        style={disabled ? styles.switchDisabled : undefined}
         thumbColor={colors.white}
         trackColor={{ false: colors.border, true: colors.primary }}
         value={enabled}
@@ -526,6 +615,12 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 16,
     minWidth: 0,
+  },
+  notificationNote: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    lineHeight: 18,
   },
   comingSoonPill: {
     backgroundColor: colors.border,
