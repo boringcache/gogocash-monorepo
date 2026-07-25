@@ -124,8 +124,8 @@ export async function openGoLinkTracked(
     // @sentry/react-native the way vitest.render.config.ts does. A static
     // import here would crash that test outside a render harness.
     onFallback: (reason) => {
-      void import("@mobile/observability/client").then(
-        ({ captureHandledException }) =>
+      void import("@mobile/observability/client")
+        .then(({ captureHandledException }) =>
           captureHandledException(
             new Error(`affiliate_mint_fallback:${reason}`),
             {
@@ -133,7 +133,8 @@ export async function openGoLinkTracked(
               offerId: offer.offer_id,
             },
           ),
-      );
+        )
+        .catch(() => undefined);
     },
   });
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;

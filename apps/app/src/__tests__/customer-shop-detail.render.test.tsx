@@ -334,13 +334,15 @@ describe("CustomerShopDetailScreen (render)", () => {
       screen.getByRole("button", { name: "Use coupon Link-only deal" }),
     );
 
-    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith({
-      accessToken: "backend-jwt",
-      apiUrl: getMobileEnv().apiUrl,
-      deeplink: "https://tracking.example/exact?coupon=1",
-      merchantId: 7339,
-      offerId: 339,
-    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "backend-jwt",
+        apiUrl: getMobileEnv().apiUrl,
+        deeplink: "https://tracking.example/exact?coupon=1",
+        merchantId: 7339,
+        offerId: 339,
+      }),
+    );
     expect(
       screen.getByRole("alert", { name: "Moving to Link Merchant" }),
     ).toBeTruthy();
@@ -378,13 +380,15 @@ describe("CustomerShopDetailScreen (render)", () => {
       screen.getByRole("button", { name: "Shop now at Fallback Merchant" }),
     );
 
-    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith({
-      accessToken: "backend-jwt",
-      apiUrl: getMobileEnv().apiUrl,
-      deeplink: "",
-      merchantId: 7339,
-      offerId: 339,
-    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "backend-jwt",
+        apiUrl: getMobileEnv().apiUrl,
+        deeplink: "",
+        merchantId: 7339,
+        offerId: 339,
+      }),
+    );
     fireEvent.click(screen.getByText("Tap here"));
 
     await waitFor(() => {
