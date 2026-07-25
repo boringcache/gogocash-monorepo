@@ -1,4 +1,7 @@
-import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
+import {
+  isCheckWithdrawResponse,
+  normalizeCheckMyCashbackResponse,
+} from "@mobile/api/walletTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { webProfileWalletSummary } from "@mobile/design/webDesignParity";
 
@@ -22,16 +25,127 @@ export function formatProfileWalletAmountTHB(amount: number): string {
   });
 }
 
+export type ProfileCashbackBreakdownRow = {
+  label: string;
+  subtitle: string;
+  amount: string;
+};
+
+export type ProfileCashbackLiveContext = {
+  gogocashTHB: number;
+  /** Withdrawable linked MyCashback, or null when there is none to show. */
+  linkedMyCashbackTHB: number | null;
+};
+
 /**
- * The profile "BALANCE BREAKDOWN" rows are design fixtures; the backend has no
- * per-source split endpoint. In live mode the section hides rather than fakes
- * one — fixture demo numbers must never render as a real balance.
+ * Breakdown rows are always shown with two decimals, unlike the headline amount
+ * (`formatProfileWalletAmountTHB`, which drops `.00` on whole baht per founder
+ * feedback 2026-07-11). A column of amounts has to align on the decimal point,
+ * and the design fixtures are written the same way ("675.00", "2,505.24").
+ */
+function formatBreakdownAmountTHB(amount: number): string {
+  return amount.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+/**
+ * The profile "BALANCE BREAKDOWN" rows.
+ *
+ * In LIVE mode these are backend-derived: `live.linkedMyCashbackTHB` comes from
+ * POST /withdraw/check-my-cashback and `live.gogocashTHB` from POST
+ * /withdraw/check. Both numbers are real, which is what the #810 rule in
+ * myCashbackSurfaces.ts requires — it forbids fabricated figures, not a split.
+ *
+ * Shown ONLY when there is a linked MyCashback balance. With GoGoCash money
+ * alone the split is a single row under a heading that promises a breakdown by
+ * source, which says nothing and implies a second source is missing.
+ *
+ * Omitting `live` preserves the original behaviour — hide in backend mode — so
+ * callers that have no live context cannot accidentally render a partial split.
+ * Fixtures mode always returns the design rows untouched.
  */
 export function resolveProfileCashbackBreakdownRows<T>(
   accountDataSource: AccountDataSource,
   fixtureRows: ReadonlyArray<T>,
-): ReadonlyArray<T> {
-  return accountDataSource === "backend" ? [] : fixtureRows;
+  live?: ProfileCashbackLiveContext,
+): ReadonlyArray<T | ProfileCashbackBreakdownRow> {
+  if (accountDataSource !== "backend") {
+    return fixtureRows;
+  }
+
+  if (!live || live.linkedMyCashbackTHB === null) {
+    return [];
+  }
+
+  return [
+    {
+      label: "Linked My Cashback",
+      subtitle: "My Cashback Balance",
+      amount: formatBreakdownAmountTHB(live.linkedMyCashbackTHB),
+    },
+    {
+      label: "GoGoCash balance",
+      subtitle: "GoGoCash",
+      amount: formatBreakdownAmountTHB(live.gogocashTHB),
+    },
+  ];
+}
+
+/**
+ * Withdrawable linked-MyCashback THB, or null when there is nothing to show.
+ *
+ * Returns null — not 0 — for every non-showable case, so callers have one thing
+ * to check and cannot accidentally render a "0.00 MyCashback" row that implies a
+ * link the user may not have.
+ *
+ * ZERO AND NEGATIVE BOTH RETURN NULL. `availableTHB` is
+ * `totalMyCashbackTHB - totalWithdrawnTHB` (see CheckMyCashbackResponse), and
+ * withdraw.service documents a contested pre-#810 withdrawal being deducted in
+ * full from every linked user, so negative is reachable. Feeding that into the
+ * card's total would display LESS than the GoGoCash balance the member can
+ * actually withdraw — a worse lie than omitting the row. A MyCashback overdraft
+ * is not a claim on GoGoCash money; the two settle through different flows.
+ *
+ * Fails closed on anything unrecognised, per the #810 rule in
+ * myCashbackSurfaces.ts: a live build shows only what the backend returned.
+ */
+export function resolveLinkedMyCashbackAvailableTHB(
+  accountDataSource: AccountDataSource,
+  walletMyCashbackData: unknown,
+): number | null {
+  // Fixtures mode keeps the design fixture authoritative (webProfileInfoCashbackCard),
+  // exactly as resolveProfileCashbackBreakdownRows already does.
+  if (accountDataSource !== "backend") {
+    return null;
+  }
+
+  const payload = normalizeCheckMyCashbackResponse(walletMyCashbackData);
+  if (!payload || payload.myCashbackAccountUnlinked) {
+    return null;
+  }
+
+  return payload.availableTHB > 0 ? payload.availableTHB : null;
+}
+
+/**
+ * The card's "AVAILABLE TO WITHDRAW" figure: GoGoCash plus linked MyCashback.
+ *
+ * Summed in satang (integer minor units) rather than baht floats. Plain addition
+ * gives 0.1 + 0.2 = 0.30000000000000004, and a balance must not display
+ * trailing-noise digits or round up past what is actually payable.
+ */
+export function resolveProfileCashbackTotalTHB(
+  gogocashTHB: number,
+  linkedMyCashbackTHB: number | null,
+): number {
+  if (linkedMyCashbackTHB === null) {
+    return gogocashTHB;
+  }
+
+  const satang = Math.round(gogocashTHB * 100) + Math.round(linkedMyCashbackTHB * 100);
+  return satang / 100;
 }
 
 export function resolveProfileWalletAmount(

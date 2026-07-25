@@ -19,6 +19,7 @@ export type CustomerAccountResourceId =
   | "referral"
   | "topBrand"
   | "wallet"
+  | "walletMyCashback"
   | "walletTransactions";
 
 /** Public, no-auth resources whose live admin config should load even in fixtures mode. */

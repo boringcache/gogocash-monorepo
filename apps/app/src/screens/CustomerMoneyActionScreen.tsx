@@ -1602,9 +1602,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           {/* #810 — DESIGN FIXTURES. These three amounts have no request behind
               them, yet they rendered on every live account one tap from the
               withdraw form. A live build shows nothing here rather than a
-              fabricated payout balance; there is no per-source MyCashback
-              endpoint to replace them with (same call as the profile
-              balance-breakdown rows, resolveProfileCashbackBreakdownRows). */}
+              fabricated payout balance.
+              FOLLOW-UP, deliberately not done here: there IS now a per-source
+              endpoint. POST /withdraw/check-my-cashback is wired for the profile
+              card (useLinkedMyCashbackAvailableTHB), which returns the real
+              withdrawable linked balance, so these three could be replaced with
+              backend figures instead of hidden. Doing it needs the same
+              zero/negative handling the profile resolver documents —
+              `availableTHB` is total-minus-withdrawn and can go negative — plus
+              real copy for the two amounts that have no field in that payload. */}
           {shouldRenderMyCashbackFixtureSummary(env.accountDataSource) ? (
             <View style={styles.card}>
               <View style={styles.row}>

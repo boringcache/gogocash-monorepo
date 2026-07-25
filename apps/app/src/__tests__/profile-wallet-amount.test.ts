@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  resolveLinkedMyCashbackAvailableTHB,
+  resolveProfileCashbackTotalTHB,
   PROFILE_WALLET_AMOUNT_PLACEHOLDER,
   formatProfileWalletAmountTHB,
   resolveProfileCashbackBreakdownRows,
@@ -120,5 +122,140 @@ describe("resolveProfileCurrency", () => {
   it("resolveProfileCurrency > given no region > then defaults to THB", () => {
     expect(resolveProfileCurrency(undefined)).toBe(webProfileWalletSummary.currency);
     expect(resolveProfileCurrency(null)).toBe(webProfileWalletSummary.currency);
+  });
+});
+
+/**
+ * Linked MyCashback on the profile "Total Cashback" card.
+ *
+ * The card previously showed GoGoCash money only: it reads POST /withdraw/check,
+ * whose `checkWithdraw` has zero references to MyCashback, and the balance
+ * breakdown was hidden in live mode because no per-source endpoint was wired. A
+ * user linked by scripts/backfill-mycashback-links.ts therefore had withdrawable
+ * MyCashback money that the app never showed anywhere.
+ *
+ * POST /withdraw/check-my-cashback supplies it. `availableTHB` there is
+ * `totalMyCashbackTHB - totalWithdrawnTHB`, so it can legitimately be ZERO or
+ * NEGATIVE — withdraw.service documents a pre-#810 contested row being deducted
+ * twice ("under-pays rather than over-pays"). Those cases must not reach the
+ * card: a negative would silently shrink the GoGoCash total the member can
+ * actually withdraw, which is a worse lie than omitting the row.
+ */
+describe("resolveLinkedMyCashbackAvailableTHB", () => {
+  const walletMyCashback = (availableTHB: unknown) => ({
+    totalMyCashbackTHB: 500,
+    totalMyCashbackUSD: 14,
+    availableUSD: 3,
+    availableTHB,
+    conversionIdMyCashback: [],
+  });
+
+  it("given a positive linked balance in backend mode > returns it", () => {
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", walletMyCashback(675)),
+    ).toBe(675);
+  });
+
+  it("given zero > returns null so no row and no total change", () => {
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", walletMyCashback(0)),
+    ).toBeNull();
+  });
+
+  it("given a NEGATIVE available balance > returns null, never reducing the total", () => {
+    // Reachable: withdraw.service deducts a contested pre-#810 row's full
+    // amount_net from every linked user. Adding this to the total would show a
+    // member LESS GoGoCash than they can withdraw.
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", walletMyCashback(-120.5)),
+    ).toBeNull();
+  });
+
+  it("given an unlinked account marker > returns null", () => {
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", {
+        ...walletMyCashback(0),
+        myCashbackAccountUnlinked: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("given a malformed or missing payload > returns null (fails closed)", () => {
+    // #810 rule: a live build shows only what the backend actually returned. A
+    // 200-wrapped error envelope must never become a balance.
+    expect(resolveLinkedMyCashbackAvailableTHB("backend", null)).toBeNull();
+    expect(resolveLinkedMyCashbackAvailableTHB("backend", undefined)).toBeNull();
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", { message: "nope" }),
+    ).toBeNull();
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("backend", walletMyCashback("abc")),
+    ).toBeNull();
+  });
+
+  it("given fixtures mode > returns null so the design fixture stays authoritative", () => {
+    expect(
+      resolveLinkedMyCashbackAvailableTHB("fixtures", walletMyCashback(675)),
+    ).toBeNull();
+  });
+});
+
+describe("resolveProfileCashbackTotalTHB", () => {
+  it("adds a positive linked MyCashback balance to the GoGoCash total", () => {
+    expect(resolveProfileCashbackTotalTHB(85.53, 675)).toBe(760.53);
+  });
+
+  it("given no linked MyCashback > returns the GoGoCash total unchanged", () => {
+    expect(resolveProfileCashbackTotalTHB(85.53, null)).toBe(85.53);
+  });
+
+  it("keeps satang exact rather than drifting on float addition", () => {
+    // 0.1 + 0.2 === 0.30000000000000004. A displayed balance must not gain a
+    // trailing-noise digit, and must never be rounded UP past what is payable.
+    expect(resolveProfileCashbackTotalTHB(0.1, 0.2)).toBe(0.3);
+  });
+});
+
+describe("resolveProfileCashbackBreakdownRows (live rows)", () => {
+  const fixtureRows = [{ label: "fixture", subtitle: "fixture", amount: "1.00" }];
+
+  it("given a linked MyCashback balance in backend mode > returns both real source rows", () => {
+    expect(
+      resolveProfileCashbackBreakdownRows("backend", fixtureRows, {
+        gogocashTHB: 85.53,
+        linkedMyCashbackTHB: 675,
+      }),
+    ).toEqual([
+      { label: "Linked My Cashback", subtitle: "My Cashback Balance", amount: "675.00" },
+      { label: "GoGoCash balance", subtitle: "GoGoCash", amount: "85.53" },
+    ]);
+  });
+
+  it("given NO linked MyCashback > stays hidden rather than showing a one-row split", () => {
+    // A single "GoGoCash 85.53" row under a heading that promises a split by
+    // source tells the member nothing and implies a second source exists.
+    expect(
+      resolveProfileCashbackBreakdownRows("backend", fixtureRows, {
+        gogocashTHB: 85.53,
+        linkedMyCashbackTHB: null,
+      }),
+    ).toEqual([]);
+  });
+
+  it("given fixtures mode > still returns the design fixtures untouched", () => {
+    expect(
+      resolveProfileCashbackBreakdownRows("fixtures", fixtureRows, {
+        gogocashTHB: 85.53,
+        linkedMyCashbackTHB: 675,
+      }),
+    ).toEqual(fixtureRows);
+  });
+
+  it("given no live context at all > behaves like the old fixtures-only resolver", () => {
+    // Back-compat: existing callers that pass two arguments keep working.
+    expect(resolveProfileCashbackBreakdownRows("backend", fixtureRows)).toEqual([]);
+    expect(resolveProfileCashbackBreakdownRows("fixtures", fixtureRows)).toEqual(
+      fixtureRows,
+    );
   });
 });

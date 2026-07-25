@@ -90,6 +90,63 @@ export function isCheckWithdrawResponse(payload: unknown): payload is CheckWithd
   return normalizeCheckWithdrawResponse(payload) !== null;
 }
 
+/**
+ * Backend DTO for POST /withdraw/check-my-cashback (FirebaseAuthGuard).
+ *
+ * `availableTHB` is `totalMyCashbackTHB - totalWithdrawnTHB`, so it is NOT a
+ * balance — it is what remains payable, and it can be zero or negative.
+ * withdraw.service documents why negative is reachable: a contested pre-#810
+ * withdrawal row is deducted in full from every linked user ("under-pays rather
+ * than over-pays"). Callers must handle that, not assume a non-negative number.
+ *
+ * `myCashbackAccountUnlinked` appears ONLY when the subject is a MyCashback
+ * account no user holds — deliberately absent otherwise, so it can never be read
+ * as "the balance is zero".
+ */
+export type CheckMyCashbackResponse = {
+  totalMyCashbackTHB: number;
+  totalMyCashbackUSD: number;
+  availableUSD: number;
+  availableTHB: number;
+  myCashbackAccountUnlinked?: true;
+};
+
+/** Normalize POST /withdraw/check-my-cashback before resource + UI guards run. */
+export function normalizeCheckMyCashbackResponse(
+  payload: unknown,
+): CheckMyCashbackResponse | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+
+  const candidate = payload as Record<string, unknown>;
+  const availableTHB = readWalletAmount(candidate.availableTHB);
+  const totalMyCashbackTHB = readWalletAmount(candidate.totalMyCashbackTHB);
+
+  // Both required: a payload missing either is not this endpoint's response (a
+  // 200-wrapped error envelope, or schema drift), and must not become a balance.
+  if (availableTHB === null || totalMyCashbackTHB === null) {
+    return null;
+  }
+
+  return {
+    totalMyCashbackTHB,
+    totalMyCashbackUSD: readWalletAmount(candidate.totalMyCashbackUSD) ?? 0,
+    availableUSD: readWalletAmount(candidate.availableUSD) ?? 0,
+    availableTHB,
+    ...(candidate.myCashbackAccountUnlinked === true
+      ? { myCashbackAccountUnlinked: true as const }
+      : {}),
+  };
+}
+
+/** Narrow an unknown backend payload to the MyCashback withdraw totals. */
+export function isCheckMyCashbackResponse(
+  payload: unknown,
+): payload is CheckMyCashbackResponse {
+  return normalizeCheckMyCashbackResponse(payload) !== null;
+}
+
 export function isWalletResourceBlocking(
   status: "disabled" | "empty" | "error" | "loading" | "offline" | "ready",
 ): boolean {
