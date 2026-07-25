@@ -35,7 +35,7 @@ import {
   GototrackUserSettingsDocument,
 } from './schemas/gototrack-user-settings.schema';
 
-type LeanMerchant = {
+export type LeanMerchant = {
   merchant_id: string;
   brand_id?: string;
   brand_slug: string;
@@ -220,17 +220,13 @@ export class GototrackService {
   /** Controller-facing list. `listMerchants` stays unprojected because
    * `matchMerchant` and the agent service need the internal ids. */
   async listPublicMerchants(): Promise<PublicMerchant[]> {
-    const merchants = await this.listMerchants();
-    return (merchants as unknown as Record<string, unknown>[]).map(
-      toPublicMerchant,
-    );
+    const merchants = (await this.listMerchants()) as LeanMerchant[];
+    return merchants.map(toPublicMerchant);
   }
 
   async searchPublicMerchants(query?: string): Promise<PublicMerchant[]> {
     const merchants = await this.searchMerchants(query);
-    return (merchants as unknown as Record<string, unknown>[]).map(
-      toPublicMerchant,
-    );
+    return merchants.map(toPublicMerchant);
   }
 
   async matchMerchant(

@@ -1,3 +1,5 @@
+import type { LeanMerchant } from './gototrack.service';
+
 export interface PublicMerchant {
   merchant_id?: string;
   merchant_name?: string;
@@ -22,19 +24,17 @@ export interface PublicMerchant {
  * `GototrackService.resolveMintIdentity`). Allowlisting means a field added to
  * the schema later is not silently published.
  */
-export function toPublicMerchant(
-  merchant: Record<string, unknown>,
-): PublicMerchant {
+export function toPublicMerchant(merchant: LeanMerchant): PublicMerchant {
   return {
-    merchant_id: merchant.merchant_id as string | undefined,
-    merchant_name: merchant.merchant_name as string | undefined,
-    brand_id: merchant.brand_id as string | undefined,
-    brand_slug: merchant.brand_slug as string | undefined,
-    android_packages: merchant.android_packages as string[] | undefined,
-    domains: merchant.domains as string[] | undefined,
-    cashback_rate: merchant.cashback_rate as string | undefined,
-    affiliate_network: merchant.affiliate_network as string | undefined,
-    supported_platforms: merchant.supported_platforms as string[] | undefined,
-    enabled: merchant.enabled as boolean | undefined,
+    merchant_id: merchant.merchant_id,
+    merchant_name: merchant.merchant_name,
+    brand_id: merchant.brand_id,
+    brand_slug: merchant.brand_slug,
+    android_packages: merchant.android_packages,
+    domains: merchant.domains,
+    cashback_rate: merchant.cashback_rate,
+    affiliate_network: merchant.affiliate_network,
+    supported_platforms: merchant.supported_platforms,
+    enabled: merchant.enabled,
   };
 }

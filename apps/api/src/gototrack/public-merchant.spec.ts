@@ -1,3 +1,4 @@
+import type { LeanMerchant } from './gototrack.service';
 import { toPublicMerchant } from './public-merchant';
 
 const internal = {
@@ -46,7 +47,7 @@ describe('toPublicMerchant', () => {
     const result = toPublicMerchant({
       ...internal,
       internal_margin_note: 'do not ship',
-    }) as Record<string, unknown>;
+    } as LeanMerchant) as Record<string, unknown>;
     expect(result.internal_margin_note).toBeUndefined();
   });
 });

@@ -42,20 +42,18 @@ describe('GototrackController > activate route guards', () => {
 describe('GototrackController > merchants route guards', () => {
   it('given the merchants list handler > requires authentication', () => {
     const guards = Reflect.getMetadata(
-      '__guards__',
+      GUARDS_METADATA,
       GototrackController.prototype.getMerchants,
     );
-    const names = (guards ?? []).map((g: { name: string }) => g.name);
-    expect(names).toContain('FirebaseAuthGuard');
+    expect(guards).toEqual([FirebaseAuthGuard]);
   });
 
   it('given the merchants search handler > requires authentication', () => {
     const guards = Reflect.getMetadata(
-      '__guards__',
+      GUARDS_METADATA,
       GototrackController.prototype.searchMerchants,
     );
-    const names = (guards ?? []).map((g: { name: string }) => g.name);
-    expect(names).toContain('FirebaseAuthGuard');
+    expect(guards).toEqual([FirebaseAuthGuard]);
   });
 
   it('given the merchants list handler > returns the projected shape', async () => {
