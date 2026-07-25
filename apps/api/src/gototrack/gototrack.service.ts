@@ -143,6 +143,9 @@ type AffiliateNetworkError = {
   };
 };
 
+/** The Involve identity a merchant mints against: its offer and network merchant id. */
+type MintIdentity = { offer_id: number; network_merchant_id: number };
+
 const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 /** Stable error code: Involve failed outside the mapped 400/404/422 band. */
 const GOGOSENSE_UPSTREAM_UNAVAILABLE = 'GOGOSENSE_UPSTREAM_UNAVAILABLE';
@@ -469,7 +472,7 @@ export class GototrackService {
   private async activateWithReservedDetectionEvent(
     validatedUserId: string,
     request: ActivationRequestDto,
-    mintIdentity: { offer_id: number; network_merchant_id: number },
+    mintIdentity: MintIdentity,
   ): Promise<ActivationResponse> {
     let activation: GototrackActivationEventDocument;
     try {
@@ -545,9 +548,7 @@ export class GototrackService {
    * configuration error, never a real Involve identifier — reject rather than
    * call the provider with zeros.
    */
-  private async resolveMintIdentity(
-    merchantId: string,
-  ): Promise<{ offer_id: number; network_merchant_id: number }> {
+  private async resolveMintIdentity(merchantId: string): Promise<MintIdentity> {
     const merchant = (await this.merchantModel
       .findOne(
         mongoFilter({
@@ -574,7 +575,7 @@ export class GototrackService {
   private async createAffiliateDeeplink(
     validatedUserId: string,
     request: ActivationRequestDto,
-    identity: { offer_id: number; network_merchant_id: number },
+    identity: MintIdentity,
   ): Promise<unknown> {
     try {
       return await this.involveService.createAffiliate(
