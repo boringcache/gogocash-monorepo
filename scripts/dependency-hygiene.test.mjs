@@ -8,6 +8,9 @@
 // Floors map to the repo's Dependabot alerts:
 //   #24 postcss  < 8.5.10            (GHSA-qx2v-qp2m-jg93)
 //   #25 ws       >= 8.0.0, < 8.20.1  (GHSA-58qx-3vcg-4xpx)
+//   #39 js-yaml  >= 4.0.0, < 4.3.0   (merge-key quadratic CPU, dev scope)
+//   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
+//   #69 brace-expansion <= 5.0.7     (GHSA-mh99-v99m-4gvg, unbounded expansion DoS)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -62,5 +65,52 @@ test("lockfile > ws > no copy in the vulnerable 8.0.0–8.20.0 range (Dependabot
     vulnerable,
     [],
     "ws inside the GHSA-58qx-3vcg-4xpx range — restore the package-lock.json resolution (see issue #61)",
+  );
+});
+
+// js-yaml has two independent advisories on two release lines, so the floor is
+// per-line: 4.x must reach 4.3.0 and 5.x must reach 5.2.2. A single ">= 4.3.0"
+// check would wrongly pass a vulnerable 5.2.1.
+test("lockfile > js-yaml > no 4.x copy below 4.3.0 (Dependabot #39)", () => {
+  const stale = lockEntriesFor("js-yaml").filter(
+    ({ version }) =>
+      compareVersions(version, "4.0.0") >= 0 &&
+      compareVersions(version, "4.3.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "js-yaml 4.x below the 4.3.0 merge-key floor — restore the package-lock.json pin (npm overrides are ignored in this workspaces repo; see issue #61)",
+  );
+});
+
+test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (Dependabot #68)", () => {
+  const vulnerable = lockEntriesFor("js-yaml").filter(
+    ({ version }) =>
+      compareVersions(version, "5.0.0") >= 0 &&
+      compareVersions(version, "5.2.2") < 0,
+  );
+  assert.deepEqual(
+    vulnerable,
+    [],
+    "js-yaml 5.x below 5.2.2 (flow-collection exponential parse) — restore the package-lock.json pin (see issue #61)",
+  );
+});
+
+// GHSA-mh99-v99m-4gvg is fixed only in 5.0.8; upstream did not backport to the
+// 1.x/2.x lines, so this floor intentionally covers ONLY the 5.x copies that can
+// actually be pinned forward. The remaining 1.1.x/2.1.x copies are transitive
+// deps of dev tooling (eslint, jest, glob, rimraf, firebase-tools) whose parents
+// pin those majors; forcing them to 5.x is a breaking upgrade tracked separately.
+test("lockfile > brace-expansion > no 5.x copy below 5.0.8 (Dependabot #69)", () => {
+  const stale = lockEntriesFor("brace-expansion").filter(
+    ({ version }) =>
+      compareVersions(version, "5.0.0") >= 0 &&
+      compareVersions(version, "5.0.8") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "brace-expansion 5.x below the GHSA-mh99-v99m-4gvg floor — restore the package-lock.json pin (see issue #61)",
   );
 });
