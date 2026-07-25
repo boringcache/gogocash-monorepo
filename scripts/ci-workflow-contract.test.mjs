@@ -730,6 +730,12 @@ test("workflow-contract changes are path-filtered into their own job", () => {
       "scripts/deployment/**",
       "scripts/gcp/artifact-registry-cleanup-policy.json",
       "package.json",
+      // This job also runs scripts/dependency-hygiene.test.mjs (security floors
+      // + lockfile coherence), so a lockfile-only change MUST trigger it. #785
+      // changed only package-lock.json, so the job was skipped and an
+      // unsatisfiable lockfile shipped to staging (#790).
+      "package-lock.json",
+      "scripts/dependency-hygiene.test.mjs",
     ]),
   );
 
