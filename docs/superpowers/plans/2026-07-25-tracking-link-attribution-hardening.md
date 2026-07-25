@@ -13,6 +13,11 @@
 - API tests: `npm test -w gogocash-api -- <path>` — **jest**, `--runInBand`, `testRegex: .*\.spec\.ts$`, `rootDir: src`.
 - App tests: `npm test -w @gogocash/mobile -- <path>` — the workspace is named **`@gogocash/mobile`**, not `gogocash-app`. It runs **vitest**, not jest (`vitest run --config vitest.config.ts`), with `include: ["src/**/*.test.ts"]` — so app test files end in **`.test.ts`**, not `.spec.ts`.
 - **Vitest globals are NOT enabled.** Every app test file must import what it uses: `import { describe, expect, it, vi } from "vitest";`. Use **`vi.fn()`**, never `jest.fn()` — any `jest.*` reference in an app test is a hard failure, not a style preference.
+- **The app has THREE vitest projects, and `npm test` runs only one of them.** `npm test -w @gogocash/mobile` uses `vitest.config.ts` (`*.test.ts`, node env). There is a separate render suite at `vitest.render.config.ts` (`*.render.test.tsx`). **CI's blocking gate is `npm run test:coverage -w @gogocash/mobile`** (`.github/workflows/ci.yml:245`), which runs `vitest.coverage.config.ts` — covering **both** projects. So the app gate for any task is:
+  ```bash
+  npm run test:coverage -w @gogocash/mobile
+  ```
+  Running only `npm test` gives a false green. This bit Task 7: adding an `onFallback` property to a `mintUserTrackingLink(...)` call broke two pre-existing render assertions that use exact-match `toHaveBeenCalledWith({...})`, and the narrower gate never executed them. **If you change any argument object passed from a screen, grep the render suite for exact-match assertions on it.**
 - Admin tests: `npm test -w gogocash-admin`.
 - Never commit red. Commit at each green step.
 - `autoIndex: false` on both `ConversionSchema` and `DeeplinkSchema` — **no task in this plan may add a new index**, because index creation is a separate controlled migration in this repo. Reuse existing indexes only.
