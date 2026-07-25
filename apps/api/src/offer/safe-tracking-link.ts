@@ -33,16 +33,28 @@ export function safeTrackingUrlOrNull(value: unknown): string | null {
 }
 
 /**
- * Single write-time gate for `Offer.tracking_link`.
+ * Write-time gate for `Offer.tracking_link` on the ADMIN write paths —
+ * `PATCH /admin/update-offer/:id` and `POST /offer`. Only an absolute http(s)
+ * URL with no embedded credentials may persist through them.
  *
- * Mirrors the app-side `safeHttpUrl` guard (apps/app/src/api/safeHttpUrl.ts)
- * and the existing read-time `safeCouponDestination` filter
- * (offer.service.ts) — only an absolute http(s) URL with no embedded
- * credentials may persist. Filtering only on read leaves a hostile value
- * persisted for every other reader that projects tracking_link raw
- * (point.service.ts, brand.service.ts), so both admin write paths
- * (`PATCH /admin/update-offer/:id` and `POST /offer`) must reject an unsafe
- * value before it is ever saved.
+ * NOT a single gate for the field, and do not describe it as one. Four
+ * partner-feed writers bypass this entirely and account for most
+ * `tracking_link` writes:
+ *   - admin/commission-management/commission-management.service.ts (`$set: patch`
+ *     straight from `provider.refreshOffer`)
+ *   - accesstrade/accesstrade.mappers.ts
+ *   - optimise/optimise.mappers.ts
+ *   - involve-xtra/involve-xtra.mappers.ts
+ *
+ * THE READ-SIDE GATES ARE LOAD-BEARING — DO NOT DELETE THEM AS REDUNDANT.
+ * `safeHttpUrl` (apps/app/src/api/safeHttpUrl.ts) is the last check before
+ * `Linking.openURL` and the only one every write path sits behind;
+ * `safeCouponDestination` (offer.service.ts) is a narrower read gate on the
+ * coupon shape. This function is defence for the one writer with a human in
+ * the loop, not a replacement for either.
+ *
+ * The durable fix is a gate at the schema or shared-mapper layer, so every
+ * writer is behind it by construction. Until that lands, all three stay.
  */
 export function assertSafeTrackingLink(
   value: string,

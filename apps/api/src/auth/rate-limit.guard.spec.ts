@@ -43,12 +43,12 @@ describe('RateLimitGuard', () => {
 
     // Same handler function object stands in for "same options, no key" —
     // what matters is that req.route.path differs between the two calls.
-    expect(
-      guard.canActivate(makeContext(handler, '/route-a', '1.2.3.4')),
-    ).toBe(true);
-    expect(
-      guard.canActivate(makeContext(handler, '/route-b', '1.2.3.4')),
-    ).toBe(true);
+    expect(guard.canActivate(makeContext(handler, '/route-a', '1.2.3.4'))).toBe(
+      true,
+    );
+    expect(guard.canActivate(makeContext(handler, '/route-b', '1.2.3.4'))).toBe(
+      true,
+    );
   });
 
   it('given an explicit key shared by two options objects > enforces one combined bucket across different route paths', () => {

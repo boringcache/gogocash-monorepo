@@ -49,6 +49,17 @@ export const CREATE_AFFILIATE_RATE_LIMIT = {
  * conversions. It exists to bound abuse of a leaked token, not to shape
  * normal traffic. Tighten only after observing the real peak (see the
  * `rate-limit hit` warn log emitted by RateLimitGuard).
+ *
+ * COUPLED TO AN UNINDEXED SCAN — tune the two together. Every request here
+ * runs `ConversionIngestService.hasIssuedMint`, which is a full collection
+ * scan of `deeplinks` (the only candidate index is partial on
+ * `destination_hash` and cannot serve the `source: { $exists: false }` branch
+ * — see the comment on that method). So this ceiling is simultaneously a
+ * ~600-collection-scans/min/IP ceiling on the money ingest path, which is what
+ * makes a leaked postback token a database-amplification lever as well as a
+ * forged-attribution one. Whoever adds the follow-up `(user_id, offer_id)`
+ * index should revisit this number; whoever changes this number should check
+ * whether that index has landed.
  */
 export const POSTBACK_RATE_LIMIT = {
   windowMs: 60_000,
@@ -58,9 +69,23 @@ export const POSTBACK_RATE_LIMIT = {
 /**
  * `create-affiliate-ai` reaches the same private `createAffiliateForUser`
  * mint as `/involve/create-affiliate`, `/gototrack/activate`, and
- * `/agent/v1/gototrack/activate-cashback` — all capped at 10/min. This route
- * carried only ApiKeyGuard, making it a fourth, uncapped front door to the
- * same paid external Involve call. Match the sibling budget.
+ * `/agent/v1/gototrack/activate-cashback`. This route carried only
+ * ApiKeyGuard, making it a fourth, uncapped front door to the same paid
+ * external Involve call. Match the sibling per-route budget.
+ *
+ * PER-ROUTE, NOT SHARED — read this before sizing provider spend. Importing or
+ * matching a budget value does NOT share a bucket: RateLimitGuard keys on
+ * `opts.key || req.route.path`, and neither this constant nor
+ * CREATE_AFFILIATE_RATE_LIMIT sets `key`. So the two Involve routes get
+ * independent 10/min buckets per edge IP — a combined ceiling of 20/min here,
+ * and 30/min across all four routes reaching the mint once the gototrack pair
+ * (which DO share one bucket via `key: 'gototrack:activate-mint'`, see
+ * gototrack/gototrack-rate-limit.ts) is counted.
+ *
+ * That separation is deliberate: `create-affiliate-ai` is a server-to-server
+ * caller behind a shared API key, so it arrives from one or few IPs. Sharing a
+ * bucket with user traffic would let either side starve the other. If you ever
+ * do want one combined ceiling, give both constants the same explicit `key`.
  */
 export const CREATE_AFFILIATE_AI_RATE_LIMIT = {
   windowMs: 60_000,

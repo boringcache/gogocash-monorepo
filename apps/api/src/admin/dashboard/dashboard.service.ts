@@ -55,6 +55,15 @@ const KNOWN_CONVERSION_STATUSES = new Set([
   'declined',
   'cancelled',
   'reversed',
+  // App-owned, unlike every other member of this set, which comes from the
+  // vendor. The postback attribution guard writes it when a conversion's
+  // aff_sub matches no mint we issued (see involve/postback-attribution.ts).
+  // Recognised here so it does not count as an unrecognised VENDOR status —
+  // that alert is `severity: high` and exists to catch feed corruption, and a
+  // quarantined row is an expected condition with a non-trivial population.
+  // Deliberately NOT added to FINANCIAL_INCLUDED_STATUSES: its money must stay
+  // excluded from every total, which is the entire point of the sentinel.
+  'quarantined',
 ]);
 
 const DASHBOARD_AVAILABILITY = {

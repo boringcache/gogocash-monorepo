@@ -84,8 +84,7 @@ export class RateLimitGuard implements CanActivate {
     const fwd = headerIp('x-forwarded-for');
     const ip =
       cfIp?.trim() || fwd?.split(',')[0]?.trim() || req.ip || 'unknown';
-    const routeKey =
-      opts.key || req.route?.path || context.getHandler().name;
+    const routeKey = opts.key || req.route?.path || context.getHandler().name;
     const key = `${routeKey}::${ip}`;
 
     const now = Date.now();

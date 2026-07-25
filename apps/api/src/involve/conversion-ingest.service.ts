@@ -72,6 +72,12 @@ export class ConversionIngestService {
    * `autoIndex: false` and index creation is a separate, controlled
    * migration) — a follow-up should add a dedicated `(user_id, offer_id)`
    * index once this scan is proven to be a hot-path cost in practice.
+   *
+   * HOW HOT: `POSTBACK_RATE_LIMIT` (involve.controller.ts) permits 600 req/min
+   * per edge IP, so until that index lands this method is the reason a leaked
+   * postback token is a database-amplification lever, not just a
+   * forged-attribution one. The two numbers were sized in separate tasks;
+   * change one and check the other.
    */
   async hasIssuedMint(userId: string, offerId: number): Promise<boolean> {
     const found = await this.deeplinkModel.exists({
