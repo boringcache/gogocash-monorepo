@@ -20,7 +20,7 @@
     "lint:ci": "oxlint --deny-warnings src test scripts && prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "test": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --runInBand",
     "test:watch": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --watch",
-    "test:cov": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --coverage",
+    "test:cov": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --coverage --maxWorkers=2 --workerIdleMemoryLimit=1GB",
     "test:debug": "node --experimental-vm-modules --inspect-brk -r ./scripts/register-swc-runtime.cjs node_modules/.bin/jest --runInBand",
     "test:e2e": "NODE_OPTIONS=\"$NODE_OPTIONS --experimental-vm-modules\" jest --config ./test/jest-e2e.json",
     "migrate:brands": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/migrate-brands.ts --apply",
