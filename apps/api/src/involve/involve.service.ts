@@ -1361,8 +1361,7 @@ export class InvolveService {
         },
       );
       const row = res.data?.data?.data?.[0] as
-        | Record<string, unknown>
-        | undefined;
+        Record<string, unknown> | undefined;
       // `/offers/all` is a LIST endpoint — Involve has no per-offer route, so
       // identity is NOT structural here the way it is for optimise/accesstrade
       // (GET /campaigns/{id}). If the `offer_id` filter is not honoured, row[0]
