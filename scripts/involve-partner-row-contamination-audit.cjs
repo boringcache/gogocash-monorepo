@@ -1,0 +1,281 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * READ-ONLY audit for cross-merchant partner-row contamination.
+ *
+ * WHY THIS EXISTS
+ * ---------------
+ * `InvolveService.findOfferByOfferId` used to read the LIST endpoint
+ * (`POST /offers/all`, `limit: 1`) and return row [0] WITHOUT checking that the
+ * row belonged to the requested merchant. The admin "Auto applying with N% fee"
+ * button routes through it and PERSISTS the result onto the brand being edited
+ * (commission-management `mergePartnerFeed` -> `offerModel.updateOne`). So if
+ * upstream ignored the `offer_id` filter, every click wrote ONE foreign
+ * merchant's `commissions` AND `tracking_link` onto another brand's document.
+ *
+ * A wrong `tracking_link` is an attribution/revenue defect, not a cosmetic one.
+ *
+ * This script only MEASURES the blast radius. It performs NO writes, opens no
+ * transactions, and needs no non-production guard: every operation is a read.
+ * Repairing the affected documents is a separate, explicitly-approved step
+ * (re-sync from the partner — never hand-edit money fields).
+ *
+ * USAGE
+ *   MONGODB_URI='mongodb+srv://…' node scripts/involve-partner-row-contamination-audit.cjs
+ *   MONGODB_URI='…' MONGODB_DB=gogocash node scripts/involve-partner-row-contamination-audit.cjs --json
+ *
+ * EXIT CODES
+ *   0  audit ran; no contamination signal found
+ *   1  audit could not run (bad/missing connection details)
+ *   2  audit ran; contamination signal FOUND (see the report)
+ */
+
+const { MongoClient } = require("mongodb");
+
+const REPORT_SCHEMA = "gogocash.involve-partner-row-contamination.v1";
+const OFFER_COLLECTION = "offers";
+/** Only Involve went through the unguarded list-endpoint lookup. */
+const AFFECTED_SOURCE = "involve";
+
+function requireUri() {
+  const uri = (process.env.MONGODB_URI || "").trim();
+  if (!uri) {
+    throw new Error(
+      "MONGODB_URI is required. Pass the beta/production connection string by name; never inline a credential into a command you paste around.",
+    );
+  }
+  return uri;
+}
+
+/**
+ * Involve tracking links carry the offer they belong to as a query parameter.
+ * A link whose embedded offer_id disagrees with the document's own offer_id was
+ * written by the unguarded lookup. Returns null when no id is embedded (many
+ * link shapes legitimately omit it — absence is NOT evidence of contamination).
+ */
+function embeddedOfferId(trackingLink) {
+  if (typeof trackingLink !== "string" || !trackingLink) return null;
+  const match = trackingLink.match(/[?&#/](?:offer_id|offerid|oid)=(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
+
+function summarizeCommissions(commissions) {
+  if (!Array.isArray(commissions) || commissions.length === 0) return "(none)";
+  return JSON.stringify(commissions);
+}
+
+/**
+ * Pure detection over already-loaded offer documents. Split out from the Mongo
+ * read so it is testable without a database — a false negative here would
+ * wrongly declare money data clean.
+ */
+function detectContamination(offers) {
+  // Signal 1 — the strongest: this document's tracking_link points at a
+  // DIFFERENT offer than the document itself. Only the unguarded write path
+  // could produce that.
+  const mismatchedTrackingLinks = [];
+  // Signal 2 — several distinct merchants sharing one tracking_link.
+  const byTrackingLink = new Map();
+  // Signal 3 — several distinct merchants sharing an identical commissions
+  // array. Weaker on its own (a flat network-wide rate is legitimate), so it is
+  // reported as context, not proof.
+  const byCommissions = new Map();
+
+  for (const offer of offers) {
+    const ownId = Number(offer.offer_id);
+    const linkId = embeddedOfferId(offer.tracking_link);
+    if (linkId !== null && Number.isFinite(ownId) && linkId !== ownId) {
+      mismatchedTrackingLinks.push({
+        _id: String(offer._id),
+        offer_id: ownId,
+        merchant_id: offer.merchant_id ?? null,
+        name: offer.offer_name_display || offer.offer_name || null,
+        tracking_link_points_at_offer_id: linkId,
+        tracking_link: offer.tracking_link,
+        commissions: summarizeCommissions(offer.commissions),
+        commission_store: offer.commission_store ?? null,
+        datetime_updated: offer.datetime_updated ?? null,
+      });
+    }
+
+    if (typeof offer.tracking_link === "string" && offer.tracking_link.trim()) {
+      const bucket = byTrackingLink.get(offer.tracking_link) ?? [];
+      bucket.push(offer);
+      byTrackingLink.set(offer.tracking_link, bucket);
+    }
+
+    const commissionsKey = summarizeCommissions(offer.commissions);
+    if (commissionsKey !== "(none)") {
+      const bucket = byCommissions.get(commissionsKey) ?? [];
+      bucket.push(offer);
+      byCommissions.set(commissionsKey, bucket);
+    }
+  }
+
+  const describe = (offer) => ({
+    _id: String(offer._id),
+    offer_id: Number(offer.offer_id),
+    merchant_id: offer.merchant_id ?? null,
+    name: offer.offer_name_display || offer.offer_name || null,
+  });
+
+  const distinctMerchants = (bucket) =>
+    new Set(bucket.map((o) => Number(o.offer_id))).size;
+
+  const sharedTrackingLinks = [...byTrackingLink.entries()]
+    .filter(([, bucket]) => distinctMerchants(bucket) > 1)
+    .map(([trackingLink, bucket]) => ({
+      tracking_link: trackingLink,
+      offer_count: bucket.length,
+      offers: bucket.map(describe),
+    }))
+    .sort((a, b) => b.offer_count - a.offer_count);
+
+  const sharedCommissions = [...byCommissions.entries()]
+    .filter(([, bucket]) => distinctMerchants(bucket) > 1)
+    .map(([commissions, bucket]) => ({
+      commissions,
+      offer_count: bucket.length,
+      sample_offers: bucket.slice(0, 10).map(describe),
+    }))
+    .sort((a, b) => b.offer_count - a.offer_count);
+
+  return {
+    schema: REPORT_SCHEMA,
+    involve_offers_scanned: offers.length,
+    // Proof of contamination.
+    mismatched_tracking_links: mismatchedTrackingLinks,
+    shared_tracking_links: sharedTrackingLinks,
+    // Context only — a genuinely flat network-wide rate looks like this too.
+    shared_commissions_groups: sharedCommissions,
+  };
+}
+
+/** True when the report contains PROOF of a cross-merchant write. */
+function isContaminated(report) {
+  return (
+    report.mismatched_tracking_links.length > 0 ||
+    report.shared_tracking_links.length > 0
+  );
+}
+
+/** Reads every Involve offer (read-only) and runs {@link detectContamination}. */
+async function audit(db) {
+  const offers = await db
+    .collection(OFFER_COLLECTION)
+    .find(
+      { source: AFFECTED_SOURCE },
+      {
+        projection: {
+          _id: 1,
+          offer_id: 1,
+          offer_name: 1,
+          offer_name_display: 1,
+          merchant_id: 1,
+          commissions: 1,
+          commission_store: 1,
+          tracking_link: 1,
+          datetime_updated: 1,
+        },
+      },
+    )
+    .toArray();
+  return detectContamination(offers);
+}
+
+function printHuman(report) {
+  const line = (s) => process.stdout.write(`${s}\n`);
+  line("");
+  line("Involve cross-merchant partner-row contamination audit (READ-ONLY)");
+  line("=================================================================");
+  line(`Involve offers scanned: ${report.involve_offers_scanned}`);
+  line("");
+
+  line(
+    `[1] Documents whose tracking_link points at a DIFFERENT offer: ${report.mismatched_tracking_links.length}`,
+  );
+  line("    This is proof the unguarded lookup overwrote the document.");
+  for (const row of report.mismatched_tracking_links.slice(0, 25)) {
+    line(
+      `    - offer_id ${row.offer_id} (${row.name ?? "unnamed"}) -> link points at ${row.tracking_link_points_at_offer_id}`,
+    );
+    line(`      commissions=${row.commissions} updated=${row.datetime_updated}`);
+  }
+  if (report.mismatched_tracking_links.length > 25) {
+    line(
+      `    …and ${report.mismatched_tracking_links.length - 25} more (use --json for the full list)`,
+    );
+  }
+  line("");
+
+  line(
+    `[2] tracking_links shared by more than one merchant: ${report.shared_tracking_links.length}`,
+  );
+  for (const group of report.shared_tracking_links.slice(0, 15)) {
+    line(
+      `    - ${group.offer_count} offers share: ${group.tracking_link.slice(0, 110)}`,
+    );
+    line(
+      `      offer_ids: ${group.offers.map((o) => o.offer_id).join(", ")}`,
+    );
+  }
+  line("");
+
+  line(
+    `[3] Identical commissions arrays across merchants (CONTEXT, not proof): ${report.shared_commissions_groups.length}`,
+  );
+  for (const group of report.shared_commissions_groups.slice(0, 10)) {
+    line(`    - ${group.offer_count} offers share commissions ${group.commissions}`);
+    line(
+      `      sample offer_ids: ${group.sample_offers.map((o) => o.offer_id).join(", ")}`,
+    );
+  }
+  line("");
+
+  const contaminated = isContaminated(report);
+  line(
+    contaminated
+      ? "RESULT: contamination signal FOUND. Repair = re-sync the listed offers from the partner. Do NOT hand-edit commissions or tracking_link."
+      : "RESULT: no contamination signal in tracking_link data. If group [3] is large, that is most likely a genuinely flat network rate — confirm against the partner dashboard.",
+  );
+  line("");
+  return contaminated;
+}
+
+async function main() {
+  const asJson = process.argv.includes("--json");
+  const uri = requireUri();
+  const client = new MongoClient(uri, { readPreference: "secondaryPreferred" });
+  try {
+    await client.connect();
+    const db = process.env.MONGODB_DB
+      ? client.db(process.env.MONGODB_DB.trim())
+      : client.db();
+    const report = await audit(db);
+    if (asJson) {
+      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      return isContaminated(report) ? 2 : 0;
+    }
+    return printHuman(report) ? 2 : 0;
+  } finally {
+    await client.close();
+  }
+}
+
+module.exports = {
+  REPORT_SCHEMA,
+  detectContamination,
+  embeddedOfferId,
+  isContaminated,
+};
+
+// Only run when invoked directly, so the detection logic stays importable.
+if (require.main === module) {
+  main()
+    .then((code) => process.exit(code))
+    .catch((error) => {
+      process.stderr.write(`${error.message}\n`);
+      process.exit(1);
+    });
+}
