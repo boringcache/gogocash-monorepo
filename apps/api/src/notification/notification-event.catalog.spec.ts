@@ -59,23 +59,14 @@ describe('notification event catalog', () => {
 
     expect(rendered.subject).toContain('25.00 USDT');
     expect(rendered.text).toContain('25.00 USDT');
-    expect(rendered.html).toContain('25.00 USDT');
-    expect(rendered.html.startsWith('<')).toBe(true);
+    expect(rendered.lines.join(' ')).toContain('25.00 USDT');
+    expect(rendered.lines.length).toBeGreaterThan(0);
   });
 
-  it('render > given a payload value containing HTML > then the html body escapes it', () => {
-    // Payload fields come from user-controlled data (e.g. a merchant name).
-    // Unescaped interpolation would make every notification an HTML-injection
-    // vector into the recipient's inbox.
-    const rendered = renderNotificationEvent('cashback.tracked', {
-      merchant: '<script>alert(1)</script>',
-      amount: '3.00',
-      currency: 'THB',
-    });
-
-    expect(rendered.html).not.toContain('<script>');
-    expect(rendered.html).toContain('&lt;script&gt;');
-  });
+  // Note: the catalog no longer renders HTML or escapes values — it returns raw
+  // body `lines`. Escaping is now the email render layer's responsibility and is
+  // covered in src/email/branded-email.renderer.spec.ts (BrandedEmailRenderer >
+  // renderNotification escapes HTML in body lines).
 
   it('render > given every catalogued event > then it produces a non-empty subject and text', () => {
     for (const key of NOTIFICATION_EVENT_KEYS) {
@@ -93,7 +84,7 @@ describe('notification event catalog', () => {
       });
       expect(rendered.subject.trim().length).toBeGreaterThan(0);
       expect(rendered.text.trim().length).toBeGreaterThan(0);
-      expect(rendered.html.trim().length).toBeGreaterThan(0);
+      expect(rendered.lines.length).toBeGreaterThan(0);
     }
   });
 
