@@ -28,6 +28,22 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { UpdateCouponDto } from './dto/update-offer.dto';
 import {
+  Coupon,
+  CouponActivity,
+  CouponInsightsSummary,
+} from './dto/coupon-activity.dto';
+
+interface AuthenticatedUser {
+  sub?: string;
+  email?: string;
+  [key: string]: unknown;
+}
+
+interface AuthenticatedRequest extends Request {
+  user?: AuthenticatedUser;
+}
+
+import {
   FileFieldsInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
@@ -335,9 +351,11 @@ export class OfferController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('my-offers')
-  myOffers(@Req() request: any, @Body() body: GetMyOfferDto) {
-    const user = request.user as any;
-    const id = user.sub;
+  myOffers(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: GetMyOfferDto,
+  ) {
+    const id = request.user?.sub ?? '';
     return this.offerService.findMyOffer(id, body);
   }
 
@@ -354,9 +372,11 @@ export class OfferController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('favorite/:offerId')
-  async favoriteOffer(@Req() request: any, @Param('offerId') offerId: string) {
-    const user = request.user as any;
-    const id = user.sub;
+  async favoriteOffer(
+    @Req() request: AuthenticatedRequest,
+    @Param('offerId') offerId: string,
+  ) {
+    const id = request.user?.sub ?? '';
     return this.offerService.favoriteOfferByUser(id, offerId);
   }
 
@@ -365,12 +385,11 @@ export class OfferController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('favorite/:page/:limit')
   async getFavoriteOffer(
-    @Req() request: any,
+    @Req() request: AuthenticatedRequest,
     @Param('page') page: number,
     @Param('limit') limit: number,
   ) {
-    const user = request.user as any;
-    const id = user.sub;
+    const id = request.user?.sub ?? '';
     return this.offerService.getFavoriteOfferByUser(id, page, limit);
   }
 
@@ -381,12 +400,11 @@ export class OfferController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('saveMissingOrder')
   async saveMissingOrder(
-    @Req() request: any,
+    @Req() request: AuthenticatedRequest,
     @Body() body: SaveMissingOrderDto,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    const user = request.user as any;
-    const id = user.sub;
+    const id = request.user?.sub ?? '';
     return this.offerService.saveMissingOrder(id, body, files);
   }
 
@@ -395,9 +413,11 @@ export class OfferController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('missing-order')
   @ApiBody({ type: GetMissingOrderDto })
-  async getMissingOrder(@Req() request: any, @Body() body: GetMissingOrderDto) {
-    const user = request.user as any;
-    const id = user.sub;
+  async getMissingOrder(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: GetMissingOrderDto,
+  ) {
+    const id = request.user?.sub ?? '';
     const { page, limit, search } = body;
     return this.offerService.getMissingOrder(page, limit, search, id);
   }

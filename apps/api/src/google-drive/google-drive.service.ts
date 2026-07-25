@@ -91,7 +91,7 @@ export class GoogleDriveService {
       const publicUrl = `https://drive.google.com/uc?export=view&id=${fileId}`;
       return { ...response.data, publicUrl };
     } catch (error) {
-      console.error('Error uploading file to Google Drive:', error);
+      this.logger.error('Error uploading file to Google Drive:', error);
       throw error;
     }
   }
@@ -101,9 +101,9 @@ export class GoogleDriveService {
       await this.driveClient.files.delete({
         fileId,
       });
-      console.log(`File with ID: ${fileId} deleted successfully.`);
+      this.logger.log(`File with ID: ${fileId} deleted successfully.`);
     } catch (error) {
-      console.error('Error deleting file from Google Drive:', error);
+      this.logger.error('Error deleting file from Google Drive:', error);
       return error;
     }
   }
@@ -115,7 +115,7 @@ export class GoogleDriveService {
     );
   }
   create(createGoogleDriveDto: CreateGoogleDriveDto) {
-    console.log(createGoogleDriveDto);
+    this.logger.debug(`createGoogleDriveDto: ${JSON.stringify(createGoogleDriveDto)}`);
     return 'This action adds a new googleDrive';
   }
 
@@ -128,7 +128,7 @@ export class GoogleDriveService {
   }
 
   update(id: number, updateGoogleDriveDto: UpdateGoogleDriveDto) {
-    console.log(updateGoogleDriveDto);
+    this.logger.debug(`updateGoogleDriveDto: ${JSON.stringify(updateGoogleDriveDto)}`);
     return `This action updates a #${id} googleDrive`;
   }
 

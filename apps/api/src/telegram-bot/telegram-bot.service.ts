@@ -74,7 +74,7 @@ export class TelegramBotService {
     const session = await this.cacheManager.get(
       `telegram_login_session_${telegramUserId}`,
     );
-    console.log('session >>', session);
+    this.logger.debug(`session >> ${JSON.stringify(session)}`);
     if (!session) {
       return undefined;
     }

@@ -135,8 +135,14 @@ export class PdpaExportService {
     bundle: PdpaDataBundle,
     locale: 'en' | 'th',
   ): Promise<Buffer> {
-    const { ZipArchive } = await import('archiver');
-    const archive = new ZipArchive({ zlib: { level: 9 } });
+    const archiverModule: any = await import('archiver');
+    const factory = archiverModule.default || archiverModule;
+    const archive =
+      typeof factory === 'function'
+        ? factory('zip', { zlib: { level: 9 } })
+        : new (archiverModule.ZipArchive || factory.ZipArchive)({
+            zlib: { level: 9 },
+          });
     const pass = new PassThrough();
     const chunks: Buffer[] = [];
     pass.on('data', (chunk: Buffer) => chunks.push(chunk));
