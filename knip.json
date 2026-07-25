@@ -12,7 +12,7 @@
     "interface": true,
     "type": true
   },
-  "ignoreBinaries": ["eas", "maestro", "gcloud", "gitleaks"],
+  "ignoreBinaries": ["eas", "maestro", "gcloud", "gitleaks", "next"],
   "ignoreUnresolved": [
     "dotenv/config"
   ],

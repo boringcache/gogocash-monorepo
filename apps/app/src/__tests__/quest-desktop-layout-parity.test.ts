@@ -25,35 +25,42 @@ function normalizeSource(source: string) {
 // `flex: 1` child collapses to width 0 — which made "Let's Get the Tasks Done!" wrap
 // one glyph per line (height ~672px, width 0).
 //
-// The fix: wrap BOTH row children in the symmetric `questColumn` (flex: 1, minWidth: 0)
-// so the row splits evenly and `width: "100%"` resolves against a real column width.
+// The fix: wrap BOTH row children in `questColumn` (+ primary/rail flex) with
+// minWidth: 0 so neither sibling collapses the other to width 0.
 // These assertions pin that structure so the collapse cannot silently return.
 describe("Quest desktop two-column layout parity", () => {
   const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
   const normalized = normalizeSource(questScreen);
 
-  it("desktop quest row > given the active content column > then it is wrapped in the symmetric questColumn", () => {
+  it("desktop quest row > given the active content column > then it is wrapped in the wider primary questColumn", () => {
     expect(normalized).toContain(
-      '<View style={styles.questColumn}> <QuestTaskPanel />'
+      '<View style={[styles.questColumn, styles.questColumnPrimary]}>',
     );
+    expect(normalized).toContain("<QuestTaskPanel />");
   });
 
-  it("desktop quest row > given the leaderboard sibling > then it is wrapped in questColumn (not a bare flex-shrink:0 panel)", () => {
+  it("desktop quest row > given the leaderboard sibling > then it is wrapped in the rail questColumn (not a bare flex-shrink:0 panel)", () => {
     // This is the exact regression: the desktop leaderboard sibling must be wrapped so
-    // it cannot starve the flex:1 content column to width 0.
+    // it cannot starve the primary content column to width 0.
     expect(normalized).toContain(
-      '<View style={styles.questColumn}> <QuestLeaderboardPanel mediaColumnWidth={mediaColumnWidth} scrollable />'
+      '<View style={[styles.questColumn, styles.questColumnRail]}>',
+    );
+    expect(normalized).toContain(
+      "<QuestLeaderboardPanel mediaColumnWidth={leaderboardColumnWidth} scrollable />",
     );
   });
 
-  it("questColumn style > given a desktop split column > then it can both grow and shrink (flex:1 + minWidth:0)", () => {
+  it("questColumn style > given a desktop split column > then both columns can shrink (minWidth:0) and primary is wider than the rail", () => {
     const block = questScreen.match(/questColumn:\s*\{([^}]*)\}/);
     expect(block, "questColumn style block should exist").not.toBeNull();
     const body = block?.[1] ?? "";
-    expect(body).toContain("flex: 1");
     // minWidth: 0 lets the column shrink below its intrinsic content width instead of
     // forcing the sibling to collapse.
     expect(body).toContain("minWidth: 0");
+    expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 2.4");
+    expect(questScreen).toContain("QUEST_DESKTOP_RAIL_FLEX = 1");
+    expect(questScreen).toContain("questColumnPrimary");
+    expect(questScreen).toContain("questColumnRail");
   });
 
   it("desktop quest > given two-column layout > then the How to win / Tasks / Leaderboard tab strip is not rendered", () => {
