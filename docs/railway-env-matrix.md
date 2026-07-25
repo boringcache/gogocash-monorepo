@@ -8,23 +8,26 @@ classified by when it matters. Non-secret values are the staging defaults from
 Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-web` (`@gogocash/mobile`), `MongoDB`.
 
 ## Classification
+
 - **BOOT-CRITICAL** — the app crashes / won't bind the port without it.
 - **RUNTIME-LAZY** — only a feature degrades; the app still boots and passes `/health`.
-- **BUILD-TIME** — inlined into the image at build (must be set *before* the build; Railway forwards a
+- **BUILD-TIME** — inlined into the image at build (must be set _before_ the build; Railway forwards a
   service variable as a Docker build arg only when the Dockerfile declares a matching `ARG`).
 
 > `PORT` is injected by Railway for all three services — never set it manually.
 
 ## The one boot-critical var (API)
+
 **`MONGO_URI`** — `apps/api/src/app.module.ts:38` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true })`.
-`lazyConnection` defers the *handshake*, not the URI *parse*; an undefined URI throws at module init before the
+`lazyConnection` defers the _handshake_, not the URI _parse_; an undefined URI throws at module init before the
 port binds. **Already set** on `gogocash-api` to `${{MongoDB.MONGO_URL}}`. Everything else in the API is
 constructed defensively (JWT/PostHog/Firebase/R2/ethers are all lazy) and will NOT crash boot.
 
 ⇒ The API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`. Auth/email/etc. need their
-secrets to *function*, but not to boot.
+secrets to _function_, but not to boot.
 
 ## gogocash-api — ready-to-paste
+
 ```bash
 # minimum to boot: MONGO_URI already set. Add:
 railway variables --set 'NODE_ENV=production' --service gogocash-api
@@ -66,9 +69,11 @@ railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API toke
 ```
 
 ### Quest task-v2 flag (RUNTIME-LAZY)
+
 ```bash
 railway variables --set 'QUEST_TASK_V2_ENABLED=true' --service gogocash-api
 ```
+
 Status (2026-07-18): `true` on **dev** and **staging** since the completed quest
 task-v2 rollout (issue #353, exact-once acceptance passed 7/7 on both envs).
 **Not yet enabled on production.** Rollback: set `QUEST_TASK_V2_ENABLED=false` —
@@ -79,9 +84,11 @@ uniqueness is now enforced by the composite unique index
 (source, provider_account, provider_conversion_id).
 
 ### Legacy cron gate (RUNTIME-LAZY)
+
 ```bash
 railway variables --set 'CRON_ENABLED=false' --service gogocash-api
 ```
+
 Gates every LEGACY in-process scheduled job (conversion sync, point awards, monthly
 payout, account-deletion purge, media recovery). Only the literal string `false`
 disables — any other value (or unset) leaves the jobs running. Use it to single-own
@@ -104,6 +111,7 @@ legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 > correctly-spelled names — use those on Railway.
 
 ## gogocash-admin
+
 ```bash
 # BUILD-TIME (set BEFORE build; Dockerfile declares ARG NEXT_PUBLIC_API_URL)
 railway variables --set 'NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co' --service gogocash-admin
@@ -122,11 +130,11 @@ railway variables --set 'NEXTAUTH_SECRET=<SET_ME: openssl rand -base64 32>' --se
 railway variables --set 'NEXTAUTH_URL=https://admin-staging.gogocash.co' --service gogocash-admin   # exact public HTTPS, no trailing slash
 ```
 
-| Variable | Staging | Production (beta) | Notes |
-|----------|---------|-------------------|-------|
-| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co` | `https://api-beta.gogocash.co` | Build-time — browser/BFF mode signal |
-| `API_URL` | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
-| `NEXTAUTH_URL` | `https://admin-staging.gogocash.co` | `https://admin-beta.gogocash.co` | Exact public HTTPS, no trailing slash |
+| Variable              | Staging                                     | Production (beta)                           | Notes                                        |
+| --------------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co`           | `https://api-beta.gogocash.co`              | Build-time — browser/BFF mode signal         |
+| `API_URL`             | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
+| `NEXTAUTH_URL`        | `https://admin-staging.gogocash.co`         | `https://admin-beta.gogocash.co`            | Exact public HTTPS, no trailing slash        |
 
 **Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
 That path was the residual #407 admin-beta failure mode after Atlas integrity was
@@ -148,11 +156,53 @@ Railway **staging / production (beta)** use the private `API_URL` pattern above.
 Legacy GCP hosts (`admin.gogocash.co` / `api.gogocash.co`) are a separate path —
 still set an explicit server upstream if that admin uses `/api/backend`.
 
+> **The Railway admin does NOT replace `admin.gogocash.co`.** It is beta only.
+>
+> `admin-beta.gogocash.co` (Railway, production environment) and
+> `admin-staging.gogocash.co` (Railway, staging) are the beta deployments of
+> `apps/admin`. **`admin.gogocash.co` remains the admin the operators actually
+> use**, and it is not on this promote chain — nothing merged to `main`,
+> `staging` or `production` reaches it.
+>
+> Measured 2026-07-25:
+>
+> |                      | `admin.gogocash.co`    | `admin-beta.gogocash.co`              |
+> | -------------------- | ---------------------- | ------------------------------------- |
+> | DNS                  | `ghs.googlehosted.com` | Railway edge                          |
+> | Server header        | `Google Frontend`      | `cloudflare` + `x-railway-request-id` |
+> | `/api/backend/*`     | **404** (route absent) | 401 (route present, auth-gated)       |
+> | `/api/mock/*`        | **404**                | 401                                   |
+> | `/env-manifest.json` | **404**                | 200                                   |
+>
+> Same codebase (next-auth dependency, TailAdmin template `<title>`), but a build
+> predating those routes — so the Firebase/Cloud Run deployment is behind current
+> source. `apps/admin/.firebaserc` pins project `gogocash-staging` and
+> `apps/admin/apphosting.yaml` sets `NEXTAUTH_URL=https://admin-staging.gogocash.co`,
+> yet the live host serves `admin.gogocash.co` with matching nextauth callbacks —
+> so its env was configured in the Firebase console and has diverged from this repo.
+>
+> Consequence worth stating plainly: **admin fixes shipped through Railway do not
+> reach the operators.** The 2026-07-25 promote changed `FormOffer.tsx`
+> (auto-commission) and `WithdrawDetail.tsx` (MyCashback subject); `admin-beta`
+> got them, `admin.gogocash.co` did not.
+>
+> **Unresolved:** which API `admin.gogocash.co` writes to. The value is
+> `API_URL`/`NEXT_PUBLIC_API_URL` on the Firebase App Hosting backend and is not
+> readable from outside (constant-folded out of the public bundle). Check
+> Firebase Console → App Hosting → backend → environment. Brand-count fingerprint
+> to tell the APIs apart: `api.gogocash.co` = 0 (its `/offer/top-brands` 500s),
+> `api-beta` = 12, `api-staging` = 4.
+>
+> This also bounds `REQUIRE_ENV_MANIFEST`: all four **Railway** fronts now serve
+> `env-manifest.json`, but `admin.gogocash.co` never will, so the guard cannot
+> cover it.
+
 Do **not** set `ALLOW_MOCK_ADMIN_PASSWORD`, `BUILD_FOR_FIREBASE`, or `NEXT_PUBLIC_FIREBASE_STATIC` on Railway
 (the last two switch on the Firebase static-export path, which disables the API routes the Node server needs).
 If `NEXT_PUBLIC_API_URL` is empty at build, the admin silently falls back to its in-memory `/api/mock` backend.
 
 ## app-web (`@gogocash/mobile`) — ALL build-time (`EXPO_PUBLIC_*` inlined at `expo export`)
+
 ```bash
 railway variables --set 'EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co' --service app-web
 railway variables --set 'EXPO_PUBLIC_APP_ENV=staging' --service app-web
@@ -169,9 +219,11 @@ railway variables --set 'EXPO_PUBLIC_FIREBASE_APP_ID=<SET_ME>' --service app-web
 # optional: EXPO_PUBLIC_POSTHOG_KEY/HOST, EXPO_PUBLIC_SENTRY_DSN, EXPO_PUBLIC_EAS_PROJECT_ID
 railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8d6e66558' --service app-web
 ```
+
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.
 
 ## Special notes
+
 - **R2 media uploads** (`apps/api/src/media/r2-object-storage.service.ts`): all admin/customer media uploads require
   `R2_BUCKET`, `R2_ENDPOINT`, `R2_PUBLIC_BASE_URL`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. Missing any of
   these returns HTTP 503 (not a crash) — RUNTIME-LAZY, but catalog/withdraw-slip/avatar media is broken until set.
