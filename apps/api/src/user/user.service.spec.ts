@@ -410,6 +410,90 @@ describe('UserService', () => {
       });
     });
 
+    // A phone-OTP customer has no email. The both-required guard threw a bare
+    // Error (=> 500) before any lookup, and the email fallback would then have
+    // built `$regex: '^undefined$'` — the same `$regex: undefined` class already
+    // patched on the withdraw path (withdraw.service.ts) but never back-ported.
+    it('getBalanceMyCashback > given a phone-only user (no email) > then it resolves by phone instead of throwing', async () => {
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          { phoneNumber: '0812345678', balance: [{ currency: 'THB', amount: 25 }] },
+        ]),
+      });
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mobile: '+66812345678',
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.sumBalance).toEqual({
+        THB: { currency: 'THB', amount: 25 },
+      });
+      // Phone query only — no email fallback may be attempted without an email.
+      expect(myCashbackFind).toHaveBeenCalledTimes(1);
+      expect(myCashbackFind).toHaveBeenCalledWith({
+        $or: [{ phoneNumber: '+66812345678' }, { phoneNumber: '0812345678' }],
+      });
+    });
+
+    it('getBalanceMyCashback > given a phone-only user with no match > then it returns the no-match shape', async () => {
+      const myCashbackFind = jest
+        .fn()
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+      const moduleRef = await buildService({
+        user: { _id: new Types.ObjectId(userId), mobile: '0899999999' },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.userMyCashback).toBeNull();
+      // No email => the email fallback must be skipped, not run with undefined.
+      expect(myCashbackFind).toHaveBeenCalledTimes(1);
+    });
+
+    it('getBalanceMyCashback > given an email-only user (no mobile) > then it falls back to email', async () => {
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          { email: 'ada@x.com', balance: [{ currency: 'THB', amount: 10 }] },
+        ]),
+      });
+      const moduleRef = await buildService({
+        user: { _id: new Types.ObjectId(userId), email: 'ada@x.com' },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.sumBalance).toEqual({
+        THB: { currency: 'THB', amount: 10 },
+      });
+      expect(myCashbackFind).toHaveBeenCalledWith({
+        email: { $regex: '^ada@x\\.com$', $options: 'i' },
+      });
+    });
+
+    it('getBalanceMyCashback > given a user with neither email nor mobile > then it returns no match without querying', async () => {
+      const myCashbackFind = jest.fn();
+      const moduleRef = await buildService({
+        user: { _id: new Types.ObjectId(userId) },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.userMyCashback).toBeNull();
+      expect(myCashbackFind).not.toHaveBeenCalled();
+    });
+
     it('getBalanceMyCashback > given malformed +66 mobile with no digits > then skips phoneNumber 0 query', async () => {
       const myCashbackFind = jest
         .fn()
