@@ -143,3 +143,54 @@ test("lockfile > @img/sharp-libvips-* > every copy is >= 1.3.2 (Dependabot #43)"
     "@img/sharp-libvips-* below 1.3.2 — the vulnerable libvips binaries would still be installed even with sharp bumped (see #778)",
   );
 });
+
+// COHERENCE, not just floors (#790).
+//
+// The floors above only read `version` fields, so they pass on a lockfile that
+// is internally contradictory. #785 hand-edited the pins: it bumped
+// version/resolved/integrity but left the NESTED specs behind, so
+// @img/sharp-linux-x64@0.35.3 still demanded @img/sharp-libvips-linux-x64
+// exactly "1.2.4" while the tree carried 1.3.2.
+//
+// npm skips an unsatisfiable OPTIONAL subtree silently — no install error — so
+// the api image (which installs with `--ignore-scripts` and therefore depends
+// entirely on these prebuilt platform packages) resolved 6 fewer packages and
+// crashed at runtime with `Cannot find module 'sharp'`. CI never saw it: CI runs
+// a bare `npm ci`, so sharp's install script runs and papers over the gap.
+//
+// Rule: when a package pins an optional dependency to an EXACT version and that
+// dependency IS present in the tree, the versions must agree. A dependency that
+// is absent entirely is left alone — that is npm's normal "skip this platform"
+// behaviour, not a contradiction.
+test("lockfile > exact optional-dependency pins agree with the tree (#790)", () => {
+  const packages = Object.entries(lock.packages ?? {});
+  const versionsByName = new Map();
+  for (const [path, meta] of packages) {
+    const at = path.lastIndexOf("node_modules/");
+    if (at === -1 || !meta?.version) continue;
+    const name = path.slice(at + "node_modules/".length);
+    if (!versionsByName.has(name)) versionsByName.set(name, new Set());
+    versionsByName.get(name).add(meta.version);
+  }
+
+  const contradictions = [];
+  for (const [path, meta] of packages) {
+    for (const [dep, spec] of Object.entries(meta?.optionalDependencies ?? {})) {
+      if (!/^\d+\.\d+\.\d+$/.test(spec)) continue; // exact pins only
+      const present = versionsByName.get(dep);
+      if (!present || present.has(spec)) continue; // absent => legitimately skipped
+      contradictions.push({
+        requiredBy: path || "(root)",
+        dependency: dep,
+        wants: spec,
+        treeHas: [...present].sort().join(", "),
+      });
+    }
+  }
+
+  assert.deepEqual(
+    contradictions,
+    [],
+    "a package pins an optional dependency to an exact version the tree does not provide — npm will SILENTLY skip that subtree, so the binary goes missing only at runtime in the --ignore-scripts api image. Regenerate the affected subtree with npm instead of editing package-lock.json by hand (see #785, #788, #790)",
+  );
+});
