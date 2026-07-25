@@ -18,65 +18,60 @@ function normalizeSource(source: string) {
 
 // Desktop quest layout parity (regression guard).
 //
-// On desktop the Tasks / How-to-win tabs render a TWO-COLUMN flex row: the active
-// content column beside the leaderboard column. react-native-web gives a plain View
-// `flex-shrink: 0` (RN semantics, unlike the web default of 1). So a row sibling that
-// declares `width: "100%"` (leaderboardPanel) will NOT shrink, and a neighboring
-// `flex: 1` child collapses to width 0 — which made "Let's Get the Tasks Done!" wrap
-// one glyph per line (height ~672px, width 0).
-//
-// The fix: wrap BOTH row children in `questColumn` (+ primary/rail flex) with
-// minWidth: 0 so neither sibling collapses the other to width 0.
-// These assertions pin that structure so the collapse cannot silently return.
+// Prod layout: how-to full-width above an equal two-column row —
+// Tasks | My Rank + scrollable GoGoQuest leaderboard (~20 ranks).
+// Columns keep minWidth: 0 so RN-web flex cannot collapse a sibling to width 0.
 describe("Quest desktop two-column layout parity", () => {
   const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+  const designFile = readMobileFile("src/design/webDesignParity.ts");
   const normalized = normalizeSource(questScreen);
 
-  it("desktop quest row > given the active content column > then it is wrapped in the wider primary questColumn", () => {
+  it("desktop quest > given prod layout > then how-to sits full-width above the tasks|leaderboard split", () => {
+    expect(normalized).toContain("{isDesktop ? ( <View style={styles.questGrid}>");
+    expect(normalized).toContain("source={questMedia.howToEarn}");
+    expect(questScreen).toContain("resolveQuestMediaSources");
     expect(normalized).toContain(
-      '<View style={[styles.questColumn, styles.questColumnPrimary]}>',
+      '<View style={[styles.questGrid, styles.questGridDesktop]}>',
     );
-    expect(normalized).toContain("<QuestTaskPanel />");
+    // Tasks column no longer nests the how-to image (that broke title/My Rank alignment).
+    expect(normalized).toContain(
+      '<View style={[styles.questColumn, styles.questColumnPrimary]}> <QuestTaskPanel />',
+    );
   });
 
-  it("desktop quest row > given the leaderboard sibling > then it is wrapped in the rail questColumn (not a bare flex-shrink:0 panel)", () => {
-    // This is the exact regression: the desktop leaderboard sibling must be wrapped so
-    // it cannot starve the primary content column to width 0.
+  it("desktop quest row > given the leaderboard sibling > then tips promo links to home Top Brands and ranks scroll", () => {
     expect(normalized).toContain(
       '<View style={[styles.questColumn, styles.questColumnRail]}>',
     );
     expect(normalized).toContain(
-      "<QuestLeaderboardPanel mediaColumnWidth={leaderboardColumnWidth} scrollable />",
+      "<QuestLeaderboardPanel mediaColumnWidth={leaderboardColumnWidth} promoSource={questMedia.promo} scrollable />",
     );
+    expect(questScreen).toContain("HOME_TOP_BRANDS_HREF");
+    expect(questScreen).not.toContain("hidePromo");
+    expect(normalized).toContain("rankListScroll");
+    expect(normalized).toContain("QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10");
   });
 
-  it("questColumn style > given a desktop split column > then both columns can shrink (minWidth:0) and primary is wider than the rail", () => {
+  it("questColumn style > given a desktop split column > then both columns can shrink (minWidth:0) and stay equal width", () => {
     const block = questScreen.match(/questColumn:\s*\{([^}]*)\}/);
     expect(block, "questColumn style block should exist").not.toBeNull();
     const body = block?.[1] ?? "";
-    // minWidth: 0 lets the column shrink below its intrinsic content width instead of
-    // forcing the sibling to collapse.
     expect(body).toContain("minWidth: 0");
-    expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 2.4");
+    expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 1");
     expect(questScreen).toContain("QUEST_DESKTOP_RAIL_FLEX = 1");
-    expect(questScreen).toContain("questColumnPrimary");
-    expect(questScreen).toContain("questColumnRail");
   });
 
   it("desktop quest > given two-column layout > then the How to win / Tasks / Leaderboard tab strip is not rendered", () => {
-    // Tabs are mobile-only; desktop always shows how-to + tasks + leaderboard rail.
     expect(normalized).toContain("{isDesktop ? null : ( <View style={styles.tabStrip}>");
-    expect(normalized).toContain("{isDesktop ? ( <View style={[styles.questGrid, styles.questGridDesktop]}>");
   });
 
-  it("desktop leaderboard rail > given many participants > then the rank list is scrollable and trophies stop after top 5", () => {
-    expect(normalized).toContain("scrollable");
-    expect(normalized).toContain("rankListScroll");
-    expect(normalized).toContain("rankTrophySpacer");
+  it("desktop leaderboard > given many participants > then trophies stop after top 5 and the fixture lists ~20 ranks", () => {
     expect(normalized).toContain("QUEST_TROPHY_REWARD_TOP_N");
-    // Ranks 6+ used to share rank6_10.png — that reward asset must stay unused.
     expect(questScreen).not.toContain("quest-rank/rank6_10.png");
     expect(questScreen).not.toContain("questRank6to10");
+    // Design fixture must be long enough for the scrollable ~20-person rail.
+    const rowCount = (designFile.match(/rank:\s*\d+/g) ?? []).length;
+    expect(rowCount).toBeGreaterThanOrEqual(20);
   });
 
   it("quest task list > given premium compact sizing > then rows and points chips stay dense", () => {
@@ -90,10 +85,8 @@ describe("Quest desktop two-column layout parity", () => {
     expect(logo).toMatch(/height:\s*36/);
     expect(logo).toMatch(/width:\s*36/);
     expect(pill).toContain("minHeight: 22");
-    // Soft badge (not a chunky solid CTA fill).
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");
-    // Visible label drops the redundant "Points" word for width; a11y keeps it.
     expect(normalized).toContain(
       'const label = points.replace(/\\s*Points\\b/i, "").trim();',
     );

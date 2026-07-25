@@ -491,5 +491,6 @@
   "mobileAgeVerifyAlreadyVerified": "Your age is already verified. You will not be asked again.",
   "mobileAgeVerifySaving": "Saving your verification…",
   "mobileAgeVerifySaveFailed": "We could not save your verification. Please try again.",
-  "mobileAgeVerifyStoredBirthdateLabel": "Verified birth date"
+  "mobileAgeVerifyStoredBirthdateLabel": "Verified birth date",
+  "mobileQuestShopTopBrands": "Shop Top Brands"
 }

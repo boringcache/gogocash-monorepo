@@ -917,12 +917,28 @@ export const webQuestTaskRows = [
   { title: "Glow Theory", points: "+0 Points", icon: "glow", logoText: "G" },
 ] as const;
 
+// Desktop rail scrolls ~20 ranks (prod parity). Keep display names already truncated.
 export const webQuestLeaderboardRows = [
   { name: "Sta...ter", points: "2,100", rank: 1 },
   { name: "Lun...int", points: "1,840", rank: 2 },
   { name: "Que...Kid", points: "1,590", rank: 3 },
   { name: "Neo...hop", points: "720", rank: 4 },
   { name: "Cash...fan", points: "680", rank: 5 },
+  { name: "Pix...lot", points: "655", rank: 6 },
+  { name: "Tur...ver", points: "640", rank: 7 },
+  { name: "Min...hon", points: "625", rank: 8 },
+  { name: "Sho...r88", points: "610", rank: 9 },
+  { name: "Bon...der", points: "595", rank: 10 },
+  { name: "Que...ova", points: "580", rank: 11 },
+  { name: "Dea...ter", points: "565", rank: 12 },
+  { name: "Rew...der", points: "550", rank: 13 },
+  { name: "Tie...der", points: "535", rank: 14 },
+  { name: "Cas...Ace", points: "520", rank: 15 },
+  { name: "Off...tIn", points: "505", rank: 16 },
+  { name: "Sta...tar", points: "490", rank: 17 },
+  { name: "Poi...nda", points: "475", rank: 18 },
+  { name: "Swi...per", points: "460", rank: 19 },
+  { name: "Gog...Pro", points: "445", rank: 20 },
 ] as const;
 
 export const webQuestMyRank = {
