@@ -102,14 +102,23 @@ function createLocaleRegionSheetStyles(colors: ThemeColors) {
       top: 0,
     },
     sheetCard: {
+      // Desktop fix: this sheet is reused by the Account Setting language/country
+      // row, and with no width cap it stretched edge to edge on a wide viewport —
+      // a ~1900px "bottom sheet" covering the page. maxWidth + centering keeps the
+      // phone layout identical (width 100% is already below the cap there) while
+      // making the desktop presentation a centered sheet. 640 matches the existing
+      // modal precedent in IntroAfterLoginModal.
+      alignSelf: "center",
       backgroundColor: colors.card,
       borderColor: colors.border,
       borderTopLeftRadius: radii.lg,
       borderTopRightRadius: radii.lg,
       borderWidth: 1,
       maxHeight: "78%",
+      maxWidth: 640,
       paddingHorizontal: spacing.lg,
       paddingTop: spacing.sm,
+      width: "100%",
     },
     sheetGrabber: {
       alignSelf: "center",

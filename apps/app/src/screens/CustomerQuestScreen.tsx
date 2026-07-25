@@ -10,7 +10,7 @@ import {
   Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Image,
   Modal,
@@ -47,6 +47,10 @@ import {
   useQuestTaskCatalog,
   useQuestTaskRows,
 } from "@mobile/quest/questTaskResource";
+import {
+  QUEST_HISTORY_ROUND_PERIOD_ID,
+  questHistoryPeriodOptions,
+} from "@mobile/quest/questHistoryPeriods";
 import {
   QUEST_LEADERBOARD_TOP_N,
   useMyQuestRank,
@@ -566,12 +570,8 @@ function RankTrophy({ index }: { index: number }) {
   );
 }
 
-const QUEST_HISTORY_LEADERBOARD_PERIODS = [
-  "This round",
-  "March 2026",
-  "February 2026",
-  "January 2026",
-] as const;
+// Web parity: the history leaderboard table lists only the top 10 ranks.
+const QUEST_HISTORY_RANK_ROW_LIMIT = 10;
 
 // Static mock quest-history data (web parity: src/mocks/homeApi.ts mock-mode fixtures). No live data here.
 const QUEST_HISTORY_MOCK = {
@@ -639,7 +639,13 @@ const QUEST_HISTORY_LEADERBOARD = [
   { id: "rank-20", name: "SwiftShopper", points: 368, rank: 20 },
 ] as const;
 
-type QuestHistoryPlayer = (typeof QUEST_HISTORY_LEADERBOARD)[number];
+// What the "View" dialog shows: the already-rendered row values plus its rank. Display-shaped (not
+// tied to the mock const) so a live leaderboard row opens the same dialog.
+type QuestHistoryPlayerSummary = {
+  name: string;
+  points: string;
+  rank: number;
+};
 
 // Active user's My Rank (web mock: rank 4, 940 pts = 725 spending + 215 special tasks). Labels reuse
 // the shared webQuestMyRank fixture; only the values are overridden for the history view.
@@ -766,23 +772,56 @@ function QuestHistoryInsight() {
   );
 }
 
-// "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank (web parity,
-// static data). The per-player "View" drill-down dialog is intentionally not ported in this pass.
+// "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank.
+//
+// The SELECTED PERIOD IS AUTHORITATIVE. It used to be decorative — the chips only changed the
+// "You are viewing" label while the rows and My Rank came from static constants, so every period
+// showed the same numbers. Each option now carries the concrete window that /point/check-points
+// and /point/my-quest-list are queried with (react-query keys already include the window, so the
+// periods are cached separately rather than sharing one frozen entry), and a period with no rows
+// renders an explicit empty state — never another period's data.
 function QuestHistoryLeaderboard() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const [selectedPeriod, setSelectedPeriod] = useState<string>(
-    QUEST_HISTORY_LEADERBOARD_PERIODS[0],
+  const { window: roundWindow } = useQuestWindow();
+  const periods = useMemo(
+    () => questHistoryPeriodOptions(roundWindow, new Date()),
+    [roundWindow],
   );
-  const periodLabel = (period: string) =>
-    period === "This round" ? tc("This round") : period;
-  const [viewPlayer, setViewPlayer] = useState<QuestHistoryPlayer | null>(null);
-  // Web parity: the leaderboard table lists only the top 10 ranks.
-  const rankRows = QUEST_HISTORY_LEADERBOARD.slice(0, 10).map((row) => ({
-    key: row.id,
-    name: truncateQuestName(row.name),
-    points: formatPoints(row.points),
-  }));
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(
+    QUEST_HISTORY_ROUND_PERIOD_ID,
+  );
+  // Fall back to the round option if the id no longer resolves (the month list is rebuilt when the
+  // live round window arrives), so the picker can never end up pointing at nothing.
+  const selectedPeriod =
+    periods.find((period) => period.id === selectedPeriodId) ?? periods[0];
+  const leaderboard = useQuestLeaderboard(selectedPeriod.window);
+  const myRank = useMyQuestRank(selectedPeriod.window);
+  const [viewPlayer, setViewPlayer] =
+    useState<QuestHistoryPlayerSummary | null>(null);
+
+  // Design/preview builds (accountDataSource !== "backend") keep the designed mock ranking so the
+  // visual fixture is unchanged; backend builds only ever show real rows for the picked period.
+  const rankRows: QuestRankDisplayRow[] = leaderboard.usesFixture
+    ? QUEST_HISTORY_LEADERBOARD.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT).map(
+        (row) => ({
+          key: row.id,
+          name: truncateQuestName(row.name),
+          points: formatPoints(row.points),
+        }),
+      )
+    : leaderboard.rows.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT);
+  const myRankData = leaderboard.usesFixture
+    ? QUEST_HISTORY_MY_RANK
+    : { ...webQuestMyRank, ...myRank.data };
+  // Distinguish "still loading" / "request failed" / "genuinely nothing ranked" instead of showing
+  // a bare empty table that reads like stale data.
+  const emptyRankingCopy =
+    leaderboard.status === "loading"
+      ? "Loading the ranking for this period…"
+      : leaderboard.status === "error"
+        ? "We could not load the ranking for this period."
+        : "No ranking recorded for this period.";
 
   return (
     <View style={styles.historySection}>
@@ -797,12 +836,12 @@ function QuestHistoryLeaderboard() {
           {tc("Which period do you want to see?")}
         </Text>
         <View style={styles.historyPickerChips}>
-          {QUEST_HISTORY_LEADERBOARD_PERIODS.map((period) => {
-            const active = period === selectedPeriod;
+          {periods.map((period) => {
+            const active = period.id === selectedPeriod.id;
             return (
               <MotionPressable
-                key={period}
-                onPress={() => setSelectedPeriod(period)}
+                key={period.id}
+                onPress={() => setSelectedPeriodId(period.id)}
                 pressScale={0.98}
                 style={[
                   styles.historyChip,
@@ -815,7 +854,7 @@ function QuestHistoryLeaderboard() {
                     active ? styles.historyChipTextActive : null,
                   ]}
                 >
-                  {periodLabel(period)}
+                  {tc(period.label)}
                 </Text>
               </MotionPressable>
             );
@@ -823,20 +862,31 @@ function QuestHistoryLeaderboard() {
         </View>
         <Text style={styles.historyPickerSelected}>
           {fillTemplate(tc("You are viewing: {period}"), {
-            period:
-              selectedPeriod === "This round"
-                ? QUEST_HISTORY_MOCK.periodRange
-                : selectedPeriod,
+            // Dates only when we actually know them; otherwise name the period, never a
+            // hardcoded range that would not match what was fetched.
+            period: selectedPeriod.rangeLabel || tc(selectedPeriod.label),
           })}
         </Text>
       </View>
-      <QuestMyRankCard data={QUEST_HISTORY_MY_RANK} />
+      <QuestMyRankCard data={myRankData} />
       <View style={styles.leaderboardCard}>
-        <QuestRankRows
-          onView={(index) => setViewPlayer(QUEST_HISTORY_LEADERBOARD[index])}
-          rows={rankRows}
-          viewLabel={tc("View")}
-        />
+        {rankRows.length > 0 ? (
+          <QuestRankRows
+            onView={(index) =>
+              setViewPlayer({
+                name: rankRows[index].name,
+                points: rankRows[index].points,
+                rank: index + 1,
+              })
+            }
+            rows={rankRows}
+            viewLabel={tc("View")}
+          />
+        ) : (
+          <Text style={styles.historyLeaderboardEmpty}>
+            {tc(emptyRankingCopy)}
+          </Text>
+        )}
       </View>
       <QuestPlayerSummaryDialog
         onClose={() => setViewPlayer(null)}
@@ -852,7 +902,7 @@ function QuestPlayerSummaryDialog({
   player,
   onClose,
 }: {
-  player: QuestHistoryPlayer | null;
+  player: QuestHistoryPlayerSummary | null;
   onClose: () => void;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -880,9 +930,9 @@ function QuestPlayerSummaryDialog({
               <Text style={styles.dialogClose}>{tc("Close")}</Text>
             </MotionPressable>
           </View>
-          <Text style={styles.dialogPlayerName}>
-            {truncateQuestName(player.name)}
-          </Text>
+          {/* name/points arrive already privacy-shortened + formatted from the rendered row, so a
+              live row is never re-truncated on top of the mapper's own shortening. */}
+          <Text style={styles.dialogPlayerName}>{player.name}</Text>
           <View style={styles.dialogStatsRow}>
             <View style={styles.dialogStat}>
               <Text style={styles.dialogStatLabel}>{tc("Rank")}</Text>
@@ -890,9 +940,7 @@ function QuestPlayerSummaryDialog({
             </View>
             <View style={styles.dialogStat}>
               <Text style={styles.dialogStatLabel}>{tc("Points")}</Text>
-              <Text style={styles.dialogStatValue}>
-                {formatPoints(player.points)}
-              </Text>
+              <Text style={styles.dialogStatValue}>{player.points}</Text>
             </View>
           </View>
           <Text style={styles.dialogRewardsTitle}>
@@ -1429,6 +1477,15 @@ function createQuestScreenStyles(colors: ThemeColors) {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: 13,
+    },
+    // Empty/loading/error line inside the leaderboard card, where the rank rows would be.
+    historyLeaderboardEmpty: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+      paddingVertical: spacing.md,
+      textAlign: "center",
     },
     heroBanner: {
       borderRadius: radii.lg,

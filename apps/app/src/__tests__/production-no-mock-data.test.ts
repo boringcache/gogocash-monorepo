@@ -90,4 +90,44 @@ describe("production must not serve mock data", () => {
       isProductionMobileEnv({ ...prod, appEnv: "staging", apiUrl: "not-a-url", frontendUrl: "also-bad" }),
     ).toBe(false);
   });
+
+  // The exact live production configuration on 2026-07-25: the service runs on
+  // the beta hosts with EXPO_PUBLIC_APP_ENV still "staging". Those hosts were
+  // missing from the production-host list, so isProductionMobileEnv() returned
+  // false and every guard keyed off it — including the fixture-data block — was
+  // inert on real production. The URL fallback only works if it names the hosts
+  // production actually serves.
+  it("treats the beta production hosts as production even when appEnv says staging", () => {
+    const liveProduction = {
+      ...prod,
+      appEnv: "staging",
+      apiUrl: "https://api-beta.gogocash.co",
+      frontendUrl: "https://beta.gogocash.co",
+    };
+    expect(isProductionMobileEnv(liveProduction)).toBe(true);
+  });
+
+  it("blocks fixture data on the beta production hosts regardless of appEnv", () => {
+    expect(
+      isProductionMobileEnv({
+        ...prod,
+        appEnv: "staging",
+        accountDataSource: "fixtures" as const,
+        apiUrl: "https://api-beta.gogocash.co",
+        frontendUrl: "https://beta.gogocash.co",
+      }),
+    ).toBe(true);
+  });
+
+  it("matches the production hosts exactly, not as substrings", () => {
+    // A look-alike host must not inherit production treatment.
+    expect(
+      isProductionMobileEnv({
+        ...prod,
+        appEnv: "staging",
+        apiUrl: "https://api-beta.gogocash.co.evil.test",
+        frontendUrl: "https://beta.gogocash.co.evil.test",
+      }),
+    ).toBe(false);
+  });
 });

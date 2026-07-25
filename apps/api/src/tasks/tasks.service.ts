@@ -29,6 +29,11 @@ import { Point } from 'src/point/schemas/point.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { buildReferralBonusHook } from 'src/point/referral-bonus-hook';
+import { NotificationService } from 'src/notification/notification.service';
+import {
+  buildCashbackConfirmedNotifyHook,
+  buildReferralBonusNotifyHook,
+} from 'src/notification/reward-notify.hooks';
 
 @Injectable()
 export class TasksService {
@@ -43,6 +48,7 @@ export class TasksService {
     private readonly involveService: InvolveService,
     private readonly conversionIngestService: ConversionIngestService,
     private readonly pointService: PointService,
+    private readonly notifications: NotificationService,
   ) {}
 
   private buildReferralBonusHook() {
@@ -51,6 +57,7 @@ export class TasksService {
       feeRateModel: this.feeRateModel,
       referralPayoutModel: this.referralPayoutModel,
       pointService: this.pointService,
+      notify: buildReferralBonusNotifyHook(this.notifications),
     });
   }
 
@@ -122,12 +129,14 @@ export class TasksService {
       .lean();
     const rate = await rateCurrencyUSD();
     const referralBonus = this.buildReferralBonusHook();
+    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
     for (const conversion of conversions) {
       await awardReconciledPurchaseConversion(conversion, {
         conversionModel: this.conversionModel as never,
         pointService: this.pointService,
         thbPerUsd: rate['THB'],
         referralBonus,
+        notify,
       });
     }
     return { scanned: conversions.length };

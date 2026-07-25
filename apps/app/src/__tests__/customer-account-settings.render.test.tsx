@@ -17,10 +17,24 @@ vi.mock("expo-localization", () => ({
 }));
 
 const clientPost = vi.fn();
+const clientGet = vi.fn();
+const clientPatch = vi.fn();
 vi.mock("@mobile/api/sharedClient", () => ({
-  getSharedMobileApiClient: async () => ({ get: vi.fn(), post: clientPost }),
+  getSharedMobileApiClient: async () => ({
+    get: clientGet,
+    post: clientPost,
+    patch: clientPatch,
+  }),
   resetSharedMobileApiClientForTests: () => {},
 }));
+
+// Server-truth notification preferences: default the shared GET to "email
+// available but OFF" (a member who has never opted in), which is what the
+// backend actually reports for an absent preference row.
+const emailOffState = {
+  email: { enabled: false, available: true, comingSoon: false },
+  line: { enabled: false, available: false, comingSoon: true },
+};
 
 const mockLogout = vi.fn().mockResolvedValue(undefined);
 vi.mock("@mobile/auth/useMobileLogout", () => ({
@@ -82,6 +96,10 @@ const renderScreen = () =>
 describe("CustomerAccountSettingsScreen (render)", () => {
   beforeEach(() => {
     clientPost.mockReset();
+    clientGet.mockReset();
+    clientGet.mockResolvedValue(emailOffState);
+    clientPatch.mockReset();
+    clientPatch.mockResolvedValue(emailOffState);
     mockLogout.mockClear();
     getSession.mockReset();
     getSession.mockResolvedValue({ email: "seeker@example.com" });
@@ -111,11 +129,106 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     expect(screen.getByText("Request account deletion")).toBeTruthy();
   });
 
-  it("renders both notification rows with the Coming soon pill", () => {
+  // Behaviour change (email notifications shipped): the email channel now has a
+  // real Resend transport and a real per-user opt-in, so ONLY the LINE row keeps
+  // the Coming-soon badge. This assertion was previously `toBe(2)`.
+  it("renders both notification rows, with Coming soon on LINE only", () => {
     renderScreen();
     expect(screen.getByText("Notifications via Line")).toBeTruthy();
     expect(screen.getByText("Notifications via Email")).toBeTruthy();
-    expect(screen.getAllByText("Coming soon").length).toBe(2);
+    expect(screen.getAllByText("Coming soon").length).toBe(1);
+  });
+
+  // react-native-web's Switch renders a real <input type="checkbox" role="switch">,
+  // so the meaningful assertions are the input's checked/disabled properties.
+  const emailSwitch = () =>
+    screen.getByLabelText("Notifications via Email") as HTMLInputElement;
+  const lineSwitch = () =>
+    screen.getByLabelText("Notifications via Line") as HTMLInputElement;
+
+  it("email toggle > given the server reports opted-out > then the switch starts OFF and enabled", async () => {
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalledWith("/notifications/preferences");
+    });
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    expect(emailSwitch().checked).toBe(false);
+  });
+
+  it("email toggle > given a tap > then it PATCHes the opt-in and reflects the confirmed state", async () => {
+    clientPatch.mockResolvedValue({
+      email: { enabled: true, available: true, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(clientPatch).toHaveBeenCalledWith("/notifications/preferences", {
+        email: true,
+      });
+    });
+    await waitFor(() => {
+      expect(emailSwitch().checked).toBe(true);
+    });
+  });
+
+  it("email toggle > given the PATCH fails > then it rolls back and toasts", async () => {
+    clientPatch.mockRejectedValue(new Error("backend down"));
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(screen.getByText(toastErrorMessages.submitRequestFailed)).toBeTruthy();
+    });
+    expect(emailSwitch().checked).toBe(false);
+  });
+
+  it("email toggle > given the address is unverified > then the switch stays disabled with a note", async () => {
+    clientGet.mockResolvedValue({
+      email: { enabled: false, available: false, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    expect(
+      await screen.findByText("Verify your email address to receive email notifications.")
+    ).toBeTruthy();
+    expect(emailSwitch().disabled).toBe(true);
+  });
+
+  it("email toggle > given the preference read fails > then the switch stays OFF and disabled (fail safe)", async () => {
+    clientGet.mockRejectedValue(new Error("network"));
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(true);
+    });
+    expect(emailSwitch().checked).toBe(false);
+    expect(clientPatch).not.toHaveBeenCalled();
+  });
+
+  it("LINE row > given no transport exists > then its switch stays disabled", async () => {
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalled();
+    });
+    expect(lineSwitch().disabled).toBe(true);
   });
 
   it("pdpa export > given a successful POST /pdpa/data-export > then toasts with masked session email", async () => {
@@ -159,22 +272,23 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
     expect(settingsSource).not.toContain("KeyboardAwareScreen");
   });
 
-  it("keeps the toggles display-only — no interactive setting-change handler exists to hook a haptic onto", () => {
-    // The rows render a disabled react-native Switch (web parity) and carry no onPress;
-    // the only state is read-only (no setter is wired), confirming there is no setting change.
+  // Superseded (email notifications shipped): the email Switch is now a REAL
+  // setting change wired to PATCH /notifications/preferences, so the old
+  // "display-only, no setter" signal no longer describes the screen. What still
+  // holds — and is worth pinning — is that the LINE row has no setter.
+  it("wires the email toggle to the backend and leaves LINE without a setter", () => {
     expect(settingsSource).toContain("<Switch");
-    expect(settingsSource).toContain("disabled");
+    expect(settingsSource).toContain("onValueChange");
+    expect(settingsSource).toContain("createNotificationsApi");
     expect(settingsSource).not.toContain("setIsLineEnabled");
-    expect(settingsSource).not.toContain("setIsEmailEnabled");
   });
 
-  it("renders the disabled switches at reduced opacity so they READ as disabled", () => {
-    // User report 2026-07-10: the coming-soon switches are functionally
-    // disabled but rendered at full strength (dark mode even showed a live
-    // mint on-track), inviting taps that do nothing. A dimmed control is the
-    // platform convention for disabled.
+  it("still dims a switch while it is genuinely disabled so it READS as disabled", () => {
+    // User report 2026-07-10: a functionally disabled switch rendered at full
+    // strength (dark mode even showed a live mint on-track) invites taps that do
+    // nothing. The dimming now applies conditionally — only when disabled.
     expect(settingsSource).toMatch(/switchDisabled:[\s\S]*?opacity: 0\.5/);
-    expect(settingsSource).toMatch(/<Switch[\s\S]*?style=\{styles\.switchDisabled\}/);
+    expect(settingsSource).toMatch(/style=\{disabled \? styles\.switchDisabled : undefined\}/);
   });
 
   it("uses the web LINE brand logo for the Line notification row (not a generic chat bubble)", () => {

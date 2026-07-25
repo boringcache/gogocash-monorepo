@@ -461,6 +461,9 @@ const requiredGateNeeds = [
   "api-lint",
   "api-test",
   "api-build-smoke",
+  // #790 — builds and boots the REAL api image; the only gate that exercises
+  // the Dockerfile's --ignore-scripts install, which is how #785 shipped green.
+  "api-image-smoke",
   "e2e-root",
   "gototrack",
   "gototrack-mcp",
@@ -834,6 +837,7 @@ test("every skippable required job is gated only by its change-filter output", (
     ["api-lint", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-test", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-build-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
+    ["api-image-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
     ["e2e-root", "${{ needs.changes.outputs.e2e == 'true' }}"],
     [
       "gototrack",

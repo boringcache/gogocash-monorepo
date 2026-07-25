@@ -10,6 +10,7 @@ import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { PointService } from 'src/point/point.service';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -62,6 +63,7 @@ interface Mocks {
     getSpacialPointNextRound: jest.Mock;
     addPointsToUser: jest.Mock;
   };
+  notifications: { dispatch: jest.Mock };
   constructedPoints: Array<{ data: Record<string, unknown>; save: jest.Mock }>;
 }
 
@@ -147,6 +149,9 @@ async function buildService(): Promise<{
     getSpacialPointNextRound: jest.fn(),
     addPointsToUser: jest.fn().mockResolvedValue({}),
   };
+  const notifications = {
+    dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -170,6 +175,7 @@ async function buildService(): Promise<{
       { provide: InvolveService, useValue: involveService },
       { provide: ConversionIngestService, useValue: conversionIngestService },
       { provide: PointService, useValue: pointService },
+      { provide: NotificationService, useValue: notifications },
     ],
   }).compile();
 
@@ -184,6 +190,7 @@ async function buildService(): Promise<{
       involveService,
       conversionIngestService,
       pointService,
+      notifications,
       constructedPoints: constructed,
     },
   };
