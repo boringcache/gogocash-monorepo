@@ -160,9 +160,15 @@ check_frontend_hosts() {
   fi
   hay="$(frontend_assets "$url")"
 
+  # Match with a herestring, NOT `printf ... | grep`. `grep -q` exits on its first
+  # match and SIGPIPEs the producer; under `set -o pipefail` that can turn a
+  # successful match into a non-zero pipeline status, so the hit is discarded. The
+  # 2026-07-25 production run harvested the full 10.5 MB bundle, which does contain
+  # api-staging, yet logged `line 165: printf: write error: Broken pipe` and fell
+  # through to the expected-host branch. A herestring has no producer to kill.
   for f in $(printf '%s' "$foreign_list" | tr ',' ' '); do
     [ -n "$f" ] || continue
-    if printf '%s' "$hay" | grep -qF "$f"; then
+    if grep -qF -- "$f" <<<"$hay"; then
       hit="$f"
       break
     fi
@@ -173,7 +179,7 @@ check_frontend_hosts() {
     return 0
   fi
 
-  if [ -n "$expected" ] && printf '%s' "$hay" | grep -qF "$expected"; then
+  if [ -n "$expected" ] && grep -qF -- "$expected" <<<"$hay"; then
     pass "$label front-end references expected API host" "url=$url host=$expected"
   elif [ -n "$expected" ] && [ "${#hay}" -gt "$FRONTEND_MIN_HARVEST_BYTES" ]; then
     # We fetched a real bundle and it names NEITHER this environment's API host
