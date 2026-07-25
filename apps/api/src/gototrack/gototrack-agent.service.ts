@@ -92,8 +92,6 @@ export class GototrackAgentService {
     const activation = await this.gototrackService.activate(userId, {
       detectionEventId: request.detectionEventId,
       merchantId: request.merchantId,
-      offerId: request.offerId,
-      networkMerchantId: request.networkMerchantId,
       source: 'gototrack_agent',
     });
 
