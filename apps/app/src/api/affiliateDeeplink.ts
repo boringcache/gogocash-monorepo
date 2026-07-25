@@ -91,6 +91,17 @@ export function appendUserAffSub(
 }
 
 /**
+ * Bound on the click registration.
+ *
+ * Unlike DEFAULT_MINT_TIMEOUT_MS this does NOT gate the redirect — nothing awaits
+ * this call — so it can be generous enough for a slow mobile network to succeed.
+ * It exists so a request that never settles cannot stay pending forever: while it
+ * hangs the caller's `.then` never runs, so a LOST attribution is never reported.
+ * Aborting converts that silence into a `false` the caller can log.
+ */
+const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
+
+/**
  * Tell the API we sent this user out to an Involve Xtra shop.
  *
  * The Xtra flow deliberately never mints (#711 REQ-ATTR-1 — the
@@ -115,15 +126,20 @@ export async function registerXtraClick({
   apiUrl,
   fetchImpl = fetch,
   offerId,
+  timeoutMs = DEFAULT_XTRA_CLICK_TIMEOUT_MS,
 }: {
   accessToken: string | undefined;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
+  /** Abort and resolve false after this many ms so the request cannot hang forever. */
+  timeoutMs?: number;
 }): Promise<boolean> {
   // A logged-out click has no account to credit, so there is nothing to record —
   // the API buckets it as aff_sub=user_id:guest either way.
   if (!accessToken || !offerId) return false;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetchImpl(`${apiUrl}/involve/xtra-click`, {
       body: JSON.stringify({ offer_id: offerId }),
@@ -133,10 +149,16 @@ export async function registerXtraClick({
         "Content-Type": "application/json",
       },
       method: "POST",
+      signal: controller.signal,
     });
     return Boolean(response?.ok);
   } catch {
+    // Includes AbortError on timeout. Never rethrows: this runs unawaited during
+    // a navigation, where an unhandled rejection would crash a screen already
+    // going away.
     return false;
+  } finally {
+    clearTimeout(abortTimer);
   }
 }
 
