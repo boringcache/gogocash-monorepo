@@ -40,6 +40,18 @@ describe("brand logo tile convergence", () => {
     expect(quest).not.toContain('from "expo-image"');
   });
 
+  it("given Quest task logos > then remote logos render through BrandLogoTile (contain + card bg)", () => {
+    const quest = read("src/screens/CustomerQuestScreen.tsx");
+    expect(quest).toContain("<BrandLogoTile");
+    expect(quest).toContain("task.logoUri");
+    expect(quest).toContain("sourceKey={task.logoUri}");
+    expect(quest).not.toContain("taskLogoImage");
+    // Task logos must not use RN Image cover — banners may still use resizeMode.
+    expect(quest).not.toMatch(
+      /task\.logoUri[\s\S]{0,200}resizeMode="cover"/,
+    );
+  });
+
   it("given the shared Explore other Shops section > then it renders BrandCard rows", () => {
     // Founder feedback 2026-07-11 (referral screenshot): a THIRD explore-shops
     // clone (single-letter monogram, heart beside the name, truncating

@@ -50,7 +50,7 @@ describe("perf wave 4 — query cache, carousel driver, expo-image", () => {
 
     expect(tile).toContain('from "expo-image"');
     expect(tile).toContain('contentFit="contain"');
-    expect(tile).toMatch(/logoImage: \{[\s\S]*?height: "100%"/);
+    expect(tile).toMatch(/logoImageFill: \{[\s\S]*?height: "100%"/);
     expect(tile).toContain("recyclingKey=");
     expect(tile).toContain('cachePolicy="memory-disk"');
     expect(tile).not.toMatch(

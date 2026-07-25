@@ -43,6 +43,12 @@ const ENVIRONMENT_PAIRS = [
     frontendHost: "app.gogocash.co",
     apiHost: "api.gogocash.co",
   },
+  // Path B readiness: Expo on apex (only after marketing landing relocates)
+  {
+    appEnv: "production",
+    frontendHost: "gogocash.co",
+    apiHost: "api.gogocash.co",
+  },
 ];
 
 function host(value) {

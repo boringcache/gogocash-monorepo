@@ -124,7 +124,12 @@ export function BrandLogoTile({
           onError={onLogoError}
           recyclingKey={sourceKey ?? `${brand}-logo`}
           source={source}
-          style={[styles.logoImage, imageSquare ? { width: imageSquare } : styles.logoImageFill]}
+          style={[
+            styles.logoImage,
+            imageSquare
+              ? { width: imageSquare, height: imageSquare }
+              : styles.logoImageFill,
+          ]}
         />
       ) : (
         <Text numberOfLines={2} style={[styles.logoFallback, fallbackTextStyle]}>
@@ -154,9 +159,11 @@ function createBrandLogoTileStyles(colors: ThemeColors) {
       // reliably clip a child image to the parent's rounded overflow.
       // Device-verified 2026-07-11 (King Power 288x288 in a 128x117 visual).
       borderRadius: radii.sm,
-      height: "100%",
     },
     logoImageFill: {
+      // Percent sizing (not absoluteFill): expo-image on Android new arch can
+      // collapse to 0×0 with absolute-fill alone — same pattern as search logos.
+      height: "100%",
       width: "100%",
     },
     logoFallback: {

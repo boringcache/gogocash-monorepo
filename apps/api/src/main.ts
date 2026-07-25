@@ -102,6 +102,9 @@ async function bootstrap() {
     // Production
     'https://app.gogocash.co',
     'https://admin.gogocash.co',
+    // Path B readiness: Expo on apex (+ www before edge 301) — safe no-op for Path A
+    'https://gogocash.co',
+    'https://www.gogocash.co',
   ];
   // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
   // exact-match only — no wildcards): the Railway preview hosts during migration

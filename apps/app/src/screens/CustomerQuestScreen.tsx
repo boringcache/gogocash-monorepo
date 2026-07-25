@@ -31,6 +31,7 @@ import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
@@ -403,21 +404,21 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
   const Glyph = taskGlyphByIcon[task.icon] ?? StorefrontIcon;
+  const fallbackTint = pickThemed(colors, "#E8FBF5", colors.primarySoft);
   if (task.logoUri) {
     return (
-      <View style={styles.taskLogo}>
-        <Image
-          alt={`${task.title} logo`}
-          resizeMode="cover"
-          source={{ uri: task.logoUri }}
-          style={styles.taskLogoImage}
-        />
-      </View>
+      <BrandLogoTile
+        brand={task.title}
+        containerStyle={styles.taskLogo}
+        source={{ uri: task.logoUri }}
+        sourceKey={task.logoUri}
+        tint={fallbackTint}
+      />
     );
   }
 
   return (
-    <View style={styles.taskLogo}>
+    <View style={[styles.taskLogo, { backgroundColor: fallbackTint }]}>
       <Glyph
         color={colors.primaryDark}
         size={22}
@@ -1685,16 +1686,11 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     taskLogo: {
       alignItems: "center",
-      backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
       borderRadius: radii.chip,
       height: 46,
       justifyContent: "center",
       overflow: "hidden",
       width: 46,
-    },
-    taskLogoImage: {
-      height: "100%",
-      width: "100%",
     },
     taskCopy: {
       flex: 1,
