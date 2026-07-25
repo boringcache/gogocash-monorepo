@@ -160,6 +160,18 @@ check_frontend_hosts() {
   fi
   hay="$(frontend_assets "$url")"
 
+  # EXPECTED WINS. The app bundle always contains the envDefaults fallback
+  # constant — `{accountDataSource:"fixtures",apiUrl:"https://api-staging..."}` —
+  # so a foreign-host substring is present even in a correctly built production
+  # bundle. Checking foreign first therefore fails forever once the real fix
+  # lands (verified 2026-07-25: the repaired bundle carries api-beta x3 AND that
+  # one api-staging literal). A bundle that references its OWN environment's API
+  # host is correctly wired; stray fallback constants are noise.
+  if [ -n "$expected" ] && grep -qF -- "$expected" <<<"$hay"; then
+    pass "$label front-end references expected API host" "url=$url host=$expected"
+    return 0
+  fi
+
   # Match with a herestring, NOT `printf ... | grep`. `grep -q` exits on its first
   # match and SIGPIPEs the producer; under `set -o pipefail` that can turn a
   # successful match into a non-zero pipeline status, so the hit is discarded. The
@@ -179,9 +191,7 @@ check_frontend_hosts() {
     return 0
   fi
 
-  if [ -n "$expected" ] && grep -qF -- "$expected" <<<"$hay"; then
-    pass "$label front-end references expected API host" "url=$url host=$expected"
-  elif [ -n "$expected" ] && [ "${#hay}" -gt "$FRONTEND_MIN_HARVEST_BYTES" ]; then
+  if [ -n "$expected" ] && [ "${#hay}" -gt "$FRONTEND_MIN_HARVEST_BYTES" ]; then
     # We fetched a real bundle and it names NEITHER this environment's API host
     # nor a known foreign one. That is not ambiguity — a front-end that never
     # references its own API cannot be correctly configured. Warning here is what
