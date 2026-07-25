@@ -9,8 +9,8 @@ const INVOLVE_DATETIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
  * rather than silently trusted. Sign is NOT constrained — affiliate networks
  * send negative payouts for corrections and chargebacks.
  */
-export const MAX_CONVERSION_AMOUNT = 10_000_000;
-export const OUT_OF_RANGE_AMOUNT_REASON = 'amount_out_of_range';
+const MAX_CONVERSION_AMOUNT = 10_000_000;
+const OUT_OF_RANGE_AMOUNT_REASON = 'amount_out_of_range';
 
 function isAmountOutOfRange(value: number): boolean {
   return Math.abs(value) > MAX_CONVERSION_AMOUNT;
