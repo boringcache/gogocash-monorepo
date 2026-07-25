@@ -91,17 +91,27 @@ describe("Quest desktop two-column layout parity", () => {
     expect(rowCount).toBeGreaterThanOrEqual(20);
   });
 
-  it("quest task list > given premium compact sizing > then rows and points chips stay dense", () => {
+  it("quest task list > given leaderboard rank-row size parity > then logo and type match rank rows", () => {
     const title = questScreen.match(/taskTitle:\s*\{([^}]*)\}/)?.[1] ?? "";
     const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
     const logo = questScreen.match(/taskLogo:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const name = questScreen.match(/taskName:\s*\{([^}]*)\}/)?.[1] ?? "";
     const pill = questScreen.match(/taskPointsPill:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const points = questScreen.match(/taskPointsText:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankRow = questScreen.match(/rankRow:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankAvatar = questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankName = questScreen.match(/rankName:\s*\{([^}]*)\}/)?.[1] ?? "";
 
     expect(title).toContain("fontSize: 18");
-    expect(row).toContain("minHeight: 52");
-    expect(logo).toMatch(/height:\s*36/);
-    expect(logo).toMatch(/width:\s*36/);
-    expect(pill).toContain("minHeight: 22");
+    expect(row).toContain("minHeight: 72");
+    expect(rankRow).toContain("minHeight: 72");
+    expect(logo).toMatch(/height:\s*46/);
+    expect(logo).toMatch(/width:\s*46/);
+    expect(rankAvatar).toMatch(/height:\s*46/);
+    expect(name).toContain("fontSize: 18");
+    expect(rankName).toContain("fontSize: 18");
+    expect(points).toContain("fontSize: 18");
+    expect(pill).toContain("minHeight: 32");
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");
     expect(normalized).toContain(
