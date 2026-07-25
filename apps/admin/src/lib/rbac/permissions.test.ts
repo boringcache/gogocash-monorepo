@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { can, canAny, permissionForRoute } from "@/lib/rbac/permissions";
+import {
+  can,
+  canAny,
+  canWithDynamicPermissions,
+  permissionForRoute,
+} from "@/lib/rbac/permissions";
 import { asRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
 
 describe("can", () => {
@@ -36,6 +41,29 @@ describe("canAny", () => {
   it("is true when the role holds at least one of the permissions", () => {
     expect(canAny("viewer", ["brands:manage", "dashboard:view"])).toBe(true);
     expect(canAny("viewer", ["brands:manage", "withdraw:manage"])).toBe(false);
+  });
+});
+
+describe("canWithDynamicPermissions", () => {
+  it("given a lagging API payload missing catalog > then built-in roles still allow catalog:view", () => {
+    expect(
+      canWithDynamicPermissions("super_admin", "catalog:view", [
+        "brands:view",
+        "brands:manage",
+      ]),
+    ).toBe(true);
+  });
+
+  it("given a custom role without catalog > then denies catalog:view", () => {
+    expect(
+      canWithDynamicPermissions("ops_lead", "catalog:view", ["brands:view"]),
+    ).toBe(false);
+  });
+
+  it("given no dynamic payload > then uses the static matrix", () => {
+    expect(
+      canWithDynamicPermissions("viewer", "catalog:view", null),
+    ).toBe(true);
   });
 });
 
