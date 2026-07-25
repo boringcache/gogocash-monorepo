@@ -66,6 +66,21 @@ COPY apps/api/uploads ./apps/api/uploads
 # are already present in the node_modules copied above.
 COPY apps/api/scripts ./apps/api/scripts
 
+# The scripts' own dependencies. Shipping `scripts` alone was not enough: 25 of
+# them import application modules by source path (`../src/offer/schemas/
+# offer.schema` and friends, 0 of them via the `src/*` tsconfig alias), so in an
+# image carrying only `dist` the very first import died with
+#   Error: Cannot find module '../src/offer/schemas/offer.schema'
+# `dist` holds the same modules under the same relative subpath, but under a
+# different directory name, so it cannot satisfy those specifiers — and pointing
+# the scripts at `../dist/...` instead would break them everywhere else, where
+# `dist` is absent or stale. Ship the TypeScript the require hook above is built
+# to execute. Specs are pruned: they are ~3MB of the 6.4MB, nothing runs them
+# here, and test files are the ones most likely to carry dummy credentials that
+# have no business in a runtime image.
+COPY apps/api/src ./apps/api/src
+RUN find ./apps/api/src -name '*.spec.ts' -delete
+
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
 
