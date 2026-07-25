@@ -108,6 +108,14 @@ export async function reverseCompletedPurchaseConversion(
   if (!Number.isSafeInteger(amount) || Number(amount) < 0) {
     throw new Error('Frozen purchase Point amount is invalid or missing');
   }
+  // Every other claim pin fails closed on absence. This one does not: BSON's
+  // default ignoreUndefined strips an `undefined` filter value before the
+  // wire, so an unpinned/missing payout key would silently vanish from the
+  // CAS filter instead of blocking the claim — the wrong direction for a
+  // debit. Guard it explicitly before the claim is ever attempted.
+  if (!conversion.legacy_point_payout_key) {
+    throw new Error('Purchase conversion payout key is missing');
+  }
 
   const userId = userIdForConversion(conversion);
 
