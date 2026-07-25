@@ -170,6 +170,13 @@ export class Conversion {
 
   @Prop({ type: Date, required: false })
   legacy_point_completed_at?: Date;
+
+  /** Reversal effect identity; set when a completed payout is clawed back. */
+  @Prop({ type: String, required: false })
+  legacy_point_reversal_key?: string;
+
+  @Prop({ type: Date, required: false })
+  legacy_point_reversed_at?: Date;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);
