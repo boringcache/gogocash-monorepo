@@ -114,6 +114,9 @@ function makeService(
     update: jest.fn(),
     claimVerifiedPhone: jest.fn(),
     createFromFirebase: jest.fn(),
+    // Duplicate-binding preflight (#620B). 0 and 1 both mean "not ambiguous";
+    // the tests that need the ambiguous state override this with 2.
+    countBy: jest.fn().mockResolvedValue(0),
     ...overrides.userService,
   };
 
@@ -140,6 +143,30 @@ function makeService(
     findOneAndDelete: jest.fn(),
   };
 
+  // Faithful stand-in for the real single-use ledger: `findOneAndUpdate` with
+  // `upsert: true` + `new: false` returns the PRE-IMAGE, so `null` means this
+  // call inserted (first redemption) and a document means it was already there
+  // (replay). Backed by a real Set so redeeming the same payload twice in one
+  // test genuinely goes down the second branch.
+  const telegramReplayStore = new Set<string>();
+  const telegramAuthReplayModel = {
+    findOneAndUpdate: jest.fn(
+      async (
+        filter: { signature_digest?: string },
+        _update?: unknown,
+        _options?: unknown,
+      ) => {
+        const digest = String(filter?.signature_digest ?? '');
+        if (telegramReplayStore.has(digest)) {
+          return { signature_digest: digest };
+        }
+        telegramReplayStore.add(digest);
+        return null;
+      },
+    ),
+    __store: telegramReplayStore,
+  };
+
   const configStore: Record<string, string> = {
     'env.JWT_SECRET': 'test-jwt-secret',
     'env.LINE_CHANNEL_ID': 'channel',
@@ -162,6 +189,7 @@ function makeService(
     jwtService as any,
     pointModel as any,
     siweNonceModel as any,
+    telegramAuthReplayModel as any,
     accountRegistration as any,
   );
 
@@ -171,6 +199,7 @@ function makeService(
     jwtService,
     pointModel,
     siweNonceModel,
+    telegramAuthReplayModel,
     config,
   };
 }
@@ -1258,6 +1287,225 @@ describe('AuthService', () => {
       expect(userService.update).not.toHaveBeenCalled();
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
+
+    // --- single-use replay protection (#620B) -------------------------------
+    // The HMAC proves the payload is GENUINE and `auth_date` proves it is
+    // RECENT. Neither makes it ONE-TIME: the exact same signed bytes replayed
+    // inside the 60s window used to mint a second session for whoever captured
+    // them. These pin the atomic burn that closes it.
+
+    it('signInTelegram > given the same signed payload replayed > then the second redemption is rejected', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      // First redemption is a normal, successful login.
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+
+      // Identical bytes, still inside the freshness window, still a valid HMAC.
+      await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      // No second session, and no second write to the account.
+      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('signInTelegram > given a fresh signature after an earlier login > then it still succeeds', async () => {
+      // The burn must key on the payload, not the user: a genuine second login
+      // (new auth_date → new hash) has to keep working.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: nowSec - 30,
+          }),
+        ),
+      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: nowSec,
+          }),
+        ),
+      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+    });
+
+    it('signInTelegram > given the burn is a single conditional write > then it never reads before writing', async () => {
+      // A read-then-write guard races: two concurrent submissions of the same
+      // captured payload both see "unused" and both mint a session. Assert the
+      // shape of the write instead of hoping — upsert + $setOnInsert + the
+      // pre-image return is the whole atomicity argument.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+
+      await service.signInTelegram(
+        signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: Math.floor(Date.now() / 1000),
+        }),
+      );
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options] =
+        telegramAuthReplayModel.findOneAndUpdate.mock.calls[0];
+      expect(options).toEqual({ upsert: true, returnDocument: 'before' });
+      expect(update).toMatchObject({
+        $setOnInsert: expect.objectContaining({
+          signature_digest: expect.any(String),
+          expires_at: expect.any(Date),
+        }),
+      });
+      // The Telegram hash is a live credential for the freshness window; only a
+      // scoped digest of it is persisted.
+      const digest = (filter as { signature_digest: string }).signature_digest;
+      expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('signInTelegram > given a concurrent duplicate-key insert > then this request loses and no session is minted', async () => {
+      // The unique index arbitrates the one race an upsert alone cannot: two
+      // inserts for a digest neither snapshot contains. The loser must be
+      // treated as the replay, not as an internal error that retries open.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, jwtService, telegramAuthReplayModel, userService } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given the replay store is unreachable > then it fails closed', async () => {
+      // Without the ledger we cannot prove single use. An auth path must refuse
+      // rather than fall back to freshness-only.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, jwtService, telegramAuthReplayModel, userService } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('connection timed out'),
+      );
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given a forged signature > then nothing is written to the replay ledger', async () => {
+      // Burning before verification would let anyone flood the collection with
+      // guessed digests (and pre-burn a victim's pending login).
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, telegramAuthReplayModel } = makeService();
+
+      await expect(
+        service.signInTelegram({
+          id: 123,
+          first_name: 'A',
+          auth_date: Math.floor(Date.now() / 1000),
+          hash: 'ffffffffffffffffffffffffffffffff',
+        } as any),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // --- duplicate-account preflight (#620B) --------------------------------
+    it('signInTelegram > given the Telegram id is bound to two accounts > then it refuses to pick one', async () => {
+      // `findOne` returns an ARBITRARY match, so signing in here would land in
+      // whichever document Mongo happened to return — takeover with no forgery.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          countBy: jest.fn().mockResolvedValue(2),
+          findOne: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.countBy).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given the preflight cannot answer > then it fails closed', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          countBy: jest.fn().mockResolvedValue(undefined),
+          findOne: jest.fn(),
+        },
+      });
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
   });
 
   // --- signInTelegramMiniApp ------------------------------------------------
@@ -1461,6 +1709,97 @@ describe('AuthService', () => {
         auth_flow: 'login',
       });
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // --- single-use replay protection (#620B) -------------------------------
+    // initData's default acceptance window is 24 HOURS, so a captured launch
+    // payload stayed redeemable all day. Replay protection matters more here
+    // than on the widget, not less.
+
+    it('signInTelegramMiniApp > given the same initData replayed > then the second redemption is rejected', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const initData = freshMiniAppInitData();
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
+      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('signInTelegramMiniApp > given a Mini App launch after a widget login > then the scopes do not collide', async () => {
+      // The two paths key their HMAC differently, so the same hex could in
+      // principle appear on both. Namespacing the digest keeps one from burning
+      // the other's slot.
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+
+      const initData = freshMiniAppInitData();
+      await service.signInTelegramMiniApp(initData);
+
+      const digests = telegramAuthReplayModel.findOneAndUpdate.mock.calls.map(
+        (call) => (call[0] as { signature_digest: string }).signature_digest,
+      );
+      const rawHash = new URLSearchParams(initData).get('hash');
+      expect(digests).toHaveLength(1);
+      // Never the raw Telegram hash, and never the un-namespaced digest either.
+      expect(digests[0]).not.toBe(rawHash);
+      expect(digests[0]).toBe(
+        createHash('sha256').update(`miniapp:${rawHash}`).digest('hex'),
+      );
+    });
+
+    it('signInTelegramMiniApp > given the replay store is unreachable > then it fails closed', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService, jwtService, telegramAuthReplayModel } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('connection timed out'),
+      );
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given forged initData > then nothing is written to the replay ledger', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, telegramAuthReplayModel } = makeService();
+
+      await expect(
+        service.signInTelegramMiniApp(
+          freshMiniAppInitData('a-different-bot-token'),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 

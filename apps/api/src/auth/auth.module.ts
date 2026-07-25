@@ -17,6 +17,10 @@ import { EmailModule } from 'src/email/email.module';
 import { OtpService } from './otp.service';
 import { UserOtp, UserOtpSchema } from 'src/user/schemas/user-otp.schema';
 import { SiweNonce, SiweNonceSchema } from './schemas/siwe-nonce.schema';
+import {
+  TelegramAuthReplay,
+  TelegramAuthReplaySchema,
+} from './schemas/telegram-auth-replay.schema';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
   EmailOtpVerification,
@@ -43,6 +47,8 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: UserOtp.name, schema: UserOtpSchema },
       { name: SiweNonce.name, schema: SiweNonceSchema },
+      // Single-use ledger for verified Telegram callbacks (#620B).
+      { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
       { name: EmailOtpVerification.name, schema: EmailOtpVerificationSchema }, // email-OTP subsystem
     ]),
     JwtModule.register({

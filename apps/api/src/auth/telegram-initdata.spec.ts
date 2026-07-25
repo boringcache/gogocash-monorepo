@@ -77,6 +77,32 @@ describe('verifyTelegramInitData > given a freshly signed WebAppData initData > 
     expect(res.user).toMatchObject({ id: 987654321, username: 'ada_l' });
     expect(res.authDate).toBe(NOW_SEC - 10);
   });
+
+  // The caller burns this payload single-use (#620B). Echoing the verified hash
+  // back means it can key that burn on exactly what was verified, rather than
+  // re-parsing the string and risking a different value.
+  it('returns the verified hash so the caller can burn the payload single-use', () => {
+    const initData = signInitData(baseParams());
+    const expectedHash = new URLSearchParams(initData).get('hash');
+
+    const res = verifyTelegramInitData(initData, BOT_TOKEN, {
+      nowSec: NOW_SEC,
+    });
+
+    expect(res.hash).toBe(expectedHash);
+    expect(res.hash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('never returns a hash for a payload it rejected', () => {
+    const res = verifyTelegramInitData(
+      signInitData(baseParams()),
+      'a-different-bot-token',
+      { nowSec: NOW_SEC },
+    );
+
+    expect(res.valid).toBe(false);
+    expect(res.hash).toBeUndefined();
+  });
 });
 
 describe('verifyTelegramInitData > given a tampered field after signing > then invalid', () => {

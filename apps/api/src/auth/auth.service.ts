@@ -28,6 +28,11 @@ import { getAdminAuth, verifyFirebaseIdToken } from './firebase-admin.provider';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
 import { SiweNonce, SiweNonceDocument } from './schemas/siwe-nonce.schema';
+import {
+  TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS,
+  TelegramAuthReplay,
+  TelegramAuthReplayDocument,
+} from './schemas/telegram-auth-replay.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
@@ -37,6 +42,22 @@ import { verifyTelegramInitData } from './telegram-initdata';
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
 };
+
+/** Widget freshness window (seconds) enforced in {@link AuthService.signInTelegram}. */
+const TELEGRAM_WIDGET_MAX_AGE_SECONDS = 60;
+
+/** Future-skew tolerance the Mini App verifier applies to `auth_date`. */
+const TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS = 60;
+
+/**
+ * MongoDB duplicate-key. On the replay collection this is not an error state:
+ * it means a concurrent request inserted the same digest first, so THIS request
+ * is the replay.
+ */
+function isDuplicateKeyError(error: unknown): boolean {
+  const code = (error as { code?: number } | null | undefined)?.code;
+  return code === 11000 || code === 11001;
+}
 
 function phoneLoginLookupCandidates(phoneE164: string): string[] {
   const thaiLegacyPhone = /^\+66\d{8,9}$/.test(phoneE164)
@@ -57,6 +78,8 @@ export class AuthService {
     @InjectModel(Point.name) private pointModel: Model<PointDocument>,
     @InjectModel(SiweNonce.name)
     private siweNonceModel: Model<SiweNonceDocument>,
+    @InjectModel(TelegramAuthReplay.name)
+    private telegramAuthReplayModel: Model<TelegramAuthReplayDocument>,
     private readonly accountRegistration: AccountRegistrationService,
   ) {}
 
@@ -280,11 +303,26 @@ export class AuthService {
       if (!valid) {
         throw new UnauthorizedException('Invalid Telegram signature');
       }
-      const ageSeconds =
-        Math.floor(Date.now() / 1000) - Number(payload.auth_date || 0);
-      if (!Number.isFinite(ageSeconds) || ageSeconds < 0 || ageSeconds > 60) {
+      const authDate = Number(payload.auth_date || 0);
+      const ageSeconds = Math.floor(Date.now() / 1000) - authDate;
+      if (
+        !Number.isFinite(ageSeconds) ||
+        ageSeconds < 0 ||
+        ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS
+      ) {
         throw new UnauthorizedException('Telegram auth payload expired');
       }
+
+      // Single-use. Freshness only bounds HOW LONG a captured callback stays
+      // redeemable; this is what stops it being redeemed TWICE inside that
+      // window. Burned after verification (so an unverified payload can never
+      // poison the store) and before the session is minted (so the loser of a
+      // double-submit gets no token).
+      await this.consumeTelegramSignature(
+        'widget',
+        payload.hash,
+        authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+      );
 
       return await this.finalizeTelegramLogin({
         id: payload.id,
@@ -320,6 +358,7 @@ export class AuthService {
         Number(process.env.TELEGRAM_INITDATA_MAX_AGE_SECONDS) || 86_400;
       const result = verifyTelegramInitData(initData, telegramMiniAppBotToken, {
         maxAgeSeconds,
+        futureSkewSeconds: TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS,
       });
       if (!result.valid) {
         throw new UnauthorizedException('Invalid Telegram initData');
@@ -329,6 +368,22 @@ export class AuthService {
       if (tgUser?.id === undefined || tgUser?.id === null) {
         throw new UnauthorizedException('Invalid Telegram initData');
       }
+      // Belt-and-braces: `valid: true` always carries both, but a missing one
+      // would mean we cannot pin this redemption, and an auth path must fail
+      // closed rather than skip the single-use check.
+      if (!result.hash || typeof result.authDate !== 'number') {
+        throw new UnauthorizedException('Invalid Telegram initData');
+      }
+
+      // Same single-use burn as the Widget path, under its own scope so the two
+      // HMAC families can never consume each other's slot. The Mini App window
+      // is much wider (24h by default), which makes replay protection MORE
+      // important here, not less.
+      await this.consumeTelegramSignature(
+        'miniapp',
+        result.hash,
+        result.authDate + maxAgeSeconds + TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS,
+      );
 
       return await this.finalizeTelegramLogin({
         id: tgUser.id,
@@ -341,10 +396,75 @@ export class AuthService {
   }
 
   /**
+   * Redeem an ALREADY-VERIFIED Telegram signature exactly once, or refuse.
+   *
+   * The whole control is the single conditional write below. `findOneAndUpdate`
+   * with `upsert: true` + `$setOnInsert` + `returnDocument: 'before'` returns
+   * the document as it was BEFORE the operation, so `null` means "this call
+   * performed the insert" and anything else means "already redeemed". Reading
+   * first and then writing would let two concurrent submissions of the same
+   * captured payload both observe "unused" and both mint a session; there is no
+   * window here because MongoDB applies the match-and-insert as one operation,
+   * and the unique index on `signature_digest` arbitrates the one case an
+   * upsert alone cannot (two inserts racing on a digest that exists in
+   * neither's snapshot) by failing the loser with a duplicate key.
+   *
+   * Fails closed: if the store cannot be reached we cannot prove single use, so
+   * the login is refused rather than allowed unprotected.
+   *
+   * @param scope        Namespace keeping Widget and Mini App hashes distinct.
+   * @param signature    The verified Telegram `hash` (never stored as-is).
+   * @param expiresAtSec Epoch seconds at which this payload stops being fresh.
+   */
+  private async consumeTelegramSignature(
+    scope: 'widget' | 'miniapp',
+    signature: string,
+    expiresAtSec: number,
+  ): Promise<void> {
+    if (typeof signature !== 'string' || signature.length === 0) {
+      throw new UnauthorizedException('Telegram login failed');
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(`${scope}:${signature}`)
+      .digest('hex');
+    const expiresAt = new Date(
+      (expiresAtSec + TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS) * 1000,
+    );
+
+    let priorRedemption: unknown;
+    try {
+      priorRedemption = await this.telegramAuthReplayModel.findOneAndUpdate(
+        { signature_digest: digest },
+        { $setOnInsert: { signature_digest: digest, expires_at: expiresAt } },
+        { upsert: true, returnDocument: 'before' },
+      );
+    } catch (error: unknown) {
+      if (isDuplicateKeyError(error)) {
+        throw new UnauthorizedException(
+          'This Telegram sign-in has already been used. Please sign in again.',
+        );
+      }
+      this.logger.error(
+        `Telegram replay guard unavailable (${scope}); refusing login`,
+      );
+      throw new UnauthorizedException('Telegram login failed');
+    }
+
+    if (priorRedemption) {
+      throw new UnauthorizedException(
+        'This Telegram sign-in has already been used. Please sign in again.',
+      );
+    }
+  }
+
+  /**
    * Shared find-or-create-by-id_telegram + session-mint logic used by BOTH the
    * Login Widget path ({@link signInTelegram}) and the Mini App path
    * ({@link signInTelegramMiniApp}). Callers are responsible for verifying the
-   * Telegram signature + auth_date freshness BEFORE calling this.
+   * Telegram signature + auth_date freshness BEFORE calling this, and for
+   * burning the payload single-use via {@link consumeTelegramSignature}.
    */
   private async finalizeTelegramLogin(data: {
     id: number | string;
@@ -353,8 +473,32 @@ export class AuthService {
     country?: string;
     referral_id?: string;
   }) {
+    const telegramId = data.id.toString();
+
+    // Duplicate-account preflight (#620B). `findOne` returns an ARBITRARY match,
+    // so if two accounts ever bound the same Telegram identity, which one this
+    // login lands in — and therefore whose balance the session can spend — would
+    // be decided by Mongo's document order. `uniq_user_id_telegram` stops new
+    // duplicates; this refuses to authenticate against any that predate the
+    // index build, which on hosted databases is a separate operator step.
+    const telegramIdHolders = await this.userService.countBy({
+      id_telegram: telegramId,
+    });
+    if (!Number.isInteger(telegramIdHolders)) {
+      // Cannot prove the identity is unambiguous → do not sign anyone in.
+      throw new UnauthorizedException('Telegram login failed');
+    }
+    if (telegramIdHolders > 1) {
+      this.logger.error(
+        `Telegram id is bound to ${telegramIdHolders} accounts; refusing login`,
+      );
+      throw new UnauthorizedException(
+        'This Telegram account is linked to more than one GoGoCash account. Please contact support.',
+      );
+    }
+
     let userExist = await this.userService.findOne({
-      id_telegram: data.id.toString(),
+      id_telegram: telegramId,
     });
 
     // Cross-provider collision guard: if no user matches by Telegram ID
@@ -370,7 +514,7 @@ export class AuthService {
       });
       const alreadyLinkedToTelegram =
         emailMatch &&
-        (emailMatch.id_telegram === data.id.toString() ||
+        (emailMatch.id_telegram === telegramId ||
           emailMatch.provider === 'telegram');
       if (emailMatch && !alreadyLinkedToTelegram) {
         throw new UnauthorizedException(
@@ -389,7 +533,7 @@ export class AuthService {
         email: userExist?.email || data.email,
         username: userExist.username || data?.username || '',
         id_twitter: userExist?.id_twitter || '',
-        id_telegram: data.id.toString(),
+        id_telegram: telegramId,
         address: userExist?.address || '',
         id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
         country: toIso2Server(userExist?.country || data?.country),
@@ -414,7 +558,7 @@ export class AuthService {
       email: data?.email,
       username: data?.username || '',
       id_twitter: userExist?.id_twitter || '',
-      id_telegram: data.id.toString(),
+      id_telegram: telegramId,
       address: '',
       id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
       country: toIso2Server(userExist?.country || data?.country),
