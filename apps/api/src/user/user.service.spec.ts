@@ -416,9 +416,14 @@ describe('UserService', () => {
     // patched on the withdraw path (withdraw.service.ts) but never back-ported.
     it('getBalanceMyCashback > given a phone-only user (no email) > then it resolves by phone instead of throwing', async () => {
       const myCashbackFind = jest.fn().mockReturnValueOnce({
-        lean: jest.fn().mockResolvedValue([
-          { phoneNumber: '0812345678', balance: [{ currency: 'THB', amount: 25 }] },
-        ]),
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              phoneNumber: '0812345678',
+              balance: [{ currency: 'THB', amount: 25 }],
+            },
+          ]),
       });
       const moduleRef = await buildService({
         user: {
@@ -460,9 +465,11 @@ describe('UserService', () => {
 
     it('getBalanceMyCashback > given an email-only user (no mobile) > then it falls back to email', async () => {
       const myCashbackFind = jest.fn().mockReturnValueOnce({
-        lean: jest.fn().mockResolvedValue([
-          { email: 'ada@x.com', balance: [{ currency: 'THB', amount: 10 }] },
-        ]),
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { email: 'ada@x.com', balance: [{ currency: 'THB', amount: 10 }] },
+          ]),
       });
       const moduleRef = await buildService({
         user: { _id: new Types.ObjectId(userId), email: 'ada@x.com' },
