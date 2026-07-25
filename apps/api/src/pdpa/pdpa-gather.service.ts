@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { AffiliateMintReservation } from 'src/involve/schemas/affiliate-mint-reservation.schema';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
@@ -10,6 +9,10 @@ import { Point } from 'src/point/schemas/point.schema';
 import { SocialReward } from 'src/point/schemas/social-reward.schema';
 import { GototrackUserSettings } from 'src/gototrack/schemas/gototrack-user-settings.schema';
 import { User } from 'src/user/schemas/user.schema';
+import {
+  MyCashbackLinkableUser,
+  resolveLinkedMyCashbackIds,
+} from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -104,6 +107,13 @@ export class PdpaGatherService {
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
+    // Read the WHOLE user document on purpose. `pickProfile` narrows what is
+    // exported, but `findMyCashbacks` authorises the MyCashback section from
+    // `mycashback_linked_ids` (#832), so that field must be present here. Do not
+    // add a projection: an omitted `mycashback_linked_ids` resolves to zero
+    // linked accounts and would silently strip a linked user's own MyCashback
+    // rows out of their PDPA export. If a projection ever becomes necessary,
+    // `mycashback_linked_ids` has to be listed in it explicitly.
     const user = await this.userModel
       .findOne({ _id: new Types.ObjectId(userId) })
       .lean();
@@ -128,13 +138,7 @@ export class PdpaGatherService {
       affiliateMintReservations,
       gototrackSettings,
     ] = await Promise.all([
-      this.findMyCashbacks(
-        user as {
-          email?: string;
-          mobile?: string;
-          email_mcb?: string;
-        },
-      ),
+      this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
       this.withdrawModel.find({ user_id: oid }).lean(),
       this.favoriteOfferModel.find({ user_id: oid }).lean(),
@@ -233,42 +237,37 @@ export class PdpaGatherService {
     };
   }
 
-  private async findMyCashbacks(user: {
-    email?: string;
-    mobile?: string;
-    email_mcb?: string;
-  }): Promise<Record<string, unknown>[]> {
-    const or: Record<string, unknown>[] = [];
-    if (user.email) {
-      or.push({
-        email: {
-          $regex: `^${escapeRegexLiteral(user.email)}$`,
-          $options: 'i',
-        },
-      });
-    }
-    if (user.email_mcb) {
-      or.push({
-        email: {
-          $regex: `^${escapeRegexLiteral(user.email_mcb)}$`,
-          $options: 'i',
-        },
-      });
-    }
-    if (user.mobile) {
-      or.push({ phoneNumber: user.mobile });
-      const mobileData = user.mobile.includes('+66')
-        ? user.mobile.slice(3).trim()
-        : user.mobile.trim();
-      if (mobileData.length > 0) {
-        or.push({ phoneNumber: `0${mobileData}` });
-      }
-    }
-    if (or.length === 0) {
+  /**
+   * The MyCashback accounts whose rows belong in THIS user's export (#832).
+   *
+   * Resolved exclusively from the explicit persisted link
+   * (`User.mycashback_linked_ids`), never from a contact-detail match. The
+   * previous implementation `$or`-ed the user's `email`, their `email_mcb` and
+   * both Thai formats of their `mobile` against `usermycashbacks`. `email_mcb`
+   * is a SELF-EDITABLE profile field, so any customer could `PUT /user/profile`
+   * with a stranger's address and have their next PDPA export return that
+   * stranger's MyCashback rows — a disclosure surface spanning all 1,410,613
+   * production MyCashback accounts, requiring nothing but one profile write.
+   * `mobile` was no safer as a join key: Thai numbers are recycled, which is the
+   * whole reason money stopped settling against matches in #810 (see
+   * `src/user/mycashback-link.ts` for the production numbers).
+   *
+   * Fails CLOSED, exactly like the balance and withdraw paths: a user with no
+   * link exports ZERO MyCashback rows rather than somebody else's. That is the
+   * correct PDPA answer too — an unlinked user has no MyCashback personal data
+   * of their own in this system, so there is none to disclose to them.
+   *
+   * Do not reintroduce a matcher here.
+   */
+  private async findMyCashbacks(
+    user: MyCashbackLinkableUser,
+  ): Promise<Record<string, unknown>[]> {
+    const linkedIds = resolveLinkedMyCashbackIds(user);
+    if (linkedIds.length === 0) {
       return [];
     }
     return (await this.myCashbackModel
-      .find({ $or: or })
+      .find({ _id: { $in: linkedIds } })
       .lean()) as unknown as Record<string, unknown>[];
   }
 

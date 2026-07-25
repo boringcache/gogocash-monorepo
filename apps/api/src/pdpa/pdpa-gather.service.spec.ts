@@ -3,6 +3,9 @@ import { NotFoundException } from '@nestjs/common';
 import { PdpaGatherService } from './pdpa-gather.service';
 
 const USER_ID = '507f1f77bcf86cd799439011';
+/** The MyCashback account this user is explicitly linked to (#832). */
+const LINKED_MCB_ID = '507f1f77bcf86cd7994390aa';
+const SECOND_LINKED_MCB_ID = '507f1f77bcf86cd7994390bb';
 
 type LeanFn = jest.Mock;
 
@@ -20,7 +23,10 @@ function makeFindLean(result: unknown): {
   };
 }
 
-function makeService() {
+function makeService(options?: {
+  userOverrides?: Record<string, unknown>;
+  myCashbackRows?: Record<string, unknown>[];
+}) {
   const user = {
     _id: new Types.ObjectId(USER_ID),
     email: 'seeker@example.com',
@@ -49,21 +55,28 @@ function makeService() {
     credit_tier: 'none',
     privilege: 'standard',
     referral_code: 'REF',
+    // The explicit MyCashback link — the ONLY thing that may pull rows into the
+    // export (#832). Not in PROFILE_EXPORT_FIELDS, so it never leaves the API.
+    mycashback_linked_ids: [new Types.ObjectId(LINKED_MCB_ID)],
     // Must never appear in export:
     withdraw_lock_seq: 99,
+    ...(options?.userOverrides ?? {}),
   };
 
   const userModel = makeFindLean(user);
-  const myCashbackModel = makeFindLean([
-    {
-      buyerId: 'b1',
-      buyerToken: 'SECRET_TOKEN',
-      withdrawalPassword: 'SECRET_PW',
-      email: 'seeker@example.com',
-      phoneNumber: '+66812345678',
-      balance: [{ amount: 10, currency: 'THB' }],
-    },
-  ]);
+  const myCashbackModel = makeFindLean(
+    options?.myCashbackRows ?? [
+      {
+        _id: new Types.ObjectId(LINKED_MCB_ID),
+        buyerId: 'b1',
+        buyerToken: 'SECRET_TOKEN',
+        withdrawalPassword: 'SECRET_PW',
+        email: 'seeker@example.com',
+        phoneNumber: '+66812345678',
+        balance: [{ amount: 10, currency: 'THB' }],
+      },
+    ],
+  );
   const withdrawMethodModel = makeFindLean([
     { account_no: '001', user_id: USER_ID },
   ]);
@@ -186,13 +199,16 @@ describe('PdpaGatherService', () => {
     expect(userModel.findOne).toHaveBeenCalledWith({
       _id: new Types.ObjectId(USER_ID),
     });
-    expect(myCashbackModel.find).toHaveBeenCalled();
-    const mcbQuery = myCashbackModel.find.mock.calls[0][0] as {
-      $or: unknown[];
-    };
-    expect(JSON.stringify(mcbQuery.$or)).toMatch(/seeker@example/);
-    expect(JSON.stringify(mcbQuery.$or)).toContain('+66812345678');
-    expect(JSON.stringify(mcbQuery.$or)).toMatch(/mcb@example/);
+    // #832 — MyCashback rows come from the explicit link, never a match on
+    // email / email_mcb / mobile.
+    expect(myCashbackModel.find).toHaveBeenCalledWith({
+      _id: { $in: [new Types.ObjectId(LINKED_MCB_ID)] },
+    });
+    const mcbQuery = JSON.stringify(myCashbackModel.find.mock.calls[0][0]);
+    expect(mcbQuery).not.toMatch(/seeker@example/);
+    expect(mcbQuery).not.toMatch(/mcb@example/);
+    expect(mcbQuery).not.toContain('66812345678');
+    expect(mcbQuery).not.toContain('phoneNumber');
 
     const oid = new Types.ObjectId(USER_ID);
     expect(withdrawMethodModel.find).toHaveBeenCalledWith({ user_id: oid });
@@ -286,5 +302,95 @@ describe('PdpaGatherService', () => {
     await expect(service.gatherForUser(USER_ID)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  // #832 — `email_mcb` used to be self-editable AND the MyCashback join key for
+  // this export, so a customer could PUT a stranger's address onto their own
+  // profile and have the export return that stranger's MyCashback rows. The
+  // MyCashback model here is primed with a row that the OLD email/phone match
+  // would have returned, so a regression to matching shows up as a non-empty
+  // export rather than passing silently on an empty collection.
+  it('gatherForUser > given an unlinked user whose email_mcb would match > exports zero MyCashback rows', async () => {
+    const strangersRow = {
+      _id: new Types.ObjectId('507f1f77bcf86cd7994390cc'),
+      buyerId: 'stranger-buyer',
+      email: 'mcb@example.com',
+      phoneNumber: '+66812345678',
+      balance: [{ amount: 999_999, currency: 'THB' }],
+    };
+    const { service, myCashbackModel } = makeService({
+      userOverrides: { mycashback_linked_ids: [] },
+      myCashbackRows: [strangersRow],
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.myCashbacks).toEqual([]);
+    // Nothing to authorise means nothing to query at all.
+    expect(myCashbackModel.find).not.toHaveBeenCalled();
+    // The self-editable value is still exported as the user's own profile field
+    // — it just no longer selects anyone else's data.
+    expect(bundle.profile.email_mcb).toBe('mcb@example.com');
+  });
+
+  it('gatherForUser > given a user with no mycashback_linked_ids field at all > exports zero MyCashback rows', async () => {
+    const { service, myCashbackModel } = makeService({
+      userOverrides: { mycashback_linked_ids: undefined },
+      myCashbackRows: [
+        {
+          _id: new Types.ObjectId('507f1f77bcf86cd7994390dd'),
+          email: 'seeker@example.com',
+          balance: [{ amount: 500, currency: 'THB' }],
+        },
+      ],
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(bundle.myCashbacks).toEqual([]);
+    expect(myCashbackModel.find).not.toHaveBeenCalled();
+  });
+
+  it('gatherForUser > given a linked user > exports exactly their linked accounts by id', async () => {
+    const linkedRows = [
+      {
+        _id: new Types.ObjectId(LINKED_MCB_ID),
+        buyerId: 'b1',
+        buyerToken: 'SECRET_TOKEN',
+        withdrawalPassword: 'SECRET_PW',
+        balance: [{ amount: 10, currency: 'THB' }],
+      },
+      {
+        _id: new Types.ObjectId(SECOND_LINKED_MCB_ID),
+        buyerId: 'b2',
+        buyerToken: 'SECRET_TOKEN_2',
+        balance: [{ amount: 20, currency: 'THB' }],
+      },
+    ];
+    const { service, myCashbackModel } = makeService({
+      userOverrides: {
+        mycashback_linked_ids: [
+          new Types.ObjectId(LINKED_MCB_ID),
+          new Types.ObjectId(SECOND_LINKED_MCB_ID),
+        ],
+      },
+      myCashbackRows: linkedRows,
+    });
+
+    const bundle = await service.gatherForUser(USER_ID);
+
+    expect(myCashbackModel.find).toHaveBeenCalledWith({
+      _id: {
+        $in: [
+          new Types.ObjectId(LINKED_MCB_ID),
+          new Types.ObjectId(SECOND_LINKED_MCB_ID),
+        ],
+      },
+    });
+    expect(bundle.myCashbacks.map((row) => row.buyerId)).toEqual(['b1', 'b2']);
+    for (const row of bundle.myCashbacks) {
+      expect(row).not.toHaveProperty('buyerToken');
+      expect(row).not.toHaveProperty('withdrawalPassword');
+    }
   });
 });
