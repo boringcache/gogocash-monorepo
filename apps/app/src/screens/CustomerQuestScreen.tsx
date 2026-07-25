@@ -420,7 +420,7 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
     <View style={styles.taskLogo}>
       <Glyph
         color={colors.primaryDark}
-        size={18}
+        size={22}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -430,8 +430,9 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
-  // Dense chip: drop the redundant "Points" word — the coin icon carries meaning,
-  // and the full phrase stays on accessibilityLabel for screen readers.
+  // Drop the redundant "Points" word — the coin icon carries meaning, and the
+  // full phrase stays on accessibilityLabel for screen readers. Sized to match
+  // the leaderboard rank-row type scale (avatar/name/points ~18px).
   const label = points.replace(/\s*Points\b/i, "").trim();
   return (
     <View accessibilityLabel={points} style={styles.taskPointsPill}>
@@ -440,7 +441,7 @@ function TaskPointsPill({ points }: { points: string }) {
       </Text>
       <CoinIcon
         color={colors.primaryDark}
-        size={12}
+        size={18}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -1626,8 +1627,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: spacing.lg,
       width: "100%",
     },
-    // Compact premium task list — denser rows for desktop/mobile without losing
-    // tap targets on the row itself (pill is a badge, not the primary hit area).
+    // Task rows share the leaderboard rank-row size pattern (avatar/name/points).
     taskPanel: {
       gap: 0,
       paddingTop: spacing.md,
@@ -1679,18 +1679,18 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderBottomColor: colors.border,
       borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: spacing.sm,
-      minHeight: 52,
-      paddingVertical: 10,
+      gap: spacing.md,
+      minHeight: 72,
+      paddingVertical: spacing.md,
     },
     taskLogo: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
       borderRadius: radii.chip,
-      height: 36,
+      height: 46,
       justifyContent: "center",
       overflow: "hidden",
-      width: 36,
+      width: 46,
     },
     taskLogoImage: {
       height: "100%",
@@ -1704,9 +1704,9 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.label,
+      fontSize: 18,
       fontWeight: typography.labelWeight,
-      lineHeight: typography.labelLineHeight,
+      lineHeight: 24,
     },
     taskProgress: {
       color: colors.muted,
@@ -1734,8 +1734,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
       lineHeight: typography.captionLineHeight,
     },
-    // Compact reward chip — secondary badge, not a CTA. Sized to sit beside
-    // 14px task labels on both mobile and desktop without dominating the row.
+    // Reward chip — secondary badge sized with the rank-row points scale.
     taskPointsPill: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
@@ -1744,19 +1743,19 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       flexShrink: 0,
-      gap: 3,
+      gap: spacing.xs,
       justifyContent: "center",
-      minHeight: 22,
-      paddingHorizontal: 8,
-      paddingVertical: 2,
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
     },
     taskPointsText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 11,
-      fontWeight: "600",
+      fontSize: 18,
+      fontWeight: "500",
       letterSpacing: 0.1,
-      lineHeight: 14,
+      lineHeight: 22,
     },
     leaderboardCard: {
       gap: spacing.sm,
