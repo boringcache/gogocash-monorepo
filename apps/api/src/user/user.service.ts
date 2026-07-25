@@ -53,10 +53,25 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
   'state',
   'city',
   'zip',
-  'email_mcb',
   // avatar_url is server-set only via POST /user/profile/avatar (upload).
   'consent',
 ] as const;
+
+// `email_mcb` was removed from the list above (#832). It is a MyCashback
+// *account identifier*, not a contact detail, and the PDPA data export used it
+// as a join key against `usermycashbacks` — so a customer could write a
+// stranger's address here and have the export hand them that stranger's rows.
+// That join resolves through `mycashback_linked_ids` now, but the field stays
+// server-controlled on purpose: its name invites the next reader to treat it as
+// an ownership signal, and a customer-writable field must never be one.
+//
+// This leaves `email_mcb` with no request-driven write path — the only other
+// caller of the unfiltered `update()` is auth account-linking, which sets a
+// fixed field list that never included it. That is intended: no client in this
+// monorepo has ever sent `email_mcb` (grep apps/app, apps/admin), the values are
+// legacy migration data, stored values are untouched, and it is still returned
+// in the PDPA profile export. Reinstate a write path deliberately — with a link
+// flow, not an allowlist entry — if the product ever needs one.
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
