@@ -1,5 +1,5 @@
 {
-  "_note": "SYNTHETIC fixture matching the pinned /shopeextra/all envelope shape (spec §6). REQ-DEP-3 requires replacing this with a REAL recorded Shopee TH response before v1 is 'done'. Includes one malformed row (empty commission_rate) to exercise the reject path.",
+  "_note": "SYNTHETIC fixture matching the pinned /shopeextra/all envelope shape (spec §6). REQ-DEP-3 requires replacing this with a REAL recorded Shopee TH response before v1 is 'done' — record one with `npm run involve:record-fixture` (apps/api/scripts/record-involve-xtra-fixture.ts; needs INVOLVE_SECRET + Shopee-TH advertiser approval). Includes one malformed row (empty commission_rate) to exercise the reject path.",
   "status": "success",
   "message": "ok",
   "data": {
