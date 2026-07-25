@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -140,6 +140,29 @@ export class User {
   @Prop({ default: '' })
   email_mcb: string;
 
+  /**
+   * MyCashback accounts this user is EXPLICITLY linked to (#810).
+   *
+   * The only thing money may settle against. Previously the withdraw path
+   * re-derived this every request by matching `phoneNumber`/`email`, so a
+   * recycled Thai mobile could silently re-target whose balance was debited.
+   * Read exclusively through `resolveLinkedMyCashbackIds()` — never infer.
+   * Empty means "no withdrawable MyCashback balance", never "go and match".
+   */
+  @Prop({ type: [Types.ObjectId], ref: 'UserMyCashback', default: [] })
+  mycashback_linked_ids?: Types.ObjectId[];
+
+  /** When the current MyCashback link set was recorded (audit trail for #810). */
+  @Prop({ type: Date, required: false })
+  mycashback_linked_at?: Date;
+
+  /**
+   * Provenance of the link, e.g. `backfill:unambiguous-phone`, `admin:<id>`.
+   * Kept so a bad link set can be traced to the operation that created it.
+   */
+  @Prop({ type: String, required: false })
+  mycashback_linked_by?: string;
+
   /** Public URL or `local-media:` ref for the member profile photo. */
   @Prop({ default: '' })
   avatar_url: string;
@@ -166,6 +189,22 @@ UserSchema.index(
   {
     name: 'uniq_user_verified_phone_e164',
     sparse: true,
+    unique: true,
+  },
+);
+// One MyCashback account may be linked to AT MOST ONE user (#810). Without this,
+// two users can both hold the same id and each withdraw the same balance — a
+// double-spend of real money, since the link is the only thing authorising a
+// deduction. The partial filter is load-bearing, NOT an optimisation: this is a
+// multikey unique index, and MongoDB indexes an empty array as a single
+// `undefined` key, so a plain `unique: true` would let the first user with the
+// `default: []` link set in and reject every one after it. Indexing only
+// documents that actually have an element leaves unlinked users unconstrained.
+UserSchema.index(
+  { mycashback_linked_ids: 1 },
+  {
+    name: 'uniq_user_mycashback_linked_id',
+    partialFilterExpression: { 'mycashback_linked_ids.0': { $exists: true } },
     unique: true,
   },
 );
