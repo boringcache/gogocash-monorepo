@@ -114,7 +114,8 @@ describe("Quest desktop two-column layout parity", () => {
     expect(pill).toContain("minHeight: 32");
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");
-    expect(normalized).toContain(
+    expect(normalized).toContain("const label = points.trim();");
+    expect(normalized).not.toContain(
       'const label = points.replace(/\\s*Points\\b/i, "").trim();',
     );
     expect(normalized).toContain("accessibilityLabel={points}");

@@ -431,10 +431,9 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
-  // Drop the redundant "Points" word — the coin icon carries meaning, and the
-  // full phrase stays on accessibilityLabel for screen readers. Sized to match
-  // the leaderboard rank-row type scale (avatar/name/points ~18px).
-  const label = points.replace(/\s*Points\b/i, "").trim();
+  // Show "+N Points" beside the coin (product copy). Sized to match the
+  // leaderboard rank-row type scale (avatar/name/points ~18px).
+  const label = points.trim();
   return (
     <View accessibilityLabel={points} style={styles.taskPointsPill}>
       <Text numberOfLines={1} style={styles.taskPointsText}>
