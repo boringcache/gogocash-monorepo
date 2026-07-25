@@ -12,6 +12,7 @@ import type { IconComponent } from "@mobile/theme/icons";
 import { useMemo, useState } from "react";
 import {
   Image,
+  type ImageSourcePropType,
   Modal,
   ScrollView,
   StyleSheet,
@@ -35,8 +36,11 @@ import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { trackQuestStarted } from "@mobile/analytics/events";
 import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import { getMobileEnv } from "@mobile/config/env";
+import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
+import { resolveQuestMediaSources } from "@mobile/quest/questMedia";
 import type {
   QuestTaskResourceStatus,
   QuestTaskRow,
@@ -62,6 +66,7 @@ import {
   webQuestMyRank,
   webQuestTabs,
 } from "@mobile/design/webDesignParity";
+import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -69,10 +74,12 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type QuestTabId = (typeof webQuestTabs)[number]["id"];
 
-// Desktop quest split: primary (how-to + tasks) vs leaderboard rail.
-// ~2.4:1 lands the task list near ~796px inside the 1180 account shell.
-const QUEST_DESKTOP_PRIMARY_FLEX = 2.4;
+// Desktop quest split matches prod: equal tasks | My Rank + leaderboard columns.
+const QUEST_DESKTOP_PRIMARY_FLEX = 1;
 const QUEST_DESKTOP_RAIL_FLEX = 1;
+// Scroll viewport shows ~10 rank rows; the list itself targets ~20 participants.
+const QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10;
+const QUEST_LEADERBOARD_ROW_MIN_HEIGHT = 72;
 
 export function CustomerQuestScreen({
   history = false,
@@ -102,6 +109,7 @@ function CustomerQuestHistoryScreen() {
 function CustomerQuestMainScreen() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const { locale } = useLocale();
   const [activeTab, setActiveTab] = useState<QuestTabId>("how-to-win");
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -117,19 +125,32 @@ function CustomerQuestMainScreen() {
       ? mobileShellLayout.desktopContentHorizontalPadding * 2
       : mobileShellLayout.contentHorizontalPadding * 2);
   const heroHeight = contentWidth / (1200 / 675);
-  // Desktop: tasks/how-to is the primary column (~70%), leaderboard the rail.
-  // Equal 50/50 made the task list feel cramped (~562px); keep minWidth:0 so the
-  // flex siblings still shrink instead of collapsing the neighbor to width 0.
+  // Desktop: equal tasks | leaderboard columns (prod parity). minWidth:0 keeps
+  // either sibling from collapsing the other to width 0 under RN-web flex.
   const desktopSplitInner = Math.max(contentWidth - spacing.lg, 0);
-  const taskColumnWidth = isDesktop
-    ? (desktopSplitInner * QUEST_DESKTOP_PRIMARY_FLEX) /
-      (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
-    : contentWidth;
   const leaderboardColumnWidth = isDesktop
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
-  const mediaColumnWidth = isDesktop ? taskColumnWidth : contentWidth;
+  const howToEarnHeight = contentWidth / (1216 / 930);
+  // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
+  // fallbacks when the window is missing or a role has no upload yet.
+  const { window: questWindow } = useQuestWindow();
+  const apiUrl = useMemo(() => getMobileEnv().apiUrl, []);
+  const questMedia = useMemo(
+    () =>
+      resolveQuestMediaSources(
+        questWindow,
+        locale,
+        {
+          hero: questBannerImage,
+          howToEarn: questHowToEarnImage,
+          promo: questPromoImage,
+        },
+        apiUrl,
+      ),
+    [apiUrl, locale, questWindow],
+  );
 
   return (
     <AccountPageShell
@@ -140,11 +161,11 @@ function CustomerQuestMainScreen() {
       <Image
         alt={tc("GoGoQuest bonus banner")}
         resizeMode="cover"
-        source={questBannerImage}
+        source={questMedia.hero}
         style={[styles.heroBanner, { height: heroHeight }]}
       />
-      {/* Desktop already shows How-to-win + Tasks + Leaderboard in one two-column
-          layout, so the mobile tab strip is redundant and hidden there. */}
+      {/* Desktop already shows Tasks + Leaderboard in one two-column layout, so
+          the mobile tab strip is redundant and hidden there. */}
       {isDesktop ? null : (
         <View style={styles.tabStrip}>
           {webQuestTabs.map((tab) => {
@@ -172,24 +193,25 @@ function CustomerQuestMainScreen() {
         </View>
       )}
       {isDesktop ? (
-        <View style={[styles.questGrid, styles.questGridDesktop]}>
-          <View style={[styles.questColumn, styles.questColumnPrimary]}>
-            <Image
-              alt={tc("GoGoQuest how to earn illustration")}
-              resizeMode="cover"
-              source={questHowToEarnImage}
-              style={[
-                styles.howToEarnImage,
-                { height: taskColumnWidth / (1216 / 930) },
-              ]}
-            />
-            <QuestTaskPanel />
-          </View>
-          <View style={[styles.questColumn, styles.questColumnRail]}>
-            <QuestLeaderboardPanel
-              mediaColumnWidth={leaderboardColumnWidth}
-              scrollable
-            />
+        <View style={styles.questGrid}>
+          {/* How-to sits full-width above the split so Tasks title aligns with My Rank. */}
+          <Image
+            alt={tc("GoGoQuest how to earn illustration")}
+            resizeMode="cover"
+            source={questMedia.howToEarn}
+            style={[styles.howToEarnImage, { height: howToEarnHeight }]}
+          />
+          <View style={[styles.questGrid, styles.questGridDesktop]}>
+            <View style={[styles.questColumn, styles.questColumnPrimary]}>
+              <QuestTaskPanel />
+            </View>
+            <View style={[styles.questColumn, styles.questColumnRail]}>
+              <QuestLeaderboardPanel
+                mediaColumnWidth={leaderboardColumnWidth}
+                promoSource={questMedia.promo}
+                scrollable
+              />
+            </View>
           </View>
         </View>
       ) : (
@@ -199,11 +221,8 @@ function CustomerQuestMainScreen() {
               <Image
                 alt={tc("GoGoQuest how to earn illustration")}
                 resizeMode="cover"
-                source={questHowToEarnImage}
-                style={[
-                  styles.howToEarnImage,
-                  { height: mediaColumnWidth / (1216 / 930) },
-                ]}
+                source={questMedia.howToEarn}
+                style={[styles.howToEarnImage, { height: howToEarnHeight }]}
               />
               {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
               <QuestTaskPanel />
@@ -216,7 +235,11 @@ function CustomerQuestMainScreen() {
           ) : null}
           {activeTab === "leaderboard" ? (
             // Full leaderboard: list every ranked participant (no limit).
-            <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
+            <QuestLeaderboardPanel
+              mediaColumnWidth={contentWidth}
+              promoSource={questMedia.promo}
+              scrollable
+            />
           ) : null}
         </View>
       )}
@@ -517,11 +540,13 @@ function QuestMyRankCard({
 
 function QuestLeaderboardPanel({
   mediaColumnWidth,
-  // Desktop rail: keep the header sticky and scroll the rank list so every participant
-  // is reachable without capping the list to a top-N glance.
+  // Admin Sub banner (or fixture fallback) resolved by the parent screen.
+  promoSource = questPromoImage,
+  // Keep the header sticky and scroll the rank list (~20 participants, ~10 visible).
   scrollable = false,
 }: {
   mediaColumnWidth: number;
+  promoSource?: ImageSourcePropType;
   scrollable?: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -534,14 +559,23 @@ function QuestLeaderboardPanel({
   const myRank = useMyQuestRank(questWindow);
   const rows = leaderboard.rows;
   const rankList = <QuestRankRows rows={rows} />;
+  const promoHeight = mediaColumnWidth / (484 / 320);
   return (
     <View style={styles.leaderboardPanel}>
-      <Image
-        alt={tc("GoGoQuest leaderboard tips illustration")}
-        resizeMode="cover"
-        source={questPromoImage}
-        style={[styles.promoImage, { height: mediaColumnWidth / (484 / 320) }]}
-      />
+      <Link asChild href={HOME_TOP_BRANDS_HREF as never}>
+        <MotionPressable
+          accessibilityLabel={tc("Shop Top Brands")}
+          accessibilityRole="link"
+          pressScale={0.98}
+        >
+          <Image
+            alt={tc("GoGoQuest leaderboard tips illustration")}
+            resizeMode="cover"
+            source={promoSource}
+            style={[styles.promoImage, { height: promoHeight }]}
+          />
+        </MotionPressable>
+      </Link>
       <QuestMyRankCard data={{ ...webQuestMyRank, ...myRank.data }} />
       <View style={styles.leaderboardCard}>
         <View style={styles.leaderboardHeader}>
@@ -1731,9 +1765,10 @@ function createQuestScreenStyles(colors: ThemeColors) {
     leaderboardCard: {
       gap: spacing.sm,
     },
-    // Desktop rail: ~5 rows visible, the rest scroll inside the card.
+    // Desktop/mobile leaderboard: ~10 rows visible, scroll through ~20+.
     rankListScroll: {
-      maxHeight: 360,
+      maxHeight:
+        QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS * QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
     },
     myRankCard: {
       backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
@@ -1742,7 +1777,6 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       justifyContent: "space-around",
-      marginTop: spacing.lg,
       padding: spacing.md,
     },
     myRankColumn: {
