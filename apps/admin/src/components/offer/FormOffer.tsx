@@ -694,8 +694,13 @@ const FormOffer = ({
       }
       if (localRaw > 0) {
         applyPartnerCommissionToForm(localRaw);
-        toast.success(
-          `Using partner rate on file ${localRaw}% (user-facing ${applyPlatformFee(localRaw, feePercent)}%)`,
+        // NOT a success: nothing came back from the partner for this merchant,
+        // so this is the brand's own stored rate being re-displayed. Framing it
+        // as a successful fetch is what let a real cross-merchant defect in the
+        // Involve lookup hide behind a green toast and a plausible number.
+        toast(
+          `Showing the rate on file ${localRaw}% (user-facing ${applyPlatformFee(localRaw, feePercent)}%) — the partner returned no rate for this merchant`,
+          { icon: "⚠️" },
         );
         return;
       }
@@ -705,8 +710,10 @@ const FormOffer = ({
     } catch (err) {
       if (localRaw > 0) {
         applyPartnerCommissionToForm(localRaw);
-        toast.success(
-          `Using partner rate on file ${localRaw}% (live sync unavailable)`,
+        // Also not a success — the live lookup failed outright.
+        toast(
+          `Showing the rate on file ${localRaw}% — live partner sync unavailable, this is not a fresh partner rate`,
+          { icon: "⚠️" },
         );
         return;
       }

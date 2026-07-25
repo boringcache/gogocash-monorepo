@@ -6,6 +6,7 @@ import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -29,8 +30,12 @@ const authService = {
   signIn: jest.fn(),
   signInFirebase: jest.fn(),
   signInTelegramMiniApp: jest.fn(),
+  signInLine: jest.fn(),
 };
 const analytics = { capture: jest.fn() };
+const notifications = {
+  dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+};
 const allow = { canActivate: () => true };
 
 describe('AuthController', () => {
@@ -46,6 +51,7 @@ describe('AuthController', () => {
         { provide: OtpService, useValue: otpService },
         { provide: EmailService, useValue: emailService },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: NotificationService, useValue: notifications },
       ],
     })
       .overrideGuard(RateLimitGuard)
@@ -303,6 +309,7 @@ describe('AuthController', () => {
           { provide: OtpService, useValue: otpService },
           { provide: EmailService, useValue: emailService },
           { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
         ],
       })
         .overrideGuard(RateLimitGuard)
@@ -365,6 +372,138 @@ describe('AuthController', () => {
 
       expect(res.status).toBe(400);
       expect(authService.signInTelegramMiniApp).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // security.new_sign_in notification.
+  //
+  // This is the ONLY wired event with alwaysSend:true — it deliberately ignores
+  // the per-user email opt-out, because a sign-in alert that a thief can switch
+  // off is not a security control. That makes it the one event capable of mailing
+  // a member who never opted in, so the occurrence grain matters enormously: the
+  // mobile app re-authenticates on launch, and a per-request grain would email on
+  // every app open. The grain is (user, provider, UTC day).
+  // ---------------------------------------------------------------------------
+  describe('security.new_sign_in notification', () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-25T05:12:00.000Z'));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('POST /auth/log-in > given a returning member > then dispatches security.new_sign_in bucketed to the UTC day', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: 'user-1',
+        event: 'security.new_sign_in',
+        // Bucket segment is the auth METHOD (stable, endpoint-derived); the
+        // member-facing detail names the provider THEY recognise. "firebase" is
+        // our vendor, "google" is the button they pressed.
+        occurrenceId: 'user-1:firebase:2026-07-25',
+        vars: {
+          detail: 'Signed in with google',
+          occurredAt: '2026-07-25 05:12 UTC',
+        },
+      });
+    });
+
+    it('POST /auth/register > given a brand-new account > then no sign-in alert is dispatched', async () => {
+      // The member is looking at the screen that just created the account.
+      // "New sign-in to your GoGoCash account" would read as a breach warning
+      // about their own registration.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-2', provider: 'phone' },
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('POST /auth/log-in twice in the same UTC day > then both use one occurrence id so the ledger sends once', async () => {
+      // The anti-spam guarantee. The app re-authenticates on every launch; this
+      // is what stops that becoming one email per launch.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      const occurrenceIds = notifications.dispatch.mock.calls.map(
+        (call: [{ occurrenceId: string }]) => call[0].occurrenceId,
+      );
+      expect(occurrenceIds).toEqual([
+        'user-1:firebase:2026-07-25',
+        'user-1:firebase:2026-07-25',
+      ]);
+    });
+
+    it('POST /auth/log-in > given the mail transport throws > then the member is still signed in', async () => {
+      // Blast radius: a mail outage must never cost anyone access to their money.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        auth_flow: 'login',
+      });
+      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.token).toBe('jwt');
+    });
+
+    it('POST /auth/line-login > given a returning LINE member > then dispatches with the line provider', async () => {
+      authService.signInLine.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-3' },
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/line-login')
+        .set('Authorization', 'Bearer line-token')
+        .send({ id_line: 'L1', email: 'member@gogocash.co' });
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-3',
+          event: 'security.new_sign_in',
+          occurrenceId: 'user-3:line:2026-07-25',
+        }),
+      );
     });
   });
 });

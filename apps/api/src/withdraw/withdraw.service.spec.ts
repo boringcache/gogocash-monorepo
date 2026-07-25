@@ -3332,6 +3332,70 @@ describe('WithdrawService', () => {
       });
     });
 
+    // #810 — the admin ledger page is keyed on the MyCashback account id, so the
+    // user it renders (identity, conversions, withdrawal history) is whoever this
+    // resolves. It used to resolve by matching the account's `email` and
+    // `phoneNumber` (both Thai formats) against `users`, first hit wins. Thai
+    // mobiles are recycled, so an account belonging to one customer rendered a
+    // DIFFERENT customer's ledger — the figure an operator then acts on, and a
+    // disclosure of that customer's data to an admin who never asked about them.
+    it('listCheckWithdrawNew > given a MyCashback account whose recycled phone matches another user > then that user is not resolved', async () => {
+      const mcbId = new Types.ObjectId().toString();
+      const stranger = {
+        _id: new Types.ObjectId(),
+        email: 'mcb@example.com',
+        mobile: '+66811111111',
+      };
+      mocks.userModel.findOne.mockImplementation(
+        (query: Record<string, unknown>) => {
+          // Nobody holds a link to this account.
+          if ('mycashback_linked_ids' in query) return queryResult(null);
+          // No app User carries a UserMyCashback `_id`.
+          if ('_id' in query) return Promise.resolve(null);
+          // Any other predicate is a contact-detail match. Answering with a user
+          // means a reinstated heuristic resolves the WRONG person and renders
+          // their ledger, which the assertions below catch.
+          return queryResult(stranger);
+        },
+      );
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: new Types.ObjectId(mcbId),
+          email: 'mcb@example.com',
+          phoneNumber: '0811111111',
+        }),
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(mcbId);
+
+      // The unclaimed shell, with the account's own contact details and an empty
+      // ledger — never the stranger's.
+      expect(result).toMatchObject({
+        myCashbackOnly: true,
+        withdrawList: [],
+        allConversions: [],
+        user: { email: 'mcb@example.com', mobile: '0811111111' },
+      });
+      expect(mocks.userModel.findOne).toHaveBeenCalledWith({
+        mycashback_linked_ids: new Types.ObjectId(mcbId),
+      });
+      const contactQueries = mocks.userModel.findOne.mock.calls
+        .map(([query]: [unknown]) => JSON.stringify(query))
+        .filter(
+          (query: string) =>
+            query.includes('mobile') ||
+            query.includes('email') ||
+            query.includes('$or'),
+        );
+      expect(contactQueries).toEqual([]);
+      // The stranger's ledger must not have been queried at all.
+      expect(mocks.withdrawModel.find).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.aggregate).not.toHaveBeenCalled();
+    });
+
     it('listCheckWithdrawNew > given an unknown id > then throws NotFoundException (not 401)', async () => {
       mocks.userModel.findOne.mockResolvedValue(null);
       mocks.userMyCashbackModel.findById.mockReturnValue({
@@ -3455,6 +3519,30 @@ describe('WithdrawService', () => {
 describe('WithdrawService notification dispatch', () => {
   let mocks: Mocks;
   const paidDto = { tx_hash: VALID_TX_HASH };
+  // The main suite installs these in its own beforeAll and restores them in
+  // afterAll, so by the time this sibling suite runs, chain 137 is unconfigured
+  // again. The rejection case below drives create() through resolveWithdrawChainConfig,
+  // so it needs the chain env too or it 400s on "Unsupported withdrawal chain".
+  const chainEnv = {
+    CHAIN_ID_WITHDRAW_POLYGON: '137',
+    CONTRACT_WITHDRAW_ADDRESS_POLYGON: `0x${'1'.repeat(40)}`,
+    PRIVATE_KEY_WITHDRAW: `0x${'2'.repeat(64)}`,
+    RPC_URL_POLYGON: 'https://polygon.invalid',
+  };
+  const originalChainEnv = Object.fromEntries(
+    Object.keys(chainEnv).map((key) => [key, process.env[key]]),
+  );
+
+  beforeAll(() => {
+    Object.assign(process.env, chainEnv);
+  });
+
+  afterAll(() => {
+    for (const [key, value] of Object.entries(originalChainEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
 
   beforeEach(async () => {
     mocks = await buildService();
@@ -3650,5 +3738,119 @@ describe('WithdrawService notification dispatch', () => {
         adminActor('admin-99'),
       ),
     ).resolves.toEqual({ success: true, data: updated });
+  });
+
+  it('create > given the chain record definitively failed > then dispatches withdrawal.rejected with the reason', async () => {
+    // The only path that writes status:'rejected' is the chain-record rollback.
+    // The member is owed an explanation here more than anywhere else in the
+    // lifecycle: they asked for money, the request died, and the copy has to say
+    // their balance was NOT reduced so they do not think the funds vanished.
+    const userId = new Types.ObjectId(VALID_USER_ID);
+    mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+    mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+    jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+      data: [{ conversion_id: 1 }],
+      netAmount: 1000,
+      netAmountTHB: 1000,
+    } as never);
+    jest
+      .spyOn(mocks.service, 'checkWithdrawMyCashback')
+      .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+    jest
+      .spyOn(mocks.service, 'createRecordOnChain')
+      .mockRejectedValue(
+        new ChainRecordRejectedError('transaction reverted') as never,
+      );
+    mocks.withdrawModel.create.mockResolvedValue([{ _id: 'w1' }]);
+    mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+    mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
+      _id: VALID_WITHDRAW_ID,
+      user_id: userId,
+      status: 'rejected',
+      amount_net: 50,
+      currency: 'USDT',
+      method: 'minipay',
+    });
+    mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 1 });
+
+    await expect(
+      mocks.service.create(
+        {
+          amount_net: 50,
+          currency: 'USDT',
+          chain: 137,
+          conversion_ids: [1],
+        } as never,
+        VALID_USER_ID,
+        'idem-rejected-notify',
+      ),
+    ).rejects.toMatchObject({ status: 502 });
+
+    expect(mocks.notifications.dispatch).toHaveBeenCalledWith({
+      userId: VALID_USER_ID,
+      event: 'withdrawal.rejected',
+      occurrenceId: VALID_WITHDRAW_ID,
+      vars: {
+        amount: '50.00',
+        currency: 'USDT',
+        method: 'minipay',
+        reference: VALID_WITHDRAW_ID,
+        reason: 'the payout could not be recorded on-chain',
+      },
+    });
+  });
+
+  it('create > given the rollback CAS was lost > then no rejection notification is dispatched', async () => {
+    // Fails closed: if this pass did not win the rollback, another one did (or the
+    // row moved on). Emailing here would tell the member their withdrawal was
+    // rejected on the strength of a transition this request never made.
+    const userId = new Types.ObjectId(VALID_USER_ID);
+    mocks.userModel.findOne.mockResolvedValue({ _id: userId });
+    mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+    jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+      data: [{ conversion_id: 1 }],
+      netAmount: 1000,
+      netAmountTHB: 1000,
+    } as never);
+    jest
+      .spyOn(mocks.service, 'checkWithdrawMyCashback')
+      .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+    jest
+      .spyOn(mocks.service, 'createRecordOnChain')
+      .mockRejectedValue(
+        new ChainRecordRejectedError('transaction reverted') as never,
+      );
+    mocks.withdrawModel.create.mockResolvedValue([{ _id: 'w1' }]);
+    mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+    // Only the rollback CAS finds nothing to flip. Every other findOneAndUpdate
+    // in this flow (the lease claim) must still win, or create() short-circuits
+    // long before the rollback and the test proves nothing.
+    mocks.withdrawModel.findOneAndUpdate.mockImplementation(
+      (_filter: unknown, update: { $set?: { status?: string } }) =>
+        update?.$set?.status === 'rejected'
+          ? Promise.resolve(null)
+          : Promise.resolve({
+              _id: VALID_WITHDRAW_ID,
+              user_id: userId,
+              status: 'pending',
+            }),
+    );
+
+    await expect(
+      mocks.service.create(
+        {
+          amount_net: 50,
+          currency: 'USDT',
+          chain: 137,
+          conversion_ids: [1],
+        } as never,
+        VALID_USER_ID,
+        'idem-rejected-lost-cas',
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    expect(mocks.notifications.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'withdrawal.rejected' }),
+    );
   });
 });

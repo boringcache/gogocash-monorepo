@@ -36,6 +36,9 @@ describe('QuestOutboxConsumerService', () => {
       enabled: true,
       assertReady: jest.fn().mockResolvedValue({ supported: true }),
     };
+    const notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     return {
       consumer: new QuestOutboxConsumerService(
         connection as never,
@@ -43,12 +46,14 @@ describe('QuestOutboxConsumerService', () => {
         ingestionModel as never,
         progress as never,
         transactions as never,
+        notifications as never,
       ),
       session,
       outboxModel,
       ingestionModel,
       progress,
       transactions,
+      notifications,
     };
   }
 
@@ -136,5 +141,114 @@ describe('QuestOutboxConsumerService', () => {
       },
       { $set: { status: 'retryable', error_code: 'expired lease' } },
     );
+  });
+
+  // ---------------------------------------------------------------------------
+  // quest.points_earned notification.
+  //
+  // Dispatched by the consumer AFTER the award transaction commits, never inside
+  // applyOutboxInSession. Two reasons: withTransaction re-runs its callback on a
+  // transient error (so an in-session dispatch would fire per attempt), and an
+  // aborted transaction would have emailed points that were rolled back.
+  // ---------------------------------------------------------------------------
+  describe('quest.points_earned notification', () => {
+    const awardedEffect = (overrides: Record<string, unknown> = {}) => ({
+      quest_id: 'quest-1',
+      task_key: 'spend-500',
+      scope_key: 'user:68bf99fed9667685c1637607',
+      completed: true,
+      ledger_type: 'add',
+      ledger_key: 'quest:quest-1:task:spend-500:user:68bf99fed9667685c1637607',
+      beneficiary_user_id: '68bf99fed9667685c1637607',
+      points_awarded: 500,
+      ...overrides,
+    });
+
+    it('given a committed award > then dispatches keyed on the point-ledger idempotency key', async () => {
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [awardedEffect()],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.notifications.dispatch).toHaveBeenCalledWith({
+        userId: '68bf99fed9667685c1637607',
+        event: 'quest.points_earned',
+        // The SAME key that stops the point ledger double-paying stops the email
+        // double-sending, so money and mail can never disagree on the count.
+        occurrenceId:
+          'quest:quest-1:task:spend-500:user:68bf99fed9667685c1637607',
+        vars: { points: '500', reference: 'quest-1' },
+      });
+    });
+
+    it('given a compensating reversal > then no points email is dispatched', async () => {
+      // A 'remove' ledger row is a clawback (the conversion reversed). "You
+      // earned 500 points" would be the exact opposite of what happened.
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [awardedEffect({ ledger_type: 'remove' })],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given progress advanced without an award > then no points email is dispatched', async () => {
+      // Partial progress on a spend_target writes no ledger row. Emailing here
+      // would claim points that were never credited.
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [
+          {
+            quest_id: 'quest-1',
+            task_key: 'spend-500',
+            scope_key: 'user:68bf99fed9667685c1637607',
+            completed: false,
+          },
+        ],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the transaction was rolled back > then no points email is dispatched', async () => {
+      // The award never committed, so nothing was earned. This is the case an
+      // in-session dispatch would have got wrong.
+      const mocks = service(new Error('FX unavailable'));
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the mail transport throws > then the outbox row stays completed', async () => {
+      // The points are already durably credited. A mail outage must not push a
+      // completed outbox row back to retryable, which would re-run the effects.
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [awardedEffect()],
+      });
+      mocks.notifications.dispatch.mockRejectedValue(
+        new Error('mail exploded'),
+      );
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.outboxModel.updateOne).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          $set: expect.objectContaining({ status: 'retryable' }),
+        }),
+      );
+    });
   });
 });

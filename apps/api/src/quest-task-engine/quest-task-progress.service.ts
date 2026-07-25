@@ -1039,6 +1039,17 @@ export class QuestTaskProgressService {
       completed: decision.next.completed,
       award_epoch: decision.next.award_epoch,
       ledger_key: decision.ledger?.idempotency_key,
+      // Award facts for the post-commit notification in QuestOutboxConsumer.
+      // Present only when a ledger row was actually written, so "no award" is
+      // structurally indistinguishable from "no notification". beneficiary is not
+      // a new data class here: scope_key above already embeds the same user id.
+      ...(decision.ledger
+        ? {
+            ledger_type: decision.ledger.type,
+            beneficiary_user_id: beneficiaryId.toHexString(),
+            points_awarded: task.points,
+          }
+        : {}),
       ...(capReached ? { cap_reached: capReached } : {}),
     };
   }

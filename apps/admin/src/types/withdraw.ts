@@ -243,4 +243,11 @@ export interface ResMCBDetail {
   availableUSD: number;
   availableTHB: number;
   conversionIdMyCashback: string[];
+  /**
+   * Present only when the subject of the page is a MyCashback account that no
+   * GoGoCash user is linked to (#810). The totals are zero in that case because
+   * nobody is authorised to withdraw that balance — render it as unclaimed, not
+   * as an available figure.
+   */
+  myCashbackAccountUnlinked?: true;
 }

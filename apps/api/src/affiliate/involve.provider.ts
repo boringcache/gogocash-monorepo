@@ -54,10 +54,24 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
   async refreshOffer(
     offer: Record<string, unknown>,
   ): Promise<Record<string, unknown> | null> {
-    const refreshed = await this.involveService.findOfferByOfferId(
-      Number(offer.offer_id),
-    );
+    const requestedOfferId = Number(offer.offer_id);
+    const refreshed =
+      await this.involveService.findOfferByOfferId(requestedOfferId);
     if (!refreshed) {
+      return null;
+    }
+    // Identity re-check at the seam where the write happens: the caller
+    // (commission-management mergePartnerFeed) PERSISTS this patch onto the
+    // stored offer, so a row for a different merchant would overwrite one
+    // brand's commissions AND tracking_link with another's. Involve has no
+    // per-offer endpoint — findOfferByOfferId reads a LIST endpoint — so this
+    // stays belt-and-braces even though that method now guards identity too.
+    // `refreshed.offer_id` is absent on some historical payload shapes; only
+    // reject a row that positively identifies as a DIFFERENT offer.
+    if (
+      refreshed.offer_id !== undefined &&
+      Number(refreshed.offer_id) !== requestedOfferId
+    ) {
       return null;
     }
 

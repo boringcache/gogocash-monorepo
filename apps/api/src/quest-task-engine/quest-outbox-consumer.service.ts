@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Connection, Model } from 'mongoose';
+
+import { NotificationService } from 'src/notification/notification.service';
 
 import {
   QuestEventIngestion,
@@ -30,6 +32,8 @@ export class QuestOutboxConsumerService {
     private readonly ingestionModel: Model<QuestEventIngestionDocument>,
     private readonly progress: QuestTaskProgressService,
     private readonly transactions: QuestTaskTransactionService,
+    @Optional()
+    private readonly notifications?: NotificationService,
   ) {}
 
   @Interval('quest-task-v2-outbox', 1_000)
@@ -83,6 +87,10 @@ export class QuestOutboxConsumerService {
     if (!leased) return false;
 
     const session = await this.connection.startSession();
+    // Awards to notify about, harvested inside the transaction and only sent
+    // after it commits. withTransaction re-runs its callback on a transient
+    // error, so this is overwritten (never appended to) per attempt.
+    let outcome: Record<string, unknown> | undefined;
     try {
       await session.withTransaction(async () => {
         const owned = await this.outboxModel.findOne(
@@ -91,7 +99,7 @@ export class QuestOutboxConsumerService {
           { session },
         );
         if (!owned) throw new Error('Quest outbox lease ownership was lost.');
-        await this.progress.applyOutboxInSession(owned, session);
+        outcome = await this.progress.applyOutboxInSession(owned, session);
         const completed = await this.outboxModel.updateOne(
           { _id: owned._id, status: 'leased', lease_token: leaseToken },
           {
@@ -108,7 +116,6 @@ export class QuestOutboxConsumerService {
           throw new Error('Quest outbox completion CAS was lost.');
         }
       });
-      return true;
     } catch (error) {
       const message =
         error instanceof Error ? error.message.slice(0, 1_000) : String(error);
@@ -137,6 +144,60 @@ export class QuestOutboxConsumerService {
       return true;
     } finally {
       await session.endSession();
+    }
+
+    // Success path only — the catch above returns. Deliberately outside the try:
+    // the points are already durably credited, so a mail failure must not reach
+    // the retryable handler and re-run the effects. Reached only after commit, so
+    // a rolled-back award is never emailed about.
+    await this.notifyQuestAwards(outcome);
+    return true;
+  }
+
+  /**
+   * "You earned N points" email, one per committed award in this outbox event.
+   *
+   * Idempotency reuses the point-ledger key: the very same string that stops the
+   * ledger double-paying stops the email double-sending, so the money and the
+   * mail can never disagree about how many times something happened. That makes
+   * re-dispatching on a replayed outbox row safe (and desirable — it is how a
+   * notification lost to a crash between commit and send eventually arrives).
+   */
+  private async notifyQuestAwards(
+    outcome: Record<string, unknown> | undefined,
+  ): Promise<void> {
+    if (!this.notifications || !outcome) return;
+    const effects = Array.isArray(outcome.effects) ? outcome.effects : [];
+    for (const effect of effects) {
+      const award = (effect ?? {}) as {
+        ledger_type?: string;
+        ledger_key?: string;
+        beneficiary_user_id?: string;
+        points_awarded?: number;
+        quest_id?: string;
+      };
+      // 'remove' is a clawback (the source conversion reversed) and a missing
+      // ledger row means progress advanced without an award. Neither earned
+      // anything, so neither gets told it did.
+      if (award.ledger_type !== 'add') continue;
+      const userId = String(award.beneficiary_user_id ?? '');
+      const occurrenceId = String(award.ledger_key ?? '');
+      const points = Number(award.points_awarded ?? 0);
+      if (!userId || !occurrenceId || !(points > 0)) continue;
+      try {
+        await this.notifications.dispatch({
+          userId,
+          event: 'quest.points_earned',
+          occurrenceId,
+          vars: {
+            points: String(points),
+            reference: String(award.quest_id ?? ''),
+          },
+        });
+      } catch {
+        // One member's mail failure must not stop the remaining awards in this
+        // event from being notified.
+      }
     }
   }
 
