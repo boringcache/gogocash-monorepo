@@ -27,7 +27,6 @@
     "@payloadcms/db-mongodb": "3.86.0",
     "@payloadcms/next": "3.86.0",
     "@payloadcms/richtext-lexical": "3.86.0",
-    "@payloadcms/ui": "3.86.0",
     "cross-env": "10.1.0",
     "dotenv": "16.4.7",
     "graphql": "^16.8.1",
@@ -45,7 +44,6 @@
     "eslint-config-next": "16.2.11",
     "tsx": "4.22.4",
     "typescript": "^5.8.3",
-    "vite-tsconfig-paths": "5.1.4",
     "vitest": "^3.2.4"
   }
 }
