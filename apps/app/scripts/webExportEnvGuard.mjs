@@ -54,7 +54,7 @@ function host(value) {
 }
 
 /** The pairing row for a front-end host, or null when the host is unknown. */
-export function environmentPairForFrontend(frontendUrl) {
+function environmentPairForFrontend(frontendUrl) {
   const h = host(frontendUrl);
   return ENVIRONMENT_PAIRS.find((pair) => pair.frontendHost === h) ?? null;
 }
@@ -126,7 +126,7 @@ export function findWebExportEnvProblems(env) {
  * still reported, because a production service labelled "staging" is exactly the
  * drift that makes these incidents hard to spot.
  */
-export function findWebExportEnvWarnings(env) {
+function findWebExportEnvWarnings(env) {
   const warnings = [];
   const frontendUrl = env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "";
   const appEnv = env.EXPO_PUBLIC_APP_ENV?.trim() ?? "";
