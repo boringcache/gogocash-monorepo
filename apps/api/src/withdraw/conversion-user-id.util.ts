@@ -70,3 +70,24 @@ export function resolveBackfillUserObjectId(
   const parsed = parseUserIdFromAffSub1(affSub1);
   return parsed ? new Types.ObjectId(parsed) : null;
 }
+
+/**
+ * Shared by the legacy purchase writer and its reversal: resolves which user
+ * a money movement belongs to, from either the indexed `user_id` or the
+ * legacy `aff_sub1` encoding. Kept in one place so a future edit to the
+ * conflict rule cannot make the payout and its reversal resolve different
+ * users for the same conversion.
+ */
+export function resolveConversionUserId(conversion: {
+  user_id?: { toString(): string } | string;
+  aff_sub1?: string;
+}): string {
+  const direct = conversion.user_id?.toString().trim() ?? '';
+  const affiliate = parseUserIdFromAffSub1(conversion.aff_sub1) ?? '';
+  if (direct && affiliate && direct !== affiliate) {
+    throw new Error('Purchase conversion user identity conflicts');
+  }
+  const userId = direct || affiliate;
+  if (!userId) throw new Error('Purchase conversion user identity is missing');
+  return userId;
+}

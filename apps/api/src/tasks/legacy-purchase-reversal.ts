@@ -1,5 +1,5 @@
 import { canonicalConversionIdentity } from '../quest-task-engine/conversion-provider-identity';
-import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
+import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 
 /** Reversal identity — deliberately distinct from the payout key so the add
  * and the remove rows can coexist under the unique idempotency index. */
@@ -42,17 +42,6 @@ interface PointReverser {
     action: string | undefined,
     idempotencyKey: string,
   ): Promise<unknown>;
-}
-
-function userIdForConversion(conversion: ReversibleConversion): string {
-  const direct = conversion.user_id?.toString().trim() ?? '';
-  const affiliate = parseUserIdFromAffSub1(conversion.aff_sub1) ?? '';
-  if (direct && affiliate && direct !== affiliate) {
-    throw new Error('Purchase conversion user identity conflicts');
-  }
-  const userId = direct || affiliate;
-  if (!userId) throw new Error('Purchase conversion user identity is missing');
-  return userId;
 }
 
 /**
@@ -117,7 +106,7 @@ export async function reverseCompletedPurchaseConversion(
     throw new Error('Purchase conversion payout key is missing');
   }
 
-  const userId = userIdForConversion(conversion);
+  const userId = resolveConversionUserId(conversion);
 
   // Claim the reversal before mutating the ledger. Pin every precondition —
   // status, frozen amount, and payout key — so a stale snapshot cannot win
