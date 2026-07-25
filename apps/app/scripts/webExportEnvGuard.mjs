@@ -17,12 +17,46 @@ export const HOSTED_BUILD_ENV_NAME = "EXPO_PUBLIC_WEB_BUILD_HOSTED";
 const STAGING_DEFAULT_API_URL = "https://api-staging.gogocash.co";
 const STAGING_DEFAULT_FRONTEND_URL = "https://app-staging.gogocash.co";
 
+/**
+ * The one place that says which API host belongs to which front-end host.
+ *
+ * The original guard only asked "is the frontend non-staging while the API is
+ * staging?". That misses the promote-time failure it was written for: if BOTH
+ * URLs carry staging values on the PRODUCTION service, the frontend reads as
+ * staging, the check short-circuits, and a staging-wired bundle ships to
+ * beta.gogocash.co. Pairing every known front-end with its required API makes
+ * the check symmetric — any mismatch fails, in either direction.
+ */
+const ENVIRONMENT_PAIRS = [
+  {
+    appEnv: "staging",
+    frontendHost: "app-staging.gogocash.co",
+    apiHost: "api-staging.gogocash.co",
+  },
+  {
+    appEnv: "production",
+    frontendHost: "beta.gogocash.co",
+    apiHost: "api-beta.gogocash.co",
+  },
+  {
+    appEnv: "production",
+    frontendHost: "app.gogocash.co",
+    apiHost: "api.gogocash.co",
+  },
+];
+
 function host(value) {
   try {
     return new URL(value).host;
   } catch {
     return "";
   }
+}
+
+/** The pairing row for a front-end host, or null when the host is unknown. */
+export function environmentPairForFrontend(frontendUrl) {
+  const h = host(frontendUrl);
+  return ENVIRONMENT_PAIRS.find((pair) => pair.frontendHost === h) ?? null;
 }
 
 /**
@@ -58,12 +92,63 @@ export function findWebExportEnvProblems(env) {
     );
   }
 
+  // Symmetric pairing check. Catches the case the rule above cannot see: a
+  // PRODUCTION service carrying staging values in BOTH URLs, which is how a
+  // promote can keep shipping a staging-wired bundle to beta.gogocash.co.
+  const pair = environmentPairForFrontend(frontendUrl);
+  if (pair && apiUrl && host(apiUrl) !== pair.apiHost) {
+    problems.push(
+      `EXPO_PUBLIC_FRONTEND_URL is ${frontendUrl} (${pair.appEnv}), so EXPO_PUBLIC_API_URL must be ` +
+        `https://${pair.apiHost} — got ${apiUrl}. A promote must rebuild with the target ` +
+        `environment's own values; these URLs are inlined at build time.`,
+    );
+  }
+
+  // Without this the export silently ships `accountDataSource: "fixtures"`
+  // (the envDefaults value), so the app never calls the backend at all and the
+  // home page renders empty even when the URLs are correct.
+  const dataSource = env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE?.trim() ?? "";
+  if (dataSource !== "backend") {
+    problems.push(
+      `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE must be "backend" for a hosted build — got ` +
+        `${dataSource ? `"${dataSource}"` : "(unset)"}. Anything else falls back to the ` +
+        `"fixtures" default and the app ships without ever calling the API.`,
+    );
+  }
+
   return problems;
 }
 
-export function assertWebExportEnv(env) {
+/**
+ * Non-fatal mismatches worth printing in the build log. EXPO_PUBLIC_APP_ENV only
+ * labels the build (analytics/environment tagging) — it does not change which API
+ * is called — so a wrong value must not block an outage recovery rebuild. It is
+ * still reported, because a production service labelled "staging" is exactly the
+ * drift that makes these incidents hard to spot.
+ */
+export function findWebExportEnvWarnings(env) {
+  const warnings = [];
+  const frontendUrl = env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "";
+  const appEnv = env.EXPO_PUBLIC_APP_ENV?.trim() ?? "";
+  const pair = environmentPairForFrontend(frontendUrl);
+
+  if (pair && appEnv && appEnv !== pair.appEnv) {
+    warnings.push(
+      `EXPO_PUBLIC_APP_ENV is "${appEnv}" but ${pair.frontendHost} is the ${pair.appEnv} ` +
+        `front-end — set it to "${pair.appEnv}" so this build is labelled correctly.`,
+    );
+  }
+
+  return warnings;
+}
+
+export function assertWebExportEnv(env, log = console.warn) {
   if (!env[HOSTED_BUILD_ENV_NAME]) {
     return;
+  }
+
+  for (const warning of findWebExportEnvWarnings(env)) {
+    log(`[web-export-env] WARNING: ${warning}`);
   }
 
   const problems = findWebExportEnvProblems(env);

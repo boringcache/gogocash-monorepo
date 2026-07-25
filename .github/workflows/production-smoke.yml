@@ -12,6 +12,14 @@ name: Production Smoke Test
 on:
   schedule:
     - cron: "0 2,14 * * *" # 02:00 & 14:00 UTC — twice daily
+  # Run immediately after a promote lands. EXPO_PUBLIC_* are inlined at BUILD
+  # time, so a promote that Railway serves from a cached image keeps whatever
+  # environment the image was baked with — beta.gogocash.co shipped pointing at
+  # api-staging this way. On the twice-daily schedule alone that can go unnoticed
+  # for up to 12 hours; on push the cross-env host guard below runs within a
+  # minute of every production deploy.
+  push:
+    branches: [production]
   workflow_dispatch:
 
 permissions:
