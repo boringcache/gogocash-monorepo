@@ -65,7 +65,12 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
     expect(myCashbackFind).not.toHaveBeenCalled();
   });
 
-  it('given a user with an email > then the email lookup still runs', async () => {
+  // #810 — money may only settle against an explicitly linked MyCashback
+  // account. These two replace the old "the email lookup still runs" and
+  // "escapes and anchors the email regex" tests: there is no phone or email
+  // lookup on this path any more, because matching on a recycled Thai mobile
+  // (or an email) is exactly what let one customer inherit another's balance.
+  it('given a user with an email and phone but NO link > then nothing is looked up and totals are zero', async () => {
     const myCashbackFind = jest.fn(() => ({
       lean: jest.fn().mockResolvedValue([]),
     }));
@@ -73,26 +78,34 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       user: {
         _id: new Types.ObjectId(userId),
         email: 'user@example.com',
+        mobile: '+66812345678',
         provider: 'google.com',
       },
       myCashbackFind,
     });
 
-    await service.checkWithdrawMyCashback(userId);
+    const result = await service.checkWithdrawMyCashback(userId);
 
-    expect(myCashbackFind).toHaveBeenCalledWith({
-      email: { $regex: '^user@example\\.com$', $options: 'i' },
-    });
+    // Fails closed: no query at all, so no balance can be inherited.
+    expect(myCashbackFind).not.toHaveBeenCalled();
+    expect(result.totalMyCashbackTHB).toBe(0);
+    expect(result.totalMyCashbackUSD).toBe(0);
+    expect(result.availableTHB).toBe(0);
+    expect(result.availableUSD).toBe(0);
+    expect(result.conversionIdMyCashback).toEqual([]);
   });
 
-  it('given an email with regex metacharacters > then escapes and anchors the lookup', async () => {
+  it('given a linked user > then it resolves by linked _id only', async () => {
+    const linkedId = new Types.ObjectId();
     const myCashbackFind = jest.fn(() => ({
       lean: jest.fn().mockResolvedValue([]),
     }));
     const service = buildService({
       user: {
         _id: new Types.ObjectId(userId),
-        email: 'a+b@x.com',
+        email: 'user@example.com',
+        mobile: '+66812345678',
+        mycashback_linked_ids: [linkedId],
         provider: 'google.com',
       },
       myCashbackFind,
@@ -100,9 +113,13 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
 
     await service.checkWithdrawMyCashback(userId);
 
-    expect(myCashbackFind).toHaveBeenCalledWith({
-      email: { $regex: '^a\\+b@x\\.com$', $options: 'i' },
-    });
+    const [[query]] = myCashbackFind.mock.calls as unknown as [
+      [Record<string, unknown>],
+    ];
+    expect(query).toEqual({ _id: { $in: [linkedId] } });
+    // No phone/email predicate may survive anywhere in the query.
+    expect(JSON.stringify(query)).not.toContain('phoneNumber');
+    expect(JSON.stringify(query)).not.toContain('email');
   });
 
   it('given an already-loaded user doc > then skips userModel.findOne', async () => {
@@ -131,6 +148,7 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
     rateCurrencyUSD.mockResolvedValue({ THB: 35 });
 
     const cashbackId = new Types.ObjectId();
+    const secondCashbackId = new Types.ObjectId();
     const myCashbackFind = jest.fn(() => ({
       lean: jest.fn().mockResolvedValue([
         {
@@ -138,7 +156,7 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
           balance: [{ amount: 10, currency: 'USD' }],
         },
         {
-          _id: new Types.ObjectId(),
+          _id: secondCashbackId,
           balance: [{ amount: 700, currency: 'THB' }],
         },
       ]),
@@ -147,6 +165,11 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       user: {
         _id: new Types.ObjectId(userId),
         email: 'user@example.com',
+        // Both accounts must be EXPLICITLY linked for their balances to count
+        // (#810) — one person legitimately holding two MyCashback accounts is
+        // the real case the production data showed, but it now requires a
+        // recorded link per account rather than a shared phone number.
+        mycashback_linked_ids: [cashbackId, secondCashbackId],
         provider: 'google.com',
       },
       myCashbackFind,

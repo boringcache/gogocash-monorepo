@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import { resolveLinkedMyCashbackIds } from 'src/user/mycashback-link';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -49,7 +50,6 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
-import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { buildAutoMyCashbackWithdrawFields } from './withdraw-mycashback-auto';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from './schemas/conversion.schema';
@@ -2144,7 +2144,16 @@ export class WithdrawService {
 
   async checkWithdrawMyCashback(
     id: string,
-    existingUser?: { _id: Types.ObjectId; email?: string; mobile?: string },
+    // `mycashback_linked_ids` is part of this contract on purpose (#810): it is
+    // the ONLY input that authorises a MyCashback deduction. A caller that
+    // hands over a projected user without it resolves to zero linked accounts
+    // and silently stops deducting, so the field must be selected upstream.
+    existingUser?: {
+      _id: Types.ObjectId;
+      email?: string;
+      mobile?: string;
+      mycashback_linked_ids?: Types.ObjectId[];
+    },
   ) {
     let user =
       existingUser ??
@@ -2176,29 +2185,23 @@ export class WithdrawService {
     // }
 
     if (user && myCashbackDataList.length < 1) {
-      const mobileData = user?.mobile?.includes('+66')
-        ? user?.mobile?.slice(3)
-        : user?.mobile;
-      const mobile = '0' + mobileData;
-
-      if (user?.mobile) {
+      // #810 — settle ONLY against explicitly linked MyCashback accounts.
+      //
+      // This used to match `phoneNumber` (both Thai formats) with an `email`
+      // fallback and aggregate every hit. Because a Thai mobile is recycled and
+      // `buyerId` is unique per MyCashback account, that silently re-targeted
+      // whose balance was debited — on production 47 users matched more than one
+      // account and 11 settled withdrawals had aggregated 2-3 of them. Verifying
+      // the phone does not help: `claimVerifiedPhone` writes `mobile` and
+      // `verified_phone_e164` to the same recycled value.
+      //
+      // Fails CLOSED: an unlinked user resolves to no accounts, so the balance
+      // below is zero and the deduction query matches nothing. Both sides of the
+      // ledger read this same resolver, so they cannot disagree.
+      const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+      if (linkedMyCashbackIds.length > 0) {
         myCashbackDataList = await this.userMyCashbackModel
-          .find({
-            $or: [{ phoneNumber: user.mobile }, { phoneNumber: mobile }],
-          })
-          .lean();
-      }
-
-      // Fresh phone-OTP users have no email on the doc; `$regex: undefined`
-      // makes MongoDB throw and 500s /withdraw/check for exactly those users.
-      if (myCashbackDataList?.length < 1 && user?.email) {
-        myCashbackDataList = await this.userMyCashbackModel
-          .find({
-            email: {
-              $regex: `^${escapeRegexLiteral(user.email)}$`,
-              $options: 'i',
-            },
-          })
+          .find({ _id: { $in: linkedMyCashbackIds } })
           .lean();
       }
     }
