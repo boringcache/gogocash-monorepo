@@ -33,7 +33,13 @@ RUN npm install --global npm@10.9.8 \
 # Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
 # build; type-checking is a separate native `tsc --noEmit` gate in CI).
 COPY apps/api ./apps/api
-RUN npm run build -w gogocash-api
+# The spec prune happens HERE, in the build stage, so the runtime stage can copy
+# an already-pruned tree. It cannot be done in the runtime stage — see the long
+# note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so
+# `dist` is untouched: swc still compiles all 735 files, specs included, exactly
+# as before.
+RUN npm run build -w gogocash-api \
+ && find /app/apps/api/src -name '*.spec.ts' -delete
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
 FROM node:26-alpine
@@ -78,8 +84,32 @@ COPY apps/api/scripts ./apps/api/scripts
 # to execute. Specs are pruned: they are ~3MB of the 6.4MB, nothing runs them
 # here, and test files are the ones most likely to carry dummy credentials that
 # have no business in a runtime image.
-COPY apps/api/src ./apps/api/src
-RUN find ./apps/api/src -name '*.spec.ts' -delete
+#
+# Copy from the BUILD STAGE, not the context, and never prune here.
+#
+# This was `COPY apps/api/src` + `RUN find ./apps/api/src -name '*.spec.ts'
+# -delete`. It worked locally and in CI and did nothing on Railway: staging and
+# production both shipped all 298 spec files. Railway's build->deploy pipeline
+# loses overlay WHITEOUT entries. A deletion in the final stage produces a layer
+# that is whiteouts-only — the prune layer measured 67 directory entries + 298
+# whiteouts + 0 regular files — and the deployed image received the directory
+# entries while every whiteout vanished. The tell was in the container: all 108
+# directories under src split into exactly 64 (containing specs) at the RUN's
+# timestamp and 44 (containing none) at context-unpack time, zero exceptions.
+# Only `find -name '*.spec.ts'` knows that partition, so the unlink really ran;
+# only its whiteouts were dropped.
+#
+# Do NOT re-express this as a runtime-stage deletion with a build-time assertion
+# guarding it. The assertion would pass: the files really are gone inside the
+# build sandbox. `COPY --from=build` sidesteps the whole class by making the
+# layer purely additive — an absent file needs no whiteout to hide it.
+#
+# Verification is post-deploy only, on STAGING (a promote's production build is a
+# pure cache replay of the staging one, down to an identical image digest):
+#   railway ssh --service gogocash-api --environment staging \
+#     'find /app/apps/api/src -name "*.spec.ts" | wc -l; du -sh /app/apps/api/src'
+#   expect: 0 and ~3.8M
+COPY --from=build /app/apps/api/src ./apps/api/src
 
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
