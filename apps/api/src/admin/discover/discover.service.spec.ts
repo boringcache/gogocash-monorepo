@@ -11,7 +11,9 @@ describe('DiscoverService', () => {
     model = {
       find: jest.fn().mockReturnThis(),
       sort: jest.fn().mockReturnThis(),
-      lean: jest.fn().mockResolvedValue([{ type: 'trending', title: 'Trending' }]),
+      lean: jest
+        .fn()
+        .mockResolvedValue([{ type: 'trending', title: 'Trending' }]),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
     };
@@ -36,8 +38,14 @@ describe('DiscoverService', () => {
   });
 
   it('adds an item to a section via findOneAndUpdate upsert', async () => {
-    model.findOneAndUpdate.mockResolvedValue({ type: 'trending', items: [{ offer_id: '10' }] });
-    const res = await service.addItem('trending', { offer_id: '10', custom_title: 'Deal' });
+    model.findOneAndUpdate.mockResolvedValue({
+      type: 'trending',
+      items: [{ offer_id: '10' }],
+    });
+    const res = await service.addItem('trending', {
+      offer_id: '10',
+      custom_title: 'Deal',
+    });
     expect(res).toBeDefined();
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
       { type: 'trending' },

@@ -29,7 +29,8 @@ export default registerAs('env', () => {
     OPTIMISE_CONTACT_ID: process.env.OPTIMISE_CONTACT_ID || '2442123',
     OPTIMISE_AGENCY_ID: process.env.OPTIMISE_AGENCY_ID,
     OPTIMISE_API_BASE:
-      process.env.OPTIMISE_API_BASE || 'https://public.api.optimisemedia.com/v1',
+      process.env.OPTIMISE_API_BASE ||
+      'https://public.api.optimisemedia.com/v1',
     /**
      * Accesstrade Global affiliate network.
      */
@@ -47,4 +48,3 @@ export default registerAs('env', () => {
     WEB_URL: process.env.WEB_APP_URL,
   };
 });
-

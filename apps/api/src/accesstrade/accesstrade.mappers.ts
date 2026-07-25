@@ -198,4 +198,3 @@ export function mapAccesstradeConversionToConversionPayload(
     raw: { ...raw, source: 'accesstrade_pull' },
   };
 }
-

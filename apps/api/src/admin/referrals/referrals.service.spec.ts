@@ -82,9 +82,16 @@ describe('ReferralsService', () => {
 
   it('approves referral payout and logs activity', async () => {
     const validId = new Types.ObjectId().toHexString();
-    pointModel.exec.mockResolvedValue({ _id: validId, action: 'referral', type: 'add' });
+    pointModel.exec.mockResolvedValue({
+      _id: validId,
+      action: 'referral',
+      type: 'add',
+    });
 
-    const result = await service.approve(validId, { id: 'admin1', label: 'Admin One' });
+    const result = await service.approve(validId, {
+      id: 'admin1',
+      label: 'Admin One',
+    });
     expect(result).toBeDefined();
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({

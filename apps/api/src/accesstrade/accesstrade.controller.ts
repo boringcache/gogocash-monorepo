@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Req, Body, Query } from '@nestjs/common';
-import { Request } from 'express';
+import { Controller, Get, Post, Body, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { mapAccesstradeConversionToConversionPayload } from './accesstrade.mappers';
@@ -12,7 +11,9 @@ export class AccesstradeController {
   ) {}
 
   @Get('postback')
-  async handleGetPostback(@Query() query: Record<string, unknown>): Promise<string> {
+  async handleGetPostback(
+    @Query() query: Record<string, unknown>,
+  ): Promise<string> {
     const mapped = mapAccesstradeConversionToConversionPayload(query);
     if (mapped) {
       await this.conversionIngestService.upsertConversion(mapped, {
