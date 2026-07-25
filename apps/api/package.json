@@ -79,6 +79,8 @@
     "@nestjs/schedule": "^6.0.1",
     "@nestjs/swagger": "^11.4.6",
     "@posthog/core": "^1.43.1",
+    "@react-email/components": "^1.0.12",
+    "@react-email/render": "^2.1.0",
     "@types/bcrypt": "^6.0.0",
     "@types/multer": "^2.2.0",
     "@types/passport-jwt": "^4.0.1",
@@ -104,6 +106,8 @@
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "posthog-node": "^5.45.2",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
     "reflect-metadata": "^0.2.0",
     "resend": "^6.17.1",
     "rxjs": "^7.8.2",
@@ -125,6 +129,8 @@
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^26.1.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
     "@types/supertest": "^7.2.1",
     "@types/yauzl": "^3.4.0",
     "jest": "^30.0.0",
@@ -139,12 +145,58 @@
     "moduleFileExtensions": [
       "js",
       "json",
-      "ts"
+      "ts",
+      "tsx"
     ],
     "rootDir": "src",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "@swc/jest"
+      "^.+\\.tsx$": [
+        "@swc/jest",
+        {
+          "jsc": {
+            "parser": {
+              "syntax": "typescript",
+              "tsx": true,
+              "decorators": true
+            },
+            "transform": {
+              "legacyDecorator": true,
+              "decoratorMetadata": true,
+              "react": {
+                "runtime": "automatic"
+              }
+            },
+            "target": "es2021",
+            "keepClassNames": true,
+            "baseUrl": ".",
+            "paths": {
+              "src/*": ["./src/*"]
+            }
+          }
+        }
+      ],
+      "^.+\\.(t|j)s$": [
+        "@swc/jest",
+        {
+          "jsc": {
+            "parser": {
+              "syntax": "typescript",
+              "decorators": true
+            },
+            "transform": {
+              "legacyDecorator": true,
+              "decoratorMetadata": true
+            },
+            "target": "es2021",
+            "keepClassNames": true,
+            "baseUrl": ".",
+            "paths": {
+              "src/*": ["./src/*"]
+            }
+          }
+        }
+      ]
     },
     "transformIgnorePatterns": [
       "node_modules/(?!(jose|jwks-rsa)/)"

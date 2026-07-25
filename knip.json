@@ -137,7 +137,7 @@
         "test/**/*.ts"
       ],
       "project": [
-        "src/**/*.ts",
+        "src/**/*.{ts,tsx}",
         "test/**/*.ts",
         "scripts/**/*.ts"
       ],

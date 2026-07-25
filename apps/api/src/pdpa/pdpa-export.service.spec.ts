@@ -3,6 +3,7 @@ import { BadRequestException, HttpException } from '@nestjs/common';
 import { fromBuffer } from 'yauzl';
 import type { Entry } from 'yauzl';
 import { PdpaExportService } from './pdpa-export.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import type { PdpaDataBundle } from './pdpa-gather.service';
 
 const USER_ID = '507f1f77bcf86cd799439011';
@@ -105,12 +106,19 @@ function makeExportService(
     .fn()
     .mockResolvedValue('https://signed.example/export.zip?sig=1');
 
+  // Real branded renderer with a fake config so link emails render the actual
+  // signed URL (asserted below); logo URL is arbitrary in tests.
+  const branded = new BrandedEmailRenderer({
+    get: () => 'https://logo.test/gogocash-logo.png',
+  } as never);
+
   // Override the real ZIP builder when a delivery test needs a controlled size.
   const service = new PdpaExportService(
     requestModel as never,
     { gatherForUser } as never,
     { sendEmail } as never,
     { uploadBuffer, getSignedDownloadUrl } as never,
+    branded,
   );
 
   if (zipBytes !== 1024) {
