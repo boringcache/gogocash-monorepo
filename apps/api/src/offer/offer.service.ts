@@ -35,6 +35,7 @@ import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
+import { assertSafeTrackingLink } from './safe-tracking-link';
 import { TopBrandConfig } from './schemas/top-brand-config.schema';
 import { LandingRailConfig } from './schemas/landing-rail-config.schema';
 import { Coupon } from './schemas/coupon.schema';
@@ -1062,12 +1063,16 @@ export class OfferService implements OnApplicationBootstrap {
     if (!brandName) {
       throw new BadRequestException('brand_name is required');
     }
-    const trackingLink = String(
+    const rawTrackingLink = String(
       body.affiliate_tracking_link ?? body.tracking_link ?? '',
     ).trim();
-    if (!trackingLink) {
+    if (!rawTrackingLink) {
       throw new BadRequestException('affiliate_tracking_link is required');
     }
+    const trackingLink = assertSafeTrackingLink(
+      rawTrackingLink,
+      'affiliate_tracking_link',
+    );
     const policyCategoryId = String(body.policy_category_id ?? '').trim();
     const customTerms = parseBoundedOptionalText(
       body.custom_terms,

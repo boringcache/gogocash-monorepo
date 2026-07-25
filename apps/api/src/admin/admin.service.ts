@@ -106,6 +106,7 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { requireProductTypeRowsField } from 'src/offer/product-type.util';
+import { assertSafeTrackingLink } from 'src/offer/safe-tracking-link';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -1119,6 +1120,16 @@ export class AdminService {
   }
 
   async updateOffer(id: string, updateData: AdminOfferUpdateData) {
+    // Reject an unsafe tracking_link before any side effect (top-brand sync,
+    // media upload, persistence) — admins can paste this field directly and
+    // it is the fallback openURL target on every mint timeout, so a
+    // javascript:/intent:/embedded-credential value must never persist.
+    if (
+      typeof updateData.tracking_link === 'string' &&
+      updateData.tracking_link.trim()
+    ) {
+      assertSafeTrackingLink(updateData.tracking_link);
+    }
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).

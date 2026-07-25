@@ -2204,6 +2204,54 @@ describe('AdminService', () => {
       expect(persisted.tracking_link).toBe('https://track.example/new');
     });
 
+    it('updateOffer > given a javascript: tracking link > rejects the update', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          tracking_link: 'https://track.example/old',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await expect(
+        service.updateOffer(offerId, {
+          tracking_link: 'javascript:alert(1)',
+        } as never),
+      ).rejects.toThrow();
+    });
+
+    it('updateOffer > given a relative tracking link > rejects the update', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          tracking_link: 'https://track.example/old',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await expect(
+        service.updateOffer(offerId, {
+          tracking_link: '/relative/path',
+        } as never),
+      ).rejects.toThrow();
+    });
+
+    it('updateOffer > given an https tracking link > accepts it', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          tracking_link: 'https://track.example/old',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await expect(
+        service.updateOffer(offerId, {
+          tracking_link: 'https://invol.co/aff_m?offer_id=1',
+        } as never),
+      ).resolves.toBeDefined();
+    });
+
     it('updateOffer > given tracking_period_mode manual with day counts > then the $set persists all three fields', async () => {
       offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
       offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));

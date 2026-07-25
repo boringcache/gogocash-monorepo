@@ -17,6 +17,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUrl,
   Length,
   Matches,
   Max,
@@ -326,6 +327,7 @@ export class UpdateOfferAdminDto {
   @ApiProperty()
   @IsString()
   @IsOptional()
+  @IsUrl({ require_protocol: true, protocols: ['http', 'https'] })
   tracking_link: string;
 
   /**
