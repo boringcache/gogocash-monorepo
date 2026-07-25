@@ -32,6 +32,7 @@ import { trackCashbackWithdrawSuccess } from "@mobile/analytics/events";
 import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
+import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
@@ -1598,22 +1599,32 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             </Link>
           </View>
 
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <Text style={styles.rowText}>{tc("Total Earning tracked")}</Text>
-              <Text style={styles.rowValue}>3,504.60 THB</Text>
+          {/* #810 — DESIGN FIXTURES. These three amounts have no request behind
+              them, yet they rendered on every live account one tap from the
+              withdraw form. A live build shows nothing here rather than a
+              fabricated payout balance; there is no per-source MyCashback
+              endpoint to replace them with (same call as the profile
+              balance-breakdown rows, resolveProfileCashbackBreakdownRows). */}
+          {shouldRenderMyCashbackFixtureSummary(env.accountDataSource) ? (
+            <View style={styles.card}>
+              <View style={styles.row}>
+                <Text style={styles.rowText}>
+                  {tc("Total Earning tracked")}
+                </Text>
+                <Text style={styles.rowValue}>3,504.60 THB</Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.rowText}>{tc("Pending validation")}</Text>
+                <Text style={styles.rowValue}>633.60 THB</Text>
+              </View>
+              <View style={styles.row}>
+                <Text style={styles.rowText}>
+                  {tc("Available payout balance")}
+                </Text>
+                <Text style={styles.rowValue}>3,180.24 THB</Text>
+              </View>
             </View>
-            <View style={styles.row}>
-              <Text style={styles.rowText}>{tc("Pending validation")}</Text>
-              <Text style={styles.rowValue}>633.60 THB</Text>
-            </View>
-            <View style={styles.row}>
-              <Text style={styles.rowText}>
-                {tc("Available payout balance")}
-              </Text>
-              <Text style={styles.rowValue}>3,180.24 THB</Text>
-            </View>
-          </View>
+          ) : null}
         </View>
       ) : null}
 

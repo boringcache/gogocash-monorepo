@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
+import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
+import { getMobileEnv } from "@mobile/config/env";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
@@ -34,7 +36,16 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
-// Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts). Mock OTP is 123456.
+// Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts).
+//
+// #810 — DESIGN DEMO ONLY. This wizard makes zero network calls: it compares the
+// typed code against the constant below and shows "Verification successful",
+// persisting nothing. A live user who completed it believed their MyCashback
+// account was linked, while the API (since #831) settles money only against an
+// explicit `User.mycashback_linked_ids` link that this flow never writes — so the
+// app promised a balance the money path would always report as zero. There is no
+// bind endpoint to wire this to yet, so a live build must not run the mock at
+// all; see isMyCashbackLinkFlowAvailable.
 const LINK_VERIFY_OTP = "123456";
 const RESEND_COUNTDOWN_SECONDS = 60;
 
@@ -48,6 +59,10 @@ const linkCopy = {
   emailPlaceholder: "Email",
   consentPrefix: "I consent to share my MyCashBack information. ",
   privacyPolicyLabel: "Privacy Policy",
+  // Existing catalog entries (authFeatureComingSoon / mobileSocialLinkTryAnother) —
+  // the same pair the profile Link/Unlink placeholders use, so Thai resolves.
+  unavailableTitle: "This sign-in method is not available yet.",
+  unavailableDescription: "Try another option or check back later.",
   back: "Back",
   next: "Next",
   verifyTitle: "Verification Code",
@@ -173,12 +188,20 @@ export function CustomerMyCashbackSignInScreen() {
   const [otpError, setOtpError] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
 
+  // #810 — no bind endpoint exists, so a live build must not run the mock
+  // verification (hardcoded OTP -> "Verification successful", nothing sent).
+  // Gating at the METHOD step, not at the OTP step, is deliberate: the verify
+  // step already lies before any code is typed, telling the user "Code is sent
+  // to phone number: ***1234" when nothing was sent.
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(getMobileEnv().accountDataSource);
+
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const otpDigits = otpInput.replace(/\D/g, "");
   const canSubmitMethod =
+    linkFlowAvailable &&
     consentChecked &&
     (linkChannel === "phone" ? phoneDigits.length >= 9 : emailValue.trim().length > 0);
-  const canSubmitOtp = otpDigits.length === 6;
+  const canSubmitOtp = linkFlowAvailable && otpDigits.length === 6;
 
   useEffect(() => {
     if (linkStep !== "verify" || resendSeconds <= 0) {
@@ -393,6 +416,18 @@ export function CustomerMyCashbackSignInScreen() {
                       <Text style={styles.consentLink}>{tc(linkCopy.privacyPolicyLabel)}</Text>
                     </Text>
                   </Pressable>
+
+                  {/* #810 — say so, rather than leaving Next inertly disabled. */}
+                  {linkFlowAvailable ? null : (
+                    <View accessibilityRole="alert" style={styles.unavailableNotice}>
+                      <Text style={styles.unavailableTitle}>
+                        {tc(linkCopy.unavailableTitle)}
+                      </Text>
+                      <Text style={styles.unavailableDescription}>
+                        {tc(linkCopy.unavailableDescription)}
+                      </Text>
+                    </View>
+                  )}
 
                   <View style={styles.actionRow}>
                     <MotionPressable
@@ -786,6 +821,29 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "700",
+  },
+  unavailableNotice: {
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    width: "100%",
+  },
+  unavailableTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "600",
+    lineHeight: 20,
+  },
+  unavailableDescription: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+    lineHeight: 18,
   },
   sentRow: {
     alignItems: "center",
