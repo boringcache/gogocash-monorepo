@@ -52,6 +52,39 @@ export type MintFallbackReason =
   | "network_error"
   | "invalid_url";
 
+/**
+ * #711 REQ-ATTR-2 — append the per-user attribution sub-ID to a pre-minted
+ * Involve `trackingLink` at click time.
+ *
+ * Involve Xtra shops ship a shared, already-minted `trackingLink`; reusing it
+ * (instead of `POST /involve/create-affiliate` per user per shop) is what keeps
+ * the 1,000-unique/30-day `/deeplink/generate` cap untouched (REQ-ATTR-1). The
+ * shared link attributes to GoGoCash as publisher but carries no buyer identity,
+ * so we append `aff_sub=user_id:<mongoId>` — the exact convention the server bakes
+ * in on mint (involve.service `aff_sub: user_id:${user_id}`) and matches back from
+ * the conversion postback's `aff_sub1`. The colon is percent-encoded (`%3A`) to
+ * mirror the minted links; Involve URL-decodes it before matching.
+ *
+ * A logged-out user has no account to credit, so a missing/blank `userId` buckets
+ * as `aff_sub=user_id:guest` (REQ-OPEN-3 decision, 2026-07-25): no real user has
+ * the mongo `_id` "guest", so it can never mis-credit, while still distinguishing
+ * guest-driven Xtra volume from truly-unattributed clicks in reporting. A blank
+ * `trackingLink` yields "" (nothing to attribute).
+ */
+const GUEST_AFF_SUB_ID = "guest";
+
+export function appendUserAffSub(
+  trackingLink: string,
+  userId: string | null | undefined,
+): string {
+  const link = trackingLink.trim();
+  if (!link) return link;
+  const id = typeof userId === "string" ? userId.trim() : "";
+  const sub = id || GUEST_AFF_SUB_ID;
+  const separator = link.includes("?") ? "&" : "?";
+  return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${sub}`)}`;
+}
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,

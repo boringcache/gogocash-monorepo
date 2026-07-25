@@ -585,8 +585,13 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("<Image");
     expect(settingsFile).not.toContain("communityBrandStyles");
     expect(settingsFile).not.toContain("communityGlyph");
-    expect(settingsFile).toContain("isEmailEnabled");
-    expect(settingsFile).toContain("isLineEnabled");
+    // Updated with the email-notifications feature: the local `isEmailEnabled` /
+    // `isLineEnabled` useState placeholders are gone. Email state now comes from
+    // GET /notifications/preferences (server truth), and LINE renders as a
+    // permanently-off coming-soon row driven by the design model's per-row flag.
+    expect(settingsFile).toContain("createNotificationsApi");
+    expect(settingsFile).toContain("notificationPreferencesFallback");
+    expect(designFile).toContain("comingSoon: true");
     expect(settingsFile).toMatch(/accountSettingsSurfaceBleed:[\s\S]*marginTop: 8/);
     expect(settingsFile).toMatch(/content:[\s\S]*paddingHorizontal: 12,[\s\S]*paddingTop: 16/);
     expect(settingsFile).toMatch(/notificationStack:[\s\S]*gap: 8/);

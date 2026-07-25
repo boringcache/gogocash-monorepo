@@ -479,10 +479,17 @@
   "mobileNavExploreBrand": "Explore Brand",
   "mobileNavExploreShops": "Explore Shops",
   "mobileNavExploreProducts": "Explore Products",
+  "mobileExpireIn": "Expire in",
+  "mobileDaysPlural": "days",
   "mobileProductRateViewMore": "View more",
   "mobileProductRateViewLess": "View less",
   "mobileShopDetailExploreMoreBrands": "Explore more brands",
   "mobileShopDetailExploreMoreShops": "Explore more Shops",
   "mobileShopDetailExploreMoreDeals": "Explore more Deals",
-  "mobileShopDetailDealVoucherCaption": "Voucher"
+  "mobileShopDetailDealVoucherCaption": "Voucher",
+  "mobileAgeVerifyChecking": "Checking your age verification…",
+  "mobileAgeVerifyAlreadyVerified": "Your age is already verified. You will not be asked again.",
+  "mobileAgeVerifySaving": "Saving your verification…",
+  "mobileAgeVerifySaveFailed": "We could not save your verification. Please try again.",
+  "mobileAgeVerifyStoredBirthdateLabel": "Verified birth date"
 }

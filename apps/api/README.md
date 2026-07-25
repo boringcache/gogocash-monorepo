@@ -379,8 +379,9 @@ Important endpoints:
 
 Core behavior:
 
-- `getBalanceMyCashback()` resolves user’s MyCashback accounts by mobile/email matching and aggregates balances per currency.
-- Handles Thai mobile normalization (`+66` to `0...`) during matching.
+- `getBalanceMyCashback()` resolves the user’s MyCashback accounts from the explicit link persisted on the user (`mycashback_linked_ids`, read only through `resolveLinkedMyCashbackIds()`), then aggregates balances per currency.
+- No mobile/email matching and no Thai mobile normalization (#810): a Thai mobile is recycled, so matching one is not evidence of owning the account. Resolution fails closed — an unlinked user has a zero MyCashback balance and nothing to deduct, never a fallback match.
+- A MyCashback account may be linked to at most one user, enforced by the `uniq_user_mycashback_linked_id` unique index (`npm run migrate:mycashback-link-index` for existing databases). Links are written by `npm run backfill:mycashback-links:apply`.
 
 ---
 

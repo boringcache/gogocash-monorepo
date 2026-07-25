@@ -12,6 +12,14 @@ name: Production Smoke Test
 on:
   schedule:
     - cron: "0 2,14 * * *" # 02:00 & 14:00 UTC — twice daily
+  # Run immediately after a promote lands. EXPO_PUBLIC_* are inlined at BUILD
+  # time, so a promote that Railway serves from a cached image keeps whatever
+  # environment the image was baked with — beta.gogocash.co shipped pointing at
+  # api-staging this way. On the twice-daily schedule alone that can go unnoticed
+  # for up to 12 hours; on push the cross-env host guard below runs within a
+  # minute of every production deploy.
+  push:
+    branches: [production]
   workflow_dispatch:
 
 permissions:
@@ -25,8 +33,10 @@ jobs:
   smoke:
     name: Ping production
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7
+
       # HARD check — the customer web is the thing that must never be down.
       # app.gogocash.co currently answers 307 (redirect to locale/login), so we
       # accept any 2xx/3xx and only page on 4xx/5xx or connection failure.
@@ -58,3 +68,17 @@ jobs:
           else
             echo "::warning::api.gogocash.co/health returned HTTP $code (expected 200 after Phase-2 cutover; not paging yet)."
           fi
+
+      # Cross-environment API-host guard (#646). Runs the read-only acceptance
+      # gate against the Railway production (beta) fronts; its foreign-host check
+      # FAILS CLOSED (non-zero exit -> red job) if beta / admin-beta serve the
+      # *staging* API host — the cross-env build-reuse failure from 2026-07-24.
+      # Hosts below are the production (beta) values from docs/railway-env-matrix.md
+      # and docs/RECOVERY.md; FOREIGN_API_HOSTS names the staging API host.
+      - name: Cross-env API host guard (railway-acceptance.sh)
+        env:
+          API_URL: https://api-beta.gogocash.co
+          ADMIN_URL: https://admin-beta.gogocash.co
+          APP_WEB_URL: https://beta.gogocash.co
+          FOREIGN_API_HOSTS: api-staging.gogocash.co
+        run: bash scripts/railway-acceptance.sh

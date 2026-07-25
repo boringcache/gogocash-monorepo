@@ -68,6 +68,18 @@ jobs:
 
   analyze-java-kotlin:
     name: Analyze (java-kotlin)
+    # Building the full Expo Android project (expo prebuild + gradle
+    # compileDebugKotlin) costs ~10-11 min. The native Android surface
+    # (apps/app/modules, prebuild config) rarely changes, so — mirroring the
+    # Swift lane (#542) — run it on push to protected branches + the weekly
+    # schedule + manual dispatch, NOT on every pull_request. Native code is
+    # still scanned before it ships (a push to the production branch triggers
+    # this) plus weekly.
+    # ⚠️ If "Analyze (java-kotlin)" is a REQUIRED status check / ruleset, drop
+    # it there (see #541, same as Swift) — otherwise PRs block on a check that
+    # no longer runs on pull_request.
+    if: >-
+      github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       actions: read

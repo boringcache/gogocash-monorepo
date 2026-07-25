@@ -4,6 +4,7 @@
  * already renders. Flag-gated at the call site; on an empty/error feed this
  * yields [] and the directory falls back to the existing offer path (REQ-APP-7).
  */
+import { appendUserAffSub } from "@mobile/api/affiliateDeeplink";
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 
 // A single row from GET /explore/shops (display-safe projection, see ExploreService).
@@ -40,6 +41,10 @@ export function formatXtraCashback(rate: number | undefined): string {
 
 export function mapExploreShopsToDirectoryStores(
   payload: ExploreShopsPayload,
+  /** Logged-in user's mongo `_id` — appends `aff_sub=user_id:<id>` to the orphan
+   * direct-link exit for per-user attribution (#711 REQ-ATTR-2). Omitted for a
+   * guest (REQ-OPEN-3 open) → the link stays publisher-attributed only. */
+  userId?: string | null,
 ): BrandDirectoryStore[] {
   const rows = Array.isArray(payload?.data) ? payload.data : [];
   const stores: BrandDirectoryStore[] = [];
@@ -47,11 +52,27 @@ export function mapExploreShopsToDirectoryStores(
     const shopName = row.shopName?.trim();
     const cashback = formatXtraCashback(row.cashbackRate);
     if (!shopName || !cashback) return; // skip unusable rows
-    // Prefer the internal shop-detail route (mint/redirect keeps attribution,
-    // REQ-APP-5) when the parent Offer resolved; otherwise the external shop link.
-    const href = row.offerId
-      ? `/shop/${row.offerId}`
-      : (row.shopLink?.trim() ?? "");
+    // Prefer the internal shop-detail route (keeps the cashback/terms UX,
+    // REQ-APP-5 / REQ-DM-5) when the parent Offer resolved. The `?xtra=1` marker
+    // tells the shop-detail screen this is an Involve Xtra shop, so "Shop Now"
+    // reuses the pre-minted `trackingLink` + a per-user `aff_sub` instead of
+    // minting a fresh per-user link — the `/deeplink/generate` cap stays untouched
+    // (#711 / REQ-ATTR-1). For an ORPHAN shop (no parent Offer) exit via the
+    // pre-minted affiliate `trackingLink` (attributed), NOT the raw `shopLink` — a
+    // raw Shopee URL carries no affiliate params, so those exits were silently
+    // unattributed (#711 / REQ-ATTR-2). The orphan click leaves the app directly
+    // (no shop-detail screen), so the per-user `aff_sub` is appended to the
+    // affiliate `trackingLink` HERE. Fall back to `shopLink` only when no
+    // trackingLink exists — aff_sub would be meaningless noise on a raw URL.
+    let href: string;
+    if (row.offerId) {
+      href = `/shop/${row.offerId}?xtra=1`;
+    } else {
+      const tracked = row.trackingLink?.trim();
+      href = tracked
+        ? appendUserAffSub(tracked, userId)
+        : (row.shopLink?.trim() || "");
+    }
     if (!href) return;
     stores.push({
       addedAt: "",

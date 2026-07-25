@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
@@ -570,7 +571,15 @@ export default function CreateBrandForm() {
     formData.append("product_types", JSON.stringify(productTypeRows));
     if (max_cap != null) formData.append("max_cap", String(max_cap));
     formData.append("note_to_user", noteToUser.trim());
-    formData.append("offer_display_tags", JSON.stringify(offerDisplayTags));
+    // #728/#724: the Switch gates whether a category applies; clear the label
+    // when it is off, then the shared rule keeps enabled ⟺ label present.
+    const normalizedDisplayTags = normalizeBrandCategoryTags({
+      ...offerDisplayTags,
+      brand_category_label: offerDisplayTags.brand_category_enabled
+        ? offerDisplayTags.brand_category_label
+        : "",
+    });
+    formData.append("offer_display_tags", JSON.stringify(normalizedDisplayTags));
     formData.append(
       "policy_category_id",
       policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
@@ -724,18 +733,27 @@ export default function CreateBrandForm() {
             >
               Advertiser (tracking link store)
             </label>
-            <select
+            {/* input+datalist, matching Edit Brand: `store=` is written through
+                verbatim and not validated by the API, so a brand-new network
+                advertiser must be enterable without shipping a code change. */}
+            <input
               id="create-brand-store"
+              list="create-brand-store-options"
               value={deeplinkStoreId}
+              placeholder="global"
               onChange={(e) => setDeeplinkStoreId(e.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            >
-              {DEEPLINK_STORE_OPTIONS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              autoComplete="off"
+            />
+            <datalist id="create-brand-store-options">
+              {mergeDeeplinkStoreOptions({ currentId: deeplinkStoreId }).map(
+                (s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ),
+              )}
+            </datalist>
           </div>
           <div>
             <label
@@ -1545,8 +1563,8 @@ export default function CreateBrandForm() {
                       </p>
                     ) : categoriesForTagSelect.length === 0 ? (
                       <NoData className="mt-1">
-                        No categories in the system yet. Add them under Category
-                        Management, or use partner feed.
+                        No categories yet. Manage them under Policy Management
+                        (Brands → Policy tab), or use the partner feed.
                       </NoData>
                     ) : null}
                   </div>

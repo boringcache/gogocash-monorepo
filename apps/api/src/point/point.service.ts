@@ -886,6 +886,27 @@ export class PointService {
     return pointsList;
   }
 
+  // Public leaderboard projection of getQuestRankListOfPoint. SECURITY
+  // (prod-readiness F1): the `check-points` route is unauthenticated, so its
+  // rows must never expose PII (`email`) or per-user merchant purchase history
+  // (`unique_merchants` / `conversion`). Only leaderboard/rank fields are
+  // returned — the exact set the customer quest mappers read. Admin analytics
+  // (getSpacialPointNextRound, get-quest-all) keep the full shape via
+  // getQuestRankListOfPoint directly.
+  async getPublicQuestLeaderboard(startDate: string, endDate: string) {
+    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    return rows.map((row) => ({
+      _id: row._id,
+      user_id: row.user_id,
+      username: row.username ?? '',
+      point: row.point ?? 0,
+      extra_point_received: row.extra_point_received ?? 0,
+      extra_point_referral: row.extra_point_referral ?? 0,
+      point_social_reward: row.point_social_reward ?? 0,
+      bonus_over_300_received: row.bonus_over_300_received ?? 0,
+    }));
+  }
+
   async getMyQuestRankListOfPoint(
     userId: string,
     startDate: string,
@@ -2635,6 +2656,17 @@ export class PointService {
     if (completedClaims >= allowlist.length) {
       throw new HttpException('Social reward campaign cap reached', 409);
     }
+    // prod-readiness F8 (reviewed): this credits legacy social-quest points on
+    // the user's self-report — there is no server-side proof the social action
+    // (follow/share) actually happened. This was reviewed and is intentional for
+    // now: (a) these points are NOT withdrawable — checkWithdraw/MyCashback never
+    // read the Point ledger, so this is a leaderboard/reward-integrity matter,
+    // not a money path; (b) the credit is idempotent (addPointsToUser dedupes on
+    // the payoutKey below, and the atomic reward_status flip guards concurrency);
+    // (c) it is bounded per quest by the allowlist-size cap above. Whether to
+    // require verification (e.g. gate behind admin approval, like referral
+    // approve) is a PRODUCT decision, not a bug fix — do not change this credit
+    // path without that sign-off, as it removes instant social rewards.
     await this.addPointsToUser(
       userId,
       50,

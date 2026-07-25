@@ -73,6 +73,12 @@ paths = [
   # Test fixtures — fake JWTs / API keys used by unit & integration specs.
   '''.*\.spec\.ts$''',
   '''.*\.test\.ts$''',
+  # Node --test scripts (scripts/*.test.mjs) use the same fake-credential fixtures.
+  # e.g. scripts/mongo-compare.test.mjs asserts redactUri() strips the password
+  # from a placeholder mongodb+srv URI (sup3r-s3cret-p4ss @ cluster0.abcd1 — the
+  # MongoDB Atlas doc placeholder, not a real cluster/credential).
+  '''.*\.spec\.mjs$''',
+  '''.*\.test\.mjs$''',
   '''(^|/)__tests__/''',
   # Example env files are intentionally committed with placeholders.
   '''.*\.example$''',
@@ -90,6 +96,9 @@ paths = [
   # UI/config constant modules flagged on plain string literals (no credentials).
   '''(^|/)apps/app/src/api/backendIntegrationScope\.ts$''',
   '''(^|/)apps/app/src/design/webDesignParity\.ts$''',
+  # PDPA consent module: CONSENT_ID_KEY = "pdpa_consent_id_v1" is a localStorage
+  # KEY NAME, not a credential; generic-api-key over-triggers on its entropy.
+  '''(^|/)apps/app/src/pdpa/cookieConsentStorage\.ts$''',
 ]
 
 regexes = [

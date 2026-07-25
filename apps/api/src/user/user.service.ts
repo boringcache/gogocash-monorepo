@@ -15,6 +15,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model, Types } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
 import { StoredMediaService } from 'src/media/stored-media.service';
@@ -52,10 +53,25 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
   'state',
   'city',
   'zip',
-  'email_mcb',
   // avatar_url is server-set only via POST /user/profile/avatar (upload).
   'consent',
 ] as const;
+
+// `email_mcb` was removed from the list above (#832). It is a MyCashback
+// *account identifier*, not a contact detail, and the PDPA data export used it
+// as a join key against `usermycashbacks` — so a customer could write a
+// stranger's address here and have the export hand them that stranger's rows.
+// That join resolves through `mycashback_linked_ids` now, but the field stays
+// server-controlled on purpose: its name invites the next reader to treat it as
+// an ownership signal, and a customer-writable field must never be one.
+//
+// This leaves `email_mcb` with no request-driven write path — the only other
+// caller of the unfiltered `update()` is auth account-linking, which sets a
+// fixed field list that never included it. That is intended: no client in this
+// monorepo has ever sent `email_mcb` (grep apps/app, apps/admin), the values are
+// legacy migration data, stored values are untouched, and it is still returned
+// in the PDPA profile export. Reinstate a write path deliberately — with a link
+// flow, not an allowlist entry — if the product ever needs one.
 
 const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
 
@@ -282,6 +298,24 @@ export class UserService {
    * fails (transient), the user is skipped and retried on the next run so we
    * never orphan a live credential against an anonymized record. PII fields
    * are blanked; the doc (and financial history keyed on _id) survives.
+   *
+   * The purge also RELEASES the MyCashback authorisation grant (#810). That is
+   * not a financial record — `withdraws` already holds the immutable history of
+   * what moved, stamped with the `mycashback_id` set each row settled against,
+   * and none of it is touched here. `mycashback_linked_ids` is a standing
+   * permission to move money in the future, and it is enforced by the GLOBAL
+   * unique index `uniq_user_mycashback_linked_id`: at most one user may hold a
+   * given MyCashback account. Since there is no unlink flow anywhere in the
+   * monorepo (the audited backfill is the only writer), leaving the grant on a
+   * purged document makes a dead account squat a live MyCashback account
+   * permanently — the real owner can never be linked without DB surgery, and
+   * `PdpaGatherService.findMyCashbacks` would keep resolving that account's rows
+   * from an anonymized user. Releasing it is also what anonymization means.
+   *
+   * Deduction stays correct after the release because the balance side is scoped
+   * BY ACCOUNT, not by user: `checkWithdrawMyCashback` sums the withdraws
+   * carrying each `mycashback_id`, whoever they were booked under. So money this
+   * user already drew is still deducted from whoever is linked next.
    */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async purgeDueAccountDeletionsCron() {
@@ -317,6 +351,10 @@ export class UserService {
         }
       }
 
+      // Read before the write so the released grant can be logged. `find()`
+      // above is unprojected, so the field is present.
+      const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+
       await this.userModel.updateOne(
         { _id: user._id },
         {
@@ -341,9 +379,32 @@ export class UserService {
             state: '',
             username: '',
             zip: '',
+            // Release the MyCashback authorisation grant. `[]` rather than
+            // unset: it matches the schema default, and the unique index keys
+            // on `mycashback_linked_ids.0`, so an empty array drops out of the
+            // index and frees the account for its genuine owner.
+            //
+            // `mycashback_linked_at` / `mycashback_linked_by` are deliberately
+            // NOT cleared. They record which operation granted an authorisation
+            // that moved real money, and a settled withdrawal can still be
+            // disputed after the account is gone — that is exactly when the
+            // provenance matters, since the contact fields are blanked. Neither
+            // identifies the data subject: one is a timestamp, the other names
+            // an operation (`backfill:unambiguous-phone`, `admin:<id>`).
+            ...(releasedMyCashbackIds.length > 0
+              ? { mycashback_link_released_at: now }
+              : {}),
+            mycashback_linked_ids: [],
           },
         },
       );
+      if (releasedMyCashbackIds.length > 0) {
+        this.deletionLogger.log(
+          `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
+            .map(String)
+            .join(', ')}`,
+        );
+      }
       purged += 1;
     }
     return purged;
@@ -365,9 +426,14 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (!user.email || !user?.mobile) {
-      throw new Error('User email or mobile not found');
-    }
+    // The old "no email AND no mobile => no match" guard is gone with the
+    // heuristic it protected (#810). It existed because a phone-OTP customer has
+    // no email and the email lookup then built `$regex: undefined`, which
+    // MongoDB rejects (a 500 on GET /user/balance/me/mycashback). Nothing reads
+    // those contact fields any more, so the guard could only do harm: it sat
+    // AHEAD of the link check and would hide the balance of an explicitly linked
+    // user who happens to have neither field. The link resolution below returns
+    // the same `{ userMyCashback: null }` shape for a genuinely unlinked user.
     // let userMyCashback: UserMyCashback[] = null;
     // if (user?.mobile) {
     //   userMyCashback = await this.userMyCashbacksModel
@@ -397,51 +463,23 @@ export class UserService {
     //     .lean();
     // }
 
-    const mobileData = user?.mobile?.includes('+66')
-      ? (user?.mobile?.slice(3)?.trim() ?? '')
-      : (user?.mobile?.trim() ?? '');
-    const normalizedMobile = mobileData.length > 0 ? `0${mobileData}` : null;
-
-    // const myCashbackDataList = await this.userMyCashbackModel
-    //   .find({
-    //     $or: [{ email: user.email }, { phoneNumber: user.mobile }, { phoneNumber: mobile }],
-    //   })
-    //   .lean();
-
-    let myCashbackDataList = [];
-    if (user?.mobile) {
-      const phoneOr: Array<{ phoneNumber: string }> = [
-        { phoneNumber: user.mobile },
-      ];
-      if (normalizedMobile) {
-        phoneOr.push({ phoneNumber: normalizedMobile });
-      }
-      myCashbackDataList = await this.userMyCashbacksModel
-        .find({
-          $or: phoneOr,
-        })
-        .lean();
+    // #810 — read ONLY explicitly linked MyCashback accounts.
+    //
+    // This previously matched `phoneNumber` (both Thai formats) with an `email`
+    // fallback. That is the same heuristic the withdraw path used to settle
+    // money against, and it silently aggregated every account sharing a recycled
+    // Thai mobile. This surface must agree with the withdraw path exactly —
+    // showing a balance here that the money path will not honour (or vice versa)
+    // is how the customer ends up unable to see what is being debited. Both now
+    // resolve through `resolveLinkedMyCashbackIds`.
+    const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+    if (linkedMyCashbackIds.length < 1) {
+      return { userMyCashback: null, user };
     }
 
-    if (myCashbackDataList?.length < 1) {
-      myCashbackDataList = await this.userMyCashbacksModel
-        .find({
-          email: {
-            $regex: `^${escapeRegexLiteral(user.email)}$`,
-            $options: 'i',
-          },
-        })
-        .lean();
-    }
-
-    myCashbackDataList = myCashbackDataList.filter((row) =>
-      this.isOwnedMyCashbackRecord(
-        row,
-        user.email,
-        user.mobile,
-        normalizedMobile,
-      ),
-    );
+    const myCashbackDataList = await this.userMyCashbacksModel
+      .find({ _id: { $in: linkedMyCashbackIds } })
+      .lean();
 
     if (myCashbackDataList.length < 1) {
       return { userMyCashback: null, user };
@@ -467,23 +505,10 @@ export class UserService {
     };
   }
 
-  private isOwnedMyCashbackRecord(
-    row: { email?: string; phoneNumber?: string },
-    userEmail: string,
-    userMobile: string,
-    normalizedMobile: string | null,
-  ): boolean {
-    if (
-      typeof row.email === 'string' &&
-      row.email.toLowerCase() === userEmail.toLowerCase()
-    ) {
-      return true;
-    }
-
-    if (row.phoneNumber === userMobile) {
-      return true;
-    }
-
-    return normalizedMobile != null && row.phoneNumber === normalizedMobile;
-  }
+  // `isOwnedMyCashbackRecord` was deleted with the heuristic it post-filtered
+  // (#810). It decided MyCashback-account ownership from a matching email or
+  // phone number, which is precisely the inference that let a recycled Thai
+  // mobile hand one customer another's balance. Ownership is now a persisted
+  // link (`mycashback_linked_ids`), so there is nothing left to post-filter —
+  // only linked ids are ever fetched. Do not reintroduce a matcher here.
 }

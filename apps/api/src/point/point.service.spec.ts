@@ -2389,6 +2389,122 @@ describe('PointService', () => {
     });
   });
 
+  // prod-readiness F1: getPublicQuestLeaderboard feeds the PUBLIC `check-points`
+  // route, so its rows must never carry PII (email) or per-user merchant
+  // purchase history (unique_merchants / conversion), while still exposing the
+  // leaderboard/rank fields the customer mappers read.
+  describe('getPublicQuestLeaderboard PII stripping', () => {
+    it('given a row with email/unique_merchants/conversion > then only non-PII leaderboard fields are returned', async () => {
+      const userObjectId = new Types.ObjectId();
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // extraPointReference (referral)
+        .mockResolvedValueOnce([
+          {
+            _id: userObjectId,
+            user_id: userObjectId,
+            username: 'leader',
+            email: 'secret@example.com',
+            unique_merchants: ['merchant-a', 'merchant-b'],
+            point: 420,
+            conversion: [{ merchant_id: 'merchant-a', saleAmount: 420 }],
+            extra_point_received: 10,
+            bonus_over_300_received: 50,
+          },
+        ]) // pointsList
+        .mockResolvedValueOnce([]); // addPointSocial
+
+      const result = (await service.getPublicQuestLeaderboard(
+        '2026-01-01',
+        '2026-01-31',
+      )) as Array<Record<string, unknown>>;
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      // PII / behavioral data must be gone.
+      expect(row).not.toHaveProperty('email');
+      expect(row).not.toHaveProperty('unique_merchants');
+      expect(row).not.toHaveProperty('conversion');
+      // Leaderboard/rank fields the customer mappers need must survive.
+      expect(row.username).toBe('leader');
+      expect(row.point).toBe(420);
+      expect(row.extra_point_received).toBe(10);
+      expect(row.bonus_over_300_received).toBe(50);
+      expect(String(row.user_id)).toBe(userObjectId.toHexString());
+    });
+  });
+
+  // The customer quest-history period picker (/quest/history "How shoppers rank") queries these
+  // two routes per selected period. The non-prod `latest_available` fallback is deliberately
+  // scoped to getQuestAdminLeaderboard, which LABELS the substitution (data_source +
+  // empty_range_*). These guards pin that it never leaks into the customer surfaces: an empty
+  // selected window must answer empty, never another round's rows presented as the chosen period.
+  describe('customer quest windows are period-exact (no latest-available fallback)', () => {
+    const emptyWindowAggregates = () => {
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // extraPointReference (referral)
+        .mockResolvedValueOnce([]) // pointsList
+        .mockResolvedValueOnce([]); // addPointSocial
+    };
+
+    it('getPublicQuestLeaderboard > given a non-prod env and an empty selected window > then it returns empty for exactly that window', async () => {
+      const previousEnv = process.env.NODE_ENV;
+      // NODE_ENV !== 'production' is precisely when shouldUseLatestAvailableLeaderboardFallback()
+      // is armed — the condition under which the bug was suspected.
+      process.env.NODE_ENV = 'development';
+      emptyWindowAggregates();
+
+      try {
+        await expect(
+          service.getPublicQuestLeaderboard('2026-02-01', '2026-02-28'),
+        ).resolves.toEqual([]);
+      } finally {
+        process.env.NODE_ENV = previousEnv;
+      }
+
+      // Only the three window-scoped aggregates ran: no extra probe for a "latest available" round.
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(3);
+      for (const [pipeline] of pointModel.aggregate.mock.calls) {
+        expect(JSON.stringify(pipeline)).not.toContain('latestConversionDate');
+      }
+    });
+
+    it('getMyQuestRankListOfPoint > given an empty selected window > then the user is unranked for that window, not ranked from another one', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      const result = await service.getMyQuestRankListOfPoint(
+        userId,
+        '2026-02-01',
+        '2026-02-28',
+      );
+
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(rankSpy).toHaveBeenCalledWith('2026-02-01', '2026-02-28');
+      // rank 0 => unranked; the client maps that to honest zeros rather than a placement.
+      expect(result.rank).toBe(0);
+      expect(result.point).toBeUndefined();
+    });
+  });
+
   describe('questSocial', () => {
     const userId = new Types.ObjectId().toHexString();
 

@@ -461,6 +461,9 @@ const requiredGateNeeds = [
   "api-lint",
   "api-test",
   "api-build-smoke",
+  // #790 — builds and boots the REAL api image; the only gate that exercises
+  // the Dockerfile's --ignore-scripts install, which is how #785 shipped green.
+  "api-image-smoke",
   "e2e-root",
   "gototrack",
   "gototrack-mcp",
@@ -730,6 +733,12 @@ test("workflow-contract changes are path-filtered into their own job", () => {
       "scripts/deployment/**",
       "scripts/gcp/artifact-registry-cleanup-policy.json",
       "package.json",
+      // This job also runs scripts/dependency-hygiene.test.mjs (security floors
+      // + lockfile coherence), so a lockfile-only change MUST trigger it. #785
+      // changed only package-lock.json, so the job was skipped and an
+      // unsatisfiable lockfile shipped to staging (#790).
+      "package-lock.json",
+      "scripts/dependency-hygiene.test.mjs",
     ]),
   );
 
@@ -828,6 +837,7 @@ test("every skippable required job is gated only by its change-filter output", (
     ["api-lint", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-test", "${{ needs.changes.outputs.api == 'true' }}"],
     ["api-build-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
+    ["api-image-smoke", "${{ needs.changes.outputs.api == 'true' }}"],
     ["e2e-root", "${{ needs.changes.outputs.e2e == 'true' }}"],
     [
       "gototrack",

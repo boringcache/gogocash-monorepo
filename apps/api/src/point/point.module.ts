@@ -25,6 +25,7 @@ import {
   ReferralPayoutSchema,
 } from './schemas/referral-payout.schema';
 import { MediaModule } from 'src/media/media.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import {
   QuestMediaWriteCommand,
@@ -53,6 +54,10 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
     CacheModule.register(),
     MediaModule,
     QuestTaskEngineModule,
+    // The point TasksService cron dispatches cashback/referral notifications;
+    // without this import Nest fails bootstrap with UnknownDependenciesException
+    // (i.e. a failed deploy health check, not a local error).
+    NotificationModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },

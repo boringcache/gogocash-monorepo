@@ -5,6 +5,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
 import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
@@ -20,6 +21,7 @@ describe('ConversionIngestService', () => {
     exists: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
 
   const HEX24 = '68bf99fed9667685c1637607';
 
@@ -42,6 +44,9 @@ describe('ConversionIngestService', () => {
       exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
     };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -50,6 +55,7 @@ describe('ConversionIngestService', () => {
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: NotificationService, useValue: notifications },
       ],
     }).compile();
 
@@ -358,6 +364,95 @@ describe('ConversionIngestService', () => {
       expect(
         (captured[0].raw as Record<string, unknown>).original_flag_reason,
       ).toBe('amount_out_of_range');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // cashback.tracked notification.
+  //
+  // Deliberately wired to the POSTBACK path only, never to upsertConversion.
+  // The postback is the live "we just saw your purchase" moment; upsertConversion
+  // is also the authoritative-pull/cron reconciliation path, and a backfill pass
+  // over historical pending rows there would email thousands of members at once
+  // about purchases they made months ago.
+  // ---------------------------------------------------------------------------
+  describe('cashback.tracked notification', () => {
+    const trackedPostback = (overrides: Record<string, string> = {}) => ({
+      conversion_id: '9100',
+      offer_id: '100',
+      offer_name: 'Shopee',
+      datetime_conversion: '2026-06-01 10:00:00',
+      payout_local: '42.5',
+      sale_amount_local: '500',
+      conversion_currency: 'THB',
+      aff_sub: `user_id:${HEX24}`,
+      status: 'pending',
+      ...overrides,
+    });
+
+    it('given a pending postback for a known user > then dispatches cashback.tracked keyed on the conversion id', async () => {
+      await service.upsertFromPostback(trackedPostback());
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: HEX24,
+        event: 'cashback.tracked',
+        occurrenceId: 'involve:conversion:9100',
+        vars: {
+          amount: '42.50',
+          currency: 'THB',
+          merchant: 'Shopee',
+          reference: '9100',
+        },
+      });
+    });
+
+    it('given an already-approved postback > then no tracked notification is dispatched', async () => {
+      // cashback.confirmed owns the approved transition. Sending "we tracked it,
+      // it becomes withdrawable once the store confirms" for a row that is
+      // ALREADY confirmed would be a lie about the state of the member's money.
+      await service.upsertFromPostback(
+        trackedPostback({ status: 'approved', conversion_id: '9101' }),
+      );
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a pending postback with no resolvable user > then no notification is dispatched', async () => {
+      await service.upsertFromPostback(
+        trackedPostback({ aff_sub: 'not-a-user-ref', conversion_id: '9102' }),
+      );
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the notification transport throws > then the postback is still accepted', async () => {
+      // Blast radius: Involve retries a non-2xx postback. A mail outage must not
+      // make us re-ingest the same conversion on a retry loop.
+      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+
+      await expect(
+        service.upsertFromPostback(trackedPostback({ conversion_id: '9103' })),
+      ).resolves.toBe('upserted');
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given a pending postback whose user+offer has NO issued mint > then no notification is dispatched', async () => {
+      // Merge seam between the attribution quarantine and this notification.
+      // A postback carries an attacker-controlled aff_sub, so anyone holding a
+      // leaked postback token could otherwise mail an arbitrary member a fake
+      // "we tracked your purchase" for a purchase that never happened. The
+      // quarantine rewrites conversion_status to 'quarantined', which must fail
+      // the `pending` gate — so upsertFromPostback has to hand
+      // notifyCashbackTracked the GUARDED payload, not the raw mapped one.
+      deeplinkModel.exists.mockResolvedValue(null);
+
+      await expect(
+        service.upsertFromPostback(trackedPostback({ conversion_id: '9104' })),
+      ).resolves.toBe('upserted');
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+      // The row still persists for ops review — quarantine, not silent drop.
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
     });
   });
 });

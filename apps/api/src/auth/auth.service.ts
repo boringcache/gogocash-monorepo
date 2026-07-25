@@ -945,7 +945,17 @@ export class AuthService {
           firebaseId: user.id_firebase || `line_${payload.id_line}`,
         });
 
-        return { user, token: jwtToken };
+        // LINE was the only provider returning a bare {user, token}, so no caller
+        // could tell a returning member from a fresh registration — even though
+        // `mobileSessionFields` already lists both keys. The security.new_sign_in
+        // alert needs the distinction to avoid warning someone about the account
+        // they just created.
+        return {
+          user,
+          token: jwtToken,
+          is_new_user: false,
+          auth_flow: 'login' as const,
+        };
       }
 
       // Create new user - frontend enforces email requirement
@@ -981,7 +991,12 @@ export class AuthService {
         firebaseId: user.id_firebase || `line_${payload.id_line}`,
       });
 
-      return { user, token: jwtToken };
+      return {
+        user,
+        token: jwtToken,
+        is_new_user: true,
+        auth_flow: 'register' as const,
+      };
     } catch (error: any) {
       if (error instanceof HttpException) throw error;
 

@@ -4,6 +4,7 @@ import { formatMoney } from "@/lib/currencyFormat";
 import { ApexOptions } from "apexcharts";
 import { useQuery } from "@tanstack/react-query";
 import ChartTab, { type ChartTabId } from "../common/ChartTab";
+import { insightRangeShortLabel } from "./DashboardInsightRangeControl";
 import dynamic from "next/dynamic";
 import {
   DASHBOARD_INSIGHTS_QUERY_KEY,
@@ -50,8 +51,10 @@ export type StatisticsChartProps = {
 };
 
 function StatisticsChartContent({
+  insightRange,
   insights,
 }: {
+  insightRange: DashboardInsightRangeValue;
   insights: DashboardInsightsResponse;
 }) {
   const [timeRange, setTimeRange] = useState<ChartTabId>("month");
@@ -318,7 +321,15 @@ function StatisticsChartContent({
             </span>
           </p>
         </div>
-        <div className="flex w-full min-w-0 shrink-0 items-start justify-start sm:w-auto sm:justify-end">
+        {/* Labelled "Group by": these tabs only re-bucket the chart, they do NOT
+            change the date range. The range comes from
+            DashboardInsightRangeControl, so an unlabelled Day/Week/Monthly strip
+            read as a period selector and made the (correct, range-wide) summary
+            totals look frozen. */}
+        <div className="flex w-full min-w-0 shrink-0 items-start justify-start gap-2 sm:w-auto sm:justify-end">
+          <span className="mt-2 hidden text-xs font-medium tracking-wide text-gray-500 uppercase sm:mt-2.5 sm:inline dark:text-gray-400">
+            Group by
+          </span>
           <ChartTab value={timeRange} onChange={setTimeRange} />
         </div>
       </div>
@@ -328,8 +339,12 @@ function StatisticsChartContent({
         role="region"
         aria-label="Statistics summary"
       >
+        {/* Name the range these totals cover. They are the sum over the selected
+            insight range, so they are INVARIANT under the Group by tabs (bucketing
+            regroups the same rows) — the old bare "Summary" label made that look
+            like a bug. */}
         <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-          Summary
+          Totals — {insightRangeShortLabel(insightRange)} range
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -438,5 +453,5 @@ export default function StatisticsChart({
     );
   }
 
-  return <StatisticsChartContent insights={data} />;
+  return <StatisticsChartContent insightRange={insightRange} insights={data} />;
 }

@@ -152,6 +152,38 @@ describe('InvolveAffiliateProvider', () => {
       expect(await provider.refreshOffer({ offer_id: 1001 })).toBeNull();
     });
 
+    // Defence in depth at the seam where the write happens. The caller
+    // (commission-management mergePartnerFeed) PERSISTS this patch onto the
+    // stored offer, so a row belonging to a different merchant would overwrite
+    // one brand's commissions AND tracking_link with another's. InvolveService
+    // now guards identity too; this guard means a future regression there — or
+    // any new Involve lookup path — still cannot corrupt brand data.
+    it('refreshOffer > given the refreshed row is a different offer > then returns null instead of a cross-merchant patch', async () => {
+      involveService.findOfferByOfferId.mockResolvedValue({
+        offer_id: 999,
+        commissions: [{ Commission: '2.80%' }],
+        tracking_link: 'https://track.example/wrong-merchant',
+        commission_tracking: 'CPS',
+      });
+
+      expect(await provider.refreshOffer({ offer_id: 1001 })).toBeNull();
+    });
+
+    it('refreshOffer > given the refreshed row is the requested offer > then builds the patch', async () => {
+      involveService.findOfferByOfferId.mockResolvedValue({
+        offer_id: 1001,
+        commissions: [{ Commission: '6.50%' }],
+        tracking_link: 'https://track.example/right-merchant',
+        commission_tracking: 'CPS',
+      });
+
+      expect(await provider.refreshOffer({ offer_id: 1001 })).toEqual({
+        commissions: [{ Commission: '6.50%' }],
+        tracking_link: 'https://track.example/right-merchant',
+        commission_tracking: 'CPS',
+      });
+    });
+
     it('refreshOffer > given an empty tracking_link > then omits it from the patch', async () => {
       involveService.findOfferByOfferId.mockResolvedValue({
         commissions: [{ Commission: '5%' }],

@@ -79,8 +79,12 @@ export default function OffersManagementPageContent() {
   const [openModal, setOpenModal] = useState<Offer | boolean>(false);
 
   useEffect(() => {
+    // #724 pt3: GoGoCash brand category IS the policy category, so category
+    // management lives in Policy Management (PolicyTable creates/renames the
+    // categories that policies attach to). Route the legacy `tab=category`
+    // deep-link there instead of the orphan `/category` page.
     if (searchParams.get("tab") === "category") {
-      router.replace("/category");
+      router.replace("/brands?tab=policy");
     }
   }, [router, searchParams]);
 

@@ -9,6 +9,7 @@ import {
 } from 'src/withdraw/conversion-user-id.util';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { amountBand } from 'src/analytics/amount-band';
+import { NotificationService } from 'src/notification/notification.service';
 import {
   firstQueryValue,
   InvolvePostbackQuery,
@@ -39,6 +40,8 @@ export class ConversionIngestService {
     private readonly lifecycleService?: QuestConversionLifecycleService,
     @Optional()
     private readonly analytics?: AnalyticsService,
+    @Optional()
+    private readonly notifications?: NotificationService,
   ) {}
 
   async resolveMerchantId(offerId: number): Promise<number> {
@@ -131,7 +134,64 @@ export class ConversionIngestService {
     });
 
     this.captureConversionRecorded(sanitized, guarded);
+    // `guarded`, NEVER `payload` — load-bearing, do not "simplify" back. When
+    // attribution fails, `guarded.conversion_status` is 'quarantined', which
+    // fails notifyCashbackTracked's `pending` gate and suppresses the email.
+    // Passing the pre-quarantine `payload` would let anyone holding the
+    // postback token mail an arbitrary user a fake "we tracked your purchase"
+    // for a purchase that never happened. When attribution succeeds,
+    // applyAttributionQuarantine returns `payload` unchanged, so the accepted
+    // path is identical either way.
+    await this.notifyCashbackTracked(guarded);
+
     return 'upserted';
+  }
+
+  /**
+   * "We tracked your purchase" email.
+   *
+   * Wired to the POSTBACK path only — never to `upsertConversion`, which is also
+   * the authoritative-pull/cron reconciliation path. A backfill pass there would
+   * email every member with a historical pending row, all at once, about
+   * purchases they made months ago. A postback IS the live tracking moment.
+   *
+   * Gated on `pending` because `cashback.confirmed` owns the approved
+   * transition: telling a member "it becomes withdrawable once the store
+   * confirms" about a row that is already confirmed misstates where their money
+   * is. Repeat postbacks for the same pending conversion are harmless — the
+   * conversion id is the occurrence identity, so the delivery ledger fences them.
+   */
+  private async notifyCashbackTracked(
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.notifications) return;
+    if (String(payload.conversion_status ?? '').toLowerCase() !== 'pending') {
+      return;
+    }
+    const userId = parseUserIdFromAffSub1(
+      typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined,
+    );
+    if (!userId) return;
+
+    const payout = Number(payload.payout ?? 0);
+    try {
+      await this.notifications.dispatch({
+        userId,
+        event: 'cashback.tracked',
+        // Namespaced so a future provider's conversion id cannot collide with
+        // Involve's in the shared delivery ledger.
+        occurrenceId: `involve:conversion:${String(payload.conversion_id ?? '')}`,
+        vars: {
+          amount: Number.isFinite(payout) ? payout.toFixed(2) : '',
+          currency: String(payload.currency ?? ''),
+          merchant: String(payload.offer_name ?? ''),
+          reference: String(payload.conversion_id ?? ''),
+        },
+      });
+    } catch {
+      // Involve retries any non-2xx postback. A mail outage must not push us
+      // into a re-ingest loop over a conversion we already stored.
+    }
   }
 
   /**

@@ -1360,8 +1360,21 @@ export class InvolveService {
           },
         },
       );
-      const row = res.data?.data?.data?.[0];
-      return row ?? null;
+      const row = res.data?.data?.data?.[0] as
+        Record<string, unknown> | undefined;
+      // `/offers/all` is a LIST endpoint — Involve has no per-offer route, so
+      // identity is NOT structural here the way it is for optimise/accesstrade
+      // (GET /campaigns/{id}). If the `offer_id` filter is not honoured, row[0]
+      // is simply the first offer of the whole Approved/Active/CPS catalogue —
+      // the SAME merchant for every caller. That matters because the admin
+      // "Auto applying with N% fee" path PERSISTS what we return onto the brand
+      // being edited (commission-management mergePartnerFeed), so a mismatched
+      // row silently overwrites one brand's commissions AND tracking_link with
+      // another merchant's. Prove identity; never assume it.
+      if (!row || Number(row.offer_id) !== offerId) {
+        return null;
+      }
+      return row;
     } catch (error: any) {
       console.error(
         'Error findOfferByOfferId:',

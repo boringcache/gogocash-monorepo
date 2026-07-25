@@ -28,6 +28,7 @@ import {
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
 import { QuestMediaQaService } from './quest-media-qa.service';
@@ -92,6 +93,11 @@ export class PointController {
   //   return this.pointService.remove(+id);
   // }
 
+  // SECURITY (prod-readiness F2): this endpoint returns every user's email and
+  // per-conversion sale amounts. It has no first-party customer consumer (the
+  // public leaderboard uses `check-points`), so it is admin-only like the other
+  // cross-user analytics routes (get-quest-all, get-spacial-point-next-round).
+  @UseGuards(AuthAdminGuard)
   @Get('quest-list/:startDate/:endDate')
   getQuestRankList(
     @Param('startDate') startDate: string,
@@ -116,13 +122,16 @@ export class PointController {
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
   }
 
+  // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
+  // PII-stripped projection so this unauthenticated route cannot leak user
+  // email or per-user merchant purchase history.
   @Get('check-points/:startDate/:endDate')
   addPoint(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
     // return this.tasksService.handleCron();
-    return this.pointService.getQuestRankListOfPoint(startDate, endDate);
+    return this.pointService.getPublicQuestLeaderboard(startDate, endDate);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -134,7 +143,13 @@ export class PointController {
     return this.tasksService.handleCron();
   }
 
-  @UseInterceptors(FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS))
+  @UseInterceptors(
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -203,7 +218,13 @@ export class PointController {
     return this.pointService.getQuestManagementCapabilities();
   }
 
-  @UseInterceptors(FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS))
+  @UseInterceptors(
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()

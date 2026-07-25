@@ -224,6 +224,13 @@ describe("i18n screen copy coverage — CustomerAgeVerificationScreen", () => {
       "Verification complete",
       "Please enter your birth date, then tap Verify.",
       "You must be over 20 years old to continue.",
+      // Persisted-verification states (the answer is stored on the user doc, so the screen can
+      // report "already verified", the read/write in flight, and a failed save).
+      "Checking your age verification…",
+      "Your age is already verified. You will not be asked again.",
+      "Saving your verification…",
+      "We could not save your verification. Please try again.",
+      "Verified birth date",
     ]);
   });
 });

@@ -21,6 +21,7 @@ import {
   trackXtraShopView,
 } from "@mobile/analytics/events";
 import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   filterShopDirectoryStores,
   getFixtureShopDirectoryResults,
@@ -105,6 +106,7 @@ export function CustomerShopDirectoryScreen() {
   // #586 — Involve Commission Xtra shops, merged + badged into this directory
   // (OPEN-1 default). Flag-gated: when off (beta default), `enabled:false` skips
   // the fetch entirely and no Xtra stores are produced.
+  const session = useMobileSessionSnapshot();
   const xtraShopsEnabled = isInvolveXtraShopsEnabled();
   const xtraResource = useCustomerAccountResource<
     ExploreShopsPayload,
@@ -114,12 +116,16 @@ export function CustomerShopDirectoryScreen() {
     fixtureData: { data: [] },
     resourceId: "exploreXtraShops",
   });
+  // #711 REQ-ATTR-2 — thread the logged-in user's id so orphan Xtra shops exit
+  // with `aff_sub=user_id:<id>` on their pre-minted trackingLink.
+  const sessionUserId =
+    typeof session?._id === "string" ? session._id : undefined;
   const xtraStores = useMemo(
     () =>
       xtraShopsEnabled
-        ? mapExploreShopsToDirectoryStores(xtraResource.data)
+        ? mapExploreShopsToDirectoryStores(xtraResource.data, sessionUserId)
         : [],
-    [xtraShopsEnabled, xtraResource.data],
+    [xtraShopsEnabled, xtraResource.data, sessionUserId],
   );
   const analytics = useAnalytics();
   // #586 REQ-OBS-1 — one shop_view impression when the Xtra set renders (again
@@ -263,6 +269,7 @@ export function CustomerShopDirectoryScreen() {
               : undefined
           }
           showGrabCoupon={store.showGrabCoupon}
+          expireInDays={store.expireInDays}
           size="L"
           testID={`shop-directory-card-${store.id}`}
           tint={store.tint}

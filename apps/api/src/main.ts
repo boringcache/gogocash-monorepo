@@ -151,6 +151,15 @@ async function bootstrap() {
 
   SwaggerModule.setup('doc_68bf99fed9667685c1637607', app, document);
 
+  // prod-readiness F12: enable lifecycle shutdown hooks and drain gracefully on
+  // SIGTERM/SIGINT. Without this, Nest never runs onModuleDestroy on an OS
+  // signal, so AnalyticsService.onModuleDestroy() (PostHog flush) is dead code
+  // and every Railway redeploy/scale-down drops buffered events and resets
+  // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
+  // handling, which stops accepting new connections and awaits app.close()
+  // (running destroy hooks) before exit.
+  app.enableShutdownHooks();
+
   await app.listen(process.env.PORT ?? 8080);
 }
 bootstrap().catch((error) => {

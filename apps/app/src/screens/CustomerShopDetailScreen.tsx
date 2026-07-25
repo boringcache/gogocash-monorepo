@@ -49,7 +49,10 @@ import {
   type CategoryPolicyPayload,
   type ShopTermsViewModel,
 } from "@mobile/account/policyResource";
-import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
+import {
+  appendUserAffSub,
+  mintUserTrackingLink,
+} from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
 import {
@@ -129,12 +132,22 @@ type ShopDetail = Omit<
   policyCategoryId?: string;
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
+  /** Admin "Expire in {n} days" tag; null/absent when off. */
+  expireInDays?: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
   trackingUrl?: string;
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
-export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
+export function CustomerShopDetailScreen({
+  shopId,
+  isXtra = false,
+}: {
+  shopId?: string;
+  /** #711 — Involve Xtra shop: "Shop Now" reuses the pre-minted trackingLink +
+   * aff_sub instead of minting a per-user link (keeps the generate cap untouched). */
+  isXtra?: boolean;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -241,8 +254,21 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
 
   const beginShopNowRedirect = () => {
     redirectOpenedRef.current = false;
-    redirectFallbackRef.current = shop.trackingUrl;
     allowSearchFallbackRef.current = true;
+    // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
+    // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
+    // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
+    // the mint path only when the pre-minted link is missing.
+    if (isXtra && shop.trackingUrl) {
+      const userId = typeof session?._id === "string" ? session._id : undefined;
+      const attributed = appendUserAffSub(shop.trackingUrl, userId);
+      redirectFallbackRef.current = attributed;
+      mintedLinkRef.current = Promise.resolve(attributed);
+      setRedirecting(true);
+      void openMerchantUrl();
+      return;
+    }
+    redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -293,7 +319,10 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
 
     if (!isAuthed) {
       setPendingShopNowIntent(shop.id);
-      router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
+      // Preserve the Xtra marker so the post-login redirect still takes the
+      // pre-minted trackingLink + aff_sub path rather than minting (#711).
+      const callback = isXtra ? `/shop/${shop.id}?xtra=1` : `/shop/${shop.id}`;
+      router.push(buildLoginRedirectWithCallback(callback) as never);
       return;
     }
 
@@ -743,6 +772,16 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
             </Text>
           </View>
         ) : null}
+        {typeof shop.expireInDays === "number" && shop.expireInDays > 0 ? (
+          <View style={styles.extraTag} testID="shop-detail-expire-tag">
+            <Text style={styles.fireIcon}>⏳</Text>
+            <Text style={styles.tagText}>
+              {tc("Expire in")}{" "}
+              <Text style={styles.tagStrong}>{shop.expireInDays}</Text>{" "}
+              {tc("days")}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={styles.rateDetails}>
         <Text style={styles.disclaimer}>{tc(shop.disclaimer)}</Text>
@@ -1002,6 +1041,10 @@ function ShopExploreRelated({
   const { region } = useLocale();
   const { isAuthed, ready: authReady } = useAuthGuardSession();
   const showFavoriteHeart = authReady && isAuthed;
+  const session = useMobileSessionSnapshot();
+  // #711 REQ-ATTR-2 — orphan Xtra shops in this rail exit with per-user aff_sub.
+  const sessionUserId =
+    typeof session?._id === "string" ? session._id : undefined;
   const catalogResource = useCustomerAccountResource<
     OfferListResponse,
     OfferListResponse
@@ -1052,6 +1095,7 @@ function ShopExploreRelated({
       platformShopsResource.source === "backend"
         ? platformShopsResource.data
         : null,
+      sessionUserId,
     )
       .filter((store) => store.id !== excludeShopId)
       .slice(0, 6);
@@ -1060,6 +1104,7 @@ function ShopExploreRelated({
     platformShopsResource.data,
     platformShopsResource.source,
     excludeShopId,
+    sessionUserId,
   ]);
 
   const platformDeals = useMemo(() => {

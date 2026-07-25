@@ -10,6 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { EmailService } from 'src/email/email.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
 import { requireObjectId } from 'src/common/mongo-query';
 import {
@@ -71,6 +72,7 @@ export class UserContactOtpService {
     private readonly otpModel: Model<UserContactOtpDocument>,
     @InjectModel(User.name) private readonly userModel: Model<User>,
     private readonly emailService: EmailService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async sendOtp(dto: SendUserContactOtpDto) {
@@ -236,11 +238,39 @@ export class UserContactOtpService {
         .exec();
     }
 
+    // Security event, last and non-fatal: the verified email is the account
+    // recovery address, so a change to it earns an unconditional confirmation
+    // (see the `alwaysSend` flag in the event catalog). Sent to the NEW address
+    // — notifying the previous one is a separate follow-up because dispatch
+    // resolves the recipient from the user document.
+    if (typeof patch.email === 'string' && patch.email.length > 0) {
+      await this.notifySecurityEmailChange(userId.toHexString(), patch.email);
+    }
+
     return {
       success: true,
       message: 'User profile updated',
       userId: userId.toHexString(),
     };
+  }
+
+  private async notifySecurityEmailChange(
+    userId: string,
+    newEmail: string,
+  ): Promise<void> {
+    try {
+      await this.notifications.dispatch({
+        userId,
+        event: 'security.email_changed',
+        // Keyed on the destination address: replaying the same change is
+        // idempotent, while a later change to a different address still fires.
+        occurrenceId: `email:${userId}:${newEmail}`,
+        vars: { occurredAt: new Date().toISOString() },
+      });
+    } catch {
+      // A mail failure must not roll back an already-persisted, OTP-verified
+      // contact change.
+    }
   }
 
   private async requireVerifiedProof(

@@ -48,9 +48,9 @@ jest.mock('./firebase-admin.provider', () => ({
 // The registration-source guard stays REAL by default: every existing test —
 // and the "telegram registration disabled" mini-app case below — relies on the
 // genuine throw-on-disabled behavior. Only the NEW-user happy-path test flips
-// it on for a single call (telegram is disabled in the manifest, so a brand-new
-// account cannot otherwise be created), letting us exercise the create + session
-// envelope path without weakening any other assertion.
+// it on or off for a single call, letting us exercise both the create + session
+// envelope path and the fail-closed guard without coupling either assertion to
+// the manifest's current policy value for telegram.
 jest.mock('src/quest-task-engine/registration-source.manifest', () => {
   const actual = jest.requireActual(
     'src/quest-task-engine/registration-source.manifest',
@@ -992,6 +992,12 @@ describe('AuthService', () => {
       await expect(service.signInLine(payload, 'token')).resolves.toEqual({
         user: updated,
         token: 'signed.jwt.token',
+        // Every other provider returns these; LINE did not, so the caller could
+        // not tell a returning member from a brand-new registration. The
+        // security.new_sign_in alert needs exactly that distinction, and
+        // mobileSessionFields already expects both keys on the session envelope.
+        is_new_user: false,
+        auth_flow: 'login',
       });
     });
 
@@ -1018,6 +1024,10 @@ describe('AuthService', () => {
       await expect(service.signInLine(payload, 'token')).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        // A fresh LINE registration. security.new_sign_in must NOT fire here —
+        // the member is looking at the screen that created the account.
+        is_new_user: true,
+        auth_flow: 'register',
       });
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1061,6 +1071,8 @@ describe('AuthService', () => {
       ).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        is_new_user: true,
+        auth_flow: 'register',
       });
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1143,6 +1155,16 @@ describe('AuthService', () => {
         userService: { findOne: jest.fn().mockResolvedValue(null) },
       });
       jest.spyOn(service, 'verifyTelegramAuth').mockResolvedValue(true);
+      // Force the source DISABLED for this call. telegram is enabled in the
+      // manifest now (Mini App launch), so the fail-closed guard is asserted
+      // explicitly here instead of relying on the manifest's current policy.
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        (source: string) => {
+          throw new ForbiddenException(
+            `Registration source ${source} is disabled.`,
+          );
+        },
+      );
 
       await expect(
         service.signInTelegram({
@@ -1309,15 +1331,23 @@ describe('AuthService', () => {
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
-    // (c) A genuinely-signed payload for an UNKNOWN telegram id must still be
-    // refused while the telegram registration source is disabled — and it must
-    // reject BEFORE creating a user. The real assertRegistrationSourceEnabled
-    // (telegram = disabled) drives this.
+    // (c) A genuinely-signed payload for an UNKNOWN telegram id must be refused
+    // WHEN the telegram registration source is disabled — and it must reject
+    // BEFORE creating a user. telegram is enabled in the manifest now (Mini App
+    // launch), so the disabled state is forced explicitly: this asserts the
+    // fail-closed guard itself, not the manifest's current policy value.
     it('signInTelegramMiniApp > given a valid initData for a new id but disabled telegram registration > then it rejects before creating a user', async () => {
       process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
       const { service, userService } = makeService({
         userService: { findOne: jest.fn().mockResolvedValue(null) },
       });
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        (source: string) => {
+          throw new ForbiddenException(
+            `Registration source ${source} is disabled.`,
+          );
+        },
+      );
 
       await expect(
         service.signInTelegramMiniApp(freshMiniAppInitData()),

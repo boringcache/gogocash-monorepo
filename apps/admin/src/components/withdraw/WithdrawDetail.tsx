@@ -296,6 +296,37 @@ const WithdrawDetail = () => {
     return myCashbackRows as MyCashbackResponse;
   }, [myCashbackRows]);
 
+  /**
+   * MyCashback-only accounts (opened from the MyCashback users tab) have NO row in
+   * the GoGoCash `users` collection, so `withdrawDetail.user` comes back empty and
+   * the General information summary rendered "—" for everything, as if the Atlas
+   * read had failed.
+   *
+   * Buyer ID, Publisher ID and both timestamps DO exist on the MyCashback document
+   * (same field names), so fall back to it. Credit score / tier / membership /
+   * subscription are GoGoCash-only concepts — credit score is COMPUTED from the
+   * users collection plus conversions and config, and the MyCashback schema has no
+   * score, tier, membership or subscription field — so they are labelled
+   * not-applicable rather than shown as missing data.
+   */
+  const isMyCashbackContext = searchParams.get("from") === "mycashback";
+
+  const myCashbackSummaryFallback = useMemo(() => {
+    // Mongo `.lean()` timestamps arrive as Date on this payload; fmtIso takes a
+    // string, so normalise rather than widening the formatter.
+    const asIso = (value: string | Date | undefined): string | undefined => {
+      if (!value) return undefined;
+      return value instanceof Date ? value.toISOString() : value;
+    };
+    const publisherId = myCashbackUser?.publisherId;
+    return {
+      buyerId: myCashbackUser?.buyerId?.trim() || null,
+      createdAt: asIso(myCashbackUser?.createdAt),
+      publisherId: typeof publisherId === "string" ? publisherId.trim() : null,
+      updatedAt: asIso(myCashbackUser?.updatedAt),
+    };
+  }, [myCashbackUser]);
+
   const column = useMemo<GridColDef[]>(
     () => [
       { field: "rowIndex", headerName: "#", width: 44, sortable: false },
@@ -1025,6 +1056,18 @@ const WithdrawDetail = () => {
                     const fullName =
                       wu.fullName?.trim() ||
                       [wu.firstName, wu.lastName].filter(Boolean).join(" ");
+                    // Fall back to the MyCashback document for identifiers the
+                    // GoGoCash user record does not carry (see
+                    // myCashbackSummaryFallback).
+                    const summaryBuyerId =
+                      wu.buyerId ?? myCashbackSummaryFallback.buyerId;
+                    const summaryPublisherId =
+                      wu.publisherId ?? myCashbackSummaryFallback.publisherId;
+                    // GoGoCash-only standing metrics do not exist for a
+                    // MyCashback-only account — say so instead of "—".
+                    const standingNotApplicable = isMyCashbackContext
+                      ? "Not applicable (MyCashback account)"
+                      : "—";
                     return (
                       <div>
                         <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
@@ -1107,7 +1150,7 @@ const WithdrawDetail = () => {
                                     </span>{" "}
                                     {wu.creditScore != null
                                       ? wu.creditScore
-                                      : "—"}
+                                      : standingNotApplicable}
                                   </p>
                                 )}
                                 {isGoGoPassEnabled() && (
@@ -1127,7 +1170,7 @@ const WithdrawDetail = () => {
                                         {userMembership.tierName}
                                       </span>
                                     ) : (
-                                      "—"
+                                      standingNotApplicable
                                     )}
                                   </p>
                                 )}
@@ -1143,7 +1186,7 @@ const WithdrawDetail = () => {
                                         {tierFromScore(wu.creditScore)}
                                       </span>
                                     ) : (
-                                      "—"
+                                      standingNotApplicable
                                     )}
                                   </p>
                                 )}
@@ -1166,7 +1209,7 @@ const WithdrawDetail = () => {
                                         }
                                       </span>
                                     ) : (
-                                      "—"
+                                      standingNotApplicable
                                     )}
                                   </p>
                                 )}
@@ -1182,24 +1225,30 @@ const WithdrawDetail = () => {
                               <span className="font-medium">
                                 Account created:
                               </span>{" "}
-                              {fmtIso(wu.createdAt)}
+                              {fmtIso(
+                                wu.createdAt ??
+                                  myCashbackSummaryFallback.createdAt,
+                              )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Last updated:</span>{" "}
-                              {fmtIso(wu.updatedAt)}
+                              {fmtIso(
+                                wu.updatedAt ??
+                                  myCashbackSummaryFallback.updatedAt,
+                              )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Buyer ID:</span>{" "}
-                              {wu.buyerId ?? "—"}
-                              {wu.buyerId ? (
-                                <CopyButton value={wu.buyerId} />
+                              {summaryBuyerId ?? "—"}
+                              {summaryBuyerId ? (
+                                <CopyButton value={summaryBuyerId} />
                               ) : null}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Publisher ID:</span>{" "}
-                              {wu.publisherId ?? "—"}
-                              {wu.publisherId ? (
-                                <CopyButton value={wu.publisherId} />
+                              {summaryPublisherId ?? "—"}
+                              {summaryPublisherId ? (
+                                <CopyButton value={summaryPublisherId} />
                               ) : null}
                             </p>
                           </div>
@@ -1299,7 +1348,9 @@ const WithdrawDetail = () => {
                     MyCashback Wallet
                   </div>
                   <p className="mt-1 text-base font-semibold text-blue-800 dark:text-blue-300">
-                    {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
+                    {MCBDetail?.myCashbackAccountUnlinked
+                      ? "Unclaimed"
+                      : `${MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB`}
                   </p>
                 </button>
               </div>
@@ -1827,12 +1878,28 @@ const WithdrawDetail = () => {
         <h2 className="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
           MCB Detail
         </h2>
-        <p className="text-sm text-gray-700 dark:text-gray-300">
-          Total {MCBDetail?.totalMyCashbackTHB?.toFixed(2) ?? "0"} THB
-        </p>
-        <p className="text-sm text-gray-700 dark:text-gray-300">
-          Available {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
-        </p>
+        {/*
+          #810 — an account no user is linked to has no withdrawable balance,
+          because nobody is authorised to withdraw it. Say "unclaimed" rather
+          than print the account's own balance: this figure is what an operator
+          reads before adjudicating contested ownership and releasing a payout.
+        */}
+        {MCBDetail?.myCashbackAccountUnlinked ? (
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            This MyCashback account is not linked to any GoGoCash user, so it
+            has no withdrawable balance. Link it to a user before releasing a
+            payout.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              Total {MCBDetail?.totalMyCashbackTHB?.toFixed(2) ?? "0"} THB
+            </p>
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              Available {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
+            </p>
+          </>
+        )}
       </Modal>
     </>
   );

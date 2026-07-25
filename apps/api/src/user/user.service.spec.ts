@@ -174,6 +174,24 @@ describe('UserService', () => {
       }
     });
 
+    // #832 — `email_mcb` is a MyCashback account identifier, not a contact
+    // detail. While it was self-editable a customer could point it at a
+    // stranger's address; the PDPA export used it as a join key and returned
+    // that stranger's MyCashback rows. It is server-controlled now.
+    it('updateProfile > given email_mcb in the body > then it is stripped (MyCashback identifier, not self-editable)', async () => {
+      await service.updateProfile(id, {
+        username: 'alice',
+        email_mcb: 'victim@example.com',
+      } as never);
+
+      const persisted = findByIdAndUpdate.mock.calls[0][1] as Record<
+        string,
+        unknown
+      >;
+      expect(persisted).toMatchObject({ username: 'alice' });
+      expect(persisted).not.toHaveProperty('email_mcb');
+    });
+
     it('updateProfile > given legitimate profile fields > then they are persisted', async () => {
       await service.updateProfile(id, {
         username: 'alice',
@@ -388,69 +406,176 @@ describe('UserService', () => {
       }).compile();
     }
 
-    it('getBalanceMyCashback > given phone miss and email fallback > then uses anchored escaped email regex', async () => {
-      const myCashbackFind = jest
-        .fn()
-        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) })
-        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+    // #810 — this surface reads ONLY explicitly linked MyCashback accounts.
+    // It used to match `usermycashbacks` by `phoneNumber` (both Thai formats)
+    // with a case-insensitive `email` fallback. Thai mobiles are recycled and
+    // `UserMyCashback.buyerId` is unique per account, so that heuristic let a
+    // customer inherit whichever balance the previous holder of their number
+    // left behind — and the withdraw path settled money against the same
+    // matching. Every test below therefore asserts the link, never a contact
+    // detail: the balance shown here has to be the balance the money path will
+    // honour. The `lean()` seam is primed with rows on purpose in the
+    // fail-closed cases, so a returning-to-matching regression cannot pass by
+    // merely finding nothing.
+    it('getBalanceMyCashback > given a linked user > then it reads only the linked ids and sums their balances', async () => {
+      const linkedIds = [new Types.ObjectId(), new Types.ObjectId()];
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          {
+            _id: linkedIds[0],
+            balance: [
+              { currency: 'THB', amount: 10 },
+              { currency: 'USD', amount: 4 },
+            ],
+          },
+          { _id: linkedIds[1], balance: [{ currency: 'THB', amount: 15 }] },
+        ]),
+      });
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          // The legacy `!email && !mobile` early return still runs first, so a
+          // linked fixture keeps one contact detail to reach the link read.
+          mobile: '+66812345678',
+          mycashback_linked_ids: linkedIds,
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(myCashbackFind).toHaveBeenCalledTimes(1);
+      expect(myCashbackFind).toHaveBeenCalledWith({
+        _id: { $in: linkedIds },
+      });
+      expect(result.userMyCashback).toHaveLength(2);
+      expect(result.sumBalance).toEqual({
+        THB: { currency: 'THB', amount: 25 },
+        USD: { currency: 'USD', amount: 4 },
+      });
+    });
+
+    // Successor to the old "anchored escaped email regex" test: the query shape
+    // is still what matters, but the only safe shape now is id-only. A linked
+    // user still has a `mobile` and an `email` on the document, and neither may
+    // leak back into the predicate as a widening `$or`.
+    it('getBalanceMyCashback > given a linked user who also carries a mobile and email > then the query stays id-only', async () => {
+      const linkedId = new Types.ObjectId();
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: linkedId, balance: [{ currency: 'THB', amount: 50 }] },
+          ]),
+      });
       const moduleRef = await buildService({
         user: {
           _id: new Types.ObjectId(userId),
           email: 'a+b@x.com',
+          mobile: '+66812345678',
+          mycashback_linked_ids: [linkedId],
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      await scoped.getBalanceMyCashback(userId);
+
+      const [[query]] = myCashbackFind.mock.calls as unknown as [
+        [Record<string, unknown>],
+      ];
+      expect(query).toEqual({ _id: { $in: [linkedId] } });
+      expect(JSON.stringify(query)).not.toContain('phoneNumber');
+      expect(JSON.stringify(query)).not.toContain('email');
+    });
+
+    // Fails CLOSED. Contact details are not evidence of account ownership, so a
+    // user with every contact detail and no link has no balance here. Verifying
+    // the phone would not change this: `claimVerifiedPhone` writes `mobile` and
+    // `verified_phone_e164` to the same recycled value.
+    it('getBalanceMyCashback > given an unlinked user with both mobile and email > then it resolves to null without any lookup', async () => {
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      }));
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          email: 'user@example.com',
           mobile: '+66812345678',
         },
         myCashbackFind,
       });
       const scoped = moduleRef.get<UserService>(UserService);
 
-      await scoped.getBalanceMyCashback(userId);
+      const result = await scoped.getBalanceMyCashback(userId);
 
-      expect(myCashbackFind).toHaveBeenLastCalledWith({
-        email: { $regex: '^a\\+b@x\\.com$', $options: 'i' },
-      });
+      expect(result.userMyCashback).toBeNull();
+      // Not "matched nothing" — never asked. No query means no inheritance.
+      expect(myCashbackFind).not.toHaveBeenCalled();
     });
 
-    it('getBalanceMyCashback > given malformed +66 mobile with no digits > then skips phoneNumber 0 query', async () => {
-      const myCashbackFind = jest
-        .fn()
-        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) })
-        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+    // A phone-OTP customer legitimately has no email. Their unlinked balance is
+    // null, but the request must not throw: the both-required guard used to
+    // raise a bare Error (=> 500 on GET /user/balance/me/mycashback and on the
+    // admin "View info" lookup, which only catches UnauthorizedException).
+    it('getBalanceMyCashback > given a phone-only unlinked user > then it resolves to null instead of matching by phone', async () => {
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([
+          {
+            phoneNumber: '0812345678',
+            balance: [{ currency: 'THB', amount: 25 }],
+          },
+        ]),
+      }));
       const moduleRef = await buildService({
-        user: {
-          _id: new Types.ObjectId(userId),
-          email: 'user@example.com',
-          mobile: '+66',
-        },
+        user: { _id: new Types.ObjectId(userId), mobile: '+66812345678' },
         myCashbackFind,
       });
       const scoped = moduleRef.get<UserService>(UserService);
 
-      await scoped.getBalanceMyCashback(userId);
+      const result = await scoped.getBalanceMyCashback(userId);
 
-      expect(myCashbackFind).toHaveBeenNthCalledWith(1, {
-        $or: [{ phoneNumber: '+66' }],
-      });
-      expect(myCashbackFind).not.toHaveBeenCalledWith({
-        $or: [{ phoneNumber: '+66' }, { phoneNumber: '0' }],
-      });
+      expect(result.userMyCashback).toBeNull();
+      expect(result.sumBalance).toBeUndefined();
+      // The primed row is the recycled-number case: it would have matched the
+      // old `phoneNumber` heuristic in both Thai formats.
+      expect(myCashbackFind).not.toHaveBeenCalled();
     });
 
-    it('getBalanceMyCashback > given email lookup returns an unrelated row first > then excludes it from sumBalance', async () => {
-      const myCashbackFind = jest
-        .fn()
-        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) })
-        .mockReturnValueOnce({
-          lean: jest.fn().mockResolvedValue([
-            {
-              email: 'xa@b.com',
-              balance: [{ amount: 999, currency: 'THB' }],
-            },
-            {
-              email: 'a@b.com',
-              balance: [{ amount: 100, currency: 'THB' }],
-            },
+    it('getBalanceMyCashback > given an email-only unlinked user > then it resolves to null instead of matching by email', async () => {
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { email: 'ada@x.com', balance: [{ currency: 'THB', amount: 10 }] },
           ]),
-        });
+      }));
+      const moduleRef = await buildService({
+        user: { _id: new Types.ObjectId(userId), email: 'ada@x.com' },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.userMyCashback).toBeNull();
+      expect(result.sumBalance).toBeUndefined();
+      expect(myCashbackFind).not.toHaveBeenCalled();
+    });
+
+    // Was "excludes an unrelated row from sumBalance", which the deleted
+    // `isOwnedMyCashbackRecord` post-filter used to do. Post-filtering is now
+    // structurally unnecessary — only linked ids are ever fetched — so the same
+    // rows prove the stronger property: an unlinked user cannot see them at
+    // all, not even the one whose email happens to be theirs.
+    it('getBalanceMyCashback > given an unlinked user whose stored rows would still match > then those rows are never fetched', async () => {
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([
+          { email: 'xa@b.com', balance: [{ amount: 999, currency: 'THB' }] },
+          { email: 'a@b.com', balance: [{ amount: 100, currency: 'THB' }] },
+        ]),
+      }));
       const moduleRef = await buildService({
         user: {
           _id: new Types.ObjectId(userId),
@@ -463,9 +588,82 @@ describe('UserService', () => {
 
       const result = await scoped.getBalanceMyCashback(userId);
 
-      expect(result.userMyCashback).toHaveLength(1);
+      expect(myCashbackFind).not.toHaveBeenCalled();
+      expect(result.userMyCashback).toBeNull();
+      expect(result.sumBalance).toBeUndefined();
+    });
+
+    it('getBalanceMyCashback > given a linked user whose linked accounts are gone > then it returns the no-match shape', async () => {
+      const myCashbackFind = jest
+        .fn()
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mobile: '0899999999',
+          mycashback_linked_ids: [new Types.ObjectId()],
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      // A dangling link degrades to "no balance", never to a phone/email retry.
+      expect(result.userMyCashback).toBeNull();
+      expect(result.sumBalance).toBeUndefined();
+      expect(myCashbackFind).toHaveBeenCalledTimes(1);
+    });
+
+    it('getBalanceMyCashback > given a user with neither email nor mobile > then it returns no match without querying', async () => {
+      const myCashbackFind = jest.fn();
+      const moduleRef = await buildService({
+        user: { _id: new Types.ObjectId(userId) },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      expect(result.userMyCashback).toBeNull();
+      expect(myCashbackFind).not.toHaveBeenCalled();
+    });
+
+    // One malformed legacy value must not 500 a balance check, and a value
+    // repeated as both ObjectId and string must not double-count the same
+    // account into `sumBalance`.
+    it('getBalanceMyCashback > given duplicated and malformed link ids > then only the valid distinct ids are queried', async () => {
+      const linkedId = new Types.ObjectId();
+      const myCashbackFind = jest.fn().mockReturnValueOnce({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: linkedId, balance: [{ currency: 'THB', amount: 7 }] },
+          ]),
+      });
+      const moduleRef = await buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mobile: '+66812345678',
+          mycashback_linked_ids: [
+            linkedId,
+            linkedId.toString(),
+            'not-an-object-id',
+            null,
+          ],
+        },
+        myCashbackFind,
+      });
+      const scoped = moduleRef.get<UserService>(UserService);
+
+      const result = await scoped.getBalanceMyCashback(userId);
+
+      const [[query]] = myCashbackFind.mock.calls as unknown as [
+        [{ _id: { $in: Types.ObjectId[] } }],
+      ];
+      expect(query._id.$in.map(String)).toEqual([linkedId.toString()]);
       expect(result.sumBalance).toEqual({
-        THB: { amount: 100, currency: 'THB' },
+        THB: { currency: 'THB', amount: 7 },
       });
     });
   });

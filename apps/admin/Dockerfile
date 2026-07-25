@@ -32,6 +32,12 @@ COPY package.json package-lock.json .npmrc ./
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/admin/.npmrc ./apps/admin/.npmrc
 COPY apps/admin/scripts ./apps/admin/scripts
+# Root `prepare` lifecycle script (scripts/setup-git-hooks.mjs, #539/#694) runs
+# during `npm ci` here because scripts are NOT ignored (unlike the api image,
+# which uses --ignore-scripts). Provide the root scripts/ dir so it resolves;
+# it self-no-ops outside a git work tree, so the Docker build simply skips the
+# hook wiring. Without this, npm ci fails with MODULE_NOT_FOUND.
+COPY scripts ./scripts
 # Shared workspace packages (#19): admin depends on @gogocash/contracts (source
 # transpiled by Next via transpilePackages) and @gogocash/tsconfig — npm ci
 # must see the workspace dirs, and next build must see the contracts source.

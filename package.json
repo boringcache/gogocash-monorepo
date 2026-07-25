@@ -33,7 +33,8 @@
     "e2e:stack": "bash scripts/e2e-stack.sh",
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
-    "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs"
+    "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
+    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",
@@ -58,6 +59,7 @@
   },
   "overrides": {
     "undici": "^6.27.0",
+    "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
     },
@@ -65,16 +67,16 @@
       "@google-cloud/pubsub": {
         "@opentelemetry/core": "2.8.0"
       },
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "@istanbuljs/load-nyc-config@1.1.0": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "@nestjs/platform-express@11.1.27": {
       "multer": "2.2.0"
     },
     "@nestjs/swagger@11.4.5": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "viem@2.33.1": {
       "ws": "8.21.0"

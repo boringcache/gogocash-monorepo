@@ -479,10 +479,17 @@
   "mobileNavExploreBrand": "เลือกชมแบรนด์",
   "mobileNavExploreShops": "เลือกชมร้านค้า",
   "mobileNavExploreProducts": "เลือกชมสินค้า",
+  "mobileExpireIn": "หมดอายุใน",
+  "mobileDaysPlural": "วัน",
   "mobileProductRateViewMore": "ดูเพิ่มเติม",
   "mobileProductRateViewLess": "ย่อ",
   "mobileShopDetailExploreMoreBrands": "สำรวจแบรนด์เพิ่มเติม",
   "mobileShopDetailExploreMoreShops": "สำรวจร้านค้าเพิ่มเติม",
   "mobileShopDetailExploreMoreDeals": "สำรวจดีลเพิ่มเติม",
-  "mobileShopDetailDealVoucherCaption": "คูปอง"
+  "mobileShopDetailDealVoucherCaption": "คูปอง",
+  "mobileAgeVerifyChecking": "กำลังตรวจสอบการยืนยันอายุของคุณ…",
+  "mobileAgeVerifyAlreadyVerified": "ยืนยันอายุของคุณเรียบร้อยแล้ว เราจะไม่ถามอีก",
+  "mobileAgeVerifySaving": "กำลังบันทึกการยืนยันของคุณ…",
+  "mobileAgeVerifySaveFailed": "ไม่สามารถบันทึกการยืนยันของคุณได้ กรุณาลองอีกครั้ง",
+  "mobileAgeVerifyStoredBirthdateLabel": "วันเกิดที่ยืนยันแล้ว"
 }

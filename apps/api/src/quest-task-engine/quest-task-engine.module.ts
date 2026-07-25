@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { NotificationModule } from 'src/notification/notification.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
 import { Point, PointSchema } from 'src/point/schemas/point.schema';
 import { Quest, QuestSchema } from 'src/point/schemas/quest.schema';
@@ -65,6 +66,10 @@ import {
 
 @Module({
   imports: [
+    // QuestOutboxConsumerService injects NotificationService @Optional() for the
+    // quest.points_earned email. Optional means a missing import fails SILENTLY
+    // (no emails, no error), so notification.module.spec asserts it is here.
+    NotificationModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

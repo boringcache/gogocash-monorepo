@@ -21,6 +21,9 @@ describe('DashboardService response contract', () => {
   const questModel = {
     aggregate: jest.fn(),
   };
+  const deeplinkModel = {
+    aggregate: jest.fn(),
+  };
 
   let service: DashboardService;
 
@@ -29,12 +32,15 @@ describe('DashboardService response contract', () => {
     jest.clearAllMocks();
     // Default: no quest campaigns. Individual tests override with a facet.
     questModel.aggregate.mockResolvedValue([{}]);
+    // Default: no deeplink clicks. Click-flow tests override with day rows.
+    deeplinkModel.aggregate.mockResolvedValue([]);
     service = new DashboardService(
       userModel as never,
       myCashbackModel as never,
       conversionModel as never,
       withdrawModel as never,
       questModel as never,
+      deeplinkModel as never,
     );
   });
 
@@ -184,7 +190,7 @@ describe('DashboardService response contract', () => {
       range: '30d',
       currency: 'THB',
       availability: {
-        clicks: { available: false, reason: expect.any(String) },
+        clicks: { available: true, reason: expect.any(String) },
         commissionHealth: { available: false, reason: expect.any(String) },
         // Engagement/attribution analytics stay unavailable — only schedule
         // counts are wired. This gates the deep quest analytics section.
@@ -295,6 +301,62 @@ describe('DashboardService response contract', () => {
         'withdrawMetrics',
       ].sort(),
     );
+  });
+
+  it('surfaces first-party deeplink clicks in the statistics series and marks clicks available', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([
+      {
+        timeSeries: [
+          {
+            _id: '2026-07-17',
+            count: 2,
+            totalPayout: 30,
+            totalSaleAmount: 300,
+          },
+        ],
+      },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+    // 2026-07-16 has clicks but no conversion (click-through, no purchase yet);
+    // 2026-07-17 has both. The chart must span the union of the two date sets.
+    deeplinkModel.aggregate.mockResolvedValueOnce([
+      { _id: '2026-07-16', clicks: 3 },
+      { _id: '2026-07-17', clicks: 5 },
+    ]);
+
+    const result = await service.getInsights('30d');
+
+    expect(result.availability.clicks).toEqual({
+      available: true,
+      reason: expect.any(String),
+    });
+    expect(result.statistics.day).toEqual({
+      categories: ['2026-07-16', '2026-07-17'],
+      series: [
+        { name: 'Clicks', data: [3, 5] },
+        { name: 'Conversions', data: [0, 2] },
+        { name: 'Sale Amount', data: [0, 300] },
+        { name: 'Estimated Earnings', data: [0, 30] },
+      ],
+      description: 'Daily conversion activity for the selected 30d range',
+    });
+
+    // The pipeline narrows with $elemMatch before the $unwind, then buckets by
+    // Asia/Bangkok calendar day to align with the conversion series.
+    const pipeline = deeplinkModel.aggregate.mock.calls[0][0];
+    expect(pipeline[0].$match.click_date.$elemMatch).toEqual({
+      $gte: new Date('2026-06-18T12:00:00.000Z'),
+      $lte: new Date('2026-07-18T12:00:00.000Z'),
+    });
+    expect(pipeline).toContainEqual({ $unwind: '$click_date' });
+    const group = pipeline.find(
+      (stage: Record<string, unknown>) => '$group' in stage,
+    ).$group;
+    expect(group._id.$dateToString.timezone).toBe('+07:00');
+    expect(group.clicks).toEqual({ $sum: 1 });
   });
 
   it('uses an indexed commercial scope before the facet and keeps all-currency counts while restricting THB money to eligible statuses', async () => {

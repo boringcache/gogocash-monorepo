@@ -10,6 +10,7 @@ import Input from "../form/input/InputField";
 import TimeFieldHM from "../form/input/TimeFieldHM";
 import TextArea from "../form/input/TextArea";
 import client, { fetcher } from "@/lib/axios/client";
+import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { devError } from "@/lib/devConsole";
 import { formatDate } from "@/lib/dateFormat";
 import toast from "react-hot-toast";
@@ -22,6 +23,7 @@ import {
   OFFER_MOCK_TERMS,
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
   resolveOfferPolicyBaseTerms,
 } from "@/lib/offerPolicyTerms";
 import {
@@ -44,7 +46,10 @@ import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ResCategoryList } from "@/types/category";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import {
+  extractDeeplinkStoreIds,
+  mergeDeeplinkStoreOptions,
+} from "@/data/deeplinkStores";
 import {
   AFFILIATE_NETWORKS,
   affiliateNetworkIdForOfferId,
@@ -425,9 +430,22 @@ const FormOffer = ({
     () => AFFILIATE_NETWORKS.map((n) => ({ id: n.id, label: n.name })),
     [],
   );
+  /**
+   * The picker used to be the hardcoded DEEPLINK_STORE_OPTIONS snapshot, so any
+   * advertiser added on the network was unselectable — and `resolveDeeplinkStoreId`
+   * then keyword-guessed, silently landing on `global`. Derive the live set from
+   * the `store=` param of our own brand deeplinks (already fetched via
+   * `brandsRes`), and always include the offer's saved value.
+   */
   const advertiserSelectOptions = useMemo<IdLabelOption[]>(
-    () => DEEPLINK_STORE_OPTIONS.map((s) => ({ id: s.id, label: s.label })),
-    [],
+    () =>
+      mergeDeeplinkStoreOptions({
+        currentId: form.deeplink_store_id,
+        derivedIds: extractDeeplinkStoreIds(
+          (brandsRes?.data ?? []).map((b) => b.appDeeplink),
+        ),
+      }),
+    [brandsRes?.data, form.deeplink_store_id],
   );
 
   /** Names from Brand Info → Product Type rows, for Upsize line picker.
@@ -676,8 +694,13 @@ const FormOffer = ({
       }
       if (localRaw > 0) {
         applyPartnerCommissionToForm(localRaw);
-        toast.success(
-          `Using partner rate on file ${localRaw}% (user-facing ${applyPlatformFee(localRaw, feePercent)}%)`,
+        // NOT a success: nothing came back from the partner for this merchant,
+        // so this is the brand's own stored rate being re-displayed. Framing it
+        // as a successful fetch is what let a real cross-merchant defect in the
+        // Involve lookup hide behind a green toast and a plausible number.
+        toast(
+          `Showing the rate on file ${localRaw}% (user-facing ${applyPlatformFee(localRaw, feePercent)}%) — the partner returned no rate for this merchant`,
+          { icon: "⚠️" },
         );
         return;
       }
@@ -687,8 +710,10 @@ const FormOffer = ({
     } catch (err) {
       if (localRaw > 0) {
         applyPartnerCommissionToForm(localRaw);
-        toast.success(
-          `Using partner rate on file ${localRaw}% (live sync unavailable)`,
+        // Also not a success — the live lookup failed outright.
+        toast(
+          `Showing the rate on file ${localRaw}% — live partner sync unavailable, this is not a fresh partner rate`,
+          { icon: "⚠️" },
         );
         return;
       }
@@ -749,6 +774,15 @@ const FormOffer = ({
     Boolean(form.note_to_user?.trim()),
   );
 
+  // #724/#734: automatic policy follows the GoGoCash brand category (manual
+  // override) first, then the partner feed — so a brand whose GoGoCash category
+  // differs from its partner category (TikTok: Marketplace → Shopping Platform)
+  // gets the Shopping Platform policy, not the partner Marketplace string.
+  const gogocashPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    form.offer_display_tags.brand_category_label,
+    offer?.categories,
+  );
+
   const beginEditPolicy = () => {
     const mode = inferOfferPolicyMode(form.policy_category_id);
     const savedTerms = form.custom_terms ?? "";
@@ -756,7 +790,7 @@ const FormOffer = ({
       mode === "template" ? (form.policy_category_id ?? "") : "";
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       nextTemplateCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -800,7 +834,7 @@ const FormOffer = ({
     setCustomWritingDraft(form.custom_terms ?? "");
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       templatePolicyCategoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -814,7 +848,7 @@ const FormOffer = ({
   const changeTemplatePolicyCategory = (categoryId: string) => {
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
       categoryId,
-      offer?.categories,
+      gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
@@ -1276,7 +1310,11 @@ const FormOffer = ({
       fd.append("disabled", String(form.disabled));
       fd.append("extra_store", String(form.extra_store));
       fd.append("is_platform", String(form.is_platform ?? false));
-      fd.append("offer_display_tags", JSON.stringify(form.offer_display_tags));
+      // #728/#724: keep brand_category_enabled in lockstep with the picked label.
+      fd.append(
+        "offer_display_tags",
+        JSON.stringify(normalizeBrandCategoryTags(form.offer_display_tags)),
+      );
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -1723,7 +1761,7 @@ const FormOffer = ({
     policyMode === "template"
       ? (form.policy_category_id ?? "")
       : templatePolicyCategoryId,
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
@@ -1737,7 +1775,7 @@ const FormOffer = ({
   // can fall back to sample text; Custom Writing never does.
   const policyBaseTerms = resolveOfferPolicyBaseTerms(
     form.policy_category_id ?? "",
-    offer?.categories,
+    gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
   );
@@ -2012,15 +2050,22 @@ const FormOffer = ({
                       name="offer_tag_brand_category"
                       className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                       value={form.offer_display_tags.brand_category_label}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const label = e.target.value;
                         setForm({
                           ...form,
                           offer_display_tags: {
                             ...form.offer_display_tags,
-                            brand_category_label: e.target.value,
+                            brand_category_label: label,
+                            // #728/#724: picking a GoGoCash brand category auto-
+                            // enables it as the browse + policy key (reverting to
+                            // "Use partner feed" disables it). Prevents the
+                            // "category set but Active Tags: None" gotcha where a
+                            // brand never appears on its category page.
+                            brand_category_enabled: label.trim() !== "",
                           },
-                        })
-                      }
+                        });
+                      }}
                       disabled={isLoading || policyCategoriesPending}
                     >
                       <option value="">
@@ -2047,8 +2092,8 @@ const FormOffer = ({
                       </p>
                     ) : categoriesForTagSelect.length === 0 ? (
                       <NoData className="mt-1">
-                        No categories in the system yet. Add them under Category
-                        Management, or use partner feed.
+                        No categories yet. Manage them under Policy Management
+                        (Brands → Policy tab), or use the partner feed.
                       </NoData>
                     ) : null}
                   </div>
@@ -2202,10 +2247,33 @@ const FormOffer = ({
                     Brand category
                   </dt>
                   <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
-                    {form.offer_display_tags.brand_category_label?.trim() ||
-                      (offer?.categories?.trim()
-                        ? `Use partner feed (${offer.categories.trim()})`
-                        : "Use partner feed")}
+                    {(() => {
+                      // #734: when a GoGoCash brand category overrides the partner
+                      // feed, show the two as a linked pair (GoGoCash value +
+                      // partner reference) rather than two unrelated labels. The
+                      // GoGoCash value is the one that drives browse + policy.
+                      const gogocash =
+                        form.offer_display_tags.brand_category_label?.trim();
+                      const partner = offer?.categories?.trim();
+                      if (!gogocash) {
+                        return partner
+                          ? `Use partner feed (${partner})`
+                          : "Use partner feed";
+                      }
+                      const overrides =
+                        partner &&
+                        partner.toLowerCase() !== gogocash.toLowerCase();
+                      return (
+                        <>
+                          {gogocash}
+                          {overrides ? (
+                            <span className="mt-0.5 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                              GoGoCash override — partner feed: {partner}
+                            </span>
+                          ) : null}
+                        </>
+                      );
+                    })()}
                   </dd>
                 </div>
                 <div>
@@ -4066,7 +4134,7 @@ const FormOffer = ({
                     ? (policyCategories.find(
                         (c) => c._id === form.policy_category_id,
                       )?.name ?? form.policy_category_id)
-                    : `Automatic — use offer category (${offer?.categories ?? "—"})`}
+                    : `Automatic — follows the GoGoCash brand category (${gogocashPolicyCategoryName || "—"})`}
               </p>
               {policyPreviewBox("Terms & Conditions", policyPreviewText)}
               {form.note_to_user?.trim()
@@ -4103,7 +4171,8 @@ const FormOffer = ({
                     }
                   >
                     <option value="">
-                      Automatic — use offer category ({offer?.categories ?? "—"})
+                      Automatic — follows the GoGoCash brand category (
+                      {gogocashPolicyCategoryName || "—"})
                     </option>
                     {policyCategories.map((cat) => {
                       const hasPolicy = Boolean(policiesList[cat._id]?.trim());
@@ -4350,22 +4419,31 @@ const FormOffer = ({
                     label="Affiliate brand name"
                     description="Store on the network; sets store= in the tracking link."
                   />
-                  <select
+                  {/* input+datalist rather than <select>: `store=` is written
+                      through verbatim by buildSuggestedAppDeeplink and is not
+                      validated by the API, so a brand-new network advertiser must
+                      be enterable without a code change. The datalist still offers
+                      the curated + in-use ids. */}
+                  <input
                     id="offer-deeplink-advertiser"
                     name="offer-deeplink-advertiser"
+                    list="offer-deeplink-advertiser-options"
                     className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     value={form.deeplink_store_id}
+                    placeholder="global"
                     onChange={(e) =>
                       setForm({ ...form, deeplink_store_id: e.target.value })
                     }
                     disabled={isLoading}
-                  >
+                    autoComplete="off"
+                  />
+                  <datalist id="offer-deeplink-advertiser-options">
                     {advertiserSelectOptions.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
               {usePerProductTrackingLinks ? (
@@ -4481,19 +4559,40 @@ const FormOffer = ({
                   })}
                 </ul>
               ) : (
-                <div>
-                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                    Tracking link
-                  </p>
-                  <div className="mt-0.5 flex items-start">
-                    <p className="text-sm break-all text-gray-900 dark:text-gray-100">
-                      {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                // #746 — the read-only summary previously showed a single
+                // "Tracking link" bound to the GoGoCash app deeplink, so an admin
+                // could not see the raw partner URL without entering Edit. Mirror
+                // the Create Brand / edit-mode two-spot model in this state too.
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      Affiliate tracking URL
                     </p>
-                    <CopyButton
-                      value={offerDeeplinkDraft}
-                      title="Copy tracking link"
-                      iconClassName="h-3.5 w-3.5"
-                    />
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {affiliateUrlDraft.trim() ? affiliateUrlDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={affiliateUrlDraft}
+                        title="Copy affiliate tracking URL"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                      GoGoCash app tracking link
+                    </p>
+                    <div className="mt-0.5 flex items-start">
+                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                        {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                      </p>
+                      <CopyButton
+                        value={offerDeeplinkDraft}
+                        title="Copy GoGoCash app tracking link"
+                        iconClassName="h-3.5 w-3.5"
+                      />
+                    </div>
                   </div>
                 </div>
               )}

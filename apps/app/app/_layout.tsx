@@ -7,6 +7,7 @@ import {
 
 import { redirectStagingWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
 import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
+import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
 import { AppProviders } from "@mobile/providers/AppProviders";
@@ -20,6 +21,12 @@ redirectStagingWebAliasToCanonicalHost();
 // of our `/auth/line-callback` handoff — capture + re-route before the shell
 // treats it as a normal home visit.
 redirectLineAuthReturnToCallbackRoute();
+
+// Telegram Mini App launches carry signed initData in the URL fragment. Trade it
+// for a GoGoCash session so opening the app from the bot lands signed in instead
+// of on the auth screen. No-op (and never throws) outside a Mini App launch; the
+// session store notifies the auth guard, so no reload is needed.
+void startTelegramMiniAppAutoLogin();
 
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen
