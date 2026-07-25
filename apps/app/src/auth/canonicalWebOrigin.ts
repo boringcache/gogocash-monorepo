@@ -9,6 +9,14 @@ import { Platform } from "react-native";
 const STAGING_WEB_HOST_ALIASES = new Set(["staging.gogocash.co"]);
 
 /**
+ * Path B: when the configured frontend is apex `gogocash.co`, `www` is the same
+ * app on a second origin (edge may 301 later). Only alias when canonical is apex
+ * — never redirect www→app under Path A (www stays marketing).
+ */
+const APEX_WEB_HOST = "gogocash.co";
+const APEX_WEB_HOST_ALIASES = new Set(["www.gogocash.co"]);
+
+/**
  * Railway also serves every service on its generated `*.up.railway.app` host, in
  * ALL environments (staging and production). That host is a second origin for the
  * same app, so a LIFF / Telegram Mini App launch that lands there stores its
@@ -17,10 +25,19 @@ const STAGING_WEB_HOST_ALIASES = new Set(["staging.gogocash.co"]);
  */
 const RAILWAY_GENERATED_HOST_SUFFIX = ".up.railway.app";
 
-function isKnownWebHostAlias(hostname: string): boolean {
-  return (
+function isKnownWebHostAlias(
+  hostname: string,
+  canonicalHostname: string | null,
+): boolean {
+  if (
     STAGING_WEB_HOST_ALIASES.has(hostname) ||
     hostname.endsWith(RAILWAY_GENERATED_HOST_SUFFIX)
+  ) {
+    return true;
+  }
+
+  return (
+    canonicalHostname === APEX_WEB_HOST && APEX_WEB_HOST_ALIASES.has(hostname)
   );
 }
 
@@ -68,7 +85,14 @@ export function shouldRedirectToCanonicalWebOrigin(
     return null;
   }
 
-  if (!isKnownWebHostAlias(current.hostname)) {
+  let canonicalHostname: string | null = null;
+  try {
+    canonicalHostname = new URL(canonicalOrigin).hostname;
+  } catch {
+    return null;
+  }
+
+  if (!isKnownWebHostAlias(current.hostname, canonicalHostname)) {
     return null;
   }
 

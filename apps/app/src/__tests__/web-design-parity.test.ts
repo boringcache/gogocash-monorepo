@@ -127,7 +127,7 @@ describe("GoGoCash web design parity", () => {
       topBrandMobileGridGap: 12,
       topBrandMobilePageCardCount: 4,
       topBrandMobileColumns: 2,
-      topBrandMetaHeight: 56,
+      topBrandMetaHeight: 52,
       compactBrandMetaHeight: 43,
       homePromoSectionGap: 24,
       homeSectionHeaderHeight: 56,
@@ -225,7 +225,7 @@ describe("GoGoCash web design parity", () => {
       topBrandGap: 16,
     });
     expect(getResponsiveHomeLayoutMetrics(427).topBrandCardWidth).toBeCloseTo(176, 1);
-    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardHeight).toBeCloseTo(224, 1);
+    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardHeight).toBeCloseTo(228, 1);
   });
 
   it("home responsive layout > given vertical tablet viewport > then Top Brands uses the tablet frame", () => {
@@ -254,7 +254,7 @@ describe("GoGoCash web design parity", () => {
     expect(getResponsiveHomeLayoutMetrics(1440).compactBrandCardWidth).toBeCloseTo(144, 1);
     expect(getResponsiveHomeLayoutMetrics(1440).compactBrandCardHeight).toBeCloseTo(176, 1);
     expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardWidth).toBeCloseTo(176, 1);
-    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardHeight).toBeCloseTo(224, 1);
+    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardHeight).toBeCloseTo(228, 1);
     const desktopLayout = getResponsiveHomeLayoutMetrics(1440);
     const compactGroupWidth =
       desktopLayout.compactBrandColumns * desktopLayout.compactBrandCardWidth +

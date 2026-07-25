@@ -108,4 +108,36 @@ describe("web export env guard", () => {
     // envDefaults fallback and no env file.
     expect(() => assertWebExportEnv({} as Record<string, string>)).not.toThrow();
   });
+
+  // Path A (day-1 recommended): Expo on app.gogocash.co ↔ api.gogocash.co
+  it("given a correct app.gogocash.co production build > allows the export", () => {
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+        EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+      }),
+    ).toEqual([]);
+  });
+
+  // Path B readiness: Expo on apex after landing relocates
+  it("given a correct gogocash.co apex production build > allows the export", () => {
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+        EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
+      }),
+    ).toEqual([]);
+  });
+
+  it("given apex frontend pointed at a non-prod API > refuses the build", () => {
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+        EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
+      }).join(" "),
+    ).toMatch(/must be https:\/\/api\.gogocash\.co/);
+  });
 });

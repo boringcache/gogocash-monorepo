@@ -50,4 +50,31 @@ describe("canonicalWebOrigin", () => {
       ),
     ).toBeNull();
   });
+
+  it("shouldRedirectToCanonicalWebOrigin > redirects www to apex when Path B canonical is gogocash.co", () => {
+    expect(
+      shouldRedirectToCanonicalWebOrigin(
+        "https://www.gogocash.co/login?callbackUrl=%2Fwallet",
+        "https://gogocash.co",
+      ),
+    ).toBe("https://gogocash.co/login?callbackUrl=%2Fwallet");
+  });
+
+  it("shouldRedirectToCanonicalWebOrigin > does not treat www as alias of app.gogocash.co (Path A)", () => {
+    expect(
+      shouldRedirectToCanonicalWebOrigin(
+        "https://www.gogocash.co/login",
+        "https://app.gogocash.co",
+      ),
+    ).toBeNull();
+  });
+
+  it("shouldRedirectToCanonicalWebOrigin > leaves apex alone when already on gogocash.co", () => {
+    expect(
+      shouldRedirectToCanonicalWebOrigin(
+        "https://gogocash.co/login",
+        "https://gogocash.co",
+      ),
+    ).toBeNull();
+  });
 });

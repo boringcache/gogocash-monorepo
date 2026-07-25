@@ -1,5 +1,6 @@
 import {
   fitBrandCardColumns,
+  getBrandCardLargeHeight,
   type BrandCardSize,
 } from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
@@ -78,7 +79,8 @@ export const mobileShellLayout = {
   // Space reserved below the square logo for the L BrandCard meta: 6 logo->title margin
   // + 20 title line + 6 title->cashback margin + 22 cashback line (+2 buffer). Must stay
   // >= that sum, else the flex-shrinkable title absorbs the overflow and clips its text.
-  topBrandMetaHeight: 56,
+  // Title + cashback meta under the square logo tile (matches getBrandCardLargeHeight).
+  topBrandMetaHeight: 52,
   compactBrandLogoCardHeight: 167,
   compactBrandLogoVisualHeight: 106,
   homePromoSectionGap: 24,
@@ -141,10 +143,10 @@ export function getDesktopFooterGrid(viewportWidth: number) {
 
 // Fixed brand-card dimensions — product decision: a brand card is a constant size on
 // every display, no longer scaling with the viewport.
-//   L (Top Brands)     176 x 224
+//   L (Top Brands)     176 x getBrandCardLargeHeight(176) — keep in lockstep with BrandCard
 //   S (compact brand)  144 x 176, logo area 117 (117 + 43 meta + 16 padding = 176)
 const FIXED_TOP_BRAND_CARD_WIDTH = 176;
-const FIXED_TOP_BRAND_CARD_HEIGHT = 224;
+const FIXED_TOP_BRAND_CARD_HEIGHT = getBrandCardLargeHeight(FIXED_TOP_BRAND_CARD_WIDTH);
 const FIXED_COMPACT_BRAND_CARD_WIDTH = 144;
 const FIXED_COMPACT_BRAND_CARD_HEIGHT = 176;
 const FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT = 117;
