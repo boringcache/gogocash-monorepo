@@ -33,6 +33,17 @@ err-*.txt
 apps/app/public/env-manifest.json
 apps/admin/public/env-manifest.json
 
+# Generated web metadata — written into public/ by apps/app's
+# generate-web-metadata.mjs (which `export:web` always runs first), so a real
+# deploy never depends on a committed copy. Their content embeds
+# EXPO_PUBLIC_FRONTEND_URL, so while they were tracked, ANY local build for a
+# non-staging environment dirtied the working tree — and CI's placeholder host
+# (staging.example.invalid) was one `git commit -a` away from shipping as the
+# real sitemap. Content is asserted in web-metadata-content.test.ts, not by
+# reading these files. Never commit one.
+apps/app/public/robots.txt
+apps/app/public/sitemap.xml
+
 # misc
 .DS_Store
 *.log
