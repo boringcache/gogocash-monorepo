@@ -13,6 +13,7 @@ import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { AdminToken } from './schemas/admin-token.schema';
 import { AdminInviteState } from './schemas/admin-invite-state.schema';
 import { EmailService } from 'src/email/email.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { adminEmailEquals, normalizeAdminEmail } from './normalize-admin-email';
 import { AdminActivityService } from './activity/admin-activity.service';
 import { AdminActor } from './activity/admin-activity.actor';
@@ -51,6 +52,7 @@ export class AdminInviteService {
     private readonly config: ConfigService,
     private readonly adminActivity: AdminActivityService,
     @InjectConnection() private readonly connection: Connection,
+    private readonly branded: BrandedEmailRenderer,
   ) {}
 
   private appUrl(): string {
@@ -176,18 +178,11 @@ export class AdminInviteService {
       candidateId = candidate._id;
 
       const url = this.link('/accept-invite', raw, normalizedEmail);
+      const inviteHtml = await this.branded.renderAdminInvite(role, url);
       await this.emailService.sendEmail({
         to: normalizedEmail,
         subject: "You're invited to GoGoCash Admin",
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color:#333;">GoGoCash Admin invitation</h2>
-            <p>You've been invited to the GoGoCash admin panel as <strong>${role}</strong>.</p>
-            <p>Set your password to activate your account:</p>
-            <p style="margin:24px 0;"><a href="${url}" style="background:#111;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;">Accept invitation</a></p>
-            <p style="color:#666;">This link expires in 7 days. If you didn't expect this, ignore this email.</p>
-            <p style="color:#888;font-size:12px;">GoGoCash Admin</p>
-          </div>`,
+        html: inviteHtml,
         text: `You've been invited to GoGoCash Admin as ${role}. Set your password: ${url} (expires in 7 days)`,
       });
 
@@ -357,17 +352,11 @@ export class AdminInviteService {
 
       const url = this.link('/reset-password', raw, normalizedEmail);
       try {
+        const resetHtml = await this.branded.renderAdminReset(url);
         await this.emailService.sendEmail({
           to: normalizedEmail,
           subject: 'Reset your GoGoCash Admin password',
-          html: `
-            <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-              <h2 style="color:#333;">Password reset</h2>
-              <p>We received a request to reset your GoGoCash Admin password.</p>
-              <p style="margin:24px 0;"><a href="${url}" style="background:#111;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;">Reset password</a></p>
-              <p style="color:#666;">This link expires in 1 hour. If you didn't request this, ignore this email — your password is unchanged.</p>
-              <p style="color:#888;font-size:12px;">GoGoCash Admin</p>
-            </div>`,
+          html: resetHtml,
           text: `Reset your GoGoCash Admin password: ${url} (expires in 1 hour). If you didn't request this, ignore this email.`,
         });
       } catch {
