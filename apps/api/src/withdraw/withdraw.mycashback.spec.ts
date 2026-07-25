@@ -182,4 +182,105 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
     expect(result.availableUSD).toBeCloseTo(30, 5);
     expect(result.availableTHB).toBeCloseTo(1050, 5);
   });
+
+  // ── Both sides of the ledger must be scoped THE SAME WAY ──────────────────
+  // The balance above is scoped by account (`_id: { $in: linkedIds }`). The
+  // already-withdrawn deduction must be scoped by account too, and by nothing
+  // else. A `user_id` clause on the deduction alone hides a withdrawal that
+  // settled against the same account under a different user while still
+  // crediting that account's full balance, which pays the same money out twice.
+  // Nothing pinned this before, so the clause could be reintroduced silently.
+  describe('already-withdrawn deduction scope', () => {
+    it('given a linked user > then the deduction query filters by account and status only, never by user_id', async () => {
+      (helper.rateCurrencyUSD as jest.Mock).mockResolvedValue({ THB: 35 });
+
+      const cashbackId = new Types.ObjectId();
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: cashbackId, balance: [{ amount: 1000, currency: 'THB' }] },
+          ]),
+      }));
+      const withdrawFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      }));
+      const service = buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mycashback_linked_ids: [cashbackId],
+          provider: 'google.com',
+        },
+        myCashbackFind,
+        withdrawFind,
+      });
+
+      await service.checkWithdrawMyCashback(userId);
+
+      const [[query]] = withdrawFind.mock.calls as unknown as [
+        [Record<string, unknown>],
+      ];
+      expect(query).toEqual({
+        mycashback_id: { $in: [cashbackId] },
+        status: { $in: ['approved', 'pending', 'paid'] },
+      });
+      // Spelled out separately: `toEqual` above already rejects an extra key,
+      // but this is the assertion whose failure names the actual defect.
+      expect(Object.keys(query)).not.toContain('user_id');
+      expect(JSON.stringify(query)).not.toContain('user_id');
+    });
+
+    it('given a settled withdrawal on the linked account recorded under ANOTHER user_id > then it is deducted, so the balance cannot be paid out twice', async () => {
+      (helper.rateCurrencyUSD as jest.Mock).mockResolvedValue({ THB: 35 });
+
+      const cashbackId = new Types.ObjectId();
+      const previousOwnerId = new Types.ObjectId();
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue([
+            { _id: cashbackId, balance: [{ amount: 8000, currency: 'THB' }] },
+          ]),
+      }));
+
+      // Stands in for MongoDB: the row was booked by the user the old
+      // phone/email heuristic picked, before an operator resolved this contested
+      // account to the current user. An account-scoped query returns it; a query
+      // that also pinned `user_id` would not, which is what the empty branch
+      // reproduces — so reintroducing the clause fails this test.
+      const settledUnderPreviousOwner = {
+        user_id: previousOwnerId,
+        mycashback_id: [cashbackId],
+        amount_net: 5000,
+        currency: 'THB',
+        status: 'paid',
+      };
+      const withdrawFind = jest.fn((query: Record<string, unknown>) => ({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            'user_id' in query ? [] : [settledUnderPreviousOwner],
+          ),
+      }));
+
+      const service = buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mycashback_linked_ids: [cashbackId],
+          provider: 'google.com',
+        },
+        myCashbackFind,
+        withdrawFind,
+      });
+
+      const result = await service.checkWithdrawMyCashback(userId);
+
+      expect(result.totalMyCashbackTHB).toBeCloseTo(8000, 5);
+      // 8000 credited − 5000 already drawn against the same account.
+      expect(result.availableTHB).toBeCloseTo(3000, 5);
+      expect(result.availableUSD).toBeCloseTo(3000 / 35, 5);
+      // The double-payout number: the full balance must NOT be withdrawable.
+      expect(result.availableTHB).not.toBeCloseTo(8000, 5);
+    });
+  });
 });
