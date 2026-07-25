@@ -18,6 +18,8 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
@@ -29,6 +31,17 @@ const getRequestUserId = (req: Request) => {
   if (!id) throw new UnauthorizedException('Missing authenticated user');
   return id;
 };
+
+/**
+ * Activation reaches InvolveService.createAffiliate — the same external mint
+ * that /involve/create-affiliate throttles. The budget is deliberately
+ * identical: the guard has to protect the shared provider path, not one
+ * particular route to it.
+ */
+export const ACTIVATE_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 10,
+} as const;
 
 @ApiTags('GoGoTrack')
 @Controller('gototrack')
@@ -58,7 +71,10 @@ export class GototrackController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // Authentication must run first so unauthenticated traffic never consumes
+  // mint-handler capacity or reaches the external affiliate provider.
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(ACTIVATE_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ActivationRequestDto })
