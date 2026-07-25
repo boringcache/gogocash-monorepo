@@ -7,6 +7,10 @@ const REQUIRED_NEEDS = [
   "api-lint",
   "api-test",
   "api-build-smoke",
+  // #790 — builds and boots the REAL api image. The only gate that exercises the
+  // Dockerfile's `--ignore-scripts` install, which is how #785 passed every other
+  // gate and then crashed staging with `Cannot find module 'sharp'`.
+  "api-image-smoke",
   "e2e-root",
   "gototrack",
   "gototrack-mcp",
