@@ -182,4 +182,37 @@ describe('mapPostbackQueryToConversion', () => {
       expect(result?.flagged).toBe(true);
     });
   });
+
+  describe('mapPostbackQueryToConversion > raw payload hygiene', () => {
+    const base = { conversion_id: '1', offer_id: '2', status: 'paid' };
+
+    it('given a token in the query > never persists it in raw', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, token: 'super-secret-value' },
+        7,
+      );
+      expect(JSON.stringify(result?.raw)).not.toContain('super-secret-value');
+      expect((result?.raw as Record<string, unknown>)?.token).toBeUndefined();
+    });
+
+    it('given a token in the query > still keeps the business fields in raw', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, token: 's3cr3t', aff_sub: 'user_id:abc' },
+        7,
+      );
+      const raw = result?.raw as Record<string, unknown>;
+      expect(raw.conversion_id).toBe('1');
+      expect(raw.aff_sub).toBe('user_id:abc');
+      expect(raw.source).toBe('involve_postback');
+    });
+
+    it('given no token > raw is unchanged in shape', () => {
+      const raw = mapPostbackQueryToConversion(base, 7)?.raw as Record<
+        string,
+        unknown
+      >;
+      expect(raw.source).toBe('involve_postback');
+      expect(raw.conversion_id).toBe('1');
+    });
+  });
 });

@@ -100,6 +100,26 @@ function safeDecodeOfferName(value: string): string {
   }
 }
 
+/**
+ * Query keys that must never be persisted with a conversion.
+ *
+ * The Involve postback authenticates via `?token=<shared secret>` — a
+ * vendor-fixed GET format we cannot change — and `raw` stores the whole query
+ * for audit. Without this strip, every conversion row holds the live secret at
+ * rest. Keys are matched case-insensitively because the vendor controls casing.
+ */
+const CREDENTIAL_QUERY_KEYS = new Set(['token', 'secret', 'key', 'signature']);
+
+function withoutCredentials(query: InvolvePostbackQuery): InvolvePostbackQuery {
+  const out: InvolvePostbackQuery = {};
+  for (const [key, value] of Object.entries(query)) {
+    if (!CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 export function mapPostbackQueryToConversion(
   query: InvolvePostbackQuery,
   merchantId: number,
@@ -145,7 +165,7 @@ export function mapPostbackQueryToConversion(
       firstQueryValue(query, 'currency', 'conversion_currency') ?? 'THB',
     sale_amount: saleAmount,
     payout: payout,
-    raw: { ...query, source: 'involve_postback' },
+    raw: { ...withoutCredentials(query), source: 'involve_postback' },
   };
 
   if (isAmountOutOfRange(saleAmount) || isAmountOutOfRange(payout)) {
