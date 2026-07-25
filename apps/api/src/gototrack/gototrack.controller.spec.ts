@@ -1,9 +1,9 @@
 import 'reflect-metadata';
-import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
-import {
-  ACTIVATE_RATE_LIMIT,
-  GototrackController,
-} from './gototrack.controller';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
+import { GototrackController } from './gototrack.controller';
 
 /**
  * activate reaches the same paid InvolveService.createAffiliate mint as the
@@ -11,6 +11,11 @@ import {
  * FirebaseAuthGuard. This pins the guard wiring and the shared budget so a
  * regression that drops the rate limit (or reorders the guards) fails here
  * rather than in production.
+ *
+ * The guard-order assertion below compares the array itself (not membership)
+ * and by class reference (not `.name` strings), following the idiom in
+ * `catalog/catalog-rbac.spec.ts` — auth must run before the rate limiter so
+ * unauthenticated requests never consume the shared per-IP budget.
  */
 describe('GototrackController > activate route guards', () => {
   it('given the activate handler > declares a rate-limit budget', () => {
@@ -25,13 +30,11 @@ describe('GototrackController > activate route guards', () => {
     expect(ACTIVATE_RATE_LIMIT).toEqual({ windowMs: 60_000, max: 10 });
   });
 
-  it('given the activate handler > keeps auth and adds the rate-limit guard', () => {
+  it('given the activate handler > authenticates before enforcing the rate limit, in that exact order', () => {
     const guards = Reflect.getMetadata(
-      '__guards__',
+      GUARDS_METADATA,
       GototrackController.prototype.activate,
     );
-    const names = (guards ?? []).map((g: { name: string }) => g.name);
-    expect(names).toContain('FirebaseAuthGuard');
-    expect(names).toContain('RateLimitGuard');
+    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
   });
 });

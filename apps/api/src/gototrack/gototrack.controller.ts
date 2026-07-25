@@ -23,6 +23,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
+import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackService } from './gototrack.service';
 
 const getRequestUserId = (req: Request) => {
@@ -31,17 +32,6 @@ const getRequestUserId = (req: Request) => {
   if (!id) throw new UnauthorizedException('Missing authenticated user');
   return id;
 };
-
-/**
- * Activation reaches InvolveService.createAffiliate — the same external mint
- * that /involve/create-affiliate throttles. The budget is deliberately
- * identical: the guard has to protect the shared provider path, not one
- * particular route to it.
- */
-export const ACTIVATE_RATE_LIMIT = {
-  windowMs: 60_000,
-  max: 10,
-} as const;
 
 @ApiTags('GoGoTrack')
 @Controller('gototrack')
