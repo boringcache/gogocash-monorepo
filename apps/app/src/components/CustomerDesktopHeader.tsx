@@ -306,13 +306,14 @@ function createDesktopHeaderStyles(colors: ThemeColors, surfaces: ThemeSurfaces)
   desktopQuestPill: {
     alignItems: "center",
     borderRadius: radii.chip,
-    height: 48,
+    // Match DesktopHeaderSearch shell minHeight so Quest sits on the same baseline.
+    height: 44,
     justifyContent: "center",
     overflow: "hidden",
     width: 169,
   },
   desktopQuestImage: {
-    height: 48,
+    height: 44,
     width: 169,
   },
   desktopSignIn: {
