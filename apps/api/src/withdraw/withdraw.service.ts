@@ -2363,6 +2363,10 @@ export class WithdrawService {
         },
         // 'paid' included so settled MyCashback withdrawals stay deducted.
         status: { $in: ['approved', 'pending', 'paid'] },
+        // #810 — a companion an operator has voided stops settling. `null`
+        // matches BOTH null and a missing field in Mongo, so every row written
+        // before this field existed still settles and nothing changes for them.
+        mycashback_voided_at: null,
       })
       .lean();
     const totalWithdrawnUSD = withdrawListApproved.reduce((sum, w) => {

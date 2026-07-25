@@ -53,6 +53,25 @@ export class Withdraw {
   @Prop({ required: false, ref: 'UserMyCashback', type: [Types.ObjectId] })
   mycashback_id: Types.ObjectId[];
 
+  /**
+   * When set, this companion row no longer settles against a MyCashback balance
+   * (#810). `null`/absent means it still settles, so existing rows are unchanged.
+   *
+   * Voiding deliberately does NOT clear `mycashback_id`. An empty array is how
+   * `checkWithdraw` selects GOGOCASH withdrawals (`mycashback_id: []`), so
+   * emptying it would reclassify the companion and debit the customer's GoGoCash
+   * balance instead — and `{mycashback_id: []}` matches only a literal empty
+   * array, not a missing field, so the two states are not interchangeable.
+   * Keeping the ids intact also preserves the audit trail and makes a void
+   * reversible by unsetting this one field.
+   */
+  @Prop({ required: false, type: Date, default: null })
+  mycashback_voided_at: Date | null;
+
+  /** Free-text operator justification recorded alongside `mycashback_voided_at`. */
+  @Prop({ required: false, type: String, default: null })
+  mycashback_void_reason: string | null;
+
   /** Primary withdrawal that owns this internal MyCashback companion row. */
   @Prop({ required: false, ref: 'Withdraw', type: Types.ObjectId })
   parent_withdraw_id?: Types.ObjectId;
