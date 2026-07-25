@@ -49,8 +49,15 @@ FOREIGN_API_HOSTS="${FOREIGN_API_HOSTS:-}"
 # host (the literal usually lives in a JS chunk, not the root HTML). Kept small
 # so the guard stays fast and can never hang a smoke run.
 FRONTEND_MAX_SCRIPTS="${FRONTEND_MAX_SCRIPTS:-6}"
-FRONTEND_MAX_ASSET_BYTES="${FRONTEND_MAX_ASSET_BYTES:-2000000}"
-ASSET_MAX_TIME="${ASSET_MAX_TIME:-15}"
+# The Expo web bundle is ~10.5 MB and the inlined API host sits ~760 KB in, so
+# this must comfortably exceed the offset we care about. It is a safety bound on
+# a runaway download, NOT a sampling window.
+FRONTEND_MAX_ASSET_BYTES="${FRONTEND_MAX_ASSET_BYTES:-12000000}"
+ASSET_MAX_TIME="${ASSET_MAX_TIME:-45}"
+# Below this much harvested content we assume the fetch itself failed and stay in
+# WARN (ambiguous). Above it we have a real bundle, so a missing expected host is
+# a genuine misconfiguration and fails closed. The root HTML alone is a few KB.
+FRONTEND_MIN_HARVEST_BYTES="${FRONTEND_MIN_HARVEST_BYTES:-50000}"
 
 PASS_COUNT=0
 FAIL_COUNT=0
@@ -107,11 +114,18 @@ frontend_assets() {
   local base="$1" html js_url
   html="$(http_body "$base/")"
   printf '%s\n' "$html"
+  # NOTE: no `head` in these pipelines. `head` exits as soon as its limit is hit
+  # and SIGPIPEs the upstream producer; that is what made this guard miss the
+  # 2026-07-25 beta outage — the run logged
+  #   `printf: write error: Broken pipe`
+  # harvested nothing from the bundle, and downgraded a real cross-env
+  # misconfiguration to a WARN (job green). `awk` applies the same bound but
+  # drains its input, so the producer is never killed.
   printf '%s' "$html" \
     | grep -oE '(src|href)="[^"]+"' \
     | sed -E 's/^[^"]*"//; s/"$//' \
     | grep -E '\.[mc]?js([?#]|$)' \
-    | head -n "$FRONTEND_MAX_SCRIPTS" \
+    | awk -v n="$FRONTEND_MAX_SCRIPTS" 'NR<=n' \
     | while IFS= read -r js_url; do
         [ -n "$js_url" ] || continue
         case "$js_url" in
@@ -120,8 +134,11 @@ frontend_assets() {
           /*)   js_url="${base%/}${js_url}" ;;
           *)    js_url="${base%/}/${js_url}" ;;
         esac
+        # `--max-filesize` refuses an oversized asset outright rather than
+        # truncating mid-stream, so there is no early pipe close and no SIGPIPE.
         curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$ASSET_MAX_TIME" \
-          "$js_url" 2>/dev/null | head -c "$FRONTEND_MAX_ASSET_BYTES"
+          --max-filesize "$FRONTEND_MAX_ASSET_BYTES" \
+          "$js_url" 2>/dev/null || true
         printf '\n'
       done
 }
@@ -158,9 +175,19 @@ check_frontend_hosts() {
 
   if [ -n "$expected" ] && printf '%s' "$hay" | grep -qF "$expected"; then
     pass "$label front-end references expected API host" "url=$url host=$expected"
+  elif [ -n "$expected" ] && [ "${#hay}" -gt "$FRONTEND_MIN_HARVEST_BYTES" ]; then
+    # We fetched a real bundle and it names NEITHER this environment's API host
+    # nor a known foreign one. That is not ambiguity — a front-end that never
+    # references its own API cannot be correctly configured. Warning here is what
+    # let beta.gogocash.co serve a staging-wired bundle behind a green run, so
+    # this fails closed.
+    fail "$label front-end never references its own API host ($expected)" \
+         "url=$url harvested_bytes=${#hay} — the bundle is wired to some other environment (#646); force a source rebuild"
   else
-    warn "$label front-end did not reference expected API host (no foreign host seen either)" \
-         "url=$url expected_host=$expected"
+    # Genuinely ambiguous: nothing substantial came back (asset blocked, oversized,
+    # or the page ships no JS), so there is nothing to judge.
+    warn "$label front-end assets could not be inspected" \
+         "url=$url harvested_bytes=${#hay} expected_host=$expected"
   fi
 }
 
