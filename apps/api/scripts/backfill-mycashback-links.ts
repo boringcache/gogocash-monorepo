@@ -27,6 +27,14 @@
  * `mycashback_linked_ids`, so a user who already has a link is never touched and
  * a re-run links nothing new.
  *
+ * A MyCashback account may fund AT MOST ONE user: two users linked to the same
+ * account could each withdraw the same balance, paying out the same real money
+ * twice. So a candidate already claimed by another user is skipped and reported
+ * rather than linked, and the `uniq_user_mycashback_linked_id` unique index is
+ * the backstop if a concurrent writer wins the race between the check and the
+ * write (E11000 is counted, not fatal — one contended user must not abort the
+ * remaining hundreds).
+ *
  * Never logs a full phone number or email address — contact details are masked
  * to their last 4 characters.
  *
@@ -171,9 +179,12 @@ async function main() {
   let ambiguous = 0;
   let linked = 0;
   let linkRaceSkipped = 0;
+  let alreadyClaimed = 0;
+  let duplicateKeySkipped = 0;
   let matchedByEmail = 0;
   let errors = 0;
   const ambiguousReport: string[] = [];
+  const claimedReport: string[] = [];
 
   const cursor = UserModel.find(
     {},
@@ -234,6 +245,29 @@ async function main() {
 
     unambiguous += 1;
     if (matchedBy === 'email') matchedByEmail += 1;
+
+    const candidateId = candidates[0]._id;
+
+    // One MyCashback account, at most one user. The heuristic can resolve two
+    // different users to the SAME account (a recycled Thai mobile, or two rows
+    // sharing an email), and linking both would let each withdraw the same
+    // balance. Checked in dry-run too, so the preview counts are the real ones.
+    const claimedBy = (await UserModel.findOne(
+      { _id: { $ne: row._id }, mycashback_linked_ids: candidateId },
+      { _id: 1 },
+    ).lean()) as { _id: Types.ObjectId } | null;
+    if (claimedBy) {
+      alreadyClaimed += 1;
+      claimedReport.push(
+        `  - user=${String(row._id)} mobile=${maskTail(row.mobile)} email=${maskTail(
+          row.email,
+        )} matched_by=${matchedBy} mycashback_id=${String(
+          candidateId,
+        )} already_linked_to_user=${String(claimedBy._id)}`,
+      );
+      continue;
+    }
+
     if (dryRun) continue;
 
     try {
@@ -249,7 +283,7 @@ async function main() {
         },
         {
           $set: {
-            mycashback_linked_ids: [candidates[0]._id],
+            mycashback_linked_ids: [candidateId],
             mycashback_linked_at: new Date(),
             mycashback_linked_by: LINKED_BY,
           },
@@ -266,6 +300,21 @@ async function main() {
         );
       }
     } catch (err) {
+      // E11000 from uniq_user_mycashback_linked_id: another writer claimed this
+      // account between the check above and this write. The index did its job —
+      // the user is simply left unlinked. Count it and keep going rather than
+      // aborting the remaining users.
+      if ((err as { code?: number }).code === 11000) {
+        duplicateKeySkipped += 1;
+        console.warn(
+          `[backfill-mycashback-links] user=${String(
+            row._id,
+          )} mycashback_id=${String(
+            candidateId,
+          )} was claimed by another user mid-run (duplicate key); left unlinked.`,
+        );
+        continue;
+      }
       errors += 1;
       console.error(
         `[backfill-mycashback-links] failed user=${String(row._id)}:`,
@@ -283,12 +332,21 @@ async function main() {
     }
   }
 
+  if (claimedReport.length > 0) {
+    console.log(
+      `[backfill-mycashback-links] ACCOUNT ALREADY CLAIMED — ${alreadyClaimed} user(s) resolved to a MyCashback account another user is already linked to, and were NOT linked. Linking both would let each withdraw the same balance. Review each one:`,
+    );
+    for (const line of claimedReport) {
+      console.log(line);
+    }
+  }
+
   console.log(
     `[backfill-mycashback-links] done (${
       dryRun ? 'DRY RUN' : 'APPLY'
-    }) — scanned=${scanned} already-linked(skipped)=${alreadyLinked} zero=${zero} (no-contact=${noContact}) unambiguous=${unambiguous} (matched-by-email=${matchedByEmail}) ambiguous(needs-review)=${ambiguous} ${
+    }) — scanned=${scanned} already-linked(skipped)=${alreadyLinked} zero=${zero} (no-contact=${noContact}) unambiguous=${unambiguous} (matched-by-email=${matchedByEmail}) ambiguous(needs-review)=${ambiguous} account-already-claimed(needs-review)=${alreadyClaimed} ${
       dryRun ? 'would-link' : 'linked'
-    }=${dryRun ? unambiguous : linked} link-race-skipped=${linkRaceSkipped} errors=${errors}`,
+    }=${dryRun ? unambiguous - alreadyClaimed : linked} link-race-skipped=${linkRaceSkipped} duplicate-key-skipped=${duplicateKeySkipped} errors=${errors}`,
   );
   if (dryRun) {
     console.log(

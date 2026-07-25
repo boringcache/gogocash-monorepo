@@ -28,10 +28,17 @@
  * no link has no withdrawable MyCashback balance and nothing to deduct — both
  * sides of the ledger read this same resolver, so they can never disagree.
  *
+ * One MyCashback account may be linked to AT MOST ONE user, enforced by the
+ * `uniq_user_mycashback_linked_id` unique index on `mycashback_linked_ids`.
+ * Without it two users could hold the same id and each withdraw against the same
+ * balance, paying out the same real money twice.
+ *
  * Deliberately fails CLOSED: an unlinked user sees a zero balance instead of
- * someone else's money. Linking is an explicit operation (see
- * scripts/backfill-mycashback-links.ts for the audited one-time backfill of
- * unambiguous matches, and the admin link flow for everything else).
+ * someone else's money. Linking is an explicit operation, and the only writer
+ * today is scripts/backfill-mycashback-links.ts — the audited one-time backfill
+ * of provably unambiguous matches. There is no admin or self-service link flow
+ * yet, so the users that backfill reports as ambiguous or unmatched stay
+ * unlinked, and therefore have nothing to withdraw, until one is built.
  */
 import { Types } from 'mongoose';
 
