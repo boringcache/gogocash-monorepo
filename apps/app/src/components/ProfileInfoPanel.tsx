@@ -16,8 +16,15 @@ import {
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
-import { resolveProfileCashbackBreakdownRows } from "@mobile/account/resolveProfileWalletAmount";
-import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
+import {
+  formatProfileWalletAmountTHB,
+  resolveProfileCashbackBreakdownRows,
+  resolveProfileCashbackTotalTHB,
+} from "@mobile/account/resolveProfileWalletAmount";
+import {
+  useLinkedMyCashbackAvailableTHB,
+  useProfileWalletAmount,
+} from "@mobile/account/useProfileWalletAmount";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ProfileHeroCard } from "@mobile/components/ProfileHeroCard";
 import { getMobileEnv } from "@mobile/config/env";
@@ -187,13 +194,13 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
 // a link here is claiming the opposite of what the money path believes.
 const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
 
+// Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
+// icons + types available for when those providers are re-enabled.
 const PROFILE_SOCIAL_PROVIDERS: { brand: ProfileSocialBrand; label: string }[] = [
   { brand: "google", label: "Link with Gmail" },
   { brand: "facebook", label: "Link with Facebook" },
   { brand: "line", label: "Link with Line" },
-  { brand: "x", label: "Link with X" },
   { brand: "telegram", label: "Link with Telegram" },
-  { brand: "apple", label: "Link with Apple" },
 ];
 
 /**
@@ -317,12 +324,29 @@ function ProfileCashbackSummaryCard() {
   // resource the header/Wallet screen use; the breakdown hides until a real
   // per-source endpoint exists. Fixtures mode keeps design parity untouched.
   const accountDataSource = getMobileEnv().accountDataSource;
-  const { amount: liveAmount } = useProfileWalletAmount();
+  const { amount: liveAmount, netAmountTHB } = useProfileWalletAmount();
+  // POST /withdraw/check carries GoGoCash money only — `checkWithdraw` has no
+  // MyCashback in it. A member linked by scripts/backfill-mycashback-links.ts has
+  // withdrawable MyCashback that this card showed nowhere until it was summed in
+  // from POST /withdraw/check-my-cashback.
+  const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
+  const liveTotalAmount =
+    netAmountTHB === null || linkedMyCashbackTHB === null
+      ? // No numeric GoGoCash figure (payload fell back to session.wallet), or
+        // nothing linked — keep exactly the previous behaviour rather than
+        // partially summing.
+        liveAmount
+      : formatProfileWalletAmountTHB(
+          resolveProfileCashbackTotalTHB(netAmountTHB, linkedMyCashbackTHB),
+        );
   const availableAmount =
-    accountDataSource === "backend" ? liveAmount : webProfileInfoCashbackCard.amount;
+    accountDataSource === "backend" ? liveTotalAmount : webProfileInfoCashbackCard.amount;
   const breakdownRows = resolveProfileCashbackBreakdownRows(
     accountDataSource,
     webProfileInfoCashbackCard.rows,
+    netAmountTHB === null
+      ? undefined
+      : { gogocashTHB: netAmountTHB, linkedMyCashbackTHB },
   );
 
   const withdrawButton = (

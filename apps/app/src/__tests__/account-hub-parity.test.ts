@@ -140,7 +140,8 @@ describe("Account hub route parity", () => {
     expect(exploreSection).toContain('resourceId: "brandCatalog"');
     expect(exploreSection).toContain("resolveLiveBrandCards");
     expect(exploreSection).not.toContain("cards.slice(0, 4)");
-    expect(questFile).toContain("Let’s Got the Tasks Done!");
+    expect(questFile).toContain("Let’s Get the Tasks Done!");
+    expect(questFile).not.toContain("Let’s Got the Tasks Done!");
     expect(questFile).not.toContain("Earn extra rewards.");
   });
 
@@ -190,7 +191,10 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Your Spending");
     expect(questFile).toContain('activeTab === "leaderboard"');
     expect(questFile).toContain("questPromoImage");
-    expect(questFile).toContain('GoGoQuest ${tc("History")}');
+    expect(questFile).toContain('{tc("History")}');
+    expect(questFile).toContain('textDecorationLine: "underline"');
+    expect(questFile).not.toContain('GoGoQuest ${tc("History")}');
+    expect(questFile).not.toContain("TrophyIcon");
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
   });

@@ -15,6 +15,17 @@ function readPublicText(fileName: string) {
   return readPublicFile(fileName).toString("utf8");
 }
 
+/** Read IHDR width/height from a PNG buffer (no native deps). */
+function pngSize(bytes: Buffer): { width: number; height: number } {
+  expect(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))).toBe(
+    true,
+  );
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
+}
+
 /**
  * COMMITTED public assets only — icons, the manifest, the HTML shell. The
  * generated per-environment files (robots.txt, sitemap.xml) moved to
@@ -47,8 +58,11 @@ describe("GoGoCash Expo web metadata parity", () => {
     const manifest = JSON.parse(readPublicText("site.webmanifest")) as {
       background_color: string;
       display: string;
-      icons: Array<{ src: string; sizes: string; type: string }>;
+      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+      id?: string;
+      lang?: string;
       name: string;
+      scope?: string;
       short_name: string;
       start_url: string;
       theme_color: string;
@@ -57,15 +71,44 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(manifest).toMatchObject({
       background_color: "#ffffff",
       display: "standalone",
+      id: "/",
+      lang: "en",
       name: "GoGoCash",
+      scope: "/",
       short_name: "GoGoCash",
       start_url: "/",
       theme_color: "#00B14F",
     });
     expect(manifest.icons).toEqual([
-      { src: "/android-chrome-192x192.png", sizes: "192x192", type: "image/png" },
-      { src: "/android-chrome-512x512.png", sizes: "512x512", type: "image/png" },
+      {
+        src: "/android-chrome-192x192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/android-chrome-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
     ]);
+
+    // Pixel sizes must match filenames so iOS/Android home-screen installs stay sharp.
+    expect(pngSize(readPublicFile("favicon-16x16.png"))).toEqual({ width: 16, height: 16 });
+    expect(pngSize(readPublicFile("favicon-32x32.png"))).toEqual({ width: 32, height: 32 });
+    expect(pngSize(readPublicFile("apple-touch-icon.png"))).toEqual({
+      width: 180,
+      height: 180,
+    });
+    expect(pngSize(readPublicFile("android-chrome-192x192.png"))).toEqual({
+      width: 192,
+      height: 192,
+    });
+    expect(pngSize(readPublicFile("android-chrome-512x512.png"))).toEqual({
+      width: 512,
+      height: 512,
+    });
 
     const html = readPublicText("index.html");
     expect(html).toContain("<title>%WEB_TITLE%</title>");
@@ -73,7 +116,14 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(html).toContain('<meta name="theme-color" content="#00B14F"');
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('<link rel="manifest" href="/site.webmanifest"');
+    expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="any"');
     expect(html).toContain('<link rel="shortcut icon" href="/favicon.ico"');
+    expect(html).toContain(
+      '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"',
+    );
+    expect(html).toContain(
+      '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"',
+    );
     expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
     expect(html).toContain('<meta property="og:site_name" content="GoGoCash"');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image"');

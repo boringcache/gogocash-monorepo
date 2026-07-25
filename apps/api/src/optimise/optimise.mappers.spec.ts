@@ -161,4 +161,3 @@ describe('mapOptimiseConversionToConversionPayload', () => {
     expect(mapOptimiseConversionToConversionPayload({})).toBeNull();
   });
 });
-

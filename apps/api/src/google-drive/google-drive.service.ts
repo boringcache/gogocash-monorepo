@@ -115,7 +115,9 @@ export class GoogleDriveService {
     );
   }
   create(createGoogleDriveDto: CreateGoogleDriveDto) {
-    this.logger.debug(`createGoogleDriveDto: ${JSON.stringify(createGoogleDriveDto)}`);
+    this.logger.debug(
+      `createGoogleDriveDto: ${JSON.stringify(createGoogleDriveDto)}`,
+    );
     return 'This action adds a new googleDrive';
   }
 
@@ -128,7 +130,9 @@ export class GoogleDriveService {
   }
 
   update(id: number, updateGoogleDriveDto: UpdateGoogleDriveDto) {
-    this.logger.debug(`updateGoogleDriveDto: ${JSON.stringify(updateGoogleDriveDto)}`);
+    this.logger.debug(
+      `updateGoogleDriveDto: ${JSON.stringify(updateGoogleDriveDto)}`,
+    );
     return `This action updates a #${id} googleDrive`;
   }
 

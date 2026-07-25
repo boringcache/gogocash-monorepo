@@ -36,7 +36,10 @@ export {
   shouldFetchCustomerAccountResourceFromBackend,
   type CustomerAccountResourceRequest,
 } from "@mobile/account/customerAccountResourceEndpoints";
-import { normalizeCheckWithdrawResponse } from "@mobile/api/walletTypes";
+import {
+  normalizeCheckMyCashbackResponse,
+  normalizeCheckWithdrawResponse,
+} from "@mobile/api/walletTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -228,6 +231,40 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
           "Unexpected wallet response shape.",
           0,
           "WALLET_RESPONSE_MALFORMED",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
+      };
+    }
+  }
+
+  // POST /withdraw/check-my-cashback. Same money rule as `wallet` above: a
+  // recognised payload passes through, and anything non-empty that is NOT this
+  // endpoint's shape must NOT reach the generic "ready" branch — the profile card
+  // would otherwise add an unvalidated figure into "AVAILABLE TO WITHDRAW". An
+  // empty payload is a legitimate "no linked accounts" answer and falls through
+  // to "empty", which the resolver reads as no MyCashback row.
+  if (resourceId === "walletMyCashback") {
+    const myCashbackPayload = normalizeCheckMyCashbackResponse(query.data);
+    if (myCashbackPayload) {
+      return {
+        data: myCashbackPayload as TFixture | TBackend,
+        endpoint,
+        error: null,
+        retry,
+        source: "backend",
+        status: "ready",
+      };
+    }
+    if (!isCustomerAccountResourcePayloadEmpty(query.data)) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Unexpected MyCashback wallet response shape.",
+          0,
+          "WALLET_MYCASHBACK_RESPONSE_MALFORMED",
         ),
         retry,
         source: "backend",

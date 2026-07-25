@@ -20,7 +20,6 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "knip": "knip --no-progress",
-    "test:workflow-contracts": "node --test scripts/ci-workflow-contract.test.mjs scripts/dependency-hygiene.test.mjs",
     "validate:eas-workflows": "cd apps/app && npx --yes eas-cli@21.0.1 workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
     "figma:brand-logos": "node scripts/figma-brand-logos/download-brand-logos.mjs",

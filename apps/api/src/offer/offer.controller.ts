@@ -27,11 +27,6 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { UpdateCouponDto } from './dto/update-offer.dto';
-import {
-  Coupon,
-  CouponActivity,
-  CouponInsightsSummary,
-} from './dto/coupon-activity.dto';
 
 interface AuthenticatedUser {
   sub?: string;
@@ -351,10 +346,7 @@ export class OfferController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('my-offers')
-  myOffers(
-    @Req() request: AuthenticatedRequest,
-    @Body() body: GetMyOfferDto,
-  ) {
+  myOffers(@Req() request: AuthenticatedRequest, @Body() body: GetMyOfferDto) {
     const id = request.user?.sub ?? '';
     return this.offerService.findMyOffer(id, body);
   }

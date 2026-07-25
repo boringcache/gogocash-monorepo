@@ -13,6 +13,7 @@ import { InvolveService } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 import { User } from '../user/schemas/user.schema';
 import { Category } from '../offer/schemas/category.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -1771,13 +1772,21 @@ describe('InvolveService', () => {
     // records the click instead, which is what makes them attributable.
     const USER_HEX = '68bf99fed9667685c1637607';
 
+    const involveOffer = {
+      source: 'involve',
+      offer_id: 4242,
+      merchant_id: 77,
+      tracking_link: 'https://invol.co/aff_m?offer_id=4242',
+    };
+
     beforeEach(() => {
-      offerModel.findOne.mockReturnValue(
-        query({
-          offer_id: 4242,
-          merchant_id: 77,
-          tracking_link: 'https://invol.co/aff_m?offer_id=4242',
-        }),
+      // Filter-aware rather than a fixed resolved value: a stub that ignores the
+      // filter passes just as happily against an unscoped lookup, so every case
+      // below would stay green if `source` were dropped. This way the whole
+      // describe pins the (source, offer_id) predicate, not just the one case
+      // that supplies a foreign-network row.
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(matchesMongoFilter(filter, involveOffer) ? involveOffer : null),
       );
       deeplinkModel.updateOne = jest
         .fn()
@@ -1842,6 +1851,31 @@ describe('InvolveService', () => {
       // Every click is observable for attribution debugging, but the identity
       // row stays single so hasIssuedMint's existence check stays cheap.
       expect(update.$push.click_date).toBeInstanceOf(Date);
+    });
+
+    it('given a numeric offer_id that exists only under ANOTHER network > throws and writes nothing', async () => {
+      // `offer_id` is NOT unique on its own: offer.schema.ts dropped the
+      // single-field unique index precisely because Optimise campaigns reuse
+      // numeric ids ("Unique per (source, offer_id)"). Looking up without
+      // `source` would (a) store a FOREIGN brand's tracking_link on this user's
+      // Involve click row — the contamination class
+      // involve-partner-row-contamination-audit.cjs exists to measure — and
+      // (b) miss the {source, offer_id} index, since offer_id is not its prefix,
+      // collection-scanning `offers` on every click.
+      const optimiseOffer = {
+        source: 'optimise',
+        offer_id: 4242,
+        merchant_id: 999,
+        tracking_link: 'https://optimise.example/other-brand',
+      };
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(matchesMongoFilter(filter, optimiseOffer) ? optimiseOffer : null),
+      );
+
+      await expect(service.registerXtraClick(USER_HEX, 4242)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
     });
 
     it('given an unknown offer > throws and writes nothing', async () => {

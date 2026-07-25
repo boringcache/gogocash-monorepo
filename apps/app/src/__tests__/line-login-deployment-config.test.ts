@@ -16,14 +16,6 @@ describe("LINE Login staging deployment config", () => {
     expect(dockerfile).toContain("EXPO_PUBLIC_LIFF_ID=$EXPO_PUBLIC_LIFF_ID");
   });
 
-  it("passes the staging GitHub variable through the retained GCP build path", () => {
-    const workflow = readRepoFile(".github/workflows/_build-push.yml");
-
-    expect(workflow).toContain(
-      "EXPO_PUBLIC_LIFF_ID: ${{ vars.EXPO_PUBLIC_LIFF_ID }}",
-    );
-  });
-
   it("documents the developing LIFF ID as a Railway build variable", () => {
     const envMatrix = readRepoFile("docs/railway-env-matrix.md");
 

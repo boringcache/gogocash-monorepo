@@ -137,7 +137,8 @@ export function mapOptimiseCampaignToOffer(
 export function normalizeOptimiseStatus(status: unknown): string {
   const s = asString(status)?.toLowerCase() ?? 'pending';
   if (s === 'approved' || s === 'paid' || s === 'validated') return 'approved';
-  if (s === 'rejected' || s === 'declined' || s === 'cancelled') return 'rejected';
+  if (s === 'rejected' || s === 'declined' || s === 'cancelled')
+    return 'rejected';
   return 'pending';
 }
 
@@ -202,9 +203,7 @@ export function mapOptimiseConversionToConversionPayload(
     currency: asString(raw.currency) ?? 'THB',
     sale_amount:
       asFiniteNumber(raw.orderValue) ?? asFiniteNumber(raw.sale_amount) ?? 0,
-    payout:
-      asFiniteNumber(raw.commission) ?? asFiniteNumber(raw.payout) ?? 0,
+    payout: asFiniteNumber(raw.commission) ?? asFiniteNumber(raw.payout) ?? 0,
     raw: { ...raw, source: 'optimise_pull' },
   };
 }
-

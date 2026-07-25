@@ -580,8 +580,30 @@ export class InvolveService {
     if (!Number.isInteger(offerId)) {
       throw new BadRequestException('offer_id must be an integer');
     }
+    // `source` is REQUIRED here, for three separate reasons — do not drop it to
+    // "widen" the lookup:
+    //   1. `offer_id` is not unique on its own. offer.schema.ts dropped the
+    //      single-field unique index because Optimise campaigns reuse numeric
+    //      ids ("Unique per (source, offer_id)"). Without `source` a foreign
+    //      network's row can match, and its `tracking_link` would be stored on
+    //      this user's Involve click row — the cross-merchant contamination
+    //      involve-partner-row-contamination-audit.cjs exists to measure.
+    //   2. The only usable index is `{ source: 1, offer_id: 1 }`. `offer_id` is
+    //      not its prefix, so an unscoped query cannot use it and would
+    //      collection-scan `offers` on every click (XTRA_CLICK_RATE_LIMIT
+    //      permits 60/min per edge IP).
+    //   3. It is the bound on what a caller may register. This row is the
+    //      evidence `hasIssuedMint` trusts, so "any offer_id in the catalogue"
+    //      would let a member pre-authorise attribution against another
+    //      network's inventory. Narrower still would be "must be a linked Xtra
+    //      shop", but that depends on the Xtra sync having run and would deny
+    //      cashback on a legitimate click whenever it lags — the failure this
+    //      route exists to prevent.
     const offer = await this.offerModel
-      .findOne({ offer_id: offerId }, 'offer_id merchant_id tracking_link')
+      .findOne(
+        { offer_id: offerId, source: AFFILIATE_SOURCE },
+        'offer_id merchant_id tracking_link',
+      )
       .lean<{
         merchant_id?: number;
         tracking_link?: string;
@@ -590,14 +612,24 @@ export class InvolveService {
       throw new NotFoundException('Offer not found');
     }
 
-    // Upsert on the (source, user, offer) identity so repeat browsing keeps one
-    // row — `hasIssuedMint` only asks whether one exists, and a row per click
-    // would bloat the collection it already scans. `click_date` still grows, so
-    // click history stays available for attribution debugging.
+    // Upsert on the (source, user, offer) identity so repeat browsing appends to
+    // one row instead of adding a row per click — `hasIssuedMint` only asks
+    // whether one exists, and per-click rows would bloat the collection it
+    // already scans (see the comment on that method; every row added here makes
+    // that scan marginally more expensive). `click_date` still grows, so click
+    // history stays available for attribution debugging.
+    //
+    // NOT guaranteed to be exactly one row: nothing enforces uniqueness on this
+    // identity. The schema's only index,
+    // `affiliate_destination_identity_unique_v1`, is partial on
+    // `destination_hash`, and these rows deliberately have none (below), so they
+    // fall outside it — two concurrent first clicks can both insert. That is
+    // harmless and does NOT justify an index migration: every consumer asks only
+    // whether a row exists, never how many.
     //
     // destination_url / destination_hash are deliberately left unset: this is
-    // not an exact-destination mint, and the hashless shape keeps it outside the
-    // `affiliate_destination_identity_unique_v1` partial index.
+    // not an exact-destination mint, and the hashless shape is also what keeps
+    // these rows out of that unique index.
     await this.deeplinkModel.updateOne(
       {
         source: XTRA_CLICK_SOURCE,

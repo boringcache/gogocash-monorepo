@@ -218,9 +218,15 @@ export class InvolveController {
     @Req() req: Request,
   ): Promise<void> {
     const user = req['user'] as { sub?: string } | undefined;
+    // `sub` is present because FirebaseAuthGuard already rejected anything
+    // without a verified token; the cast records that invariant rather than
+    // asserting past a real case. Should it ever be absent, the service's
+    // `requireObjectId` fails closed with a 400 rather than writing a row.
+    // `offer_id` needs no `+`: @IsInt on the DTO plus the global ValidationPipe
+    // (main.ts) means it arrives as a number or never reaches this handler.
     return this.involveService.registerXtraClick(
       user?.sub as string,
-      +dto.offer_id,
+      dto.offer_id,
     );
   }
 

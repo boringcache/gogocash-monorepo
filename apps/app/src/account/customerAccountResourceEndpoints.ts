@@ -63,6 +63,10 @@ export function resolveCustomerAccountResourceEndpoint({
     return "/withdraw/check";
   }
 
+  if (resourceId === "walletMyCashback") {
+    return "/withdraw/check-my-cashback";
+  }
+
   if (resourceId === "walletTransactions") {
     return "/withdraw/list-check";
   }
@@ -175,6 +179,10 @@ export function resolveCustomerAccountResourceRequest({
 
   if (resourceId === "wallet") {
     return { method: "POST", path: "/withdraw/check" };
+  }
+
+  if (resourceId === "walletMyCashback") {
+    return { method: "POST", path: "/withdraw/check-my-cashback" };
   }
 
   if (resourceId === "walletTransactions") {

@@ -20,7 +20,9 @@ describe('TransactionsService', () => {
       limit: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
-      countDocuments: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
+      countDocuments: jest
+        .fn()
+        .mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
     };
 
     withdrawModel = {
@@ -31,7 +33,9 @@ describe('TransactionsService', () => {
       limit: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
-      countDocuments: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
+      countDocuments: jest
+        .fn()
+        .mockReturnValue({ exec: jest.fn().mockResolvedValue(0) }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -58,7 +62,9 @@ describe('TransactionsService', () => {
 
   it('exports transactions as CSV format', async () => {
     const csv = await service.exportCsv({});
-    expect(csv).toContain('_id,type,user_id,amount,currency,status,date,offer_name,flagged');
+    expect(csv).toContain(
+      '_id,type,user_id,amount,currency,status,date,offer_name,flagged',
+    );
   });
 
   it('flags a conversion transaction', async () => {
@@ -72,7 +78,12 @@ describe('TransactionsService', () => {
       flagged: true,
     });
 
-    const result = await service.flagTransaction(validId, 'conversion', true, 'suspicious velocity');
+    const result = await service.flagTransaction(
+      validId,
+      'conversion',
+      true,
+      'suspicious velocity',
+    );
     expect(result.flagged).toBe(true);
     expect(conversionModel.findByIdAndUpdate).toHaveBeenCalled();
   });

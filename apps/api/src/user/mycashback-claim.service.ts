@@ -38,7 +38,10 @@ const CONSUMED_OTP_HASH = 'consumed';
  * until those are resolved, the first customer to link would silently inherit a
  * phantom debit. Set MYCASHBACK_CLAIM_ENABLED=true only once that is settled.
  */
-export function isMyCashbackClaimEnabled(
+// Not exported: the only caller is `claim` below. The dead export tripped the
+// dead-code gate (npx knip, which feeds the required ci-gate). The GATE ITSELF IS
+// STILL WIRED — do not read this as the flag being unused.
+function isMyCashbackClaimEnabled(
   env: NodeJS.ProcessEnv = process.env,
 ): boolean {
   return env.MYCASHBACK_CLAIM_ENABLED?.trim().toLowerCase() === 'true';

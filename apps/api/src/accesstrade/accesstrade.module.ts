@@ -19,4 +19,3 @@ import { AccesstradeController } from './accesstrade.controller';
   exports: [AccesstradeService],
 })
 export class AccesstradeModule {}
-
