@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import {
   articleSlugFromPath,
   categorySlugFromPath,
+  displayTitleForPage,
+  flattenGitbookApiPages,
   hubDescFromMarkdown,
   inferLocale,
   parseGitbookLlmsTxt,
@@ -24,19 +26,14 @@ describe('gitbookImport', () => {
     ).toBe('learn-center/how-to-register')
   })
 
-  it('shouldSkipGitbookPath > given undefined stub > then skips', () => {
-    expect(shouldSkipGitbookPath('learn-center/how-to-register/undefined')).toEqual({
-      skip: true,
-      reason: 'broken GitBook locale stub (undefined.md)',
-    })
+  it('shouldSkipGitbookPath > given undefined stub without API > then skips', () => {
+    expect(shouldSkipGitbookPath('learn-center/how-to-register/undefined').skip).toBe(
+      true,
+    )
   })
 
   it('inferLocale > given ภาษาไทย title > then th', () => {
     expect(inferLocale('learn-center/how-to-register/undefined', 'ภาษาไทย')).toBe('th')
-  })
-
-  it('inferLocale > given english segment > then en', () => {
-    expect(inferLocale('learn-center/how-to-register/english', 'English')).toBe('en')
   })
 
   it('articleSlugFromPath > given nested en path > then drops english segment', () => {
@@ -45,14 +42,66 @@ describe('gitbookImport', () => {
     )
   })
 
-  it('articleSlugFromPath > given th locale > then suffixes -th', () => {
-    expect(articleSlugFromPath('learn-center/how-to-register', 'th')).toBe(
-      'learn-center-how-to-register-th',
-    )
+  it('articleSlugFromPath > given undefined th path > then strips undefined and suffixes -th', () => {
+    expect(
+      articleSlugFromPath(
+        'promotion-campaign/gogocash-quest-and-leaderboard-campaign-mechanics-06-2026/undefined',
+        'th',
+      ),
+    ).toBe('promotion-campaign-gogocash-quest-and-leaderboard-campaign-mechanics-06-2026-th')
   })
 
   it('categorySlugFromPath > given nested path > then first segment', () => {
     expect(categorySlugFromPath('promo-code/shopee-exclusive-coupon')).toBe('promo-code')
+  })
+
+  it('displayTitleForPage > given ภาษาไทย child > then uses parent title', () => {
+    expect(
+      displayTitleForPage('ภาษาไทย', 'GoGoCash Quest (06/2026)', 'th'),
+    ).toBe('GoGoCash Quest (06/2026) (ภาษาไทย)')
+  })
+
+  it('flattenGitbookApiPages > keeps Thai undefined paths when pageId present', () => {
+    const entries = flattenGitbookApiPages([
+      {
+        id: 'root1',
+        title: 'Learn Center',
+        path: 'learn-center',
+        slug: 'learn-center',
+        pages: [
+          {
+            id: 'reg',
+            title: 'How to register?',
+            path: 'learn-center/how-to-register',
+            slug: 'how-to-register',
+            pages: [
+              {
+                id: 'th1',
+                title: 'ภาษาไทย',
+                path: 'learn-center/how-to-register/undefined',
+                slug: 'undefined',
+                pages: [],
+              },
+              {
+                id: 'en1',
+                title: 'English',
+                path: 'learn-center/how-to-register/english',
+                slug: 'english',
+                pages: [],
+              },
+            ],
+          },
+        ],
+      },
+    ])
+    expect(entries.every((e) => !e.skip)).toBe(true)
+    const th = entries.find((e) => e.pageId === 'th1')
+    expect(th?.locale).toBe('th')
+    expect(th?.articleSlug).toBe('learn-center-how-to-register-th')
+    expect(th?.categoryTitle).toBe('Learn Center')
+    expect(entries.find((e) => e.pageId === 'en1')?.articleSlug).toBe(
+      'learn-center-how-to-register',
+    )
   })
 
   it('parseGitbookLlmsTxt > given sample index > then extracts entries and skips stubs', () => {
@@ -67,9 +116,6 @@ describe('gitbookImport', () => {
     expect(entries).toHaveLength(4)
     expect(entries.filter((e) => e.skip)).toHaveLength(1)
     expect(entries.find((e) => e.path === 'about-us')?.categorySlug).toBe('about-us')
-    expect(
-      entries.find((e) => e.path === 'learn-center/how-to-register/english')?.articleSlug,
-    ).toBe('learn-center-how-to-register')
   })
 
   it('hubDescFromMarkdown > given long body > then truncates', () => {

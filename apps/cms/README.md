@@ -20,17 +20,20 @@ npm run dev -w @gogocash/cms
 # http://localhost:3002/admin
 ```
 
-### GitBook import
+### GitBook import (API-first)
+
+Coordinates (GitBook MCP): org `XBOW0lbQBGPONEGmpmFV`, site `site_qQtG8`, space `W1hAeEGPXD0ZWI9rIIBz` → [gogocash.gitbook.io/doc](https://gogocash.gitbook.io/doc/).
 
 ```bash
-npm run seed:learn-from-gitbook -w @gogocash/cms
-# Preview only:
+# Preferred: GitBook API (Bearer token) — imports Thai pages whose public path is …/undefined
+GITBOOK_API_TOKEN=… DRY_RUN=1 npm run seed:learn-from-gitbook -w @gogocash/cms
+GITBOOK_API_TOKEN=… PUBLISH=1 npm run seed:learn-from-gitbook -w @gogocash/cms
+
+# Fallback without token: public llms.txt (skips /undefined stubs)
 DRY_RUN=1 npm run seed:learn-from-gitbook -w @gogocash/cms
-# Publish on import:
-PUBLISH=1 npm run seed:learn-from-gitbook -w @gogocash/cms
 ```
 
-Skips broken `undefined.md` GitBook locale stubs. Thai children get `-th` slug suffix.
+Stable re-import key: `gitbookPageId`. Thai children get `-th` article slug; locale titles like `ภาษาไทย` become `{Parent} (ภาษาไทย)`.
 
 ## Railway
 
