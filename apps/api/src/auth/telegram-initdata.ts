@@ -33,6 +33,13 @@ export interface TelegramInitDataResult {
   user?: unknown;
   /** Parsed `auth_date` (epoch seconds). Only set when valid. */
   authDate?: number;
+  /**
+   * The verified `hash` field, echoed back so the caller can burn this exact
+   * payload single-use without re-parsing (and thus without any risk of
+   * consuming a different hash than the one that was actually verified).
+   * Only set when valid.
+   */
+  hash?: string;
   /** Machine-readable reason on failure (never leaks internals). */
   reason?: string;
 }
@@ -138,7 +145,7 @@ export function verifyTelegramInitData(
       }
     }
 
-    return { valid: true, user, authDate };
+    return { valid: true, user, authDate, hash };
   } catch {
     // Never surface raw internals; any unexpected error is an invalid payload.
     return fail('verification_error');

@@ -157,6 +157,23 @@ export class UserService {
   }
 
   /**
+   * How many users match `data`, capped at `limit`.
+   *
+   * `findOne` silently returns an ARBITRARY document when an identity field is
+   * held by more than one user, which turns "which account did I just sign into"
+   * into a coin flip. Callers on an auth path use this to detect that state and
+   * refuse, instead of authenticating into whichever document Mongo happened to
+   * return. The cap keeps it a bounded count — one is enough to know, two is
+   * enough to know it is ambiguous.
+   */
+  countBy(
+    data: { [key: string]: string | Types.ObjectId },
+    limit = 2,
+  ): Promise<number> {
+    return this.userModel.countDocuments(data, { limit }).exec();
+  }
+
+  /**
    * Atomically claims a Firebase-verified canonical phone for one user.
    *
    * `verified_phone_e164` is protected by a sparse unique Mongo index. The

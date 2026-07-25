@@ -109,7 +109,10 @@ export function requestTelegramLogin(botUsername: string): Promise<TelegramAuthP
     script.setAttribute("data-telegram-login", botUsername);
     script.setAttribute("data-size", "large");
     script.setAttribute("data-onauth", "onGoGoCashTelegramAuth(user)");
-    script.setAttribute("data-request-access", "write");
+    // Deliberately NO `data-request-access="write"` (#620B). That attribute asks
+    // the user to let the bot send them messages; sign-in needs none of it, and
+    // the extra consent line is the single scariest thing in the Telegram
+    // dialog. The signed callback we actually consume is identical either way.
     script.onerror = () => {
       cleanup();
       reject(new Error("Telegram login widget failed to load"));

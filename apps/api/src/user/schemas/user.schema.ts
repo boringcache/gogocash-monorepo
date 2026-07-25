@@ -233,3 +233,20 @@ UserSchema.index(
     unique: true,
   },
 );
+// One Telegram identity may be bound to AT MOST ONE user (#620B). Telegram
+// login resolves the account by `id_telegram` alone, so two users holding the
+// same value make it arbitrary which account a verified Telegram callback signs
+// into — an account takeover that needs no forged signature at all. The partial
+// filter is load-bearing: most accounts arrive from other providers with
+// `id_telegram` absent or set to the empty string, and a plain `unique: true`
+// would admit the first of those and reject every one after it. `$type` pins the
+// field to a string so a legacy non-string value cannot slip in above `''` in
+// BSON sort order.
+UserSchema.index(
+  { id_telegram: 1 },
+  {
+    name: 'uniq_user_id_telegram',
+    partialFilterExpression: { id_telegram: { $type: 'string', $gt: '' } },
+    unique: true,
+  },
+);
