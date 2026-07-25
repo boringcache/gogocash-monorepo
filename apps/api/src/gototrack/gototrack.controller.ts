@@ -38,14 +38,20 @@ const getRequestUserId = (req: Request) => {
 export class GototrackController {
   constructor(private readonly gototrackService: GototrackService) {}
 
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants')
   getMerchants() {
-    return this.gototrackService.listMerchants();
+    return this.gototrackService.listPublicMerchants();
   }
 
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants/search')
   searchMerchants(@Query('q') query?: string) {
-    return this.gototrackService.searchMerchants(query);
+    return this.gototrackService.searchPublicMerchants(query);
   }
 
   @UseGuards(FirebaseAuthGuard)

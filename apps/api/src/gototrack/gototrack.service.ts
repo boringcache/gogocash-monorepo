@@ -13,6 +13,7 @@ import { InvolveService } from 'src/involve/involve.service';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
+import { PublicMerchant, toPublicMerchant } from './public-merchant';
 import {
   GototrackActivationEvent,
   GototrackActivationEventDocument,
@@ -213,6 +214,22 @@ export class GototrackService {
         .some((candidate) =>
           String(candidate).toLowerCase().includes(normalizedQuery),
         ),
+    );
+  }
+
+  /** Controller-facing list. `listMerchants` stays unprojected because
+   * `matchMerchant` and the agent service need the internal ids. */
+  async listPublicMerchants(): Promise<PublicMerchant[]> {
+    const merchants = await this.listMerchants();
+    return (merchants as unknown as Record<string, unknown>[]).map(
+      toPublicMerchant,
+    );
+  }
+
+  async searchPublicMerchants(query?: string): Promise<PublicMerchant[]> {
+    const merchants = await this.searchMerchants(query);
+    return (merchants as unknown as Record<string, unknown>[]).map(
+      toPublicMerchant,
     );
   }
 

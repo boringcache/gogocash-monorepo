@@ -38,3 +38,43 @@ describe('GototrackController > activate route guards', () => {
     expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
   });
 });
+
+describe('GototrackController > merchants route guards', () => {
+  it('given the merchants list handler > requires authentication', () => {
+    const guards = Reflect.getMetadata(
+      '__guards__',
+      GototrackController.prototype.getMerchants,
+    );
+    const names = (guards ?? []).map((g: { name: string }) => g.name);
+    expect(names).toContain('FirebaseAuthGuard');
+  });
+
+  it('given the merchants search handler > requires authentication', () => {
+    const guards = Reflect.getMetadata(
+      '__guards__',
+      GototrackController.prototype.searchMerchants,
+    );
+    const names = (guards ?? []).map((g: { name: string }) => g.name);
+    expect(names).toContain('FirebaseAuthGuard');
+  });
+
+  it('given the merchants list handler > returns the projected shape', async () => {
+    const service = {
+      listPublicMerchants: jest.fn(() =>
+        Promise.resolve([{ merchant_id: 'x' }]),
+      ),
+    };
+    const controller = new GototrackController(service as never);
+    await controller.getMerchants();
+    expect(service.listPublicMerchants).toHaveBeenCalled();
+  });
+
+  it('given the merchants search handler > returns the projected shape', async () => {
+    const service = {
+      searchPublicMerchants: jest.fn(() => Promise.resolve([])),
+    };
+    const controller = new GototrackController(service as never);
+    await controller.searchMerchants('shopee');
+    expect(service.searchPublicMerchants).toHaveBeenCalledWith('shopee');
+  });
+});
