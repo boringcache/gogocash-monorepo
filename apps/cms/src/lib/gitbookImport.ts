@@ -1,25 +1,35 @@
 /**
  * Pure helpers for importing https://gogocash.gitbook.io/doc into Learn CMS.
+ * Prefer GitBook API page trees (via GITBOOK_API_TOKEN); llms.txt remains a fallback.
  */
+
+import type { GitbookApiPageNode } from './gitbookApi'
+import { GITBOOK_SITE_URL } from './gitbookSpace'
 
 export type GitbookLocale = 'en' | 'th'
 
 export type ParsedGitbookEntry = {
   title: string
+  /** Public URL on the published site (best-effort) */
   url: string
-  /** Path after /doc/ without .md */
+  /** Path after /doc/ */
   path: string
   /** Top-level section slug (first path segment) */
   categorySlug: string
+  /** Display title for the category (top-level page title when known) */
+  categoryTitle: string
   /** Public article slug (path with / → -) */
   articleSlug: string
   locale: GitbookLocale
-  /** Skip broken GitBook locale stubs */
+  /** GitBook page id when imported via API (recovers Thai /undefined paths) */
+  pageId?: string
+  description?: string
+  /** Skip only when there is no recoverable content key */
   skip: boolean
   skipReason?: string
 }
 
-const GITBOOK_DOC_PREFIX = 'https://gogocash.gitbook.io/doc/'
+const GITBOOK_DOC_PREFIX = `${GITBOOK_SITE_URL}/`
 
 export function slugifySegment(value: string): string {
   return value
@@ -31,10 +41,10 @@ export function slugifySegment(value: string): string {
 
 export function pathFromGitbookUrl(url: string): string {
   const trimmed = url.trim()
-  if (!trimmed.startsWith(GITBOOK_DOC_PREFIX)) {
+  if (!trimmed.startsWith(GITBOOK_DOC_PREFIX) && !trimmed.startsWith('https://gogocash.gitbook.io/doc/')) {
     throw new Error(`Unexpected GitBook URL: ${url}`)
   }
-  const rest = trimmed.slice(GITBOOK_DOC_PREFIX.length)
+  const rest = trimmed.replace(/^https:\/\/gogocash\.gitbook\.io\/doc\//, '')
   return rest.endsWith('.md') ? rest.slice(0, -3) : rest
 }
 
@@ -42,26 +52,33 @@ export function inferLocale(path: string, title: string): GitbookLocale {
   const last = path.split('/').pop() ?? ''
   if (last === 'english' || last === 'en') return 'en'
   if (last === 'undefined' || title.trim() === 'ภาษาไทย') return 'th'
-  // Thai titles / paths with Thai script → th; default en
   if (/[\u0E00-\u0E7F]/.test(title) || /[\u0E00-\u0E7F]/.test(path)) return 'th'
   return 'en'
 }
 
+/** llms.txt-only: skip broken stubs when we cannot fetch by page id. */
 export function shouldSkipGitbookPath(path: string): { skip: boolean; reason?: string } {
   if (!path) return { skip: true, reason: 'empty path' }
   if (path.endsWith('/undefined') || path === 'undefined') {
-    return { skip: true, reason: 'broken GitBook locale stub (undefined.md)' }
+    return { skip: true, reason: 'broken GitBook locale stub (undefined.md) — use API import by pageId' }
   }
   return { skip: false }
 }
 
+function stripLocaleSegments(segments: string[], locale: GitbookLocale): string[] {
+  const last = segments.at(-1)
+  if (locale === 'en' && (last === 'english' || last === 'en')) {
+    return segments.slice(0, -1)
+  }
+  if (locale === 'th' && last === 'undefined') {
+    return segments.slice(0, -1)
+  }
+  return segments
+}
+
 export function articleSlugFromPath(path: string, locale: GitbookLocale): string {
   const segments = path.split('/').filter(Boolean)
-  // Drop trailing english locale segment from slug; keep th content distinct
-  const cleaned =
-    locale === 'en' && (segments.at(-1) === 'english' || segments.at(-1) === 'en')
-      ? segments.slice(0, -1)
-      : segments
+  const cleaned = stripLocaleSegments(segments, locale)
   const base = cleaned.map(slugifySegment).filter(Boolean).join('-')
   if (locale === 'th' && !base.endsWith('-th')) return `${base}-th`
   return base || 'untitled'
@@ -80,13 +97,80 @@ export function categoryTitleFromSlug(slug: string): string {
     .join(' ')
 }
 
+export function displayTitleForPage(title: string, parentTitle: string | undefined, locale: GitbookLocale): string {
+  const t = title.trim()
+  if ((t === 'ภาษาไทย' || t === 'English' || t === 'english') && parentTitle) {
+    return locale === 'th' ? `${parentTitle} (ภาษาไทย)` : `${parentTitle} (English)`
+  }
+  return t || parentTitle || 'Untitled'
+}
+
+export function publicUrlForPath(path: string): string {
+  const clean = path.replace(/\/undefined$/, '').replace(/\/$/, '')
+  return `${GITBOOK_SITE_URL}/${clean}`
+}
+
 /**
- * Parse GitBook llms.txt link lines:
+ * Flatten GitBook API page tree into import entries.
+ * Thai pages with slug/path `undefined` are kept when `pageId` is present.
+ */
+export function flattenGitbookApiPages(roots: GitbookApiPageNode[]): ParsedGitbookEntry[] {
+  const entries: ParsedGitbookEntry[] = []
+
+  const walk = (
+    nodes: GitbookApiPageNode[],
+    parentTitle: string | undefined,
+    rootTitle: string | undefined,
+    rootSlug: string | undefined,
+  ) => {
+    for (const node of nodes) {
+      const path = String(node.path ?? node.slug ?? '').trim()
+      if (!path || !node.id) continue
+
+      const locale = inferLocale(path, node.title)
+      const categorySlug = rootSlug
+        ? slugifySegment(rootSlug) || categorySlugFromPath(path)
+        : categorySlugFromPath(path)
+      const categoryTitle =
+        rootTitle?.trim() || categoryTitleFromSlug(categorySlug)
+      const title = displayTitleForPage(node.title, parentTitle, locale)
+      const articleSlug = articleSlugFromPath(path, locale)
+
+      // Groups with only children still import if they have a document body later;
+      // listPages returns type document for most sheets.
+      entries.push({
+        title,
+        url: publicUrlForPath(path),
+        path,
+        categorySlug,
+        categoryTitle,
+        articleSlug,
+        locale,
+        pageId: node.id,
+        description: node.description,
+        skip: false,
+      })
+
+      if (Array.isArray(node.pages) && node.pages.length > 0) {
+        const nextRootTitle = rootTitle ?? node.title
+        const nextRootSlug = rootSlug ?? node.slug ?? path.split('/')[0]
+        walk(node.pages, node.title, nextRootTitle, nextRootSlug)
+      }
+    }
+  }
+
+  walk(roots, undefined, undefined, undefined)
+  return entries
+}
+
+/**
+ * Parse GitBook llms.txt link lines (fallback when API token is unset):
  * `- [Title](https://gogocash.gitbook.io/doc/....md)`
  */
 export function parseGitbookLlmsTxt(text: string): ParsedGitbookEntry[] {
   const entries: ParsedGitbookEntry[] = []
-  const linkRe = /^\s*-\s+\[([^\]]+)\]\((https:\/\/gogocash\.gitbook\.io\/doc\/[^)\s]+\.md)\)/gm
+  const linkRe =
+    /^\s*-\s+\[([^\]]+)\]\((https:\/\/gogocash\.gitbook\.io\/doc\/[^)\s]+\.md)\)/gm
   let match: RegExpExecArray | null
   while ((match = linkRe.exec(text)) !== null) {
     const title = match[1].trim()
@@ -102,10 +186,11 @@ export function parseGitbookLlmsTxt(text: string): ParsedGitbookEntry[] {
     const categorySlug = categorySlugFromPath(path)
     const articleSlug = articleSlugFromPath(path, locale)
     entries.push({
-      title,
+      title: displayTitleForPage(title, undefined, locale),
       url,
       path,
       categorySlug,
+      categoryTitle: categoryTitleFromSlug(categorySlug),
       articleSlug,
       locale,
       skip: skipInfo.skip,

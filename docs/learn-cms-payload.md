@@ -25,10 +25,13 @@ Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Existing 
    - `PAYLOAD_PUBLIC_SERVER_URL` → public CMS URL (Railway domain or `cms…gogocash.co`)
    - Confirm deploy: `sleepApplication=false`, `numReplicas=1`, health `/health`
 4. **First admin user** — open `{CMS_URL}/admin` and create the first user.
-5. **Import GitBook** (dry-run verified: 61 links → 51 import / 10 skip stubs):
+5. **Import GitBook via API** (preferred — recovers Thai `/undefined` pages by page id):
    ```bash
-   DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 npm run seed:learn-from-gitbook -w @gogocash/cms
+   # Token: GitBook org → API. Space default W1hAeEGPXD0ZWI9rIIBz (see apps/cms/src/lib/gitbookSpace.ts)
+   GITBOOK_API_TOKEN=… DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 \
+     npm run seed:learn-from-gitbook -w @gogocash/cms
    ```
+   Without `GITBOOK_API_TOKEN`, falls back to public `llms.txt` and skips `/undefined` stubs.
 6. **Landing CI** (`mygogocash/gogocash-landing-page` branch `feat/payload-learn-cms`):
    - Repo variable `PAYLOAD_URL` = CMS public URL
    - Optional secret `PAYLOAD_API_TOKEN`
