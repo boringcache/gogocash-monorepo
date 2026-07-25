@@ -6,6 +6,7 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Types } from 'mongoose';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 describe('ConversionIngestService', () => {
   let service: ConversionIngestService;
@@ -177,44 +178,6 @@ describe('ConversionIngestService', () => {
 
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
-
-    /**
-     * Minimal Mongo query matcher, just expressive enough to evaluate the
-     * predicates `hasIssuedMint` actually sends: top-level equality, `$or`,
-     * and `$exists`. Used so the legacy-mint test below proves the *shape* of
-     * the filter (does it treat a missing `source` as a match?), not just
-     * whatever a hardcoded `mockResolvedValue` says — a stub that always
-     * resolves truthy would pass equally well against the buggy
-     * equality-only predicate this fix replaces.
-     */
-    function matchesMongoFilter(
-      filter: Record<string, unknown>,
-      doc: Record<string, unknown>,
-    ): boolean {
-      return Object.entries(filter).every(([key, condition]) => {
-        if (key === '$or') {
-          return (condition as Record<string, unknown>[]).some((clause) =>
-            matchesMongoFilter(clause, doc),
-          );
-        }
-        if (
-          condition !== null &&
-          typeof condition === 'object' &&
-          '$exists' in (condition as Record<string, unknown>)
-        ) {
-          const present = key in doc && doc[key] !== undefined;
-          return present === (condition as { $exists: boolean }).$exists;
-        }
-        const value = doc[key];
-        if (
-          value instanceof Types.ObjectId &&
-          condition instanceof Types.ObjectId
-        ) {
-          return value.equals(condition);
-        }
-        return value === condition;
-      });
-    }
 
     function buildService(deeplinkExists: boolean) {
       const captured: Record<string, unknown>[] = [];

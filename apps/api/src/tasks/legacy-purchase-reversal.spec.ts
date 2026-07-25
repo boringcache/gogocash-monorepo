@@ -2,6 +2,7 @@ import {
   legacyPurchaseReversalKey,
   reverseCompletedPurchaseConversion,
 } from './legacy-purchase-reversal';
+import { matchesMongoFilter } from 'src/test-support/matches-mongo-filter';
 
 function completedConversion(overrides: Record<string, unknown> = {}) {
   return {
@@ -17,23 +18,6 @@ function completedConversion(overrides: Record<string, unknown> = {}) {
     legacy_point_amount: 250,
     ...overrides,
   };
-}
-
-/**
- * Minimal Mongo query matcher — compares each filter key's value against the
- * doc's, treating a missing doc field as a non-match. Same approach as
- * `matchesMongoFilter` in `conversion-ingest.service.spec.ts`, scoped down to
- * plain equality only: the claim filter this file exercises never uses `$or`
- * or `$exists`, so those branches would be untested dead weight here.
- */
-function matchesMongoFilter(
-  filter: Record<string, unknown>,
-  doc: Record<string, unknown> | null | undefined,
-): boolean {
-  if (!doc) return false;
-  return Object.entries(filter).every(
-    ([key, condition]) => doc[key] === condition,
-  );
 }
 
 /**
