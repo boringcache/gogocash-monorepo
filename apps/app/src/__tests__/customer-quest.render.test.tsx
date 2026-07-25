@@ -241,27 +241,25 @@ describe("CustomerQuestScreen (render)", () => {
     expect(() => renderQuest()).not.toThrow();
   });
 
-  it("renders the default How-to-win hub with its three tabs", () => {
+  it("renders the default How-to-score hub with its three tabs", () => {
     renderQuest();
-    // Tab labels come straight from webQuestTabs; the leaderboard tab is prefixed "🏆 ".
-    expect(screen.getByText("How to win!")).toBeTruthy();
-    expect(screen.getByText("Tasks")).toBeTruthy();
+    // Tab labels come straight from webQuestTabs (mobile mock: How to score! | Task | Leaderboard).
+    expect(screen.getByText("How to score!")).toBeTruthy();
+    expect(screen.getByText("Task")).toBeTruthy();
     expect(screen.getByText(/Leaderboard/)).toBeTruthy();
     // "Explore other Shops" footer section renders below the grid.
     expect(screen.getByText("Explore other Shops")).toBeTruthy();
   });
 
-  it("shows the public task catalog under the How-to-win tab too", () => {
+  it("keeps the How-to-score tab to the sub banner only (tasks live on the Task tab)", () => {
     renderQuest();
-    expect(screen.getAllByText("Brand purchase task").length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getAllByText("Spend target task").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Brand purchase task")).toBeNull();
+    expect(screen.queryByText("Let’s Get the Tasks Done!")).toBeNull();
   });
 
   it("renders every canonical personal task type with progress, points, and completion state", () => {
     renderQuest();
-    fireEvent.click(screen.getByText("Tasks"));
+    fireEvent.click(screen.getByText("Task"));
 
     expect(screen.getByText("Brand purchase task")).toBeTruthy();
     expect(screen.getByText("Friend referral task")).toBeTruthy();
@@ -278,7 +276,7 @@ describe("CustomerQuestScreen (render)", () => {
 
   it("signed-in: merges progress into catalog definitions without duplicate rows", () => {
     renderQuest();
-    fireEvent.click(screen.getByText("Tasks"));
+    fireEvent.click(screen.getByText("Task"));
 
     expect(screen.getAllByText("Brand purchase task")).toHaveLength(1);
     expect(screen.getByText("1 / 1 purchase")).toBeTruthy();
@@ -288,7 +286,7 @@ describe("CustomerQuestScreen (render)", () => {
   it("signed-out: shows catalog definitions without requiring progress", () => {
     progressState = ready([]);
     renderQuest();
-    fireEvent.click(screen.getByText("Tasks"));
+    fireEvent.click(screen.getByText("Task"));
 
     expect(screen.getByText("Brand purchase task")).toBeTruthy();
     expect(screen.getByText("Spend target task")).toBeTruthy();
@@ -300,6 +298,7 @@ describe("CustomerQuestScreen (render)", () => {
     catalogState = ready([]);
     progressState = ready([]);
     renderQuest();
+    fireEvent.click(screen.getByText("Task"));
 
     expect(screen.getByText("No active quest tasks right now.")).toBeTruthy();
   });
