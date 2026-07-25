@@ -4,8 +4,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { AdminModule } from 'src/admin/admin.module';
 import { AppModule } from 'src/app.module';
+import { AuthController } from 'src/auth/auth.controller';
+import { AuthModule } from 'src/auth/auth.module';
 import { EmailService } from 'src/email/email.service';
+import { InvolveModule } from 'src/involve/involve.module';
+import { TelegramBotModule } from 'src/telegram-bot/telegram-bot.module';
 import { PointModule } from 'src/point/point.module';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 import { TasksModule } from 'src/tasks/tasks.module';
 import { User } from 'src/user/schemas/user.schema';
 import { WithdrawModule } from 'src/withdraw/withdraw.module';
@@ -68,6 +73,47 @@ describe('NotificationModule wiring', () => {
 
     expect(offenders).toEqual([]);
   });
+
+  // Same lesson, applied to the OTHER hard dependency on NotificationService.
+  // AuthController injects it non-optionally for the security.new_sign_in alert,
+  // so any module that declares the controller — not just AuthModule — brings the
+  // same UnknownDependenciesException that took staging down in #827.
+  it('every module declaring AuthController imports NotificationModule', () => {
+    const controllersOf = (mod: unknown): unknown[] =>
+      (Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, mod) as unknown[]) ??
+      [];
+
+    const candidates: ReadonlyArray<readonly [string, unknown]> = [
+      ['AuthModule', AuthModule],
+      ['AppModule', AppModule],
+      ['TelegramBotModule', TelegramBotModule],
+    ];
+
+    const offenders = candidates
+      .filter(([, mod]) => controllersOf(mod).includes(AuthController))
+      .filter(([, mod]) => !importsOf(mod).includes(NotificationModule))
+      .map(([name]) => name);
+
+    expect(offenders).toEqual([]);
+  });
+
+  /**
+   * These three inject NotificationService with `@Optional()`, so a missing
+   * import does NOT crash bootstrap the way AdminModule's did — the notification
+   * simply never fires and nothing anywhere says so. A silent dead feature will
+   * not be caught by a health check, which is exactly why they need their own
+   * assertion rather than relying on Nest to complain.
+   */
+  it.each([
+    ['InvolveModule (cashback.tracked)', InvolveModule],
+    ['QuestTaskEngineModule (quest.points_earned)', QuestTaskEngineModule],
+    ['AuthModule (security.new_sign_in)', AuthModule],
+  ])(
+    '%s optionally injects NotificationService, so it must import NotificationModule',
+    (_name, mod) => {
+      expect(importsOf(mod)).toContain(NotificationModule);
+    },
+  );
 
   it('resolves its own providers with the mongoose models and mail transport stubbed', async () => {
     const model = {
