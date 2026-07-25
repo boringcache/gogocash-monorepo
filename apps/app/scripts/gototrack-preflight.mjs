@@ -504,9 +504,12 @@ function runBinary(command, args, options = {}) {
   };
 }
 
-async function fetchMerchants(apiUrl) {
+async function fetchMerchants(apiUrl, authToken = "") {
   const response = await fetch(`${apiUrl}${merchantCatalogPath}`, {
-    headers: { accept: "application/json" },
+    headers: {
+      accept: "application/json",
+      ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+    },
   });
   const text = await response.text();
 
@@ -524,6 +527,13 @@ async function fetchMerchants(apiUrl) {
 
 function merchantCatalogFetchError(status, text = "") {
   const base = `GET ${merchantCatalogPath} returned ${status}: ${text.slice(0, 200)}`;
+
+  if (status === 401) {
+    return [
+      `${base}; this route now requires authentication (GoGoTrack merchants routes were hardened).`,
+      "Set GOGOTRACK_AUTH_TOKEN (or GOTOTRACK_AUTH_TOKEN / GOGOSENSE_AUTH_TOKEN) or pass --auth-token with a valid GoGoTrack bearer token.",
+    ].join(" ");
+  }
 
   if (status === 404) {
     return [
@@ -1403,7 +1413,7 @@ async function runPreflight(options) {
 
   let merchants = [];
   try {
-    merchants = await fetchMerchants(options.apiUrl);
+    merchants = await fetchMerchants(options.apiUrl, options.authToken);
     results.push(catalogResult(merchants, options.expectedPackages));
   } catch (error) {
     results.push(result("fail", "staging merchant catalog", error.message));

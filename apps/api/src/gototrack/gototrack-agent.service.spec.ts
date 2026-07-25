@@ -145,8 +145,6 @@ describe('GototrackAgentService activateCashback', () => {
     expect(gototrackService.activate).toHaveBeenCalledWith(TEST_USER_ID, {
       detectionEventId: '507f1f77bcf86cd799439012',
       merchantId: 'merchant-shopee',
-      offerId: 101,
-      networkMerchantId: 201,
       source: 'gototrack_agent',
     });
   });

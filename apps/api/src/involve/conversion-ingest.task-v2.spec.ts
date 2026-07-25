@@ -14,6 +14,13 @@ describe('ConversionIngestService task-v2 adapter', () => {
   const lifecycle = {
     ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
   };
+  // Matched mint on every lookup: these tests exercise the lifecycle-adapter
+  // routing, not attribution, so a truthy `exists()` keeps prior expectations
+  // (see conversion-ingest.service.spec.ts's `attribution` describe for the
+  // unmatched-mint paths).
+  const deeplinkModel = {
+    exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+  };
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -21,6 +28,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
+      deeplinkModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
     const payload = {
@@ -42,6 +50,7 @@ describe('ConversionIngestService task-v2 adapter', () => {
     const service = new ConversionIngestService(
       conversionModel as never,
       offerModel as never,
+      deeplinkModel as never,
       lifecycle as unknown as QuestConversionLifecycleService,
     );
 

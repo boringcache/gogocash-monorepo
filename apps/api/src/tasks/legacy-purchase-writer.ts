@@ -1,5 +1,5 @@
 import { legacyPurchasePointKey } from './legacy-reward-identity';
-import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
+import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 
 const LEGACY_PURCHASE_RECONCILIATION_VERSION = 1;
 
@@ -46,17 +46,6 @@ interface PointWriter {
     action?: string,
     idempotencyKey?: string,
   ): Promise<unknown>;
-}
-
-function userIdForConversion(conversion: LegacyPurchaseConversion) {
-  const direct = conversion.user_id?.toString().trim() ?? '';
-  const affiliate = parseUserIdFromAffSub1(conversion.aff_sub1) ?? '';
-  if (direct && affiliate && direct !== affiliate) {
-    throw new Error('Purchase conversion user identity conflicts');
-  }
-  const userId = direct || affiliate;
-  if (!userId) throw new Error('Purchase conversion user identity is missing');
-  return userId;
 }
 
 function assertReadyIdentity(conversion: LegacyPurchaseConversion) {
@@ -114,7 +103,7 @@ export async function awardReconciledPurchaseConversion(
   },
 ) {
   const payoutKey = assertReadyIdentity(conversion);
-  const userId = userIdForConversion(conversion);
+  const userId = resolveConversionUserId(conversion);
   const currency = String(conversion.currency || 'THB').toUpperCase();
   if (!['THB', 'USD'].includes(currency)) {
     throw new Error(`Purchase conversion currency ${currency} is unsupported`);

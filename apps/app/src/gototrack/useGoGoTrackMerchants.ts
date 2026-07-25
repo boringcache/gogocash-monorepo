@@ -16,8 +16,6 @@ export type GoGoTrackMerchant = {
   androidPackages: string[];
   domains: string[];
   affiliateNetwork?: string;
-  offerId?: number;
-  networkMerchantId?: number;
 };
 
 type MerchantApi = {
@@ -47,17 +45,6 @@ function pick(record: Record<string, unknown>, ...keys: string[]) {
 
 function asString(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function asNumber(value: unknown) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : undefined;
-  }
-  return undefined;
 }
 
 function asStringArray(value: unknown) {
@@ -101,16 +88,8 @@ export function mapGoGoTrackMerchants(data: unknown): GoGoTrackMerchant[] {
         domains: asStringArray(pick(record, "domains")),
       };
       const affiliateNetwork = asString(pick(record, "affiliate_network", "affiliateNetwork"));
-      const offerId = asNumber(pick(record, "offer_id", "offerId"));
-      const networkMerchantId = asNumber(pick(record, "network_merchant_id", "networkMerchantId"));
       if (affiliateNetwork) {
         merchant.affiliateNetwork = affiliateNetwork;
-      }
-      if (offerId !== undefined) {
-        merchant.offerId = offerId;
-      }
-      if (networkMerchantId !== undefined) {
-        merchant.networkMerchantId = networkMerchantId;
       }
       return merchant;
     })

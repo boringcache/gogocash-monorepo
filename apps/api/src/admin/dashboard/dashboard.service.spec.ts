@@ -586,6 +586,65 @@ describe('DashboardService response contract', () => {
     );
   });
 
+  // `quarantined` is app-owned, written by the postback attribution guard for a
+  // conversion whose aff_sub matches no mint we issued. It is an EXPECTED
+  // condition with a non-trivial population, so counting it as an unrecognised
+  // vendor status would fire this high-severity alert permanently and
+  // desensitise ops to genuine feed corruption — which is what the alert is for.
+  it('does not raise the unknown-status alert for app-owned quarantined conversions', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([
+      {
+        byStatus: [
+          { _id: 'approved', count: 1 },
+          { _id: 'quarantined', count: 7 },
+        ],
+      },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([
+      { _id: 'pending', count: 1, totalAmount: 25 },
+    ]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    const result = await service.getInsights('30d');
+
+    expect(result.alerts).not.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'conversion-status-unknown' }),
+      ]),
+    );
+  });
+
+  it('still raises the unknown-status alert for a genuinely unrecognised vendor status', async () => {
+    userModel.countDocuments.mockResolvedValue(0);
+    myCashbackModel.countDocuments.mockResolvedValue(0);
+    conversionModel.aggregate.mockResolvedValueOnce([
+      {
+        byStatus: [
+          { _id: 'quarantined', count: 7 },
+          { _id: 'provider_mystery', count: 2 },
+        ],
+      },
+    ]);
+    withdrawModel.aggregate.mockResolvedValueOnce([
+      { _id: 'pending', count: 1, totalAmount: 25 },
+    ]);
+    withdrawModel.countDocuments.mockResolvedValueOnce(0);
+
+    const result = await service.getInsights('30d');
+
+    // Only the 2 mystery rows count — the 7 quarantined ones must not inflate it.
+    expect(result.alerts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'conversion-status-unknown',
+          body: expect.stringContaining('2'),
+        }),
+      ]),
+    );
+  });
+
   it('counts current and prior users as of each window end, including MyCashback', async () => {
     userModel.countDocuments
       .mockResolvedValueOnce(11)

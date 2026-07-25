@@ -402,7 +402,11 @@ async function main() {
 }
 
 module.exports = {
-  REPORT_SCHEMA,
+  // REPORT_SCHEMA is deliberately NOT re-exported: nothing imports it, so the
+  // dead-code gate (npx knip, feeds the required ci-gate) flags it as unused.
+  // It is still used internally as the report's `schema` field. If a consumer
+  // ever needs to assert that on-the-wire value, pin the literal in
+  // involve-partner-row-contamination-audit.test.mjs rather than re-exporting.
   audit,
   detectContamination,
   embeddedOfferId,

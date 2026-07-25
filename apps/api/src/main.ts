@@ -8,6 +8,7 @@ import cookieParser from 'cookie-parser';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as path from 'path';
 import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
+import { sanitiseLogUrl } from './common/sanitise-log-url';
 import {
   API_CORS_ALLOWED_HEADERS,
   buildCorsAllowSet,
@@ -59,9 +60,13 @@ async function bootstrap() {
   //     still exist on a few admin/telegram routes).
   app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
   // DEV ONLY: request logger so we can see incoming hits in the nest log.
+  // Routed through sanitiseLogUrl so query-string values (tokens, secrets)
+  // never land in logs even in this non-production path.
   if (process.env.NODE_ENV !== 'production') {
     app.use((req: any, _res: any, next: any) => {
-      console.log(`[REQ] ${req.method} ${req.originalUrl || req.url}`);
+      console.log(
+        `[REQ] ${req.method} ${sanitiseLogUrl(req.originalUrl || req.url)}`,
+      );
       next();
     });
   }

@@ -377,11 +377,18 @@ else
        "url=$STAGING_API_URL status=$staging_health"
 fi
 
+merchants_status="$(http_status "$API_URL/gototrack/merchants")"
 merchants="$(http_body "$API_URL/gototrack/merchants" | head -c 500)"
-if [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
+if [ "$merchants_status" = "401" ]; then
+  warn "gototrack/merchants requires authentication (guarded since Task 10) — skipping data check" \
+       "supply a customer bearer token in this script if live data verification is needed"
+elif [ "$merchants_status" = "200" ] && [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
   pass "gototrack/merchants has data (external Mongo seeded)"
-else
+elif [ "$merchants_status" = "200" ]; then
   warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
+else
+  fail "gototrack/merchants returned unexpected status (expected 200 or 401)" \
+       "status=$merchants_status body[0:200]=$merchants"
 fi
 
 # ── Cross-environment API-host guard (#646) ───────────────────────────────────

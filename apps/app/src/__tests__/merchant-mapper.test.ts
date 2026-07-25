@@ -123,6 +123,26 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.trackingUrl).toBeUndefined();
   });
 
+  // #6 — a hostile tracking_link must never surface as trackingUrl, since
+  // that value is handed straight to Linking.openURL on the fallback path.
+  it("given an intent:// tracking_link > then trackingUrl is undefined, not the raw hostile value", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, tracking_link: "intent://evil#Intent;scheme=http;end" },
+      fixtureShop,
+    );
+
+    expect(shop.trackingUrl).toBeUndefined();
+  });
+
+  it("given a javascript: tracking_link > then trackingUrl is undefined, not the raw hostile value", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      { ...liveOffer, tracking_link: "javascript:alert(1)" },
+      fixtureShop,
+    );
+
+    expect(shop.trackingUrl).toBeUndefined();
+  });
+
   it("#310 > given the custom-writing sentinel > then no category policy endpoint is requested", () => {
     const shop = mapMerchantOfferToShopDetail(
       { ...liveOffer, policy_category_id: "custom" },
