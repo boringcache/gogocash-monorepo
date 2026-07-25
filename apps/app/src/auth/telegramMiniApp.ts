@@ -28,6 +28,7 @@ const TELEGRAM_LAUNCH_PARAM = "tgWebAppData";
 type TelegramWebApp = {
   initData?: string;
   ready?: () => void;
+  expand?: () => void;
 };
 
 function getTelegramWebApp(): TelegramWebApp | null {
@@ -40,6 +41,19 @@ function getTelegramWebApp(): TelegramWebApp | null {
   }).Telegram;
 
   return telegram?.WebApp ?? null;
+}
+
+/** Notify Telegram native client that WebApp is ready and expand to full viewport height. */
+export function initializeTelegramWebAppViewport(): void {
+  const webApp = getTelegramWebApp();
+  if (webApp) {
+    try {
+      webApp.ready?.();
+      webApp.expand?.();
+    } catch {
+      // Ignore viewport init errors in non-standard webview environments
+    }
+  }
 }
 
 /** Raw `tgWebAppData` value from the launch fragment (or query, older clients). */
@@ -103,6 +117,7 @@ export function loadTelegramWebAppSdk(): Promise<boolean> {
   }
 
   if (getTelegramWebApp()) {
+    initializeTelegramWebAppViewport();
     return Promise.resolve(true);
   }
 
@@ -110,6 +125,7 @@ export function loadTelegramWebAppSdk(): Promise<boolean> {
     `script[src="${TELEGRAM_WEB_APP_SDK_URL}"]`,
   );
   if (existing) {
+    initializeTelegramWebAppViewport();
     return Promise.resolve(Boolean(getTelegramWebApp()));
   }
 
@@ -117,7 +133,10 @@ export function loadTelegramWebAppSdk(): Promise<boolean> {
     const script = document.createElement("script");
     script.src = TELEGRAM_WEB_APP_SDK_URL;
     script.async = true;
-    script.onload = () => resolve(Boolean(getTelegramWebApp()));
+    script.onload = () => {
+      initializeTelegramWebAppViewport();
+      resolve(Boolean(getTelegramWebApp()));
+    };
     script.onerror = () => resolve(false);
     document.head.appendChild(script);
   });
@@ -188,6 +207,10 @@ export function startTelegramMiniAppAutoLogin(options?: {
   if (!isTelegramMiniAppLaunch(href)) {
     return Promise.resolve(false);
   }
+
+  // Ensure viewport expands immediately when Mini App is launched
+  initializeTelegramWebAppViewport();
+  void loadTelegramWebAppSdk();
 
   const initData = readTelegramMiniAppInitData(href);
   const apiUrl = (
