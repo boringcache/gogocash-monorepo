@@ -132,7 +132,11 @@ describe("GoGoCash mobile launch contract", () => {
 
   it("mobile env contract > given staging launch > then defaults to staging public endpoints", () => {
     expect(envDefaults).toEqual({
-      accountDataSource: "fixtures",
+      // Fail safe: the default used to be "fixtures", so a deploy that omitted
+      // EXPO_PUBLIC_ACCOUNT_DATA_SOURCE silently served hardcoded money — and
+      // because appEnv also defaults to "staging", the production guard never
+      // armed to catch it. A missing variable must degrade to REAL data.
+      accountDataSource: "backend",
       apiUrl: "https://api-staging.gogocash.co",
       appEnv: "staging",
       frontendUrl: "https://app-staging.gogocash.co",

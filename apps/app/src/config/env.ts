@@ -30,8 +30,35 @@ export function getMobileEnv(): MobileEnv {
   });
 }
 
+/**
+ * Production hosts, matched independently of `appEnv`.
+ *
+ * `envDefaults.appEnv` is "staging", so a deploy that forgot
+ * EXPO_PUBLIC_APP_ENV resolved to "staging" and every check below was skipped —
+ * on a build that was nevertheless pointed at the production API. Treating the
+ * URLs themselves as evidence of production means the guards cannot be disabled
+ * by omitting a variable.
+ */
+function isProductionHost(url: string): boolean {
+  try {
+    const { host } = new URL(url);
+    return host === "api.gogocash.co" || host === "app.gogocash.co";
+  } catch {
+    return false;
+  }
+}
+
+/** True when this build is production by declaration OR by where it points. */
+export function isProductionMobileEnv(env: MobileEnv): boolean {
+  return (
+    env.appEnv === "production" ||
+    isProductionHost(env.apiUrl) ||
+    isProductionHost(env.frontendUrl)
+  );
+}
+
 export function validateMobileEnv(env: MobileEnv): MobileEnv {
-  if (env.appEnv !== "production") {
+  if (!isProductionMobileEnv(env)) {
     return env;
   }
 
