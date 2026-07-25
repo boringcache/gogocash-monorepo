@@ -57,6 +57,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
+import { NotificationService } from 'src/notification/notification.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
@@ -132,7 +133,52 @@ export class WithdrawService {
     private readonly pointService: PointService,
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
+    private readonly notifications: NotificationService,
   ) {}
+
+  /**
+   * Fire-and-forget notification for a withdrawal lifecycle transition.
+   *
+   * Called only AFTER the state transition has durably won, so a member is never
+   * told about a transition that did not happen. Swallows every error: mail is
+   * not allowed to fail a payout that already settled on-chain. Idempotency is
+   * the notification service's job — the withdrawal id is the occurrence id, so
+   * a replayed admin action cannot email twice.
+   */
+  private async notifyWithdrawTransition(
+    event:
+      | 'withdrawal.requested'
+      | 'withdrawal.approved'
+      | 'withdrawal.paid'
+      | 'withdrawal.rejected',
+    record: {
+      _id: unknown;
+      user_id: unknown;
+      amount_net?: number;
+      currency?: string;
+      method?: string;
+    },
+  ): Promise<void> {
+    try {
+      const reference = String(record._id ?? '');
+      const amountNet = Number(record.amount_net ?? 0);
+      await this.notifications.dispatch({
+        userId: String(record.user_id ?? ''),
+        event,
+        occurrenceId: reference,
+        vars: {
+          amount: Number.isFinite(amountNet) ? amountNet.toFixed(2) : '',
+          currency: String(record.currency ?? ''),
+          method: String(record.method ?? ''),
+          reference,
+        },
+      });
+    } catch {
+      this.logger.error(
+        `Withdrawal notification dispatch threw for event ${event}; the withdrawal transition is unaffected.`,
+      );
+    }
+  }
 
   private toCouponLike(doc: WithdrawFeeCouponDocument): WithdrawFeeCouponLike {
     return {
@@ -3233,6 +3279,13 @@ export class WithdrawService {
           return created;
         },
       );
+      await this.notifyWithdrawTransition('withdrawal.requested', {
+        _id: record._id,
+        user_id: user._id,
+        amount_net: record.amount_net,
+        currency: record.currency,
+        method: record.method,
+      });
       return { success: true, data: record };
     } catch (err: unknown) {
       // Duplicate-key error from the partial unique index on
@@ -3499,6 +3552,15 @@ export class WithdrawService {
     }
 
     if (updated) {
+      // Only the CAS winner notifies; the already-paid early return above does
+      // not, so a replayed mark-paid sends one email.
+      await this.notifyWithdrawTransition('withdrawal.paid', {
+        _id: updated._id,
+        user_id: updated.user_id,
+        amount_net: updated.amount_net,
+        currency: updated.currency,
+        method: updated.method,
+      });
       return { success: true, data: updated };
     }
 
@@ -3625,6 +3687,15 @@ export class WithdrawService {
     );
     const updated = approval.primary;
     if (updated) {
+      // Only the CAS winner notifies. The already-approved early return above
+      // deliberately does not, so an admin double-click sends one email.
+      await this.notifyWithdrawTransition('withdrawal.approved', {
+        _id: updated._id,
+        user_id: updated.user_id,
+        amount_net: updated.amount_net,
+        currency: updated.currency,
+        method: updated.method,
+      });
       return { success: true, data: updated };
     }
 

@@ -3174,10 +3174,15 @@ export const webAccountSettingsPage = {
   notifications: {
     title: "Receive Notifications about Updates",
     comingSoonLabel: "Coming soon",
+    // `comingSoon` is per-row now that email has a real transport (Resend) and a
+    // real per-user preference behind it. LINE still has no sender, so its row
+    // keeps the badge and stays disabled.
     rows: [
-      { id: "line", label: "Notifications via Line", enabled: false },
-      { id: "email", label: "Notifications via Email", enabled: true },
+      { id: "line", label: "Notifications via Line", comingSoon: true },
+      { id: "email", label: "Notifications via Email", comingSoon: false },
     ],
+    unverifiedEmailNote:
+      "Verify your email address to receive email notifications.",
   },
   community: {
     title: "Join our Community",

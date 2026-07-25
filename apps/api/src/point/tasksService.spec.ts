@@ -7,6 +7,7 @@ jest.mock('src/utils/helper', () => ({
 describe('Point TasksService legacy purchase writer', () => {
   let service: TasksService;
   let pointService: { addPointsToUser: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
   let conversionModel: {
     find: jest.Mock;
     findOne: jest.Mock;
@@ -50,12 +51,16 @@ describe('Point TasksService legacy purchase writer', () => {
       findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
     const referralPayoutModel = { updateOne: jest.fn() };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     service = new TasksService(
       pointService as never,
       conversionModel as never,
       pointModel as never,
       feeRateModel as never,
       referralPayoutModel as never,
+      notifications as never,
     );
   });
 
@@ -105,6 +110,23 @@ describe('Point TasksService legacy purchase writer', () => {
     );
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();
     expect(conversionModel.updateMany).not.toHaveBeenCalled();
+  });
+
+  // Wiring proof for the cashback.confirmed notification: the cron composes the
+  // notify hook and passes it into the purchase writer.
+  it('given a reconciled conversion > then dispatches cashback.confirmed keyed on the payout key', async () => {
+    conversionModel.find.mockReturnValue({
+      lean: jest.fn().mockResolvedValue([conversion]),
+    });
+
+    await service.handleCron();
+
+    expect(notifications.dispatch).toHaveBeenCalledWith({
+      userId: '507f1f77bcf86cd799439011',
+      event: 'cashback.confirmed',
+      occurrenceId: conversion.legacy_point_payout_key,
+      vars: { amount: '250', currency: 'points', reference: '701' },
+    });
   });
 
   it('uses the same durable purchase key in concurrent workers', async () => {
@@ -197,6 +219,7 @@ describe('Point TasksService legacy purchase writer', () => {
         pointModel as never,
         feeRateModel as never,
         referralPayoutModel as never,
+        notifications as never,
       );
       conversionModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([conversion]),

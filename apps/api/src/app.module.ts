@@ -25,6 +25,7 @@ import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
 import { GolinkModule } from './golink/golink.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
+import { NotificationModule } from './notification/notification.module';
 @Module({
   imports: [
     // ScheduleModule stays the in-process scheduler (staging); feature/bug-old's
@@ -39,6 +40,7 @@ import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.mod
     PdpaModule,
     GolinkModule,
     QuestTaskEngineModule,
+    NotificationModule,
     ConfigModule.forRoot({
       load: [envConfig],
     }),
