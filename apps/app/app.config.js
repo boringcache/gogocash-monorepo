@@ -194,6 +194,8 @@ const mobileExpoConfig = ({ config }) => ({
   },
   web: {
     bundler: "metro",
+    // Fallback only: Expo skips generating a favicon when public/favicon.ico
+    // exists (that committed file is the canonical tab icon for every device).
     favicon: "./assets/nav/logo.png",
     lang: "en",
     name: appIdentity.displayName,

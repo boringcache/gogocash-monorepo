@@ -297,12 +297,13 @@ describe("desktop route shell parity", () => {
     expect(header).toContain("hideSearch");
     expect(header).toContain("hideSearch ? null : (");
     // ...but the function no longer hides ANY route. The former directory-route
-    // literals are gone; the always-false behavior is pinned in
-    // desktop-header-search-routes.render.test.tsx.
-    expect(chrome).not.toContain('normalizedPathname === "/brand"');
-    expect(chrome).not.toContain('normalizedPathname.startsWith("/category/")');
-    expect(chrome).not.toContain('normalizedPathname === "/shops"');
-    expect(chrome).not.toContain('normalizedPathname === "/discover"');
+    // allowlist is gone; the always-false behavior is pinned in
+    // desktop-header-search-scope.render.test.tsx.
+    expect(chrome).not.toContain("pageScopedSearchPathnames");
+    expect(chrome).not.toContain('"/brand"');
+    expect(chrome).not.toContain('"/category"');
+    expect(chrome).not.toContain('"/shops"');
+    expect(chrome).not.toContain('"/discover"');
   });
 
   it("desktop brand logo > given navbar and footer brand links > then both use the shared navbar logo treatment", () => {

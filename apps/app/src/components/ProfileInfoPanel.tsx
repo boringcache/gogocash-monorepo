@@ -194,13 +194,13 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
 // a link here is claiming the opposite of what the money path believes.
 const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
 
+// Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
+// icons + types available for when those providers are re-enabled.
 const PROFILE_SOCIAL_PROVIDERS: { brand: ProfileSocialBrand; label: string }[] = [
   { brand: "google", label: "Link with Gmail" },
   { brand: "facebook", label: "Link with Facebook" },
   { brand: "line", label: "Link with Line" },
-  { brand: "x", label: "Link with X" },
   { brand: "telegram", label: "Link with Telegram" },
-  { brand: "apple", label: "Link with Apple" },
 ];
 
 /**

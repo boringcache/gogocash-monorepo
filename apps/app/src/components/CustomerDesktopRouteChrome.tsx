@@ -34,28 +34,12 @@ export function isDesktopSelfChromePathname(pathname: string) {
 }
 
 /**
- * Pages that ship their own search field. `/category` covers every category stage,
- * since they are one pattern (same layout, same page-scoped search).
+ * Global desktop header search is always shown (founder request 2026-07-22 / 2026-07-25).
+ * Seam kept so per-route hiding can return later if needed; submit navigates to `/search`
+ * (not home), so directory pages are safe to keep the bar visible.
  */
-const pageScopedSearchPathnames = ["/brand", "/shops", "/discover", "/category"] as const;
-
-/**
- * Founder call (2026-07-23), reversing the 2026-07-22 "show it on every desktop stage"
- * request and restoring the behaviour of #436/#463/#495.
- *
- * The global header search is bound to the home stage: using it from a directory or
- * category page throws the reader back to the homepage. On pages that already own a
- * page-scoped search it was therefore both a duplicate and a trapdoor. Keep it on the
- * home stage and anywhere without its own search; hide it where the page has one.
- */
-export function shouldHideDesktopHeaderSearch(pathname: string): boolean {
-  const normalizedPathname = normalizeDesktopPathname(pathname);
-
-  return pageScopedSearchPathnames.some(
-    (searchPathname) =>
-      normalizedPathname === searchPathname ||
-      normalizedPathname.startsWith(`${searchPathname}/`),
-  );
+export function shouldHideDesktopHeaderSearch(_pathname: string): boolean {
+  return false;
 }
 
 export function CustomerDesktopRouteChrome({ children }: { children: ReactNode }) {

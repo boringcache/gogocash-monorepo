@@ -7,13 +7,13 @@ import {
   Plane as PlaneIcon,
   Sparkles as SparklesIcon,
   Storefront as StorefrontIcon,
-  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
 import { useMemo, useState } from "react";
 import {
   Image,
   Modal,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -29,7 +29,6 @@ import questRank2 from "../../assets/quest-rank/rank2.png";
 import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
-import questRank6to10 from "../../assets/quest-rank/rank6_10.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
@@ -52,7 +51,6 @@ import {
   questHistoryPeriodOptions,
 } from "@mobile/quest/questHistoryPeriods";
 import {
-  QUEST_LEADERBOARD_TOP_N,
   useMyQuestRank,
   useQuestLeaderboard,
   useQuestWindow,
@@ -130,39 +128,36 @@ function CustomerQuestMainScreen() {
         source={questBannerImage}
         style={[styles.heroBanner, { height: heroHeight }]}
       />
-      <View style={styles.tabStrip}>
-        {webQuestTabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <MotionPressable
-              hoverLift={false}
-              key={tab.id}
-              onPress={() => {
-                haptics.impact();
-                setActiveTab(tab.id);
-              }}
-              pressScale={0.98}
-              style={[styles.tabButton, active ? styles.tabButtonActive : null]}
-            >
-              <Text
-                style={[styles.tabText, active ? styles.tabTextActive : null]}
+      {/* Desktop already shows How-to-win + Tasks + Leaderboard in one two-column
+          layout, so the mobile tab strip is redundant and hidden there. */}
+      {isDesktop ? null : (
+        <View style={styles.tabStrip}>
+          {webQuestTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <MotionPressable
+                hoverLift={false}
+                key={tab.id}
+                onPress={() => {
+                  haptics.impact();
+                  setActiveTab(tab.id);
+                }}
+                pressScale={0.98}
+                style={[styles.tabButton, active ? styles.tabButtonActive : null]}
               >
-                {"icon" in tab ? "🏆 " : ""}
-                {tc(tab.label)}
-              </Text>
-            </MotionPressable>
-          );
-        })}
-      </View>
-      <View
-        style={[
-          styles.questGrid,
-          isDesktop && activeTab !== "leaderboard"
-            ? styles.questGridDesktop
-            : null,
-        ]}
-      >
-        {activeTab === "how-to-win" ? (
+                <Text
+                  style={[styles.tabText, active ? styles.tabTextActive : null]}
+                >
+                  {"icon" in tab ? "🏆 " : ""}
+                  {tc(tab.label)}
+                </Text>
+              </MotionPressable>
+            );
+          })}
+        </View>
+      )}
+      {isDesktop ? (
+        <View style={[styles.questGrid, styles.questGridDesktop]}>
           <View style={styles.questColumn}>
             <Image
               alt={tc("GoGoQuest how to earn illustration")}
@@ -173,29 +168,43 @@ function CustomerQuestMainScreen() {
                 { height: mediaColumnWidth / (1216 / 930) },
               ]}
             />
-            {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
             <QuestTaskPanel />
           </View>
-        ) : null}
-        {activeTab === "tasks" ? (
-          <View style={styles.questColumn}>
-            <QuestTaskPanel />
-          </View>
-        ) : null}
-        {activeTab === "leaderboard" ? (
-          // Full leaderboard: list every ranked participant (no limit).
-          <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
-        ) : null}
-        {/* Secondary desktop rail beside the other tabs: keep it a compact glance. */}
-        {isDesktop && activeTab !== "leaderboard" ? (
           <View style={styles.questColumn}>
             <QuestLeaderboardPanel
-              limit={QUEST_LEADERBOARD_TOP_N}
               mediaColumnWidth={mediaColumnWidth}
+              scrollable
             />
           </View>
-        ) : null}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.questGrid}>
+          {activeTab === "how-to-win" ? (
+            <View style={styles.questColumn}>
+              <Image
+                alt={tc("GoGoQuest how to earn illustration")}
+                resizeMode="cover"
+                source={questHowToEarnImage}
+                style={[
+                  styles.howToEarnImage,
+                  { height: mediaColumnWidth / (1216 / 930) },
+                ]}
+              />
+              {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
+              <QuestTaskPanel />
+            </View>
+          ) : null}
+          {activeTab === "tasks" ? (
+            <View style={styles.questColumn}>
+              <QuestTaskPanel />
+            </View>
+          ) : null}
+          {activeTab === "leaderboard" ? (
+            // Full leaderboard: list every ranked participant (no limit).
+            <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
+          ) : null}
+        </View>
+      )}
       <ExploreOtherShopsSection contentWidth={contentWidth} />
     </AccountPageShell>
   );
@@ -213,7 +222,7 @@ function QuestTaskPanel() {
   const catalogReady = catalog.status === "ready";
   return (
     <View style={styles.taskPanel}>
-      <Text style={styles.taskTitle}>{tc("Let’s Got the Tasks Done!")}</Text>
+      <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
 
       <QuestTaskResourceState
         kind="catalog"
@@ -293,22 +302,26 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
     <>
       <TaskLogo task={task} />
       <View style={styles.taskCopy}>
-        <Text numberOfLines={1} style={styles.taskName}>
+        <Text numberOfLines={2} style={styles.taskName}>
           {tc(task.title)}
         </Text>
-        <Text numberOfLines={1} style={styles.taskProgress}>
-          {task.progressLabel}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.taskState,
-            task.state === "completed" ? styles.taskStateCompleted : null,
-            task.state === "compensated" ? styles.taskStateCompensated : null,
-          ]}
-        >
-          {task.stateLabel}
-        </Text>
+        {task.progressLabel ? (
+          <Text numberOfLines={1} style={styles.taskProgress}>
+            {task.progressLabel}
+          </Text>
+        ) : null}
+        {task.stateLabel ? (
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.taskState,
+              task.state === "completed" ? styles.taskStateCompleted : null,
+              task.state === "compensated" ? styles.taskStateCompensated : null,
+            ]}
+          >
+            {task.stateLabel}
+          </Text>
+        ) : null}
         {task.capReached && task.capLabel ? (
           <Text numberOfLines={1} style={styles.taskCapState}>
             {task.capLabel}
@@ -374,7 +387,7 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
     <View style={styles.taskLogo}>
       <Glyph
         color={colors.primaryDark}
-        size={26}
+        size={18}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -384,14 +397,17 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
+  // Dense chip: drop the redundant "Points" word — the coin icon carries meaning,
+  // and the full phrase stays on accessibilityLabel for screen readers.
+  const label = points.replace(/\s*Points\b/i, "").trim();
   return (
-    <View style={styles.taskPointsPill}>
+    <View accessibilityLabel={points} style={styles.taskPointsPill}>
       <Text numberOfLines={1} style={styles.taskPointsText}>
-        {points}
+        {label}
       </Text>
       <CoinIcon
-        color={colors.white}
-        size={18}
+        color={colors.primaryDark}
+        size={12}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -486,15 +502,14 @@ function QuestMyRankCard({
 
 function QuestLeaderboardPanel({
   mediaColumnWidth,
-  // undefined -> list EVERY ranked participant (the leaderboard tab). A number caps the
-  // rows (the compact desktop side-rail passes QUEST_LEADERBOARD_TOP_N for a glance).
-  limit,
+  // Desktop rail: keep the header sticky and scroll the rank list so every participant
+  // is reachable without capping the list to a top-N glance.
+  scrollable = false,
 }: {
   mediaColumnWidth: number;
-  limit?: number;
+  scrollable?: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   // Real quest data from the shared /point/* API. In non-backend (design/preview) builds
   // these fall back to the designed fixtures; on a backend error the leaderboard shows an
@@ -502,10 +517,8 @@ function QuestLeaderboardPanel({
   const { window: questWindow } = useQuestWindow();
   const leaderboard = useQuestLeaderboard(questWindow);
   const myRank = useMyQuestRank(questWindow);
-  const rows =
-    typeof limit === "number"
-      ? leaderboard.rows.slice(0, limit)
-      : leaderboard.rows;
+  const rows = leaderboard.rows;
+  const rankList = <QuestRankRows rows={rows} />;
   return (
     <View style={styles.leaderboardPanel}>
       <Image
@@ -527,26 +540,30 @@ function QuestLeaderboardPanel({
               pressScale={0.98}
               style={styles.historyButton}
             >
-              <TrophyIcon
-                color={colors.primaryDark}
-                size={20}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-              <Text
-                numberOfLines={1}
-                style={styles.historyLink}
-              >{`GoGoQuest ${tc("History")}`}</Text>
+              <Text numberOfLines={1} style={styles.historyLink}>
+                {tc("History")}
+              </Text>
             </MotionPressable>
           </Link>
         </View>
-        <QuestRankRows rows={rows} />
+        {scrollable ? (
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            style={styles.rankListScroll}
+          >
+            {rankList}
+          </ScrollView>
+        ) : (
+          rankList
+        )}
       </View>
     </View>
   );
 }
 
-// Web parity: rendered trophy PNGs per place (public/quest/rank{1..5}.png + rank6_10.png),
-// not a tinted flat icon. Index 0-4 map to rank1-5; rank 6+ shares rank6_10.
+// Web parity: rendered trophy PNGs for places 1–5 only (public/quest/rank{1..5}.png).
+// Ranks 6+ keep a same-size spacer so points stay aligned, but show no trophy reward.
 const rankTrophyImages = [
   questRank1,
   questRank2,
@@ -554,10 +571,18 @@ const rankTrophyImages = [
   questRank4,
   questRank5,
 ] as const;
+const QUEST_TROPHY_REWARD_TOP_N = rankTrophyImages.length;
 
 function RankTrophy({ index }: { index: number }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const source = rankTrophyImages[index] ?? questRank6to10;
+  // Only places 1–QUEST_TROPHY_REWARD_TOP_N get trophy art; later ranks keep a spacer.
+  if (index >= QUEST_TROPHY_REWARD_TOP_N) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
+  const source = rankTrophyImages[index];
+  if (!source) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
   return (
     <View style={styles.rankTrophy}>
       <Image
@@ -1547,17 +1572,19 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: spacing.lg,
       width: "100%",
     },
+    // Compact premium task list — denser rows for desktop/mobile without losing
+    // tap targets on the row itself (pill is a badge, not the primary hit area).
     taskPanel: {
       gap: 0,
-      paddingTop: spacing.lg,
+      paddingTop: spacing.md,
     },
     taskTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 18,
       fontWeight: "600",
-      lineHeight: 32,
-      marginBottom: spacing.md,
+      lineHeight: 24,
+      marginBottom: spacing.sm,
     },
     taskSectionLabel: {
       color: colors.primaryDark,
@@ -1571,45 +1598,45 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskResourceState: {
       alignItems: "flex-start",
       gap: spacing.sm,
-      paddingVertical: spacing.md,
+      paddingVertical: spacing.sm,
     },
     taskResourceMessage: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
-      lineHeight: 22,
-      paddingVertical: spacing.md,
+      fontSize: typography.label,
+      lineHeight: typography.labelLineHeight,
+      paddingVertical: spacing.sm,
     },
     taskRetryButton: {
       backgroundColor: colors.primary,
       borderRadius: radii.md,
-      minHeight: 44,
-      paddingHorizontal: spacing.lg,
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },
     taskRetryText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: typography.label,
       fontWeight: "600",
     },
     taskRow: {
       alignItems: "center",
       borderBottomColor: colors.border,
-      borderBottomWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: spacing.md,
-      minHeight: 72,
-      paddingVertical: spacing.md,
+      gap: spacing.sm,
+      minHeight: 52,
+      paddingVertical: 10,
     },
     taskLogo: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
       borderRadius: radii.chip,
-      height: 52,
+      height: 36,
       justifyContent: "center",
       overflow: "hidden",
-      width: 52,
+      width: 36,
     },
     taskLogoImage: {
       height: "100%",
@@ -1617,28 +1644,28 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     taskCopy: {
       flex: 1,
-      gap: 3,
+      gap: 2,
       minWidth: 0,
     },
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: typography.bodyWeight,
-      lineHeight: 24,
+      fontSize: typography.label,
+      fontWeight: typography.labelWeight,
+      lineHeight: typography.labelLineHeight,
     },
     taskProgress: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
-      lineHeight: 19,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
     },
     taskState: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: typography.caption,
       fontWeight: "500",
-      lineHeight: 18,
+      lineHeight: typography.captionLineHeight,
     },
     taskStateCompleted: {
       color: colors.primaryDark,
@@ -1649,29 +1676,40 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskCapState: {
       color: colors.accentSoft,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: typography.caption,
       fontWeight: "600",
-      lineHeight: 18,
+      lineHeight: typography.captionLineHeight,
     },
+    // Compact reward chip — secondary badge, not a CTA. Sized to sit beside
+    // 14px task labels on both mobile and desktop without dominating the row.
     taskPointsPill: {
       alignItems: "center",
-      backgroundColor: colors.primary,
+      backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
+      borderColor: pickThemed(colors, "rgba(16, 185, 129, 0.35)", colors.border),
       borderRadius: radii.chip,
+      borderWidth: 1,
       flexDirection: "row",
-      gap: spacing.xs,
+      flexShrink: 0,
+      gap: 3,
       justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 6,
+      minHeight: 22,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
     },
     taskPointsText: {
-      color: colors.white,
+      color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "500",
+      fontSize: 11,
+      fontWeight: "600",
+      letterSpacing: 0.1,
+      lineHeight: 14,
     },
     leaderboardCard: {
       gap: spacing.sm,
+    },
+    // Desktop rail: ~5 rows visible, the rest scroll inside the card.
+    rankListScroll: {
+      maxHeight: 360,
     },
     myRankCard: {
       backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
@@ -1785,6 +1823,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: typography.bodyWeight,
+      textDecorationLine: "underline",
     },
     rankRow: {
       alignItems: "center",
@@ -1812,6 +1851,11 @@ function createQuestScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
     },
     rankTrophyImage: {
+      height: 48,
+      width: 44,
+    },
+    // Same footprint as the trophy image so rank 6+ points stay column-aligned.
+    rankTrophySpacer: {
       height: 48,
       width: 44,
     },

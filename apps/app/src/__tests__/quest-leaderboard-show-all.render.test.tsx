@@ -50,9 +50,6 @@ const SEVEN_ROWS = [
 ];
 
 vi.mock("@mobile/quest/questRankResource", () => ({
-  // The screen imports this constant for the compact desktop-rail cap — keep it in sync
-  // with the real module (mapper QUEST_LEADERBOARD_TOP_N = 5) so the rail limit is real.
-  QUEST_LEADERBOARD_TOP_N: 5,
   useQuestWindow: () => ({
     status: "ready",
     window: { startPath: "2026-07-01", endPath: "2026-07-31" },
@@ -103,16 +100,14 @@ describe("GoGoQuest leaderboard — shows all participants", () => {
     }
   });
 
-  it("desktop side-rail (shown beside other tabs) stays a compact top-5 glance", () => {
-    // On desktop, while viewing How-to-win/Tasks, the leaderboard renders as a secondary
-    // rail — that glance must stay compact even though the tab shows everyone.
+  it("desktop side-rail lists every participant (scrollable), not a top-5 glance", () => {
+    // Desktop always shows the leaderboard rail; it must list everyone so the
+    // nested scrollable rank list can reveal ranks beyond the first viewport.
     viewport.width = 1440;
-    renderQuest(); // default tab = How-to-win -> the rail is the only leaderboard surface
+    renderQuest();
 
-    expect(screen.getByText("Racer-1")).toBeTruthy();
-    expect(screen.getByText("Racer-5")).toBeTruthy();
-    // Ranks 6+ are trimmed from the compact rail.
-    expect(screen.queryByText("Racer-6")).toBeNull();
-    expect(screen.queryByText("Racer-7")).toBeNull();
+    for (const row of SEVEN_ROWS) {
+      expect(screen.getByText(row.name)).toBeTruthy();
+    }
   });
 });

@@ -122,18 +122,19 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByText("Unlink")).toBeTruthy();
   });
 
-  it("profile > given the social block > then shows the heading and all six providers", () => {
+  it("profile > given the social block > then shows the launch providers and hides Apple/X", () => {
     renderPanel();
     expect(screen.getByText("Link to your Social Media for Easy in One-click!")).toBeTruthy();
     for (const label of [
       "Link with Gmail",
       "Link with Facebook",
       "Link with Line",
-      "Link with X",
       "Link with Telegram",
-      "Link with Apple",
     ]) {
       expect(screen.getByText(label)).toBeTruthy();
     }
+    // Dormant for launch (same policy as CustomerAuthScreen social buttons).
+    expect(screen.queryByText("Link with X")).toBeNull();
+    expect(screen.queryByText("Link with Apple")).toBeNull();
   });
 });
