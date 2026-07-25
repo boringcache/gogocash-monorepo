@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { CacheModule } from '@nestjs/cache-manager';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { EmailModule } from 'src/email/email.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import { InvolveModule } from 'src/involve/involve.module';
 import {
   UserContactOtp,
@@ -59,6 +60,7 @@ import {
     InvolveModule,
     AdminActivityModule,
     EmailModule,
+    NotificationModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

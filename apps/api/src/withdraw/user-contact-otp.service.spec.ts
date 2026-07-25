@@ -20,6 +20,7 @@ describe('UserContactOtpService (#424)', () => {
     findOne: jest.Mock;
   };
   let emailService: { sendOtp: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
   let service: UserContactOtpService;
 
   beforeEach(() => {
@@ -52,10 +53,14 @@ describe('UserContactOtpService (#424)', () => {
       }),
     };
     emailService = { sendOtp: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
     service = new UserContactOtpService(
       otpModel as never,
       userModel as never,
       emailService as never,
+      notifications as never,
     );
   });
 
@@ -289,5 +294,61 @@ describe('UserContactOtpService (#424)', () => {
         mobiles: ['0899999999'],
       }),
     ).rejects.toThrow(/Phone OTP delivery is not available/);
+  });
+
+  // Security notification: changing the verified email changes who can recover
+  // the account, so the new address gets an unconditional confirmation.
+  describe('security notification on email change', () => {
+    const withVerifiedProof = () => {
+      otpModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          verified: true,
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      });
+    };
+
+    it('given the verified email changes > then it dispatches security.email_changed', async () => {
+      withVerifiedProof();
+
+      await service.updateWithdrawUser({
+        userId,
+        emails: [' New@Example.com '],
+      });
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId,
+        event: 'security.email_changed',
+        // Keyed on the new address so re-running the same change is idempotent
+        // but a later change to a different address still notifies.
+        occurrenceId: `email:${userId}:new@example.com`,
+        vars: { occurredAt: expect.any(String) },
+      });
+    });
+
+    it('given the email is unchanged > then nothing is dispatched', async () => {
+      await service.updateWithdrawUser({
+        userId,
+        emails: ['old@example.com'],
+        fullName: 'Ada Lovelace',
+      });
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the email is cleared > then nothing is dispatched (no address to reach)', async () => {
+      await service.updateWithdrawUser({ userId, emails: [] });
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given dispatch rejects > then the profile update still succeeds', async () => {
+      withVerifiedProof();
+      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+
+      await expect(
+        service.updateWithdrawUser({ userId, emails: ['new@example.com'] }),
+      ).resolves.toMatchObject({ success: true });
+    });
   });
 });

@@ -62,6 +62,18 @@ interface PointWriter {
 }
 
 /**
+ * Optional notification for the REFERRER (a different member from the referee,
+ * with their own inbox and their own opt-out). Fires only on a paid bonus, and
+ * carries the bonus payout key as the occurrence identity so the notification
+ * layer's idempotency fence matches the money ledger's.
+ */
+export type ReferralBonusNotifyHook = (input: {
+  userId: string;
+  points: number;
+  idempotencyKey: string;
+}) => Promise<unknown>;
+
+/**
  * Compose the injected models into the `referralBonus` hook consumed by
  * `awardReconciledPurchaseConversion`. Reading the kill-switch per-invocation
  * lets the flag flip without a redeploy.
@@ -71,9 +83,10 @@ export function buildReferralBonusHook(deps: {
   feeRateModel: Pick<Model<FeeRate>, 'findOne'>;
   referralPayoutModel: Pick<Model<ReferralPayout>, 'updateOne'>;
   pointService: PointWriter;
+  notify?: ReferralBonusNotifyHook;
 }): (input: ReferralBonusInput) => Promise<ReferralBonusResult> {
-  return (input: ReferralBonusInput) =>
-    awardReferralBonusForConversion(input, {
+  return async (input: ReferralBonusInput) => {
+    const result = await awardReferralBonusForConversion(input, {
       enabled: isReferralBonusEnabled(),
       referrerLookup: (refereeId) =>
         resolveReferrerId(deps.pointModel, refereeId),
@@ -82,4 +95,21 @@ export function buildReferralBonusHook(deps: {
       pointService: deps.pointService,
       referralPayoutModel: deps.referralPayoutModel,
     });
+
+    // Swallowed on failure: the bonus is already credited and audited, so mail
+    // must not turn a successful payout into a retried one.
+    if (deps.notify && result.status === 'paid') {
+      try {
+        await deps.notify({
+          userId: result.referrerId,
+          points: result.bonus,
+          idempotencyKey: result.idempotency_key,
+        });
+      } catch {
+        // Intentionally silent — see above.
+      }
+    }
+
+    return result;
+  };
 }

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import {
+  buildReferralBonusHook,
   resolveReferralBonusPercent,
   resolveReferrerId,
 } from './referral-bonus-hook';
@@ -56,5 +57,96 @@ describe('resolveReferralBonusPercent', () => {
     expect(await resolveReferralBonusPercent(feeRateModel as any)).toBe(
       REFERRAL_BONUS_DEFAULT_PERCENT,
     );
+  });
+});
+
+// The referrer is a second member with their own inbox and their own opt-out;
+// they only hear about a bonus that was actually paid.
+describe('buildReferralBonusHook notify', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  const deps = (notify?: jest.Mock) => ({
+    pointModel: {
+      findOne: jest.fn(() => ({ lean: async () => ({ user_id: REFERRER }) })),
+    } as never,
+    feeRateModel: {
+      findOne: jest.fn(() => ({
+        lean: async () => ({ referral_bonus_percent: 10 }),
+      })),
+    } as never,
+    referralPayoutModel: { updateOne: jest.fn(async () => ({})) } as never,
+    pointService: { addPointsToUser: jest.fn(async () => ({})) },
+    notify,
+  });
+
+  it('given the bonus is paid > then it notifies the REFERRER with the bonus points', async () => {
+    const notify = jest.fn(async () => undefined);
+    const hook = buildReferralBonusHook(deps(notify));
+
+    const result = await hook({
+      refereeUserId: REFEREE,
+      sourceCashbackAmount: 200,
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+    });
+
+    expect(result.status).toBe('paid');
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({
+      userId: REFERRER.toHexString(),
+      points: 20,
+      idempotencyKey: expect.stringContaining('legacy:purchase:conversion:42'),
+    });
+  });
+
+  it('given no referrer > then nothing is notified', async () => {
+    const notify = jest.fn(async () => undefined);
+    const base = deps(notify);
+    const hook = buildReferralBonusHook({
+      ...base,
+      pointModel: {
+        findOne: jest.fn(() => ({ lean: async () => null })),
+      } as never,
+    });
+
+    const result = await hook({
+      refereeUserId: REFEREE,
+      sourceCashbackAmount: 200,
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+    });
+
+    expect(result.status).toBe('no_referrer');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('given notify throws > then the paid result is still returned', async () => {
+    const hook = buildReferralBonusHook(
+      deps(
+        jest.fn(async () => {
+          throw new Error('mail exploded');
+        }),
+      ),
+    );
+
+    await expect(
+      hook({
+        refereeUserId: REFEREE,
+        sourceCashbackAmount: 200,
+        sourceConversionId: 42,
+        sourcePayoutKey: 'legacy:purchase:conversion:42',
+      }),
+    ).resolves.toMatchObject({ status: 'paid', bonus: 20 });
   });
 });
