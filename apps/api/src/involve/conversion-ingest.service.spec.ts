@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Deeplink } from './schemas/deeplink.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Types } from 'mongoose';
 
@@ -13,6 +14,9 @@ describe('ConversionIngestService', () => {
   };
   let offerModel: {
     findOne: jest.Mock;
+  };
+  let deeplinkModel: {
+    exists: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
 
@@ -29,6 +33,13 @@ describe('ConversionIngestService', () => {
         }),
       }),
     };
+    // Existing tests in this describe predate the attribution-quarantine
+    // check; a truthy `exists()` preserves their "matched mint" expectations
+    // unchanged (see postback-attribution.spec.ts + the dedicated
+    // `attribution` describe below for the unmatched-mint paths).
+    deeplinkModel = {
+      exists: jest.fn().mockResolvedValue({ _id: 'dl-stub' }),
+    };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -36,6 +47,7 @@ describe('ConversionIngestService', () => {
         ConversionIngestService,
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: AnalyticsService, useValue: analytics },
       ],
     }).compile();
@@ -139,6 +151,7 @@ describe('ConversionIngestService', () => {
       offer_name: 'Offer',
       datetime_conversion: '2026-06-01 10:00:00',
       status: 'pending',
+      aff_sub: `user_id:${HEX24}`,
     });
     await service.upsertFromPostback({
       conversion_id: '1',
@@ -146,6 +159,7 @@ describe('ConversionIngestService', () => {
       offer_name: 'Offer',
       datetime_conversion: '2026-06-01 10:00:00',
       status: 'approved',
+      aff_sub: `user_id:${HEX24}`,
     });
 
     expect(conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(2);
@@ -159,5 +173,87 @@ describe('ConversionIngestService', () => {
 
     expect(result).toBe('skipped');
     expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  describe('upsertFromPostback > attribution', () => {
+    const USER_HEX = '68bf99fed9667685c1637607';
+
+    function buildService(deeplinkExists: boolean) {
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn(() =>
+          Promise.resolve(deeplinkExists ? { _id: 'dl1' } : null),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+      );
+      return { service, captured, deeplinkModel };
+    }
+
+    const query = {
+      conversion_id: '999',
+      offer_id: '1',
+      status: 'paid',
+      aff_sub: `user_id:${USER_HEX}`,
+      payout: '5000',
+      sale_amount: '5000',
+    };
+
+    it('given a postback whose user+offer has an issued mint > stays approved', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given a forged postback with no issued mint > is quarantined', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a postback with no parsable aff_sub > is quarantined without a mint lookup', async () => {
+      const { service, captured, deeplinkModel } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: 'garbage' });
+      expect(deeplinkModel.exists).not.toHaveBeenCalled();
+      expect(captured[0].conversion_status).toBe('quarantined');
+    });
+
+    it('given no parsable aff_sub (hand-pasted link) > uses the unattributed reason', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({ ...query, aff_sub: '' });
+      expect(captured[0].flag_reason).toBe('unattributed_manual_link');
+    });
+
+    it('given a parsable user with no mint (forgery) > uses the mismatch reason', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a forged postback > the quarantined row cannot match the approved balance filter', async () => {
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback(query);
+      expect(captured[0].conversion_status).not.toBe('approved');
+    });
   });
 });

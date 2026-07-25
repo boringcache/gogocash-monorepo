@@ -31,9 +31,9 @@ describe('applyAttributionQuarantine', () => {
 
   it('given no matched mint > preserves the original status for ops review', () => {
     const result = applyAttributionQuarantine(approved, false);
-    expect((result.raw as Record<string, unknown>).original_conversion_status).toBe(
-      'approved',
-    );
+    expect(
+      (result.raw as Record<string, unknown>).original_conversion_status,
+    ).toBe('approved');
   });
 
   it('given no matched mint > does not mutate the input payload', () => {

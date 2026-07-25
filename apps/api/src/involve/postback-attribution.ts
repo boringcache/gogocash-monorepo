@@ -30,7 +30,9 @@ export function applyAttributionQuarantine(
     return payload;
   }
   const rawBase =
-    payload.raw && typeof payload.raw === 'object' && !Array.isArray(payload.raw)
+    payload.raw &&
+    typeof payload.raw === 'object' &&
+    !Array.isArray(payload.raw)
       ? (payload.raw as Record<string, unknown>)
       : {};
   return {

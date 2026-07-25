@@ -1,6 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -20,6 +20,12 @@ import {
   ConversionLifecycleOptions,
   QuestConversionLifecycleService,
 } from 'src/quest-task-engine/conversion-lifecycle.service';
+import { Deeplink } from './schemas/deeplink.schema';
+import {
+  applyAttributionQuarantine,
+  UNATTRIBUTED_LINK_REASON,
+  UNMATCHED_ATTRIBUTION_REASON,
+} from './postback-attribution';
 
 @Injectable()
 export class ConversionIngestService {
@@ -27,6 +33,8 @@ export class ConversionIngestService {
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    @InjectModel(Deeplink.name)
+    private readonly deeplinkModel: Model<Deeplink>,
     @Optional()
     private readonly lifecycleService?: QuestConversionLifecycleService,
     @Optional()
@@ -39,6 +47,20 @@ export class ConversionIngestService {
       .select('merchant_id')
       .lean();
     return offer?.merchant_id ?? 0;
+  }
+
+  /**
+   * True when we actually minted a tracking link for this (user, offer). Reads
+   * the `affiliate_destination_identity_unique_v1` index prefix
+   * (source, user_id, offer_id), so no new index is required.
+   */
+  async hasIssuedMint(userId: string, offerId: number): Promise<boolean> {
+    const found = await this.deeplinkModel.exists({
+      source: 'involve',
+      user_id: new Types.ObjectId(userId),
+      offer_id: offerId,
+    });
+    return found !== null;
   }
 
   async upsertFromPostback(
@@ -62,12 +84,28 @@ export class ConversionIngestService {
       return 'skipped';
     }
 
-    await this.upsertConversion(payload, {
+    const affSub = firstQueryValue(sanitized, 'aff_sub', 'aff_sub1');
+    const claimedUserId = parseUserIdFromAffSub1(affSub);
+    const matched =
+      claimedUserId !== null &&
+      typeof payload.offer_id === 'number' &&
+      (await this.hasIssuedMint(claimedUserId, payload.offer_id));
+    // No parsable user at all is the hand-pasted-link signature; a parsable
+    // user with no mint is the forgery/mismatch signature. Different triage.
+    const guarded = applyAttributionQuarantine(
+      payload,
+      matched,
+      claimedUserId === null
+        ? UNATTRIBUTED_LINK_REASON
+        : UNMATCHED_ATTRIBUTION_REASON,
+    );
+
+    await this.upsertConversion(guarded, {
       adapter: 'postback',
       authoritative: false,
     });
 
-    this.captureConversionRecorded(sanitized, payload);
+    this.captureConversionRecorded(sanitized, guarded);
     return 'upserted';
   }
 
