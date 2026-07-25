@@ -31,6 +31,27 @@
  *   MONGODB_DB=gogocash MONGODB_URI='mongodb://…' node scripts/involve-partner-row-contamination-audit.cjs
  *   MONGODB_DB=gogocash MONGODB_URI='…' node scripts/involve-partner-row-contamination-audit.cjs --json
  *
+ * RUNNING IT AGAINST BETA FROM A LAPTOP — three non-obvious details, each of
+ * which produced a confusing failure the first time:
+ *   1. The Railway environment is `production` (NOT `beta`) — see TARGET above.
+ *   2. `MONGO_PUBLIC_URL` on the MongoDB service points at the PRIVATE domain
+ *      (`mongodb.railway.internal`), unresolvable off-platform. Compose the
+ *      public URI from MONGOUSER / MONGOPASSWORD / RAILWAY_TCP_PROXY_DOMAIN /
+ *      RAILWAY_TCP_PROXY_PORT instead.
+ *   3. Append `?directConnection=true`. Without it the driver reads the replica
+ *      set config, which advertises `mongodb.railway.internal`, and fails there
+ *      even though the seed host was reachable.
+ *
+ *   railway variables --service MongoDB --environment production --kv \
+ *     | node -e 'let r="";process.stdin.on("data",c=>r+=c);process.stdin.on("end",()=>{
+ *         const e={};for(const l of r.split("\n")){const i=l.indexOf("=");if(i>0)e[l.slice(0,i).trim()]=l.slice(i+1);}
+ *         const uri="mongodb://"+encodeURIComponent(e.MONGOUSER)+":"+encodeURIComponent(e.MONGOPASSWORD)
+ *           +"@"+e.RAILWAY_TCP_PROXY_DOMAIN+":"+e.RAILWAY_TCP_PROXY_PORT+"/?directConnection=true";
+ *         require("child_process").spawnSync("node",["scripts/involve-partner-row-contamination-audit.cjs"],
+ *           {stdio:"inherit",env:{...process.env,MONGODB_URI:uri,MONGODB_DB:"gogocash"}});})'
+ *
+ * The credential goes straight into the child process env and is never printed.
+ *
  * EXIT CODES
  *   0  audit ran; no contamination signal found
  *   1  audit could not run (bad/missing connection details)
@@ -42,8 +63,20 @@ const { MongoClient } = require("mongodb");
 
 const REPORT_SCHEMA = "gogocash.involve-partner-row-contamination.v1";
 const OFFER_COLLECTION = "offers";
-/** Only Involve went through the unguarded list-endpoint lookup. */
-const AFFECTED_SOURCE = "involve";
+/**
+ * Which offers went through the unguarded Involve lookup.
+ *
+ * NOT just `source: 'involve'`. commission-management resolves the network with
+ * `affiliateNetworkIdForSource(offer.source ?? 'involve')`, so a doc with a
+ * MISSING or null `source` is treated as Involve and routed to the same lookup.
+ * On the live beta catalogue that is the overwhelming majority — 261 of 262 have
+ * `source: null` — so filtering on 'involve' alone examined ZERO documents and
+ * the audit reported INCONCLUSIVE against real data. Mirror the API's own
+ * defaulting or the audit is blind exactly where the bug lives.
+ */
+const INVOLVE_SCOPED_FILTER = {
+  $or: [{ source: "involve" }, { source: null }, { source: { $exists: false } }],
+};
 
 /** Anything still wrapped in <…> is an unsubstituted usage placeholder. */
 const PLACEHOLDER_PATTERN = /^['"]?<[^>]*>['"]?$/;
@@ -88,10 +121,15 @@ function requireUri() {
 }
 
 /**
- * Involve tracking links carry the offer they belong to as a query parameter.
- * A link whose embedded offer_id disagrees with the document's own offer_id was
- * written by the unguarded lookup. Returns null when no id is embedded (many
- * link shapes legitimately omit it — absence is NOT evidence of contamination).
+ * Extract the id an Involve tracking link carries in its `offer_id=` parameter.
+ *
+ * CAUTION — that parameter is Involve's MERCHANT id, despite its name. Measured
+ * against the live beta catalogue (262 offers, 2026-07-25): 255 matched the
+ * document's `merchant_id`, ZERO matched its `offer_id`. Comparing it to
+ * `offer_id` flags 261/262 documents and buries the genuine cases.
+ *
+ * Returns null when no id is embedded — many link shapes legitimately omit one,
+ * and absence is NOT evidence of contamination.
  */
 function embeddedOfferId(trackingLink) {
   if (typeof trackingLink !== "string" || !trackingLink) return null;
@@ -121,16 +159,38 @@ function detectContamination(offers) {
   // reported as context, not proof.
   const byCommissions = new Map();
 
+  // merchant_id -> display name, so a foreign link can be attributed to the
+  // brand that legitimately owns it (that is the row the partner feed returned).
+  const ownerByMerchantId = new Map();
+  for (const offer of offers) {
+    const mid = Number(offer.merchant_id);
+    if (Number.isFinite(mid) && !ownerByMerchantId.has(mid)) {
+      ownerByMerchantId.set(
+        mid,
+        offer.offer_name_display || offer.offer_name || `merchant ${mid}`,
+      );
+    }
+  }
+
   for (const offer of offers) {
     const ownId = Number(offer.offer_id);
+    const ownMerchantId = Number(offer.merchant_id);
     const linkId = embeddedOfferId(offer.tracking_link);
-    if (linkId !== null && Number.isFinite(ownId) && linkId !== ownId) {
+    // The link belongs to this document if its id is this doc's merchant_id
+    // (the normal case) or, defensively, its offer_id. Anything else is a row
+    // that belongs to a DIFFERENT merchant.
+    const linkIsForeign =
+      linkId !== null &&
+      linkId !== ownMerchantId &&
+      !(Number.isFinite(ownId) && linkId === ownId);
+    if (linkIsForeign) {
       mismatchedTrackingLinks.push({
         _id: String(offer._id),
         offer_id: ownId,
-        merchant_id: offer.merchant_id ?? null,
+        merchant_id: Number.isFinite(ownMerchantId) ? ownMerchantId : null,
         name: offer.offer_name_display || offer.offer_name || null,
-        tracking_link_points_at_offer_id: linkId,
+        tracking_link_points_at_merchant_id: linkId,
+        foreign_link_owner: ownerByMerchantId.get(linkId) ?? null,
         tracking_link: offer.tracking_link,
         commissions: summarizeCommissions(offer.commissions),
         commission_store: offer.commission_store ?? null,
@@ -216,7 +276,7 @@ async function audit(db) {
   const offers = await db
     .collection(OFFER_COLLECTION)
     .find(
-      { source: AFFECTED_SOURCE },
+      INVOLVE_SCOPED_FILTER,
       {
         projection: {
           _id: 1,
@@ -263,12 +323,13 @@ function printHuman(report) {
   }
 
   line(
-    `[1] Documents whose tracking_link points at a DIFFERENT offer: ${report.mismatched_tracking_links.length}`,
+    `[1] Documents carrying ANOTHER merchant's tracking_link: ${report.mismatched_tracking_links.length}`,
   );
   line("    This is proof the unguarded lookup overwrote the document.");
   for (const row of report.mismatched_tracking_links.slice(0, 25)) {
     line(
-      `    - offer_id ${row.offer_id} (${row.name ?? "unnamed"}) -> link points at ${row.tracking_link_points_at_offer_id}`,
+      `    - offer_id ${row.offer_id} (${row.name ?? "unnamed"}, merchant ${row.merchant_id}) -> link belongs to merchant ${row.tracking_link_points_at_merchant_id}` +
+        (row.foreign_link_owner ? ` = "${row.foreign_link_owner}"` : ""),
     );
     line(`      commissions=${row.commissions} updated=${row.datetime_updated}`);
   }

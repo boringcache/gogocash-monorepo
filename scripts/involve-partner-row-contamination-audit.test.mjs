@@ -120,7 +120,7 @@ test("detectContamination > given a tracking_link pointing at another offer > th
 
   assert.equal(report.mismatched_tracking_links.length, 1);
   assert.equal(
-    report.mismatched_tracking_links[0].tracking_link_points_at_offer_id,
+    report.mismatched_tracking_links[0].tracking_link_points_at_merchant_id,
     999,
   );
   assert.equal(report.mismatched_tracking_links[0].offer_id, 1001);
@@ -241,7 +241,7 @@ test("audit > given the offers collection > then queries only source:'involve'",
 
   assert.equal(db.calls.length, 1);
   assert.equal(db.calls[0].name, "offers");
-  assert.deepEqual(db.calls[0].filter, { source: "involve" });
+  assert.deepEqual(db.calls[0].filter.$or, [{ source: "involve" }, { source: null }, { source: { $exists: false } }]);
   // tracking_link and commissions are the fields the verdict rests on.
   assert.equal(db.calls[0].options.projection.tracking_link, 1);
   assert.equal(db.calls[0].options.projection.commissions, 1);
@@ -273,4 +273,93 @@ test("audit > given a contaminated document > then reports it through the DB pat
   assert.equal(scanIsInconclusive(report), false);
   assert.equal(isContaminated(report), true);
   assert.equal(report.mismatched_tracking_links[0].offer_id, 1001);
+});
+
+// ---------------------------------------------------------------------------
+// Corrections forced by the real beta catalogue (2026-07-25, 262 offers).
+//
+// 1. The tracking_link's `offer_id=` parameter is Involve's MERCHANT id, not the
+//    document's `offer_id`: 255/262 matched merchant_id, 0 matched offer_id.
+//    Comparing against offer_id flagged 261/262 as contaminated and buried the 6
+//    genuine cases in false positives.
+// 2. Beta offers carry `source: null`, and the API treats that as Involve
+//    (`offer.source ?? 'involve'`). A filter of {source:'involve'} matched
+//    nothing, so the audit reported INCONCLUSIVE against a live catalogue.
+// ---------------------------------------------------------------------------
+
+test("detectContamination > given the link id equals the doc's merchant_id > then it is legitimate, not an anomaly", () => {
+  // Poplook (MY): offer_id 85, merchant_id 170, link says offer_id=170. Correct.
+  const report = detectContamination([
+    {
+      _id: "a",
+      offer_id: 85,
+      merchant_id: 170,
+      offer_name_display: "Poplook (MY)",
+      tracking_link: "https://invl.me/aff_m?offer_id=170&aff_id=23854",
+      commissions: [{ Commission: "2.80%" }],
+    },
+  ]);
+
+  assert.deepEqual(report.mismatched_tracking_links, []);
+  assert.equal(isContaminated(report), false);
+});
+
+test("detectContamination > given a link id matching neither offer_id nor merchant_id > then flags it", () => {
+  // Shopee: offer_id 5096, merchant_id 103942, but the link carries Poplook's 170.
+  const report = detectContamination([
+    {
+      _id: "b",
+      offer_id: 5096,
+      merchant_id: 103942,
+      offer_name_display: "Shopee",
+      tracking_link: "https://invl.me/aff_m?offer_id=170&aff_id=23854",
+      commissions: [{ Commission: "2.80%" }],
+    },
+  ]);
+
+  assert.equal(report.mismatched_tracking_links.length, 1);
+  assert.equal(report.mismatched_tracking_links[0].offer_id, 5096);
+  assert.equal(
+    report.mismatched_tracking_links[0].tracking_link_points_at_merchant_id,
+    170,
+  );
+  assert.equal(isContaminated(report), true);
+});
+
+test("detectContamination > given the real beta shape > then finds exactly the 6 victims, not 261", () => {
+  const legit = Array.from({ length: 20 }, (_, i) => ({
+    _id: `ok${i}`,
+    offer_id: 1000 + i,
+    merchant_id: 100500 + i,
+    offer_name_display: `Brand ${i}`,
+    tracking_link: `https://invl.me/aff_m?offer_id=${100500 + i}&aff_id=23854`,
+    commissions: [{ Commission: `${3 + i}%` }],
+  }));
+  const poplook = {
+    _id: "pop",
+    offer_id: 85,
+    merchant_id: 170,
+    offer_name_display: "Poplook (MY)",
+    tracking_link: "https://invl.me/aff_m?offer_id=170&aff_id=23854",
+    commissions: [{ Commission: "2.80%" }],
+  };
+  const victims = [5096, 5080, 5093, 5118, 5130, 5100].map((id, i) => ({
+    _id: `v${id}`,
+    offer_id: id,
+    merchant_id: 103900 + i,
+    offer_name_display: `Victim ${id}`,
+    tracking_link: "https://invl.me/aff_m?offer_id=170&aff_id=23854",
+    commissions: [{ Commission: "2.80%" }],
+  }));
+
+  const report = detectContamination([...legit, poplook, ...victims]);
+
+  assert.equal(report.mismatched_tracking_links.length, 6);
+  assert.deepEqual(
+    report.mismatched_tracking_links.map((r) => r.offer_id).sort((a, b) => a - b),
+    [5080, 5093, 5096, 5100, 5118, 5130],
+  );
+  // The legitimate owner of the foreign link id is named, so repair knows the source.
+  assert.equal(report.mismatched_tracking_links[0].foreign_link_owner, "Poplook (MY)");
+  assert.equal(isContaminated(report), true);
 });
