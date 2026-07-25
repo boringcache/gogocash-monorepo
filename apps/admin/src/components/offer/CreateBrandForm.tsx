@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/lib/api";
 import { normalizeBrandCategoryTags } from "@/lib/brandCategoryTags";
 import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
@@ -733,18 +733,27 @@ export default function CreateBrandForm() {
             >
               Advertiser (tracking link store)
             </label>
-            <select
+            {/* input+datalist, matching Edit Brand: `store=` is written through
+                verbatim and not validated by the API, so a brand-new network
+                advertiser must be enterable without shipping a code change. */}
+            <input
               id="create-brand-store"
+              list="create-brand-store-options"
               value={deeplinkStoreId}
+              placeholder="global"
               onChange={(e) => setDeeplinkStoreId(e.target.value)}
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-            >
-              {DEEPLINK_STORE_OPTIONS.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              autoComplete="off"
+            />
+            <datalist id="create-brand-store-options">
+              {mergeDeeplinkStoreOptions({ currentId: deeplinkStoreId }).map(
+                (s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ),
+              )}
+            </datalist>
           </div>
           <div>
             <label

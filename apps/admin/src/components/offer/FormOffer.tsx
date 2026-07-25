@@ -46,7 +46,10 @@ import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { ResCategoryList } from "@/types/category";
-import { DEEPLINK_STORE_OPTIONS } from "@/data/deeplinkStores";
+import {
+  extractDeeplinkStoreIds,
+  mergeDeeplinkStoreOptions,
+} from "@/data/deeplinkStores";
 import {
   AFFILIATE_NETWORKS,
   affiliateNetworkIdForOfferId,
@@ -427,9 +430,22 @@ const FormOffer = ({
     () => AFFILIATE_NETWORKS.map((n) => ({ id: n.id, label: n.name })),
     [],
   );
+  /**
+   * The picker used to be the hardcoded DEEPLINK_STORE_OPTIONS snapshot, so any
+   * advertiser added on the network was unselectable — and `resolveDeeplinkStoreId`
+   * then keyword-guessed, silently landing on `global`. Derive the live set from
+   * the `store=` param of our own brand deeplinks (already fetched via
+   * `brandsRes`), and always include the offer's saved value.
+   */
   const advertiserSelectOptions = useMemo<IdLabelOption[]>(
-    () => DEEPLINK_STORE_OPTIONS.map((s) => ({ id: s.id, label: s.label })),
-    [],
+    () =>
+      mergeDeeplinkStoreOptions({
+        currentId: form.deeplink_store_id,
+        derivedIds: extractDeeplinkStoreIds(
+          (brandsRes?.data ?? []).map((b) => b.appDeeplink),
+        ),
+      }),
+    [brandsRes?.data, form.deeplink_store_id],
   );
 
   /** Names from Brand Info → Product Type rows, for Upsize line picker.
@@ -4396,22 +4412,31 @@ const FormOffer = ({
                     label="Affiliate brand name"
                     description="Store on the network; sets store= in the tracking link."
                   />
-                  <select
+                  {/* input+datalist rather than <select>: `store=` is written
+                      through verbatim by buildSuggestedAppDeeplink and is not
+                      validated by the API, so a brand-new network advertiser must
+                      be enterable without a code change. The datalist still offers
+                      the curated + in-use ids. */}
+                  <input
                     id="offer-deeplink-advertiser"
                     name="offer-deeplink-advertiser"
+                    list="offer-deeplink-advertiser-options"
                     className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     value={form.deeplink_store_id}
+                    placeholder="global"
                     onChange={(e) =>
                       setForm({ ...form, deeplink_store_id: e.target.value })
                     }
                     disabled={isLoading}
-                  >
+                    autoComplete="off"
+                  />
+                  <datalist id="offer-deeplink-advertiser-options">
                     {advertiserSelectOptions.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.label}
                       </option>
                     ))}
-                  </select>
+                  </datalist>
                 </div>
               </div>
               {usePerProductTrackingLinks ? (
