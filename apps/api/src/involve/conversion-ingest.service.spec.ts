@@ -4,6 +4,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationService } from 'src/notification/notification.service';
 import { Types } from 'mongoose';
 
 describe('ConversionIngestService', () => {
@@ -15,6 +16,7 @@ describe('ConversionIngestService', () => {
     findOne: jest.Mock;
   };
   let analytics: { capture: jest.Mock };
+  let notifications: { dispatch: jest.Mock };
 
   const HEX24 = '68bf99fed9667685c1637607';
 
@@ -30,6 +32,9 @@ describe('ConversionIngestService', () => {
       }),
     };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -37,6 +42,7 @@ describe('ConversionIngestService', () => {
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: NotificationService, useValue: notifications },
       ],
     }).compile();
 
@@ -159,5 +165,75 @@ describe('ConversionIngestService', () => {
 
     expect(result).toBe('skipped');
     expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  // ---------------------------------------------------------------------------
+  // cashback.tracked notification.
+  //
+  // Deliberately wired to the POSTBACK path only, never to upsertConversion.
+  // The postback is the live "we just saw your purchase" moment; upsertConversion
+  // is also the authoritative-pull/cron reconciliation path, and a backfill pass
+  // over historical pending rows there would email thousands of members at once
+  // about purchases they made months ago.
+  // ---------------------------------------------------------------------------
+  describe('cashback.tracked notification', () => {
+    const trackedPostback = (overrides: Record<string, string> = {}) => ({
+      conversion_id: '9100',
+      offer_id: '100',
+      offer_name: 'Shopee',
+      datetime_conversion: '2026-06-01 10:00:00',
+      payout_local: '42.5',
+      sale_amount_local: '500',
+      conversion_currency: 'THB',
+      aff_sub: `user_id:${HEX24}`,
+      status: 'pending',
+      ...overrides,
+    });
+
+    it('given a pending postback for a known user > then dispatches cashback.tracked keyed on the conversion id', async () => {
+      await service.upsertFromPostback(trackedPostback());
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: HEX24,
+        event: 'cashback.tracked',
+        occurrenceId: 'involve:conversion:9100',
+        vars: {
+          amount: '42.50',
+          currency: 'THB',
+          merchant: 'Shopee',
+          reference: '9100',
+        },
+      });
+    });
+
+    it('given an already-approved postback > then no tracked notification is dispatched', async () => {
+      // cashback.confirmed owns the approved transition. Sending "we tracked it,
+      // it becomes withdrawable once the store confirms" for a row that is
+      // ALREADY confirmed would be a lie about the state of the member's money.
+      await service.upsertFromPostback(
+        trackedPostback({ status: 'approved', conversion_id: '9101' }),
+      );
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given a pending postback with no resolvable user > then no notification is dispatched', async () => {
+      await service.upsertFromPostback(
+        trackedPostback({ aff_sub: 'not-a-user-ref', conversion_id: '9102' }),
+      );
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('given the notification transport throws > then the postback is still accepted', async () => {
+      // Blast radius: Involve retries a non-2xx postback. A mail outage must not
+      // make us re-ingest the same conversion on a retry loop.
+      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+
+      await expect(
+        service.upsertFromPostback(trackedPostback({ conversion_id: '9103' })),
+      ).resolves.toBe('upserted');
+      expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    });
   });
 });

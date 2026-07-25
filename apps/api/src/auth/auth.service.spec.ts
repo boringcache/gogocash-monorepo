@@ -992,6 +992,12 @@ describe('AuthService', () => {
       await expect(service.signInLine(payload, 'token')).resolves.toEqual({
         user: updated,
         token: 'signed.jwt.token',
+        // Every other provider returns these; LINE did not, so the caller could
+        // not tell a returning member from a brand-new registration. The
+        // security.new_sign_in alert needs exactly that distinction, and
+        // mobileSessionFields already expects both keys on the session envelope.
+        is_new_user: false,
+        auth_flow: 'login',
       });
     });
 
@@ -1018,6 +1024,10 @@ describe('AuthService', () => {
       await expect(service.signInLine(payload, 'token')).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        // A fresh LINE registration. security.new_sign_in must NOT fire here —
+        // the member is looking at the screen that created the account.
+        is_new_user: true,
+        auth_flow: 'register',
       });
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1061,6 +1071,8 @@ describe('AuthService', () => {
       ).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        is_new_user: true,
+        auth_flow: 'register',
       });
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({

@@ -43,6 +43,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
+import { NotificationService } from 'src/notification/notification.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
@@ -65,7 +66,57 @@ export class AuthController {
     private readonly otpService: OtpService,
     private readonly emailService: EmailService,
     private readonly analytics: AnalyticsService,
+    private readonly notifications: NotificationService,
   ) {}
+
+  /**
+   * Sign-in alert. `security.new_sign_in` is `alwaysSend: true`, so unlike every
+   * other wired event it ignores the per-user email opt-out — an alert a thief
+   * can switch off is not a security control. That makes the occurrence grain the
+   * whole ballgame.
+   *
+   * A sign-in has no natural business identity the way a withdrawal (`_id`) or a
+   * conversion (`conversion_id`) does, so the grain below is MANUFACTURED:
+   * (user, auth method, UTC day). The mobile app re-authenticates on launch, so a
+   * per-request grain would mean one email per app open. One per method per day is
+   * the compromise; it does mean a genuine second sign-in from elsewhere later the
+   * same day is not alerted. Narrowing that safely needs a stored device/IP
+   * fingerprint, which this codebase does not keep.
+   *
+   * Never throws: losing access to your own money because our mailer is down is
+   * strictly worse than a missing alert.
+   */
+  private async notifyNewSignIn(
+    outcome: unknown,
+    authMethod: string,
+  ): Promise<void> {
+    const result = (outcome ?? {}) as {
+      user?: { _id?: unknown; provider?: unknown } | null;
+      is_new_user?: boolean;
+      auth_flow?: string;
+    };
+    const userId = String(result.user?._id ?? '').trim();
+    if (!userId) return;
+    // A brand-new account is not a "new sign-in" — the member is looking at the
+    // screen that created it, and a breach-shaped warning about their own
+    // registration is worse than no email.
+    if (result.auth_flow === 'register' || result.is_new_user === true) return;
+
+    const now = new Date().toISOString();
+    try {
+      await this.notifications.dispatch({
+        userId,
+        event: 'security.new_sign_in',
+        occurrenceId: `${userId}:${authMethod}:${now.slice(0, 10)}`,
+        vars: {
+          detail: `Signed in with ${String(result.user?.provider ?? '').trim() || authMethod}`,
+          occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`,
+        },
+      });
+    } catch {
+      // Swallowed by design: see the "never throws" note above.
+    }
+  }
 
   @Post('sign-in')
   @UseGuards(CrossmintAuthGuard)
@@ -104,6 +155,8 @@ export class AuthController {
     const user = await this.auth.signInFirebase(token, body, {
       allowPhoneRegistration: false,
     });
+
+    await this.notifyNewSignIn(user, 'firebase');
 
     // Track login event
     if (user.user?._id) {
@@ -155,6 +208,10 @@ export class AuthController {
     const user = await this.auth.signInFirebase(token, body, {
       allowPhoneRegistration: true,
     });
+
+    // Skips itself when auth_flow is 'register'; this endpoint also serves
+    // existing members, who do get the alert.
+    await this.notifyNewSignIn(user, 'firebase');
 
     // Track registration event
     if (user.user?._id) {
@@ -225,6 +282,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'MiniPay SIWE login successful' })
   async loginMiniPaySiwe(@Body() body: MiniPaySiweDto) {
     const user = await this.auth.signInMiniPaySiwe(body);
+    await this.notifyNewSignIn(user, 'minipay');
     return { message: 'Login successful!', ...user };
   }
 
@@ -237,6 +295,7 @@ export class AuthController {
     // The global pipe enforces the signed-field allowlist; AuthService verifies
     // the Telegram HMAC and freshness before any account lookup or mutation.
     const user = await this.auth.signInTelegram(body);
+    await this.notifyNewSignIn(user, 'telegram');
     return { message: 'Login successful!', ...user };
   }
 
@@ -253,6 +312,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'User login successfully' })
   async loginTelegramMiniApp(@Body() body: TelegramMiniAppDto) {
     const user = await this.auth.signInTelegramMiniApp(body.initData);
+    await this.notifyNewSignIn(user, 'telegram_miniapp');
     return { message: 'Login successful!', ...user };
   }
 
@@ -320,6 +380,7 @@ export class AuthController {
     const tempToken = req.headers['x-otp-token'] as string | undefined;
 
     const result = await this.auth.signInLine(body, accessToken, tempToken);
+    await this.notifyNewSignIn(result, 'line');
     return { message: 'Login successful!', ...result };
   }
 

@@ -158,6 +158,13 @@ export class WithdrawService {
       currency?: string;
       method?: string;
     },
+    /**
+     * Member-facing explanation, only meaningful for `withdrawal.rejected`. Kept
+     * out of `record` on purpose: this is notification copy, not a field of the
+     * withdrawal document. Never pass the internal `flag_reason` through here —
+     * "on_chain_record_failed" is an operator string, not an explanation.
+     */
+    reason?: string,
   ): Promise<void> {
     try {
       const reference = String(record._id ?? '');
@@ -171,6 +178,7 @@ export class WithdrawService {
           currency: String(record.currency ?? ''),
           method: String(record.method ?? ''),
           reference,
+          ...(reason ? { reason } : {}),
         },
       });
     } catch {
@@ -2936,6 +2944,16 @@ export class WithdrawService {
       }
       const rollbackSession = await this.connection.startSession();
       let rolledBack = false;
+      // Captured for the member notification below. withTransaction may re-run
+      // this callback on a transient error, so this is assigned (not appended to)
+      // and only read after `rolledBack` proves the rollback durably won.
+      let rejectedRecord: {
+        _id: unknown;
+        user_id: unknown;
+        amount_net?: number;
+        currency?: string;
+        method?: string;
+      } | null = null;
       try {
         await rollbackSession.withTransaction(async () => {
           const primary = await this.withdrawModel.findOneAndUpdate(
@@ -2970,6 +2988,7 @@ export class WithdrawService {
             { session: rollbackSession },
           );
           rolledBack = true;
+          rejectedRecord = primary;
         });
       } finally {
         await rollbackSession.endSession();
@@ -2977,6 +2996,19 @@ export class WithdrawService {
       if (!rolledBack) {
         throw new ConflictException(
           'The withdrawal outcome changed while chain recording failed. It has been left reserved for manual review.',
+        );
+      }
+      // Only reachable once the rejection is durable. The member is owed this
+      // one more than any other lifecycle mail: they asked for money, the
+      // request died, and the copy is what tells them the balance was NOT taken.
+      // Companion rows (parent_withdraw_id) are rejected in the same
+      // transaction but deliberately do NOT get their own email — one request,
+      // one notification.
+      if (rejectedRecord) {
+        await this.notifyWithdrawTransition(
+          'withdrawal.rejected',
+          rejectedRecord,
+          'the payout could not be recorded on-chain',
         );
       }
       throw new HttpException(
