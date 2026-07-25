@@ -53,6 +53,19 @@ COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/uploads ./apps/api/uploads
 
+# Operational scripts (migrations, audits). The runtime image previously shipped
+# only `dist`, so a migration could not be run where the database actually is:
+# MONGO_URI points at `*.railway.internal`, which resolves ONLY inside Railway's
+# private network. Checking #620B's `uniq_user_id_telegram` for pre-existing
+# duplicates therefore had to be done by hand-pasting a node one-liner over
+# `railway ssh`, because `npm run migrate:telegram-id-index` did not exist in the
+# container. These are ~364K of text and change nothing about how the app boots
+# (CMD is still `node dist/main`); they just make the documented commands real
+# wherever the data is. The .ts entrypoints work because the build stage installs
+# with --include=dev, so @swc (via scripts/register-swc-runtime.cjs) and dotenv
+# are already present in the node_modules copied above.
+COPY apps/api/scripts ./apps/api/scripts
+
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
 
