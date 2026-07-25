@@ -384,7 +384,12 @@ export class GototrackService {
         throw new BadRequestException('GoGoTrack tracking is disabled');
       }
     }
-    await this.assertDetectionEventMatchesActivation(validatedUserId, request);
+    const mintIdentity = await this.resolveMintIdentity(request.merchantId);
+    await this.assertDetectionEventMatchesActivation(
+      validatedUserId,
+      request,
+      mintIdentity.network_merchant_id,
+    );
 
     if (request.detectionEventId) {
       const existingActivation = await this.activationEventModel
@@ -407,12 +412,17 @@ export class GototrackService {
     }
 
     if (request.detectionEventId) {
-      return this.activateWithReservedDetectionEvent(validatedUserId, request);
+      return this.activateWithReservedDetectionEvent(
+        validatedUserId,
+        request,
+        mintIdentity,
+      );
     }
 
     const deeplinkDoc = await this.createAffiliateDeeplink(
       validatedUserId,
       request,
+      mintIdentity,
     );
     const deeplink = this.resolveAffiliateDeeplink(deeplinkDoc);
 
@@ -420,8 +430,8 @@ export class GototrackService {
       user_id: validatedUserId,
       detection_event_id: request.detectionEventId,
       merchant_id: request.merchantId,
-      offer_id: request.offerId,
-      network_merchant_id: request.networkMerchantId,
+      offer_id: mintIdentity.offer_id,
+      network_merchant_id: mintIdentity.network_merchant_id,
       source: request.source,
       deeplink,
     });
@@ -431,8 +441,8 @@ export class GototrackService {
       { platform: 'api', userId },
       {
         merchant_id: request.merchantId,
-        offer_id: request.offerId,
-        network_merchant_id: request.networkMerchantId,
+        offer_id: mintIdentity.offer_id,
+        network_merchant_id: mintIdentity.network_merchant_id,
         source: request.source,
       },
     );
@@ -446,6 +456,7 @@ export class GototrackService {
   private async activateWithReservedDetectionEvent(
     validatedUserId: string,
     request: ActivationRequestDto,
+    mintIdentity: { offer_id: number; network_merchant_id: number },
   ): Promise<ActivationResponse> {
     let activation: GototrackActivationEventDocument;
     try {
@@ -453,8 +464,8 @@ export class GototrackService {
         user_id: validatedUserId,
         detection_event_id: request.detectionEventId,
         merchant_id: request.merchantId,
-        offer_id: request.offerId,
-        network_merchant_id: request.networkMerchantId,
+        offer_id: mintIdentity.offer_id,
+        network_merchant_id: mintIdentity.network_merchant_id,
         source: request.source,
         deeplink: '',
       });
@@ -472,6 +483,7 @@ export class GototrackService {
       const deeplinkDoc = await this.createAffiliateDeeplink(
         validatedUserId,
         request,
+        mintIdentity,
       );
       const deeplink = this.resolveAffiliateDeeplink(deeplinkDoc);
       const updatedActivation =
@@ -491,8 +503,8 @@ export class GototrackService {
         { platform: 'api', userId: validatedUserId },
         {
           merchant_id: request.merchantId,
-          offer_id: request.offerId,
-          network_merchant_id: request.networkMerchantId,
+          offer_id: mintIdentity.offer_id,
+          network_merchant_id: mintIdentity.network_merchant_id,
           source: request.source,
         },
       );
@@ -507,15 +519,55 @@ export class GototrackService {
     }
   }
 
+  /**
+   * The mint identity is OURS, not the caller's.
+   *
+   * Activation used to mint with the `offerId`/`networkMerchantId` the client
+   * sent, so any authenticated caller could mint an arbitrary offer/merchant
+   * pair against the paid provider — and varying them per call defeated the
+   * in-flight de-dupe cache. Both now come from the merchant record, keyed by
+   * `merchantId` alone.
+   *
+   * Seeded merchants ship with placeholder zero ids, so a zero is a
+   * configuration error, never a real Involve identifier — reject rather than
+   * call the provider with zeros.
+   */
+  private async resolveMintIdentity(
+    merchantId: string,
+  ): Promise<{ offer_id: number; network_merchant_id: number }> {
+    const merchant = (await this.merchantModel
+      .findOne(
+        mongoFilter({
+          merchant_id: requireTrimmedString(merchantId, 128, 'merchant id'),
+          enabled: true,
+        }),
+      )
+      .lean()) as LeanMerchant | null;
+
+    if (!merchant) {
+      throw new BadRequestException('Unknown or disabled GoGoTrack merchant');
+    }
+    if (!merchant.offer_id || !merchant.network_merchant_id) {
+      throw new BadRequestException(
+        'GoGoTrack merchant is not activatable yet',
+      );
+    }
+    return {
+      offer_id: merchant.offer_id,
+      network_merchant_id: merchant.network_merchant_id,
+    };
+  }
+
   private async createAffiliateDeeplink(
     validatedUserId: string,
     request: ActivationRequestDto,
+    identity: { offer_id: number; network_merchant_id: number },
   ): Promise<unknown> {
     try {
       return await this.involveService.createAffiliate(
         {
-          offer_id: request.offerId,
-          merchant_id: request.networkMerchantId,
+          offer_id: identity.offer_id,
+          merchant_id: identity.network_merchant_id,
           deeplink: '',
         },
         validatedUserId,
@@ -567,6 +619,7 @@ export class GototrackService {
   private async assertDetectionEventMatchesActivation(
     userId: string,
     request: ActivationRequestDto,
+    networkMerchantId: number,
   ) {
     if (!request.detectionEventId) {
       if (GOTOTRACK_DETECTION_REQUIRED_SOURCES.has(request.source)) {
@@ -594,7 +647,7 @@ export class GototrackService {
             'merchant id',
           ),
           network_merchant_id: requireFiniteNumber(
-            request.networkMerchantId,
+            networkMerchantId,
             'network merchant id',
           ),
           matched: true,
