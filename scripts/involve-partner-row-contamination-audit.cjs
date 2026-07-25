@@ -38,14 +38,46 @@ const OFFER_COLLECTION = "offers";
 /** Only Involve went through the unguarded list-endpoint lookup. */
 const AFFECTED_SOURCE = "involve";
 
-function requireUri() {
-  const uri = (process.env.MONGODB_URI || "").trim();
+/** Anything still wrapped in <…> is an unsubstituted usage placeholder. */
+const PLACEHOLDER_PATTERN = /^['"]?<[^>]*>['"]?$/;
+
+/**
+ * Validate a connection string BEFORE handing it to the driver, whose own error
+ * ("Invalid scheme, expected connection string to start with …") does not say
+ * what to do about it.
+ *
+ * Never include the offending value in an error message: it may be a live
+ * credential, and an error string is the easiest place for one to end up in a
+ * terminal scrollback, a screenshot, or a pasted transcript.
+ */
+function validateUri(raw) {
+  const uri = typeof raw === "string" ? raw.trim() : "";
   if (!uri) {
     throw new Error(
-      "MONGODB_URI is required. Pass the beta/production connection string by name; never inline a credential into a command you paste around.",
+      "MONGODB_URI is required.\n" +
+        "  Set it to the beta connection string, e.g.:\n" +
+        "    MONGODB_URI=\"$(your-secret-lookup)\" node scripts/involve-partner-row-contamination-audit.cjs\n" +
+        "  Read it from your secret store (Railway service variables) — do not paste a credential into a shared channel.",
+    );
+  }
+  if (PLACEHOLDER_PATTERN.test(uri)) {
+    throw new Error(
+      "MONGODB_URI is still the usage placeholder — substitute the real connection string.\n" +
+        "  The README example uses <beta-uri> as a stand-in; replace the whole token, angle brackets included.\n" +
+        "  Read it from your secret store (Railway service variables) — do not paste a credential into a shared channel.",
+    );
+  }
+  if (!/^mongodb(\+srv)?:\/\//.test(uri)) {
+    throw new Error(
+      'MONGODB_URI must start with "mongodb://" or "mongodb+srv://".\n' +
+        "  (The value was not echoed here — it may be a credential.)",
     );
   }
   return uri;
+}
+
+function requireUri() {
+  return validateUri(process.env.MONGODB_URI);
 }
 
 /**
@@ -268,6 +300,7 @@ module.exports = {
   detectContamination,
   embeddedOfferId,
   isContaminated,
+  validateUri,
 };
 
 // Only run when invoked directly, so the detection logic stays importable.

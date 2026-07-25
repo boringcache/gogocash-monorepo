@@ -3,9 +3,58 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const { detectContamination, embeddedOfferId, isContaminated } = require(
-  "./involve-partner-row-contamination-audit.cjs",
-);
+const {
+  detectContamination,
+  embeddedOfferId,
+  isContaminated,
+  validateUri,
+} = require("./involve-partner-row-contamination-audit.cjs");
+
+// The usage example in the header uses a <beta-uri> placeholder. Running it
+// verbatim is the single most likely first mistake, and the raw driver error
+// ("Invalid scheme…") does not tell you to substitute it. Fail with guidance.
+test("validateUri > given the usage placeholder verbatim > then says to substitute it", () => {
+  assert.throws(() => validateUri("<beta-uri>"), /placeholder/i);
+  assert.throws(() => validateUri("'<beta-uri>'"), /placeholder/i);
+  assert.throws(() => validateUri("<your-uri-here>"), /placeholder/i);
+});
+
+test("validateUri > given a missing value > then names the variable to set", () => {
+  assert.throws(() => validateUri(""), /MONGODB_URI/);
+  assert.throws(() => validateUri(undefined), /MONGODB_URI/);
+  assert.throws(() => validateUri("   "), /MONGODB_URI/);
+});
+
+test("validateUri > given a non-Mongo scheme > then rejects before connecting", () => {
+  assert.throws(() => validateUri("https://example.com"), /mongodb/i);
+  assert.throws(() => validateUri("postgres://localhost/db"), /mongodb/i);
+});
+
+test("validateUri > given a valid connection string > then returns it trimmed", () => {
+  assert.equal(
+    validateUri("  mongodb+srv://u:p@cluster0.abc.mongodb.net/gogocash  "),
+    "mongodb+srv://u:p@cluster0.abc.mongodb.net/gogocash",
+  );
+  assert.equal(
+    validateUri("mongodb://localhost:27017/gogocash"),
+    "mongodb://localhost:27017/gogocash",
+  );
+});
+
+test("validateUri > given an invalid value > then the error never echoes the value back", () => {
+  // The value may be a real credential; an error message is the easiest place
+  // for one to leak into a terminal log, a screenshot, or a pasted transcript.
+  const secret = "mongodb://admin:sup3r-s3cret@cluster0.abc.mongodb.net";
+  try {
+    validateUri(`${secret}?bad`.replace("mongodb://", "ftp://"));
+    assert.fail("expected a throw");
+  } catch (error) {
+    assert.ok(
+      !error.message.includes("sup3r-s3cret"),
+      `credential leaked into the error message: ${error.message}`,
+    );
+  }
+});
 
 // This audit decides whether money data (commissions, tracking_link) is corrupt.
 // A false NEGATIVE is the dangerous direction: it would declare contaminated
