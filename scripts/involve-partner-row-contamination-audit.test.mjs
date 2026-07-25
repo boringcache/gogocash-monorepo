@@ -4,11 +4,39 @@ import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
 const {
+  audit,
   detectContamination,
   embeddedOfferId,
   isContaminated,
+  scanIsInconclusive,
   validateUri,
 } = require("./involve-partner-row-contamination-audit.cjs");
+
+// FALSE-NEGATIVE GUARD. Railway's Mongo connection string often carries no
+// database path, so `client.db()` silently lands on `test`, matches zero offers,
+// and the report looks identical to a genuinely clean catalogue. "Scanned
+// nothing" must never be reportable as "found nothing wrong" — that is the one
+// outcome that would wrongly end this investigation.
+test("scanIsInconclusive > given zero offers scanned > then the run is inconclusive, not clean", () => {
+  const report = detectContamination([]);
+
+  assert.equal(report.involve_offers_scanned, 0);
+  assert.equal(isContaminated(report), false);
+  assert.equal(scanIsInconclusive(report), true);
+});
+
+test("scanIsInconclusive > given offers were scanned > then the run is conclusive", () => {
+  const report = detectContamination([
+    {
+      _id: "a",
+      offer_id: 1001,
+      tracking_link: "https://invol.co/aff_m?offer_id=1001",
+      commissions: [{ Commission: "2.80%" }],
+    },
+  ]);
+
+  assert.equal(scanIsInconclusive(report), false);
+});
 
 // The usage example in the header uses a <beta-uri> placeholder. Running it
 // verbatim is the single most likely first mistake, and the raw driver error
@@ -186,4 +214,63 @@ test("detectContamination > given the same offer duplicated > then does not repo
 
   assert.equal(report.shared_tracking_links.length, 0);
   assert.equal(isContaminated(report), false);
+});
+
+// The DB-facing wiring, exercised with a stub collection so it needs no server.
+// What matters: it must query ONLY source:'involve', and a database containing no
+// Involve offers must come back INCONCLUSIVE rather than clean.
+function stubDb(docs) {
+  const calls = [];
+  return {
+    calls,
+    collection(name) {
+      return {
+        find(filter, options) {
+          calls.push({ name, filter, options });
+          return { toArray: async () => docs };
+        },
+      };
+    },
+  };
+}
+
+test("audit > given the offers collection > then queries only source:'involve'", async () => {
+  const db = stubDb([]);
+
+  await audit(db);
+
+  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls[0].name, "offers");
+  assert.deepEqual(db.calls[0].filter, { source: "involve" });
+  // tracking_link and commissions are the fields the verdict rests on.
+  assert.equal(db.calls[0].options.projection.tracking_link, 1);
+  assert.equal(db.calls[0].options.projection.commissions, 1);
+  assert.equal(db.calls[0].options.projection.offer_id, 1);
+});
+
+test("audit > given a database with no Involve offers > then INCONCLUSIVE, never clean", async () => {
+  const report = await audit(stubDb([]));
+
+  assert.equal(report.involve_offers_scanned, 0);
+  assert.equal(scanIsInconclusive(report), true);
+  assert.equal(isContaminated(report), false);
+});
+
+test("audit > given a contaminated document > then reports it through the DB path", async () => {
+  const report = await audit(
+    stubDb([
+      {
+        _id: "a",
+        offer_id: 1001,
+        offer_name_display: "Brand A",
+        tracking_link: "https://invol.co/aff_m?offer_id=999",
+        commissions: [{ Commission: "2.80%" }],
+      },
+    ]),
+  );
+
+  assert.equal(report.involve_offers_scanned, 1);
+  assert.equal(scanIsInconclusive(report), false);
+  assert.equal(isContaminated(report), true);
+  assert.equal(report.mismatched_tracking_links[0].offer_id, 1001);
 });

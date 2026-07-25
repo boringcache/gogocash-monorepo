@@ -21,14 +21,21 @@
  * Repairing the affected documents is a separate, explicitly-approved step
  * (re-sync from the partner — never hand-edit money fields).
  *
+ * TARGET (as of 2026-07-25): `admin-beta.gogocash.co` is the Railway
+ * **`production`** environment — the beta TEST stack, not real users. Real users
+ * are on Google Cloud + Atlas. See docs/RECOVERY.md "Two stacks". The database is
+ * the Railway `MongoDB` service, whose URI usually has NO database path, so pass
+ * MONGODB_DB explicitly or the driver silently reads `test` (guarded: exit 3).
+ *
  * USAGE
- *   MONGODB_URI='mongodb+srv://…' node scripts/involve-partner-row-contamination-audit.cjs
- *   MONGODB_URI='…' MONGODB_DB=gogocash node scripts/involve-partner-row-contamination-audit.cjs --json
+ *   MONGODB_DB=gogocash MONGODB_URI='mongodb://…' node scripts/involve-partner-row-contamination-audit.cjs
+ *   MONGODB_DB=gogocash MONGODB_URI='…' node scripts/involve-partner-row-contamination-audit.cjs --json
  *
  * EXIT CODES
  *   0  audit ran; no contamination signal found
  *   1  audit could not run (bad/missing connection details)
  *   2  audit ran; contamination signal FOUND (see the report)
+ *   3  audit examined ZERO offers — INCONCLUSIVE, not clean (wrong database?)
  */
 
 const { MongoClient } = require("mongodb");
@@ -192,6 +199,18 @@ function isContaminated(report) {
   );
 }
 
+/**
+ * True when the run examined nothing, so its "no contamination" is meaningless.
+ *
+ * Railway's Mongo connection string frequently has no database path, in which
+ * case `client.db()` resolves to `test`, matches zero offers, and produces a
+ * report indistinguishable from a clean catalogue. Reporting that as clean would
+ * wrongly close the investigation, so it is surfaced as INCONCLUSIVE instead.
+ */
+function scanIsInconclusive(report) {
+  return report.involve_offers_scanned === 0;
+}
+
 /** Reads every Involve offer (read-only) and runs {@link detectContamination}. */
 async function audit(db) {
   const offers = await db
@@ -223,6 +242,25 @@ function printHuman(report) {
   line("=================================================================");
   line(`Involve offers scanned: ${report.involve_offers_scanned}`);
   line("");
+
+  if (scanIsInconclusive(report)) {
+    line("RESULT: INCONCLUSIVE — zero Involve offers were examined.");
+    line("");
+    line("  This is NOT a clean bill of health; the audit looked at nothing.");
+    line("  Most likely the connection string carries no database path, so the");
+    line("  driver defaulted to `test`. Name the database explicitly:");
+    line("");
+    line(
+      "    MONGODB_DB=gogocash MONGODB_URI='…' node scripts/involve-partner-row-contamination-audit.cjs",
+    );
+    line("");
+    line(
+      "  If offers exist but none have source:'involve', that is itself worth",
+      );
+    line("  knowing — check the `source` values present in the collection.");
+    line("");
+    return true;
+  }
 
   line(
     `[1] Documents whose tracking_link points at a DIFFERENT offer: ${report.mismatched_tracking_links.length}`,
@@ -286,10 +324,17 @@ async function main() {
       : client.db();
     const report = await audit(db);
     if (asJson) {
-      process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+      process.stdout.write(
+        `${JSON.stringify({ ...report, inconclusive: scanIsInconclusive(report) }, null, 2)}\n`,
+      );
+      // Inconclusive must not exit 0 — a caller gating on success would read
+      // "scanned nothing" as "nothing wrong".
+      if (scanIsInconclusive(report)) return 3;
       return isContaminated(report) ? 2 : 0;
     }
-    return printHuman(report) ? 2 : 0;
+    printHuman(report);
+    if (scanIsInconclusive(report)) return 3;
+    return isContaminated(report) ? 2 : 0;
   } finally {
     await client.close();
   }
@@ -297,9 +342,11 @@ async function main() {
 
 module.exports = {
   REPORT_SCHEMA,
+  audit,
   detectContamination,
   embeddedOfferId,
   isContaminated,
+  scanIsInconclusive,
   validateUri,
 };
 
