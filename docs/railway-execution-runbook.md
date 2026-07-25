@@ -258,10 +258,12 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   ```
   Swap `--environment staging` to rebuild staging.
 - **8a.4** `[CLAUDE-CAN-DO]` Verify the rebuilt bundle no longer serves a foreign
-  host. `scripts/railway-acceptance.sh` now **fails closed** on a cross-env API
-  host (guard wired into `.github/workflows/{staging,production}-smoke.yml`). The
+  host. `scripts/railway-acceptance.sh` **fails closed** on a cross-env API host
+  (guard wired into `.github/workflows/{staging,production}-smoke.yml`). It asks
+  the deployed artifact directly — see 8c — and falls back to the legacy
+  bundle-substring scan on deploys built before the manifest existed. The
   expected host comes from `API_URL`; `FOREIGN_API_HOSTS` names the other env's
-  API host:
+  API host and is used only by that fallback:
   ```bash
   # production (beta): expected api-beta, foreign = staging
   API_URL=https://api-beta.gogocash.co ADMIN_URL=https://admin-beta.gogocash.co \
@@ -294,6 +296,51 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   `EXPO_PUBLIC_API_URL` (Railway → Skipped Builds → "Inject environment variables
   at runtime"). Only after that lands can Skipped Builds be safely re-enabled for
   the front-ends.
+
+### 8c. Build-time env manifest — how the guard knows which API a bundle uses
+
+Each front-end writes `public/env-manifest.json` at build time, so the deployed
+artifact states its own build inputs and the release guard never has to guess:
+
+| Front-end | Written by | Served at |
+| --- | --- | --- |
+| app-web | `apps/app/scripts/webEnvManifest.mjs` (via `prepare:web-metadata`, before `expo export`) | `https://<front>/env-manifest.json` |
+| admin | `apps/admin/scripts/write-env-manifest.mjs` (via `prepare:env-manifest`, before `next build`) | `https://<admin>/env-manifest.json` |
+
+```bash
+curl -s https://beta.gogocash.co/env-manifest.json
+curl -s https://admin-beta.gogocash.co/env-manifest.json
+```
+
+Read it as follows:
+
+- `apiUrl` — the API host **inlined into this artifact**. If it is not this
+  environment's own API host, the deployment is running another environment's
+  image: run the 8a recovery.
+- `builtAt` — when the artifact was built. Older than the promote you just ran
+  ⇒ Railway served a cached image; the deploy did not rebuild.
+- `commit` — the source SHA (from `RAILWAY_GIT_COMMIT_SHA`; both Dockerfiles
+  declare the ARG). Comparing staging and production answers acceptance
+  criterion 1 directly.
+
+Why this replaced the bundle scan: substring-searching the served JS cannot
+answer the question. Measured on the live bundles 2026-07-25 — the production
+bundle contains `api-staging` once (the `envDefaults` fallback in
+`apps/app/src/config/mobileAppConfig.ts`) and the staging bundle contains
+`api-beta` once (`PRODUCTION_HOSTS` in `apps/app/src/config/env.ts`). Both
+literals are inert, and with them present the scan reports **PASS for a swapped
+bundle in either direction**. The manifest comparison is exact and symmetric.
+
+The admin arm of the guard was also inert before this: `admin-beta.gogocash.co/`
+answers `307` to `/signin`, so the old reachability probe warned and returned
+without inspecting anything. `/env-manifest.json` is an unauthenticated path
+(`apps/admin/src/proxy.ts`), so the admin front-end is now actually checked.
+
+- **8c.1** `[USER-ONLY: dashboard]` After **both** front-ends have been rebuilt
+  once in **both** environments (so every live deploy serves a manifest), set
+  `REQUIRE_ENV_MANIFEST=1` in `.github/workflows/{staging,production}-smoke.yml`.
+  A missing manifest then becomes release-blocking instead of silently dropping
+  back to the heuristic. Until then the fallback keeps pre-manifest deploys green.
 
 ## Appendix A — Staging DNS cutover (current)
 

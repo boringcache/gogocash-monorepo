@@ -15,6 +15,7 @@ import {
   resolveProfileEmail,
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
+import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
 import { resolveProfileCashbackBreakdownRows } from "@mobile/account/resolveProfileWalletAmount";
 import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
 import { BirthDateField } from "@mobile/components/BirthDateField";
@@ -177,7 +178,13 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
 }
 
 // Web parity (ProfileDesktopPersonalPanel): the linked MyCashBack account(s) below the
-// personal form. Mock-data app → a single linked account shown masked, like the web demo.
+// personal form. DESIGN FIXTURE ONLY — a single linked account shown masked, like the web demo.
+//
+// #810: this row used to render for EVERY user, live or not, asserting "MyCashBack
+// ***5678 — Linked" against an account nobody had linked. There is no endpoint that
+// reports a user's linked MyCashback accounts, and since #831 the API settles money
+// only against an explicit `User.mycashback_linked_ids` link — so a live build claiming
+// a link here is claiming the opposite of what the money path believes.
 const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
 
 const PROFILE_SOCIAL_PROVIDERS: { brand: ProfileSocialBrand; label: string }[] = [
@@ -197,6 +204,11 @@ function ProfileMyCashbackLinkSection() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const tc = useCopy();
   const toast = useToast();
+  // #810 — a live build has no evidence of a link, so it asserts none.
+  const linkedAccounts = resolveLinkedMyCashbackAccounts(
+    getMobileEnv().accountDataSource,
+    PROFILE_LINKED_MYCASHBACK,
+  );
   return (
     <View style={styles.linkSectionCard}>
       <View style={styles.myCashbackHeaderRow}>
@@ -214,7 +226,7 @@ function ProfileMyCashbackLinkSection() {
           "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
         )}
       </Text>
-      {PROFILE_LINKED_MYCASHBACK.map((account) => (
+      {linkedAccounts.map((account) => (
         <View key={account.id} style={styles.linkedAccountRow}>
           <View style={styles.linkedAccountInfo}>
             <Text numberOfLines={1} style={styles.linkedAccountName}>

@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import * as helper from 'src/utils/helper';
 import { WithdrawService } from './withdraw.service';
@@ -15,11 +16,13 @@ jest.mock('src/utils/helper', () => ({
 function buildService({
   user,
   myCashbackFind,
+  myCashbackFindById,
   userFindOne,
   withdrawFind,
 }: {
-  user: Record<string, unknown>;
+  user?: Record<string, unknown>;
   myCashbackFind: jest.Mock;
+  myCashbackFindById?: jest.Mock;
   userFindOne?: jest.Mock;
   withdrawFind?: jest.Mock;
 }): WithdrawService {
@@ -29,6 +32,9 @@ function buildService({
   };
   (service as unknown as Record<string, unknown>).userMyCashbackModel = {
     find: myCashbackFind,
+    findById:
+      myCashbackFindById ??
+      jest.fn(() => ({ lean: jest.fn().mockResolvedValue(null) })),
   };
   (service as unknown as Record<string, unknown>).withdrawModel = {
     find:
@@ -281,6 +287,251 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       expect(result.availableUSD).toBeCloseTo(3000 / 35, 5);
       // The double-payout number: the full balance must NOT be withdrawable.
       expect(result.availableTHB).not.toBeCloseTo(8000, 5);
+    });
+  });
+
+  // ── Admin subject = a UserMyCashback `_id` ─────────────────────────────────
+  // `/withdraw/<mycashbackId>?from=mycashback` asks this method about an ACCOUNT
+  // rather than a user. That path used to (a) load the requested document's
+  // balance unconditionally — the only balance in the system no link authorised —
+  // and (b) resolve "whose account is this" with the deleted phone/email matcher.
+  // Both are money-bearing for the operator who adjudicates contested ownership
+  // (scripts/backfill-mycashback-links.ts) and then releases the payout.
+  describe('admin subject resolved from a MyCashback account id (#810)', () => {
+    const requestedAccountId = new Types.ObjectId();
+    const ownerId = new Types.ObjectId();
+    const strangerId = new Types.ObjectId();
+    const strangerAccountId = new Types.ObjectId();
+
+    /** The recycled Thai mobile: the account carries it, a DIFFERENT user has it. */
+    const RECYCLED_PHONE = '0812345678';
+    const SHARED_EMAIL = 'recycled@example.com';
+
+    /** The requested account, as `usermycashbacks` holds it. */
+    const requestedAccount = {
+      _id: requestedAccountId,
+      email: SHARED_EMAIL,
+      phoneNumber: RECYCLED_PHONE,
+      balance: [{ amount: 8000, currency: 'THB' }],
+    };
+
+    /** Linked to the requested account, and has already drawn 5,000 of it. */
+    const owner = {
+      _id: ownerId,
+      mycashback_linked_ids: [requestedAccountId],
+      provider: 'google.com',
+    };
+
+    /**
+     * Whoever now holds the recycled number. Deliberately RICHER and undrawn, so
+     * resolving them produces a visibly different figure: a test that only
+     * checked the query shape would still pass if the numbers came from here.
+     */
+    const stranger = {
+      _id: strangerId,
+      email: SHARED_EMAIL,
+      mobile: `+66${RECYCLED_PHONE.slice(1)}`,
+      mycashback_linked_ids: [strangerAccountId],
+      provider: 'google.com',
+    };
+
+    /**
+     * Stands in for `users`. The link query answers with `byLink`; ANY other
+     * predicate is a contact-detail match — the heuristic — and answers with the
+     * stranger, so reinstating it resolves the wrong person and fails the
+     * assertions below rather than silently passing on a null.
+     */
+    function buildUserFindOne(byLink: Record<string, unknown> | null) {
+      return jest.fn((query: Record<string, unknown>) => {
+        if ('mycashback_linked_ids' in query) {
+          return { exec: () => Promise.resolve(byLink) };
+        }
+        if ('_id' in query) {
+          // No app User carries a UserMyCashback `_id`.
+          return Promise.resolve(null);
+        }
+        return { exec: () => Promise.resolve(stranger) };
+      });
+    }
+
+    function contactPredicateQueries(userFindOne: jest.Mock) {
+      return userFindOne.mock.calls
+        .map(([query]) => JSON.stringify(query))
+        .filter(
+          (query) =>
+            query.includes('mobile') ||
+            query.includes('email') ||
+            query.includes('$or'),
+        );
+    }
+
+    beforeEach(() => {
+      (helper.rateCurrencyUSD as jest.Mock).mockResolvedValue({ THB: 35 });
+    });
+
+    it('given a linked account id > then the owner comes from the link and the deduction reflects THAT user’s withdrawals', async () => {
+      const userFindOne = buildUserFindOne(owner);
+      const myCashbackFindById = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue(requestedAccount),
+      }));
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([requestedAccount]),
+      }));
+      const withdrawFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([
+          {
+            user_id: ownerId,
+            mycashback_id: [requestedAccountId],
+            amount_net: 5000,
+            currency: 'THB',
+            status: 'paid',
+          },
+        ]),
+      }));
+      const service = buildService({
+        myCashbackFind,
+        myCashbackFindById,
+        userFindOne,
+        withdrawFind,
+      });
+
+      const result = await service.checkWithdrawMyCashback(
+        requestedAccountId.toString(),
+      );
+
+      // Ownership was asked of the link, exactly and single-valued.
+      expect(userFindOne).toHaveBeenCalledWith({
+        mycashback_linked_ids: requestedAccountId,
+      });
+      expect(contactPredicateQueries(userFindOne)).toEqual([]);
+      // The balance is link-derived, not "the document we were handed".
+      const [[balanceQuery]] = myCashbackFind.mock.calls as unknown as [
+        [Record<string, unknown>],
+      ];
+      expect(balanceQuery).toEqual({ _id: { $in: [requestedAccountId] } });
+      // 8,000 credited − 5,000 the owner has already drawn.
+      expect(result.totalMyCashbackTHB).toBeCloseTo(8000, 5);
+      expect(result.availableTHB).toBeCloseTo(3000, 5);
+      expect(result.myCashbackAccountUnlinked).toBeUndefined();
+    });
+
+    it('given the account’s phoneNumber now belongs to a DIFFERENT user > then that user is not resolved and their balance is not shown', async () => {
+      const userFindOne = buildUserFindOne(owner);
+      const myCashbackFindById = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue(requestedAccount),
+      }));
+      // Answers per queried id, so a wrong resolution yields a wrong number:
+      // the stranger's account is richer and has never been drawn against.
+      const myCashbackFind = jest.fn((query: { _id: { $in: unknown[] } }) => ({
+        lean: jest.fn().mockResolvedValue(
+          query._id.$in.map((id) =>
+            String(id) === String(strangerAccountId)
+              ? {
+                  _id: strangerAccountId,
+                  balance: [{ amount: 20000, currency: 'THB' }],
+                }
+              : requestedAccount,
+          ),
+        ),
+      }));
+      const withdrawFind = jest.fn(
+        (query: { mycashback_id: { $in: unknown[] } }) => ({
+          lean: jest.fn().mockResolvedValue(
+            query.mycashback_id.$in.some(
+              (id) => String(id) === String(requestedAccountId),
+            )
+              ? [
+                  {
+                    user_id: ownerId,
+                    mycashback_id: [requestedAccountId],
+                    amount_net: 5000,
+                    currency: 'THB',
+                    status: 'paid',
+                  },
+                ]
+              : [],
+          ),
+        }),
+      );
+      const service = buildService({
+        myCashbackFind,
+        myCashbackFindById,
+        userFindOne,
+        withdrawFind,
+      });
+
+      const result = await service.checkWithdrawMyCashback(
+        requestedAccountId.toString(),
+      );
+
+      // Nothing may ever be matched on a recycled mobile or a shared email.
+      expect(contactPredicateQueries(userFindOne)).toEqual([]);
+      const [[balanceQuery]] = myCashbackFind.mock.calls as unknown as [
+        [{ _id: { $in: unknown[] } }],
+      ];
+      expect(balanceQuery._id.$in.map(String)).toEqual([
+        String(requestedAccountId),
+      ]);
+      expect(balanceQuery._id.$in.map(String)).not.toContain(
+        String(strangerAccountId),
+      );
+      // The owner's already-drawn 5,000 is still deducted...
+      expect(result.availableTHB).toBeCloseTo(3000, 5);
+      // ...so neither the undrawn full balance nor the stranger's is offered.
+      expect(result.availableTHB).not.toBeCloseTo(8000, 5);
+      expect(result.availableTHB).not.toBeCloseTo(20000, 5);
+    });
+
+    it('given an account no user is linked to > then it reports unclaimed, never that account’s balance as available', async () => {
+      const userFindOne = buildUserFindOne(null);
+      const myCashbackFindById = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue(requestedAccount),
+      }));
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([requestedAccount]),
+      }));
+      const service = buildService({
+        myCashbackFind,
+        myCashbackFindById,
+        userFindOne,
+      });
+
+      const result = await service.checkWithdrawMyCashback(
+        requestedAccountId.toString(),
+      );
+
+      // Fails CLOSED and says why: no link, therefore nobody authorised to
+      // withdraw it, therefore no available figure — not "0 because it is spent".
+      expect(result).toEqual({
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+        availableUSD: 0,
+        availableTHB: 0,
+        conversionIdMyCashback: [],
+        myCashbackAccountUnlinked: true,
+      });
+      // The pre-fix defect: the requested document's balance was loaded straight
+      // into the total, so this account read as 8,000 THB available to whoever
+      // the phone match happened to name.
+      expect(result.availableTHB).not.toBeCloseTo(8000, 5);
+      expect(myCashbackFind).not.toHaveBeenCalled();
+      expect(contactPredicateQueries(userFindOne)).toEqual([]);
+    });
+
+    it('given an id that is neither a user nor a MyCashback account > then it still 404s', async () => {
+      const userFindOne = buildUserFindOne(null);
+      const myCashbackFind = jest.fn();
+      const service = buildService({
+        myCashbackFind,
+        myCashbackFindById: jest.fn(() => ({
+          lean: jest.fn().mockResolvedValue(null),
+        })),
+        userFindOne,
+      });
+
+      await expect(
+        service.checkWithdrawMyCashback(new Types.ObjectId().toString()),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

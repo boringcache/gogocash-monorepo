@@ -1,3 +1,5 @@
+import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
+
 /**
  * Per-user affiliate tracking links.
  *
@@ -40,6 +42,19 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 const DEFAULT_MINT_TIMEOUT_MS = 2500;
 
 /**
+ * Why a mint fell back to the anonymous tracking link. Surfaced so lost
+ * attribution is measurable: "provider down" and "user not signed in" are
+ * both a null return, but only one of them is a bug worth paging about.
+ */
+export type MintFallbackReason =
+  | "missing_auth"
+  | "missing_ids"
+  | "http_error"
+  | "timeout"
+  | "network_error"
+  | "invalid_url";
+
+/**
  * #711 REQ-ATTR-2 — append the per-user attribution sub-ID to a pre-minted
  * Involve `trackingLink` at click time.
  *
@@ -57,9 +72,12 @@ const DEFAULT_MINT_TIMEOUT_MS = 2500;
  * the mongo `_id` "guest", so it can never mis-credit, while still distinguishing
  * guest-driven Xtra volume from truly-unattributed clicks in reporting. A blank
  * `trackingLink` yields "" (nothing to attribute).
+ *
+ * The sentinel comes from @gogocash/contracts because the API parses it back off
+ * the conversion postback to pick a quarantine reason. Nothing in the app ->
+ * Involve -> API round trip validates the string, so a rename here would not
+ * fail anything — it would silently mis-file guest conversions.
  */
-const GUEST_AFF_SUB_ID = "guest";
-
 export function appendUserAffSub(
   trackingLink: string,
   userId: string | null | undefined,
@@ -72,6 +90,56 @@ export function appendUserAffSub(
   return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${sub}`)}`;
 }
 
+/**
+ * Tell the API we sent this user out to an Involve Xtra shop.
+ *
+ * The Xtra flow deliberately never mints (#711 REQ-ATTR-1 — the
+ * /deeplink/generate cap), so the API has no record that the click happened. Its
+ * postback attribution gate reads a missing record as an unattributable claim
+ * and quarantines the conversion, which costs the member their cashback. This
+ * call supplies the missing evidence. It is NOT part of the redirect: callers
+ * fire it alongside the navigation and never await it, because a member must
+ * never wait on bookkeeping to reach the merchant.
+ *
+ * Sends only `offer_id`. The owner is derived server-side from the bearer token —
+ * a client-named user would let a caller pre-authorise attribution for someone
+ * else, which is the forgery the quarantine exists to stop.
+ *
+ * Resolves `false` rather than throwing on any failure: this runs unawaited
+ * during a navigation, so a rejection would surface as an unhandled crash on a
+ * screen already going away. `false` means attribution may be lost, which is
+ * worth reporting but never worth losing the sale over.
+ */
+export async function registerXtraClick({
+  accessToken,
+  apiUrl,
+  fetchImpl = fetch,
+  offerId,
+}: {
+  accessToken: string | undefined;
+  apiUrl: string;
+  fetchImpl?: typeof fetch;
+  offerId: number | undefined;
+}): Promise<boolean> {
+  // A logged-out click has no account to credit, so there is nothing to record —
+  // the API buckets it as aff_sub=user_id:guest either way.
+  if (!accessToken || !offerId) return false;
+  try {
+    const response = await fetchImpl(`${apiUrl}/involve/xtra-click`, {
+      body: JSON.stringify({ offer_id: offerId }),
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      method: "POST",
+    });
+    return Boolean(response?.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
@@ -79,6 +147,7 @@ export async function mintUserTrackingLink({
   fetchImpl = fetch,
   merchantId,
   offerId,
+  onFallback,
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
   accessToken: string | undefined;
@@ -88,10 +157,17 @@ export async function mintUserTrackingLink({
   fetchImpl?: typeof fetch;
   merchantId: number | undefined;
   offerId: number | undefined;
+  /** Reports why a mint fell back to null, for observability. Optional and additive. */
+  onFallback?: (reason: MintFallbackReason) => void;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
-  if (!accessToken || !offerId || !merchantId) {
+  if (!accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+  if (!offerId || !merchantId) {
+    onFallback?.("missing_ids");
     return null;
   }
   const controller = new AbortController();
@@ -112,12 +188,23 @@ export async function mintUserTrackingLink({
       signal: controller.signal,
     });
     if (!response.ok) {
+      onFallback?.("http_error");
       return null;
     }
     const doc = (await response.json()) as { deeplink?: string };
-    return credentialFreeHttpUrl(doc?.deeplink);
-  } catch {
+    const safe = credentialFreeHttpUrl(doc?.deeplink);
+    if (!safe) {
+      onFallback?.("invalid_url");
+      return null;
+    }
+    return safe;
+  } catch (error) {
     // Includes AbortError on timeout — fall back to the raw link.
+    onFallback?.(
+      (error as { name?: string })?.name === "AbortError"
+        ? "timeout"
+        : "network_error",
+    );
     return null;
   } finally {
     clearTimeout(abortTimer);

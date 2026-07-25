@@ -354,6 +354,8 @@ Core behavior:
 
 - `signInFirebase()` verifies Firebase ID token using Admin SDK, then upserts user, returns app JWT.
 - `signInTelegram()` maps Telegram identity into `users`, creates app JWT.
+- Telegram callbacks (Widget and Mini App) are **single-use** (#620B). After the HMAC and `auth_date` freshness checks pass, the verified signature is burned in `telegramauthreplays` through one conditional write (`findOneAndUpdate` with `upsert` + `$setOnInsert` + `returnDocument: 'before'`, backed by a unique index on `signature_digest`). Freshness alone bounds how long a captured callback stays redeemable; this is what stops it being redeemed twice inside that window. If the ledger is unreachable the login is refused — single use cannot be proven, so the path fails closed. Rows carry an `expires_at` TTL set past the end of the payload's own acceptance window.
+- A Telegram identity may be bound to at most one user, enforced by the `uniq_user_id_telegram` partial unique index (`npm run migrate:telegram-id-index` for existing databases — dry-run by default; it names the conflicting users and refuses to build over them). `finalizeTelegramLogin()` additionally counts holders before resolving the account and refuses to sign in when the identity is ambiguous, so duplicates predating the index build cannot land in an arbitrary account.
 - Referral bonus trigger occurs on first sign-in if `referral_id` is provided and valid.
 - `verifyPhone()` binds mobile from verified Firebase phone token and enforces uniqueness.
 

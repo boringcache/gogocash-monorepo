@@ -45,13 +45,26 @@ ARG EXPO_PUBLIC_ENABLE_GOLINK
 # GoLink coming-soon flag: DEFAULTS to coming-soon (visible, non-clickable); set
 # EXPO_PUBLIC_GOLINK_COMING_SOON=0 on the Railway service to fully launch GoLink.
 ARG EXPO_PUBLIC_GOLINK_COMING_SOON
-ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
+# "My Rating Score" (/credit-score, /profile/my-rating). Defaults to "0" (dark)
+# so the customer-facing scoring surface stays hidden pre-launch. eas.json pins
+# "0" only on the native beta profile; without a default here an unset Railway
+# variable resolves to undefined = enabled, which is exactly how this leaked onto
+# beta.gogocash.co (same failure mode as the earlier GoGoPass leak). Set the
+# Railway build ARG to "1" to re-enable.
+ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0
 # #586 — Involve Commission Xtra shops. Defaults to "0" (dark) so the web build
 # stays off until the Involve Publisher API key (Shopee TH) is approved; set the
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
+# Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
+# the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
+# confirm two environments really did build the same source SHA. Railway supplies
+# it automatically, but only to builds that declare the ARG. Absent = manifest
+# reports `"commit": null`; nothing else changes.
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV RAILWAY_GIT_COMMIT_SHA=$RAILWAY_GIT_COMMIT_SHA
 ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_APP_ENV=$EXPO_PUBLIC_APP_ENV \
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=$EXPO_PUBLIC_ACCOUNT_DATA_SOURCE \

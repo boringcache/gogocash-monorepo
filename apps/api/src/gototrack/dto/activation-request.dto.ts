@@ -23,15 +23,23 @@ export class ActivationRequestDto {
   @IsString()
   merchantId: string;
 
-  @ApiProperty()
+  /**
+   * @deprecated Ignored since the server derives the mint identity from
+   * `merchantId`. Retained so existing app builds keep validating; remove once
+   * no shipped client sends it.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  offerId: number;
+  offerId?: number;
 
-  @ApiProperty()
+  /** @deprecated Ignored — see `offerId`. */
+  @ApiPropertyOptional()
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  networkMerchantId: number;
+  networkMerchantId?: number;
 
   @ApiProperty({ enum: activationSources })
   @IsIn(activationSources)

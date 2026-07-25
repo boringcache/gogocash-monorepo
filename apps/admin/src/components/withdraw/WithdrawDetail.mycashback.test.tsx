@@ -19,6 +19,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams("from=mycashback"),
+  // What POST /withdraw/check-my-cashback-admin/:id answers with. Per-test so
+  // the unclaimed-account case can be exercised (#810).
+  mcbDetail: {} as Record<string, unknown>,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -48,6 +51,9 @@ vi.mock("@/lib/axios/client", () => ({
     const url = Array.isArray(args) ? args[0] : args;
     if (String(url).includes("list-check-admin")) {
       return { user: GOGOCASH_USER, allConversions: [] };
+    }
+    if (String(url).includes("check-my-cashback-admin")) {
+      return mocks.mcbDetail;
     }
     return {};
   }),
@@ -96,7 +102,14 @@ function renderDetail() {
 
 afterEach(() => {
   cleanup();
+  mocks.mcbDetail = {};
+  mocks.searchParams = new URLSearchParams("from=mycashback");
 });
+
+/** The MyCashback Wallet tile lives on the Conversions tab. */
+function openConversionsTab() {
+  mocks.searchParams = new URLSearchParams("from=mycashback&tab=conversion");
+}
 
 describe("WithdrawDetail — MyCashback account summary", () => {
   it("falls back to the MyCashback document for Buyer ID and Publisher ID", async () => {
@@ -123,5 +136,50 @@ describe("WithdrawDetail — MyCashback account summary", () => {
       /Not applicable \(MyCashback account\)/,
     );
     expect(notApplicable.length).toBeGreaterThan(0);
+  });
+
+  // #810 — the MyCashback Wallet tile is the figure an operator reads before
+  // adjudicating contested account ownership and releasing a payout. An account
+  // no user is linked to has nobody authorised to withdraw it, so it must read as
+  // unclaimed rather than as an available balance.
+  it("shows an unclaimed MyCashback account as unclaimed, not as an available balance", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 0,
+      totalMyCashbackUSD: 0,
+      availableUSD: 0,
+      availableTHB: 0,
+      conversionIdMyCashback: [],
+      myCashbackAccountUnlinked: true,
+    };
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText("Unclaimed")).toBeInTheDocument();
+    });
+    // Not a currency figure either: "0.00 THB" would read as "already withdrawn"
+    // rather than "nobody is authorised to withdraw this".
+    expect(screen.getByTitle("View MCB detail").textContent).not.toContain(
+      "THB",
+    );
+  });
+
+  it("shows a linked account's available balance as a figure", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 8000,
+      totalMyCashbackUSD: 228.57,
+      availableUSD: 85.71,
+      availableTHB: 3000,
+      conversionIdMyCashback: ["mcb-1"],
+    };
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText("3000.00 THB")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Unclaimed")).not.toBeInTheDocument();
   });
 });

@@ -6,7 +6,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { createHash } from 'node:crypto';
-import { Types } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -52,6 +52,43 @@ function makeQuery(result: unknown) {
     resolve: (v: unknown) => unknown,
   ) => Promise.resolve(result).then(resolve);
   return q;
+}
+
+/**
+ * Lightweight PointService construction for tests that only exercise the
+ * point ledger writers. Bypasses the Nest TestingModule (unnecessary DI
+ * overhead for a single-model unit test) and stubs everything except the
+ * `pointModel` query methods under test, matching how `TasksService` specs
+ * in this codebase construct services directly via `new`.
+ */
+function buildPointService(
+  pointModelOverrides: Partial<{
+    findOneAndUpdate: (...args: unknown[]) => unknown;
+    findOne: (...args: unknown[]) => unknown;
+  }> = {},
+): PointService {
+  const pointModelStub = {
+    findOneAndUpdate: jest.fn(),
+    findOne: jest.fn(),
+    ...pointModelOverrides,
+  } as unknown as Model<Point>;
+  const analyticsStub = {
+    capture: jest.fn().mockResolvedValue(undefined),
+  } as unknown as AnalyticsService;
+  return new PointService(
+    {} as Model<User>,
+    pointModelStub,
+    {} as Model<Conversion>,
+    {} as Model<Offer>,
+    analyticsStub,
+    {} as Model<Quest>,
+    {} as Model<SocialReward>,
+    {} as Model<Deeplink>,
+    {} as Model<MembershipTier>,
+    {} as QuestMediaWriteService,
+    {} as QuestEconomicMutationPolicy,
+    undefined,
+  );
 }
 
 function reconciledLegacySocialQuest(_id: Types.ObjectId) {
@@ -400,6 +437,104 @@ describe('PointService', () => {
           code: 'POINT_IDEMPOTENCY_KEY_CONFLICT',
         }),
       });
+    });
+  });
+
+  describe('removePointsFromUser', () => {
+    const USER = '68bf99fed9667685c1637607';
+
+    it('given an idempotency key > writes a remove-type ledger row', async () => {
+      const captured: Record<string, unknown>[] = [];
+      const service = buildPointService({
+        findOneAndUpdate: (_f: unknown, update: Record<string, unknown>) => {
+          const doc = (update as { $setOnInsert: Record<string, unknown> })
+            .$setOnInsert;
+          captured.push(doc);
+          return { exec: () => Promise.resolve(doc) };
+        },
+      });
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+      expect(captured[0].type).toBe('remove');
+      expect(captured[0].point).toBe(250);
+      expect(captured[0].idempotency_key).toBe('k1');
+    });
+
+    it('given a repeated key > writes via $setOnInsert so an existing row is never overwritten', async () => {
+      const updates: Record<string, unknown>[] = [];
+      const service = buildPointService({
+        findOneAndUpdate: (_f: unknown, update: Record<string, unknown>) => {
+          updates.push(update);
+          return {
+            exec: () =>
+              Promise.resolve(
+                (update as { $setOnInsert: Record<string, unknown> })
+                  .$setOnInsert,
+              ),
+          };
+        },
+      });
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+      // The dedup guarantee is the unique index plus $setOnInsert — assert the
+      // write shape can only insert, never mutate a row that already exists.
+      expect(updates[0]).toHaveProperty('$setOnInsert');
+      expect(updates[0]).not.toHaveProperty('$set');
+    });
+
+    it('given a concurrent duplicate-key race > returns the winning row instead of throwing', async () => {
+      const winner = {
+        user_id: USER,
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const service = buildPointService({
+        findOneAndUpdate: () => ({
+          exec: () =>
+            Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
+        }),
+        findOne: () => ({ exec: () => Promise.resolve(winner) }),
+      });
+      await expect(
+        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
+      ).resolves.toMatchObject({ idempotency_key: 'k1', type: 'remove' });
+    });
+
+    it('given an empty idempotency key > rejects', async () => {
+      const service = buildPointService({
+        findOneAndUpdate: () => ({ exec: () => Promise.resolve({}) }),
+      });
+      await expect(
+        service.removePointsFromUser(
+          USER,
+          250,
+          999,
+          'purchase_reversal',
+          '   ',
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('given a negative amount > rejects', async () => {
+      const service = buildPointService({
+        findOneAndUpdate: () => ({ exec: () => Promise.resolve({}) }),
+      });
+      await expect(
+        service.removePointsFromUser(USER, -5, 999, 'purchase_reversal', 'k2'),
+      ).rejects.toThrow();
     });
   });
 

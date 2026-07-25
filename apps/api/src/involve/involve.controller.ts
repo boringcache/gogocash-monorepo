@@ -17,6 +17,7 @@ import {
   // ConversionData,
   CreateAffiliateAiDto,
   CreateAffiliateDto,
+  RegisterXtraClickDto,
   RequestGetConversion,
 } from './dto/create-involve.dto';
 import { UpdateInvolveDto } from './dto/update-involve.dto';
@@ -40,6 +41,73 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 export const CREATE_AFFILIATE_RATE_LIMIT = {
   windowMs: 60_000,
   max: 10,
+} as const;
+
+/**
+ * Postback budget. Deliberately generous: this route is the vendor's
+ * server-to-server conversion feed, the guard keys per source IP, and Involve
+ * posts from a small IP set — a tight cap would silently drop real
+ * conversions. It exists to bound abuse of a leaked token, not to shape
+ * normal traffic. Tighten only after observing the real peak (see the
+ * `rate-limit hit` warn log emitted by RateLimitGuard).
+ *
+ * COUPLED TO AN UNINDEXED SCAN — tune the two together. Every request here
+ * runs `ConversionIngestService.hasIssuedMint`, which is a full collection
+ * scan of `deeplinks` (the only candidate index is partial on
+ * `destination_hash` and cannot serve the `source: { $exists: false }` branch
+ * — see the comment on that method). So this ceiling is simultaneously a
+ * ~600-collection-scans/min/IP ceiling on the money ingest path, which is what
+ * makes a leaked postback token a database-amplification lever as well as a
+ * forged-attribution one. Whoever adds the follow-up `(user_id, offer_id)`
+ * index should revisit this number; whoever changes this number should check
+ * whether that index has landed.
+ */
+export const POSTBACK_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 600,
+} as const;
+
+/**
+ * `create-affiliate-ai` reaches the same private `createAffiliateForUser`
+ * mint as `/involve/create-affiliate`, `/gototrack/activate`, and
+ * `/agent/v1/gototrack/activate-cashback`. This route carried only
+ * ApiKeyGuard, making it a fourth, uncapped front door to the same paid
+ * external Involve call. Match the sibling per-route budget.
+ *
+ * PER-ROUTE, NOT SHARED — read this before sizing provider spend. Importing or
+ * matching a budget value does NOT share a bucket: RateLimitGuard keys on
+ * `opts.key || req.route.path`, and neither this constant nor
+ * CREATE_AFFILIATE_RATE_LIMIT sets `key`. So the two Involve routes get
+ * independent 10/min buckets per edge IP — a combined ceiling of 20/min here,
+ * and 30/min across all four routes reaching the mint once the gototrack pair
+ * (which DO share one bucket via `key: 'gototrack:activate-mint'`, see
+ * gototrack/gototrack-rate-limit.ts) is counted.
+ *
+ * That separation is deliberate: `create-affiliate-ai` is a server-to-server
+ * caller behind a shared API key, so it arrives from one or few IPs. Sharing a
+ * bucket with user traffic would let either side starve the other. If you ever
+ * do want one combined ceiling, give both constants the same explicit `key`.
+ */
+export const CREATE_AFFILIATE_AI_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 10,
+} as const;
+
+/**
+ * Xtra click-registration budget. Generous on purpose and NOT shared with any
+ * mint bucket: this route is a single local upsert with no provider call, and a
+ * member browsing an Xtra directory legitimately fires it once per shop they
+ * open. Sizing it like the paid mint (10/min) would make ordinary browsing fail
+ * to register clicks, which silently costs the member their cashback — the exact
+ * failure this route exists to prevent.
+ *
+ * Still bounded, because each call writes to `deeplinks`, the collection the
+ * postback path already collection-scans (see
+ * `ConversionIngestService.hasIssuedMint`).
+ */
+export const XTRA_CLICK_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 60,
 } as const;
 
 @ApiTags('Involve')
@@ -71,7 +139,8 @@ export class InvolveController {
   // Involve Asia server-to-server GET postback (real-time conversion notifications).
   // Guarded by INVOLVE_POSTBACK_SECRET query token; always returns 200 OK for valid
   // auth so Involve does not disable the URL after repeated 4xx/5xx responses.
-  @UseGuards(InvolvePostbackTokenGuard)
+  @UseGuards(InvolvePostbackTokenGuard, RateLimitGuard)
+  @RateLimit(POSTBACK_RATE_LIMIT)
   @Get('postback')
   async handlePostback(@Req() req: Request): Promise<string> {
     await this.conversionIngestService.upsertFromPostback(
@@ -128,11 +197,41 @@ export class InvolveController {
       });
   }
 
+  /**
+   * Record an Involve Xtra click-out. See `InvolveService.registerXtraClick` for
+   * why this exists: the Xtra flow never mints, so without this row the postback
+   * attribution gate quarantines legitimate Xtra purchases as forgeries.
+   *
+   * Auth runs before the limiter so unauthenticated traffic can never consume a
+   * member's click budget. The owner is `req.user.sub` from the verified token —
+   * never the body.
+   */
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(XTRA_CLICK_RATE_LIMIT)
+  @ApiBody({ type: RegisterXtraClickDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiResponse({ status: 201, description: 'Xtra click recorded' })
+  @Post('xtra-click')
+  registerXtraClick(
+    @Body() dto: RegisterXtraClickDto,
+    @Req() req: Request,
+  ): Promise<void> {
+    const user = req['user'] as { sub?: string } | undefined;
+    return this.involveService.registerXtraClick(
+      user?.sub as string,
+      +dto.offer_id,
+    );
+  }
+
   // V-5: was fully open — minted Involve affiliate deeplinks for any email
   // (email enumeration + affiliate-API cost abuse). This is an external/AI
   // integration endpoint, so it's guarded by a shared API key (x-api-key header
-  // vs INVOLVE_AI_API_KEY), fail-closed when the secret is unset.
-  @UseGuards(ApiKeyGuard)
+  // vs INVOLVE_AI_API_KEY), fail-closed when the secret is unset. The key check
+  // must run before the rate limiter so an unauthenticated caller never
+  // consumes the shared per-IP mint budget.
+  @UseGuards(ApiKeyGuard, RateLimitGuard)
+  @RateLimit(CREATE_AFFILIATE_AI_RATE_LIMIT)
   @Post('create-affiliate-ai/:email')
   createAffiliateAi(
     @Body() createInvolveDto: CreateAffiliateAiDto,

@@ -87,7 +87,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByDisplayValue("Jan")).toBeTruthy();
   });
 
-  it("profile > given the MyCashBack block > then shows the question, link CTA, description, and linked account row", () => {
+  it("profile > given the MyCashBack block > then shows the question, link CTA and description", () => {
     renderPanel();
     expect(screen.getByText("Have you ever had an account(s) with MyCashBack?")).toBeTruthy();
     expect(screen.getByText("Link your account here !!")).toBeTruthy();
@@ -96,7 +96,27 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
         "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
       ),
     ).toBeTruthy();
-    // Linked account row: masked id + "Linked" badge + "Unlink" action.
+  });
+
+  // #810 — REGRESSION. The masked "MyCashBack ***5678 — Linked" row was hardcoded
+  // and rendered for EVERY user, live or not. No endpoint reports a user's linked
+  // MyCashback accounts, and since #831 the API settles money only against an
+  // explicit `User.mycashback_linked_ids` link — so on a live build this row told
+  // the customer the opposite of what the money path believed. A live build must
+  // assert no link at all rather than a plausible-looking one.
+  it("profile > given a live backend build > then NO linked MyCashBack account is asserted", () => {
+    accountDataSource.current = "backend";
+    renderPanel();
+    expect(screen.queryByText("***5678")).toBeNull();
+    expect(screen.queryByText("Linked")).toBeNull();
+    expect(screen.queryByText("Unlink")).toBeNull();
+    // The honest half of the section stays: the question and the link CTA.
+    expect(screen.getByText("Link your account here !!")).toBeTruthy();
+  });
+
+  it("profile > given the design-fixtures build > then the parity linked row still renders", () => {
+    accountDataSource.current = "fixtures";
+    renderPanel();
     expect(screen.getByText("***5678")).toBeTruthy();
     expect(screen.getByText("Linked")).toBeTruthy();
     expect(screen.getByText("Unlink")).toBeTruthy();

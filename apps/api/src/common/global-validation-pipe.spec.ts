@@ -118,6 +118,27 @@ describe('global ValidationPipe wiring (#46 whitelist)', () => {
       400,
     ));
 
+  /**
+   * #810 follow-up. `mycashback_id` was a dead field on CreateWithdrawDto whose
+   * only consumer had been commented out, and it shared its exact name with
+   * `withdraws.mycashback_id` — the column that authorises a MyCashback
+   * deduction and is written server-side from the user's persisted link. Now
+   * that the DTO no longer declares it, the pipe rejects it like any other
+   * unknown field. This test is the guard: re-adding the field would flip this
+   * back to 201 and hand a client a name-collision foothold on money.
+   */
+  it('rejects a withdraw body carrying mycashback_id with 400 (the field is gone from the DTO)', () =>
+    expectStatus(
+      request(app.getHttpServer())
+        .post('/pipe-test/withdraw')
+        .send({
+          amount_net: 10,
+          currency: 'USD',
+          mycashback_id: ['68a1f0c2b3d4e5f6a7b8c9d0'],
+        }),
+      400,
+    ));
+
   it('accepts a canonical wallet adjustment and trims its reason', () =>
     request(app.getHttpServer())
       .post('/pipe-test/wallet-adjust')

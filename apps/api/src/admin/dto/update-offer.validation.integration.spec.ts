@@ -214,4 +214,31 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     expect(response.status).toBe(200);
     expect(response.body.body.product_types).toBe('not-json');
   });
+
+  it('given a javascript: tracking_link > then validation rejects with 400', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('tracking_link', 'javascript:alert(1)');
+
+    expect(response.status).toBe(400);
+  });
+
+  it('given a relative tracking_link > then validation rejects with 400', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('tracking_link', '/relative/path');
+
+    expect(response.status).toBe(400);
+  });
+
+  it('given an https tracking_link > then validation accepts', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .field('tracking_link', 'https://invol.co/aff_m?offer_id=1');
+
+    expect(response.status).toBe(200);
+    expect(response.body.body.tracking_link).toBe(
+      'https://invol.co/aff_m?offer_id=1',
+    );
+  });
 });

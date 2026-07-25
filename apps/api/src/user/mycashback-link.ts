@@ -82,3 +82,33 @@ export function hasLinkedMyCashback(
 ): boolean {
   return resolveLinkedMyCashbackIds(user).length > 0;
 }
+
+/**
+ * The same rule read backwards: the `users` filter selecting whoever OWNS this
+ * MyCashback account.
+ *
+ * Admin surfaces are keyed on a `UserMyCashback` `_id` (opening
+ * `/withdraw/<mycashbackId>?from=mycashback`), so they need the inverse of
+ * `resolveLinkedMyCashbackIds` — and it must be the same rule, or the two
+ * directions can disagree about who a balance belongs to. Matching the array
+ * field against a single id selects users whose link set CONTAINS it, and the
+ * `uniq_user_mycashback_linked_id` index guarantees at most one such user, so
+ * the result is exact and single-valued rather than "the first arbitrary match".
+ *
+ * Returns null for a malformed id, which callers must treat as "no owner" —
+ * never as a licence to fall back to matching a phone number or an email.
+ * An account no user holds is UNCLAIMED: it has no withdrawable balance,
+ * because there is nobody authorised to withdraw it.
+ */
+export function buildMyCashbackLinkOwnerFilter(
+  mycashbackId: Types.ObjectId | string | null | undefined,
+): { mycashback_linked_ids: Types.ObjectId } | null {
+  if (mycashbackId === null || mycashbackId === undefined) {
+    return null;
+  }
+  const asString = String(mycashbackId);
+  if (!Types.ObjectId.isValid(asString)) {
+    return null;
+  }
+  return { mycashback_linked_ids: new Types.ObjectId(asString) };
+}

@@ -29,6 +29,8 @@ import walletNoDataImage from "../../assets/wallet-no-data.png";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
+import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
+import { getMobileEnv } from "@mobile/config/env";
 import {
   mapCheckWithdrawToWalletMetrics,
   resolveWalletListCheckMetricExtras,
@@ -520,7 +522,14 @@ function WalletCashbackSummary({
   const [helpOpen, setHelpOpen] = useState(false);
   return (
     <View
-      accessibilityLabel={webWalletAccessibleSummary}
+      // #810 — the design-parity label embeds the fixture total ("Total Cashback
+      // Available: 3,180.24"). Sighted users see the live metrics below; a
+      // screen-reader user was read the fixture instead. Live builds get a label
+      // that names the card and leaves the amounts to the card's real contents.
+      accessibilityLabel={resolveWalletSummaryAccessibilityLabel(
+        getMobileEnv().accountDataSource,
+        webWalletAccessibleSummary
+      )}
       style={styles.cashbackSummaryCard}
       testID="wallet-dashboard"
     >

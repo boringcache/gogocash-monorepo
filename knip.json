@@ -52,6 +52,7 @@
     "mongoose",
     "happy-dom",
     "typescript-eslint",
+    "repomix",
     "@mui/material",
     "@mui/system",
     "cache-manager",

@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import {
+  buildMyCashbackLinkOwnerFilter,
   hasLinkedMyCashback,
   resolveLinkedMyCashbackIds,
 } from './mycashback-link';
@@ -55,6 +56,31 @@ describe('resolveLinkedMyCashbackIds (#810)', () => {
       mycashback_linked_ids: [a, String(a), a],
     });
     expect(ids.map(String)).toEqual([String(a)]);
+  });
+
+  // The inverse direction, used by the admin surfaces that are keyed on a
+  // MyCashback account id rather than a user id.
+  describe('buildMyCashbackLinkOwnerFilter', () => {
+    it('selects the owner by the link, never by contact details', () => {
+      expect(buildMyCashbackLinkOwnerFilter(a)).toEqual({
+        mycashback_linked_ids: a,
+      });
+      const filter = buildMyCashbackLinkOwnerFilter(String(a));
+      expect(filter?.mycashback_linked_ids).toBeInstanceOf(Types.ObjectId);
+      expect(String(filter?.mycashback_linked_ids)).toBe(String(a));
+      // Nothing a recycled phone or a shared email could match on.
+      expect(Object.keys(filter ?? {})).toEqual(['mycashback_linked_ids']);
+      expect(JSON.stringify(filter)).not.toContain('mobile');
+      expect(JSON.stringify(filter)).not.toContain('email');
+      expect(JSON.stringify(filter)).not.toContain('$or');
+    });
+
+    it('returns null for a missing or malformed id — no owner, not "match instead"', () => {
+      expect(buildMyCashbackLinkOwnerFilter(null)).toBeNull();
+      expect(buildMyCashbackLinkOwnerFilter(undefined)).toBeNull();
+      expect(buildMyCashbackLinkOwnerFilter('')).toBeNull();
+      expect(buildMyCashbackLinkOwnerFilter('not-an-object-id')).toBeNull();
+    });
   });
 
   it('drops malformed ids instead of throwing', () => {

@@ -18,9 +18,12 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
+import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackService } from './gototrack.service';
 
 const getRequestUserId = (req: Request) => {
@@ -35,14 +38,20 @@ const getRequestUserId = (req: Request) => {
 export class GototrackController {
   constructor(private readonly gototrackService: GototrackService) {}
 
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants')
   getMerchants() {
-    return this.gototrackService.listMerchants();
+    return this.gototrackService.listPublicMerchants();
   }
 
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants/search')
   searchMerchants(@Query('q') query?: string) {
-    return this.gototrackService.searchMerchants(query);
+    return this.gototrackService.searchPublicMerchants(query);
   }
 
   @UseGuards(FirebaseAuthGuard)
@@ -58,7 +67,10 @@ export class GototrackController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // Authentication must run first so unauthenticated traffic never consumes
+  // mint-handler capacity or reaches the external affiliate provider.
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(ACTIVATE_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ActivationRequestDto })

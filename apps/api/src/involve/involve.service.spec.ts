@@ -12,7 +12,7 @@ import axios from 'axios';
 import { InvolveService } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { Offer } from '../offer/schemas/offer.schema';
-import { Deeplink } from './schemas/deeplink.schema';
+import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { User } from '../user/schemas/user.schema';
 import { Category } from '../offer/schemas/category.schema';
 import { Conversion } from '../withdraw/schemas/conversion.schema';
@@ -48,6 +48,8 @@ type DeeplinkModelMock = {
   create: jest.Mock;
   findOne: jest.Mock;
   findOneAndUpdate: jest.Mock;
+  /** registerXtraClick's idempotent click-row upsert. */
+  updateOne: jest.Mock;
 };
 
 function query<T>(value: T) {
@@ -201,6 +203,7 @@ describe('InvolveService', () => {
       create: jest.fn(),
       findOne: jest.fn(),
       findOneAndUpdate: jest.fn(),
+      updateOne: jest.fn().mockResolvedValue({}),
     };
     userModel = { findOne: jest.fn() };
     categoryModel = { updateOne: jest.fn().mockResolvedValue({}) };
@@ -1760,6 +1763,106 @@ describe('InvolveService', () => {
     });
   });
 
+  describe('registerXtraClick', () => {
+    // Involve Xtra "Shop Now" reuses a shared pre-minted link and appends
+    // aff_sub client-side, never calling /deeplink/generate (#711 REQ-ATTR-1 —
+    // the 1,000-unique/30-day cap). That leaves no mint record, so the postback
+    // attribution gate quarantined legitimate Xtra purchases as forgeries. This
+    // records the click instead, which is what makes them attributable.
+    const USER_HEX = '68bf99fed9667685c1637607';
+
+    beforeEach(() => {
+      offerModel.findOne.mockReturnValue(
+        query({
+          offer_id: 4242,
+          merchant_id: 77,
+          tracking_link: 'https://invol.co/aff_m?offer_id=4242',
+        }),
+      );
+      deeplinkModel.updateOne = jest
+        .fn()
+        .mockResolvedValue({ upsertedId: 'x' });
+    });
+
+    it('given an authenticated user and a known offer > records a click row under the Xtra click source', async () => {
+      await service.registerXtraClick(USER_HEX, 4242);
+
+      const [filter, update, options] = deeplinkModel.updateOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: XTRA_CLICK_SOURCE,
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 4242,
+      });
+      expect(update.$setOnInsert).toMatchObject({
+        source: XTRA_CLICK_SOURCE,
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 4242,
+        merchant_id: 77,
+      });
+      expect(options).toEqual({ upsert: true });
+    });
+
+    it('never contacts Involve — the whole point is leaving the generate cap untouched', async () => {
+      await service.registerXtraClick(USER_HEX, 4242);
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+    });
+
+    it('stores the offer’s OWN tracking_link, never a client-supplied URL', async () => {
+      // The endpoint takes no URL from the caller. A client-controlled
+      // `deeplink` would let an authenticated user persist an arbitrary
+      // destination into the affiliate cache.
+      await service.registerXtraClick(USER_HEX, 4242);
+
+      const [, update] = deeplinkModel.updateOne.mock.calls[0];
+      expect(update.$setOnInsert.deeplink).toBe(
+        'https://invol.co/aff_m?offer_id=4242',
+      );
+    });
+
+    it('leaves destination_hash and destination_url unset so the row can never be served as a mint', async () => {
+      // findLegacyGeneralDestination matches hashless + empty-destination rows,
+      // but only for source 'involve'/absent — the distinct source is what keeps
+      // these out. Assert the shape stays hashless so that reasoning holds if
+      // anyone ever widens that predicate.
+      await service.registerXtraClick(USER_HEX, 4242);
+
+      const [, update] = deeplinkModel.updateOne.mock.calls[0];
+      expect(update.$setOnInsert.destination_hash).toBeUndefined();
+      expect(update.$setOnInsert.destination_url).toBeUndefined();
+    });
+
+    it('records repeat clicks without duplicating the row (upsert, appends click_date)', async () => {
+      await service.registerXtraClick(USER_HEX, 4242);
+      await service.registerXtraClick(USER_HEX, 4242);
+
+      expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(2);
+      const [, update] = deeplinkModel.updateOne.mock.calls[1];
+      // Every click is observable for attribution debugging, but the identity
+      // row stays single so hasIssuedMint's existence check stays cheap.
+      expect(update.$push.click_date).toBeInstanceOf(Date);
+    });
+
+    it('given an unknown offer > throws and writes nothing', async () => {
+      // Without this, any authenticated caller could pre-seed an attribution
+      // row for an offer_id that does not exist in our catalogue.
+      offerModel.findOne.mockReturnValue(query(null));
+
+      await expect(service.registerXtraClick(USER_HEX, 999999)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a malformed user id > throws before touching the database', async () => {
+      await expect(
+        service.registerXtraClick('not-an-object-id', 4242),
+      ).rejects.toThrow(BadRequestException);
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getOfferAll', () => {
     // The catalog sync must only ever request Approved + Active + cps offers;
     // a regression here would silently pull blocked/paused inventory.
@@ -2305,6 +2408,61 @@ describe('InvolveService', () => {
       await service.findAll();
 
       expect(offerModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  // The admin "Auto applying with N% fee" button routes here via
+  // InvolveAffiliateProvider.refreshOffer, and commission-management's
+  // mergePartnerFeed PERSISTS whatever comes back onto the brand being edited.
+  // Unlike Optimise/Accesstrade — which look a campaign up by id
+  // (GET /campaigns/{id}) — Involve has no single-offer endpoint, so this reads
+  // the LIST endpoint POST /offers/all with `limit: 1` and takes row [0]. If
+  // upstream ignores or mishandles the `offer_id` filter, row [0] is simply the
+  // first offer of the whole approved/active/CPS catalogue — the SAME row for
+  // every brand — and its commissions get written into every brand an admin
+  // clicks the button on.
+  describe('findOfferByOfferId', () => {
+    beforeEach(() => {
+      cache.get.mockResolvedValue('token-involve');
+    });
+
+    it('findOfferByOfferId > given the upstream row is a different offer > then returns null instead of the wrong merchant', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: {
+          data: {
+            data: [
+              {
+                offer_id: 999,
+                offer_name: 'Some other merchant',
+                commissions: [{ Commission: '2.80%' }],
+              },
+            ],
+          },
+        },
+      } as never);
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toBeNull();
+    });
+
+    it('findOfferByOfferId > given the upstream row is the requested offer > then returns that row', async () => {
+      mockedAxios.post.mockResolvedValue({
+        data: {
+          data: {
+            data: [
+              {
+                offer_id: 1234,
+                offer_name: 'The requested merchant',
+                commissions: [{ Commission: '6.50%' }],
+              },
+            ],
+          },
+        },
+      } as never);
+
+      await expect(service.findOfferByOfferId(1234)).resolves.toMatchObject({
+        offer_id: 1234,
+        commissions: [{ Commission: '6.50%' }],
+      });
     });
   });
 });

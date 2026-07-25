@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { sanitiseLogUrl } from './sanitise-log-url';
 
 /**
  * Global exception filter that returns a stable, sanitised error envelope
@@ -52,6 +53,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+    const safeUrl = sanitiseLogUrl(request.url);
 
     const status =
       exception instanceof HttpException
@@ -92,7 +94,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     })();
 
     this.logger.error(
-      `${request.method} ${request.url} → ${status}: ${
+      `${request.method} ${safeUrl} → ${status}: ${
         exception instanceof Error ? exception.message : String(exception)
       }`,
       exception instanceof Error ? exception.stack : undefined,
@@ -103,7 +105,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
       message: safeMessage,
       ...structured,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: safeUrl,
     });
   }
 }

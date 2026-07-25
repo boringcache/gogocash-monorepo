@@ -20,12 +20,17 @@ import {
   AffiliateMintReservationSchema,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
+import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 
 @Module({
   imports: [
     CacheModule.register(),
     CategoryIntegrityModule,
+    // ConversionIngestService injects NotificationService @Optional() for the
+    // cashback.tracked postback email. Optional means a missing import fails
+    // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
+    NotificationModule,
     QuestTaskEngineModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },

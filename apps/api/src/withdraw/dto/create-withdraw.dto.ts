@@ -106,12 +106,16 @@ export class CreateWithdrawDto {
   @Min(1)
   chain?: number;
 
-  @ApiProperty({ required: false, type: [String] })
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  mycashback_id?: string[];
-
+  // `mycashback_id` was accepted here and is gone (#810 follow-up). It was
+  // dead — its only consumer was commented out in `createBankTransfer` — and it
+  // shared its exact name with `withdraws.mycashback_id`, the column that
+  // authorises a MyCashback deduction. That column is server-owned:
+  // `buildAutoMyCashbackWithdrawFields` writes an explicit literal whose
+  // `mycashback_id` comes from `resolveAutoMyCashbackWithdrawIds(snapshot)`,
+  // never from the request. Keeping a client-writable field of the same name one
+  // spread away from that literal is a standing invitation to let a caller name
+  // the accounts it deducts from. Do not add it back; the account set is derived
+  // from `User.mycashback_linked_ids` and nothing else.
   @ApiProperty({ required: false })
   @IsOptional()
   @IsNumber()

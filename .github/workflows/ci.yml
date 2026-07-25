@@ -310,6 +310,16 @@ jobs:
         # 134), and coverage instrumentation adds more; bump it, same as the
         # build/lint jobs. Coverage thresholds live in the jest config
         # (package.json) and fail the build on regression.
+        #
+        # `--max-old-space-size` alone is NOT sufficient, and raising it further
+        # makes things worse: it is a PER-PROCESS ceiling that every jest worker
+        # inherits, so on a 2-core/7GB hosted runner the default worker pool
+        # could claim 4GB each and exhaust the box. That is exactly how this job
+        # went red — `FATAL ERROR: Ineffective mark-compacts near heap limit`,
+        # `Aborted (core dumped)`, exit 134 — while every test that managed to
+        # run reported PASS. `test:cov` therefore also pins `--maxWorkers` and
+        # `--workerIdleMemoryLimit` so a worker is recycled instead of growing
+        # until the runner dies. Do not remove those flags to speed the job up.
         env:
           NODE_OPTIONS: --max-old-space-size=4096
         run: npm run test:cov -w gogocash-api
