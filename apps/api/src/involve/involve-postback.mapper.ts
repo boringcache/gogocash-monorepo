@@ -107,6 +107,14 @@ function safeDecodeOfferName(value: string): string {
  * vendor-fixed GET format we cannot change — and `raw` stores the whole query
  * for audit. Without this strip, every conversion row holds the live secret at
  * rest. Keys are matched case-insensitively because the vendor controls casing.
+ *
+ * Deliberately a name denylist, unlike `sanitiseLogUrl` (which blacks out
+ * every query value name-agnostically): `raw` exists so ops can audit a
+ * conversion, and blacking out every value would destroy that (`aff_sub`,
+ * `sale_amount`, `payout`, etc. must stay readable). That trade-off makes
+ * this list the residual risk here — a new vendor auth param arriving under
+ * an unlisted name (e.g. `hmac`, `apikey`, `client_secret`) would persist at
+ * rest silently. Add it here the moment Involve introduces one.
  */
 const CREDENTIAL_QUERY_KEYS = new Set(['token', 'secret', 'key', 'signature']);
 
