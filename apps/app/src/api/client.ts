@@ -11,6 +11,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Verbs the mobile client speaks. PUT is the API's self-service profile-update verb. */
+type MobileApiMethod = "GET" | "PATCH" | "POST" | "PUT";
+
 export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
@@ -24,7 +27,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   const baseUrl = normalizeBaseUrl(options.baseUrl);
 
   async function request<TResponse>(
-    method: "GET" | "PATCH" | "POST",
+    method: MobileApiMethod,
     path: string,
     body?: unknown,
     customHeaders: Record<string, string> = {}
@@ -64,7 +67,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     body?: unknown;
     customHeaders: Record<string, string>;
     isAuthRetry: boolean;
-    method: "GET" | "PATCH" | "POST";
+    method: MobileApiMethod;
     path: string;
     preferredUsed: boolean;
     sessionToken: string;
@@ -147,6 +150,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     },
     patch<TResponse = unknown>(path: string, body?: unknown, headers?: Record<string, string>) {
       return request<TResponse>("PATCH", path, body, headers);
+    },
+    put<TResponse = unknown>(path: string, body?: unknown, headers?: Record<string, string>) {
+      return request<TResponse>("PUT", path, body, headers);
     },
     postFormData<TResponse = unknown>(path: string, formData: FormData) {
       return requestFormData<TResponse>(path, formData, options);
