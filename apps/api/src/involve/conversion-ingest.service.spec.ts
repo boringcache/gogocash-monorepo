@@ -378,5 +378,23 @@ describe('ConversionIngestService', () => {
       expect(lifecycleCaptured[0].conversion_status).toBe('quarantined');
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
+
+    it('given a postback that is BOTH out-of-range AND unmatched > quarantine wins but the amount-range signal survives in raw', async () => {
+      // Seam between Task 2 (amount bounds-checking in the mapper) and Task 1
+      // (attribution quarantine): the mapper already stamps
+      // flag_reason: 'amount_out_of_range' before this guard ever runs, since
+      // payout magnitude here (99999999999) exceeds MAX_CONVERSION_AMOUNT.
+      // The row must still land quarantined (unmatched_attribution is the
+      // primary, balance-relevant reason), but the out-of-range diagnostic
+      // must not be silently lost for ops review.
+      const { service, captured } = buildService(false);
+      await service.upsertFromPostback({ ...query, payout: '99999999999' });
+
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('unmatched_attribution');
+      expect(
+        (captured[0].raw as Record<string, unknown>).original_flag_reason,
+      ).toBe('amount_out_of_range');
+    });
   });
 });

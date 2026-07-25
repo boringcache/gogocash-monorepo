@@ -35,6 +35,15 @@ export function applyAttributionQuarantine(
     !Array.isArray(payload.raw)
       ? (payload.raw as Record<string, unknown>)
       : {};
+  // The mapper may have already set flag_reason (e.g. 'amount_out_of_range',
+  // 'missing_merchant_id') before this guard runs. The quarantine reason
+  // always wins as the primary `flag_reason` — consumers may match it
+  // exactly (see admin/transactions/transactions.service.ts) — but the prior
+  // reason is preserved for ops review, exactly parallel to how
+  // `original_conversion_status` preserves the pre-quarantine status. Only
+  // added when a prior reason actually existed, so unflagged rows don't gain
+  // an undefined-valued key.
+  const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
   return {
     ...payload,
     conversion_status: QUARANTINE_STATUS,
@@ -43,6 +52,9 @@ export function applyAttributionQuarantine(
     raw: {
       ...rawBase,
       original_conversion_status: payload.conversion_status,
+      ...(hasOriginalFlagReason
+        ? { original_flag_reason: payload.flag_reason }
+        : {}),
     },
   };
 }
