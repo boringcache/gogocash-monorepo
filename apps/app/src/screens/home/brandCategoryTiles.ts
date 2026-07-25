@@ -1,7 +1,17 @@
 /**
- * The four curated category tiles under Top Brands. Each shows up to three real
- * brand logos from that category — the cluster is the pull, so a tile with no
- * logos is dropped rather than rendered empty.
+ * The four curated category tiles under Top Brands, matching the explore bar.
+ *
+ * All four ALWAYS render. They previously showed a cluster of three real brand
+ * logos, so an empty tile was dropped — but BrandCategorySection now renders only
+ * a glyph plus the label (no logos, no cashback), which made that filter
+ * vestigial and actively harmful: the tiles are derived from the home grid's
+ * first page (BRAND_CATALOG_PAGE_LIMIT = 20 offers), so a sparse category simply
+ * falls off that window as the catalogue grows. Production had exactly 3
+ * Electronics offers out of 115 — at catalogue positions 30/39/44 — so the
+ * Electronics card silently vanished with no code change and no data error.
+ *
+ * `brandCount`, `logos` and `topCashback` are still computed for callers that
+ * want to rank or preview a category; they no longer gate visibility.
  *
  * Fed from the same catalogue the home grid already loads, so this adds no fetch.
  */
@@ -62,6 +72,14 @@ function matchesCategory(card: LiveCompactBrandCard, terms: readonly string[]): 
 export function resolveBrandCategoryTiles(
   cards: readonly LiveCompactBrandCard[],
 ): BrandCategoryTile[] {
+  // No catalogue at all (still loading, or the fetch failed) means there is
+  // nothing to categorise, so the section stays hidden rather than flashing four
+  // cards. This is deliberately NOT the same as "this category has no brands on
+  // the loaded page", which must still render its tile.
+  if (cards.length === 0) {
+    return [];
+  }
+
   return BRAND_CATEGORY_DEFINITIONS.map((definition) => {
     const matched = cards.filter((card) => matchesCategory(card, definition.terms));
     const topCashback = matched.reduce(
@@ -80,5 +98,5 @@ export function resolveBrandCategoryTiles(
       }),
       topCashback: topCashback > 0 ? `${topCashback}%` : "",
     };
-  }).filter((tile) => tile.brandCount > 0);
+  });
 }

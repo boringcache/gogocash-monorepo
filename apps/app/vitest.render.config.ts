@@ -18,6 +18,15 @@ const stub = (file: string) => path.resolve(__dirname, "./src/test-support", fil
 export default defineConfig({
   root: __dirname,
   test: {
+    // Render tests exercise screens WITHOUT a network, so they need the fixture
+    // account data source. They used to inherit it from `envDefaults`, which
+    // meant the production default had to stay "fixtures" for the suite to pass —
+    // exactly the fail-open that let a deploy serve mock money. Setting it here
+    // makes the test dependency explicit and frees the runtime default to be
+    // "backend" (see src/config/mobileAppConfig.ts).
+    env: {
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "fixtures",
+    },
     environment: "happy-dom",
     include: ["src/**/*.render.test.tsx"],
     setupFiles: ["./vitest.render.setup.ts"],
