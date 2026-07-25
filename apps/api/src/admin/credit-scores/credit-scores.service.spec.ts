@@ -38,7 +38,12 @@ describe('CreditScoresService', () => {
       create: jest.fn().mockResolvedValue({
         toObject: () => ({
           tiers: [{ name: 'Gold', min_score: 500, max_score: 1000 }],
-          weights: { conversion_count: 0.25, total_spend: 0.25, referral_count: 0.25, account_age_days: 0.25 },
+          weights: {
+            conversion_count: 0.25,
+            total_spend: 0.25,
+            referral_count: 0.25,
+            account_age_days: 0.25,
+          },
           max_score: 1000,
         }),
       }),
@@ -69,8 +74,14 @@ describe('CreditScoresService', () => {
       providers: [
         CreditScoresService,
         { provide: getModelToken(User.name), useValue: userModel },
-        { provide: getModelToken(CreditScoreConfig.name), useValue: creditScoreConfigModel },
-        { provide: getModelToken(CreditScoreAudit.name), useValue: creditScoreAuditModel },
+        {
+          provide: getModelToken(CreditScoreConfig.name),
+          useValue: creditScoreConfigModel,
+        },
+        {
+          provide: getModelToken(CreditScoreAudit.name),
+          useValue: creditScoreAuditModel,
+        },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: AdminActivityService, useValue: adminActivity },
       ],
@@ -90,15 +101,25 @@ describe('CreditScoresService', () => {
     userModel.exec.mockResolvedValue(null);
 
     await expect(
-      service.override(validId, 600, 'good performance', { id: 'admin1', label: 'Admin' }),
+      service.override(validId, 600, 'good performance', {
+        id: 'admin1',
+        label: 'Admin',
+      }),
     ).rejects.toThrow(NotFoundException);
   });
 
   it('executes score override and logs audit activity', async () => {
     const validId = new Types.ObjectId().toHexString();
-    userModel.exec.mockResolvedValue({ _id: validId, credit_score: 100, credit_tier: 'Bronze' });
+    userModel.exec.mockResolvedValue({
+      _id: validId,
+      credit_score: 100,
+      credit_tier: 'Bronze',
+    });
 
-    const audit = await service.override(validId, 600, 'bonus adjustment', { id: 'admin1', label: 'Admin' });
+    const audit = await service.override(validId, 600, 'bonus adjustment', {
+      id: 'admin1',
+      label: 'Admin',
+    });
     expect(audit).toBeDefined();
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -177,12 +177,13 @@ export class JobService {
         .split('T')[0];
     const end = endDate || new Date().toISOString().split('T')[0];
 
-    const conversions = await this.accesstradeService.getConversions(start, end);
+    const conversions = await this.accesstradeService.getConversions(
+      start,
+      end,
+    );
     this.logger.log(`Accesstrade conversions found: ${conversions.length}`);
     for (const conversion of conversions) {
       await this.conversionIngestService.upsertConversion(conversion);
     }
   }
 }
-
-

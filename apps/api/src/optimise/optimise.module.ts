@@ -19,4 +19,3 @@ import { OptimiseController } from './optimise.controller';
   exports: [OptimiseService],
 })
 export class OptimiseModule {}
-

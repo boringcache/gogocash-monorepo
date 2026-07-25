@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken, getConnectionToken } from '@nestjs/mongoose';
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { WalletsService } from './wallets.service';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -54,7 +54,11 @@ describe('WalletsService', () => {
     walletAdjustmentModel = {
       find: jest.fn().mockReturnThis(),
       findOne: jest.fn().mockReturnThis(),
-      create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId(), toObject: () => ({ type: 'credit' }) }]),
+      create: jest
+        .fn()
+        .mockResolvedValue([
+          { _id: new Types.ObjectId(), toObject: () => ({ type: 'credit' }) },
+        ]),
       sort: jest.fn().mockReturnThis(),
       lean: jest.fn().mockReturnThis(),
       exec: jest.fn().mockResolvedValue([]),
@@ -67,7 +71,9 @@ describe('WalletsService', () => {
     };
 
     withdrawService = {
-      checkWithdraw: jest.fn().mockResolvedValue({ netAmount: 100, netAmountTHB: 3500 }),
+      checkWithdraw: jest
+        .fn()
+        .mockResolvedValue({ netAmount: 100, netAmountTHB: 3500 }),
     };
 
     connection = {
@@ -83,7 +89,10 @@ describe('WalletsService', () => {
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
-        { provide: getModelToken(WalletAdjustment.name), useValue: walletAdjustmentModel },
+        {
+          provide: getModelToken(WalletAdjustment.name),
+          useValue: walletAdjustmentModel,
+        },
         { provide: AdminActivityService, useValue: adminActivity },
         { provide: WithdrawService, useValue: withdrawService },
         { provide: getConnectionToken(), useValue: connection },
@@ -97,7 +106,10 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: true });
 
-    const result = await service.freeze(validId, { id: 'admin1', label: 'Admin' });
+    const result = await service.freeze(validId, {
+      id: 'admin1',
+      label: 'Admin',
+    });
     expect(result.wallet_frozen).toBe(true);
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -111,7 +123,10 @@ describe('WalletsService', () => {
     const validId = new Types.ObjectId().toHexString();
     userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: false });
 
-    const result = await service.unfreeze(validId, { id: 'admin1', label: 'Admin' });
+    const result = await service.unfreeze(validId, {
+      id: 'admin1',
+      label: 'Admin',
+    });
     expect(result.wallet_frozen).toBe(false);
     expect(adminActivity.append).toHaveBeenCalledWith(
       expect.objectContaining({

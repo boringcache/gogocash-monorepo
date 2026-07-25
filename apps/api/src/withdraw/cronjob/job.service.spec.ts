@@ -138,4 +138,3 @@ describe('JobService conversion source writes', () => {
     delete process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION;
   });
 });
-

@@ -298,4 +298,3 @@ export class AccesstradeService {
     return all;
   }
 }
-

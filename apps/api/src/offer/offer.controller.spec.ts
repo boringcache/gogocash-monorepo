@@ -79,8 +79,12 @@ function makeRequest(query: Record<string, unknown> = {}): Request {
  * Build an authenticated request: the controller reads `request.user.sub`.
  */
 function makeAuthRequest(sub: string, query: Record<string, unknown> = {}) {
+  // The `user` shape needs the index signature to stay assignable to the
+  // controller's `AuthenticatedUser` (offer.controller.ts), which declares
+  // `[key: string]: unknown`. A bare `{ sub: string }` has no index signature and
+  // so is rejected — TS2345 at every call site below.
   return { user: { sub }, query } as unknown as Request & {
-    user: { sub: string };
+    user: { sub: string; [key: string]: unknown };
   };
 }
 
