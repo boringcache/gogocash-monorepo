@@ -3332,6 +3332,70 @@ describe('WithdrawService', () => {
       });
     });
 
+    // #810 — the admin ledger page is keyed on the MyCashback account id, so the
+    // user it renders (identity, conversions, withdrawal history) is whoever this
+    // resolves. It used to resolve by matching the account's `email` and
+    // `phoneNumber` (both Thai formats) against `users`, first hit wins. Thai
+    // mobiles are recycled, so an account belonging to one customer rendered a
+    // DIFFERENT customer's ledger — the figure an operator then acts on, and a
+    // disclosure of that customer's data to an admin who never asked about them.
+    it('listCheckWithdrawNew > given a MyCashback account whose recycled phone matches another user > then that user is not resolved', async () => {
+      const mcbId = new Types.ObjectId().toString();
+      const stranger = {
+        _id: new Types.ObjectId(),
+        email: 'mcb@example.com',
+        mobile: '+66811111111',
+      };
+      mocks.userModel.findOne.mockImplementation(
+        (query: Record<string, unknown>) => {
+          // Nobody holds a link to this account.
+          if ('mycashback_linked_ids' in query) return queryResult(null);
+          // No app User carries a UserMyCashback `_id`.
+          if ('_id' in query) return Promise.resolve(null);
+          // Any other predicate is a contact-detail match. Answering with a user
+          // means a reinstated heuristic resolves the WRONG person and renders
+          // their ledger, which the assertions below catch.
+          return queryResult(stranger);
+        },
+      );
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue({
+          _id: new Types.ObjectId(mcbId),
+          email: 'mcb@example.com',
+          phoneNumber: '0811111111',
+        }),
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(mcbId);
+
+      // The unclaimed shell, with the account's own contact details and an empty
+      // ledger — never the stranger's.
+      expect(result).toMatchObject({
+        myCashbackOnly: true,
+        withdrawList: [],
+        allConversions: [],
+        user: { email: 'mcb@example.com', mobile: '0811111111' },
+      });
+      expect(mocks.userModel.findOne).toHaveBeenCalledWith({
+        mycashback_linked_ids: new Types.ObjectId(mcbId),
+      });
+      const contactQueries = mocks.userModel.findOne.mock.calls
+        .map(([query]: [unknown]) => JSON.stringify(query))
+        .filter(
+          (query: string) =>
+            query.includes('mobile') ||
+            query.includes('email') ||
+            query.includes('$or'),
+        );
+      expect(contactQueries).toEqual([]);
+      // The stranger's ledger must not have been queried at all.
+      expect(mocks.withdrawModel.find).not.toHaveBeenCalled();
+      expect(mocks.conversionModel.aggregate).not.toHaveBeenCalled();
+    });
+
     it('listCheckWithdrawNew > given an unknown id > then throws NotFoundException (not 401)', async () => {
       mocks.userModel.findOne.mockResolvedValue(null);
       mocks.userMyCashbackModel.findById.mockReturnValue({
