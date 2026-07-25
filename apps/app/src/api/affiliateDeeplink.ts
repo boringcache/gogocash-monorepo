@@ -39,6 +39,19 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 // wider attribution window, lower = snappier redirect.
 const DEFAULT_MINT_TIMEOUT_MS = 2500;
 
+/**
+ * Why a mint fell back to the anonymous tracking link. Surfaced so lost
+ * attribution is measurable: "provider down" and "user not signed in" are
+ * both a null return, but only one of them is a bug worth paging about.
+ */
+export type MintFallbackReason =
+  | "missing_auth"
+  | "missing_ids"
+  | "http_error"
+  | "timeout"
+  | "network_error"
+  | "invalid_url";
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
@@ -46,6 +59,7 @@ export async function mintUserTrackingLink({
   fetchImpl = fetch,
   merchantId,
   offerId,
+  onFallback,
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
   accessToken: string | undefined;
@@ -55,10 +69,17 @@ export async function mintUserTrackingLink({
   fetchImpl?: typeof fetch;
   merchantId: number | undefined;
   offerId: number | undefined;
+  /** Reports why a mint fell back to null, for observability. Optional and additive. */
+  onFallback?: (reason: MintFallbackReason) => void;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
-  if (!accessToken || !offerId || !merchantId) {
+  if (!accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+  if (!offerId || !merchantId) {
+    onFallback?.("missing_ids");
     return null;
   }
   const controller = new AbortController();
@@ -79,12 +100,23 @@ export async function mintUserTrackingLink({
       signal: controller.signal,
     });
     if (!response.ok) {
+      onFallback?.("http_error");
       return null;
     }
     const doc = (await response.json()) as { deeplink?: string };
-    return credentialFreeHttpUrl(doc?.deeplink);
-  } catch {
+    const safe = credentialFreeHttpUrl(doc?.deeplink);
+    if (!safe) {
+      onFallback?.("invalid_url");
+      return null;
+    }
+    return safe;
+  } catch (error) {
     // Includes AbortError on timeout — fall back to the raw link.
+    onFallback?.(
+      (error as { name?: string })?.name === "AbortError"
+        ? "timeout"
+        : "network_error",
+    );
     return null;
   } finally {
     clearTimeout(abortTimer);

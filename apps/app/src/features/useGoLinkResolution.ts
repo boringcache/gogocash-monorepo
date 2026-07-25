@@ -118,6 +118,23 @@ export async function openGoLinkTracked(
     deeplink: pastedUrl,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
+    // Dynamic import (matches CustomerAuthScreen.tsx's established pattern):
+    // this module is executed by the plain (non-render) vitest suite via
+    // golink-tracked-open.test.ts, whose config does not stub
+    // @sentry/react-native the way vitest.render.config.ts does. A static
+    // import here would crash that test outside a render harness.
+    onFallback: (reason) => {
+      void import("@mobile/observability/client").then(
+        ({ captureHandledException }) =>
+          captureHandledException(
+            new Error(`affiliate_mint_fallback:${reason}`),
+            {
+              merchantId: offer.merchant_id,
+              offerId: offer.offer_id,
+            },
+          ),
+      );
+    },
   });
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
   const safeTarget = safeHttpUrl(target);

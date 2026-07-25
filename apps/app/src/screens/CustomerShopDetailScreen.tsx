@@ -57,6 +57,7 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
+import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
 import { useReferralBonusPercent } from "@mobile/api/referralBonus";
@@ -251,6 +252,11 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
       deeplink: "",
       merchantId: shop.merchantId,
       offerId: shop.offerId,
+      onFallback: (reason) =>
+        captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+          offerId: shop.offerId,
+          merchantId: shop.merchantId,
+        }),
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -270,6 +276,11 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
       deeplink: coupon.destinationUrl,
       merchantId: shop.merchantId,
       offerId: shop.offerId,
+      onFallback: (reason) =>
+        captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+          offerId: shop.offerId,
+          merchantId: shop.merchantId,
+        }),
     });
     setRedirecting(true);
     void openMerchantUrl();

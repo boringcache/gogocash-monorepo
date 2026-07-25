@@ -145,4 +145,111 @@ describe("mintUserTrackingLink", () => {
       mintUserTrackingLink({ ...BASE, fetchImpl, timeoutMs: 2500 }),
     ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
   });
+
+  describe("fallback reporting", () => {
+    // `mintUserTrackingLink` already accepts an injectable `fetchImpl`
+    // (affiliateDeeplink.ts:46,55), and the existing tests in this file use it.
+    // Inject the stub — do NOT reassign `global.fetch`, which leaks across tests.
+    const base = {
+      accessToken: "t",
+      apiUrl: "https://api.test",
+      deeplink: "https://shopee.co.th/x",
+      merchantId: 2,
+      offerId: 1,
+    };
+
+    it("given no access token > reports missing_auth", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        accessToken: "",
+        fetchImpl: vi.fn(),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBeNull();
+      expect(reasons).toEqual(["missing_auth"]);
+    });
+
+    it("given a missing offer or merchant id > reports missing_ids", async () => {
+      const reasons: string[] = [];
+      const fetchImpl = vi.fn();
+      await mintUserTrackingLink({
+        ...base,
+        offerId: undefined,
+        fetchImpl,
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["missing_ids"]);
+      // Guard clauses must short-circuit before any network call.
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it("given a non-ok response > reports http_error", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 500 }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["http_error"]);
+    });
+
+    it("given a rejected fetch > reports network_error", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["network_error"]);
+    });
+
+    it("given an abort > reports timeout, not network_error", async () => {
+      const reasons: string[] = [];
+      const abortError = new Error("aborted");
+      abortError.name = "AbortError";
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(abortError),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["timeout"]);
+    });
+
+    it("given a minted url that fails validation > reports invalid_url", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "javascript:alert(1)" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["invalid_url"]);
+    });
+
+    it("given a successful mint > reports no fallback at all", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "https://tracking.test/x" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBe("https://tracking.test/x");
+      expect(reasons).toEqual([]);
+    });
+
+    it("given no callback supplied > still returns null without throwing", async () => {
+      await expect(
+        mintUserTrackingLink({
+          ...base,
+          fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        }),
+      ).resolves.toBeNull();
+    });
+  });
 });
