@@ -29,6 +29,7 @@ import {
 } from '../src/user/schemas/user-my-cashback.schema';
 import { InvolveService } from '../src/involve/involve.service';
 import { PointService } from '../src/point/point.service';
+import { NotificationService } from 'src/notification/notification.service';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeCouponSchema,
@@ -106,6 +107,15 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
         WithdrawService,
         { provide: InvolveService, useValue: {} },
         { provide: PointService, useValue: {} },
+        // WithdrawService now dispatches an email on approval
+        // (withdraw.service.ts:165). Without this stub the testing module cannot
+        // construct it and the whole spec dies with UnknownDependenciesException
+        // on RootTestModule — which is what turned `api build + boot smoke` red.
+        // Kept offline: this spec asserts balance aggregation, not delivery.
+        {
+          provide: NotificationService,
+          useValue: { dispatch: jest.fn().mockResolvedValue(undefined) },
+        },
         {
           provide: AdminActivityService,
           useValue: {
