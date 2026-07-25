@@ -505,14 +505,26 @@ jobs:
       - name: Build the api image exactly as Railway builds it
         run: docker build -f apps/api/Dockerfile -t gogocash-api:ci .
 
-      - name: Assert native modules resolve inside the image
+      - name: Assert sharp loads AND its native binding works inside the image
         # The precise #785 failure, checked before boot so the diagnostic is
         # unambiguous: with --ignore-scripts, sharp is only present if the
-        # lockfile's prebuilt platform packages resolved. A require() here fails
-        # loudly instead of surfacing as an opaque healthcheck timeout.
+        # lockfile's prebuilt platform packages resolved.
+        #
+        # This encodes a 2x2 PNG rather than just require()-ing, because a bare
+        # require can succeed while the platform binary is missing or mismatched —
+        # the actual libvips call is what proves the @img/* package is usable.
+        # Do NOT `require('sharp/package.json')` to print a version: sharp's
+        # `exports` map does not expose that subpath, and it fails with
+        # ERR_PACKAGE_PATH_NOT_EXPORTED (this job's first run died that way).
         run: |
-          docker run --rm --entrypoint node gogocash-api:ci \
-            -e "require('sharp'); console.log('sharp OK', require('sharp/package.json').version)"
+          docker run --rm --entrypoint node gogocash-api:ci -e "
+            const sharp = require('sharp');
+            if (typeof sharp !== 'function') { throw new Error('sharp did not load as a function'); }
+            sharp({ create: { width: 2, height: 2, channels: 3, background: '#000000' } })
+              .png().toBuffer()
+              .then((buf) => { console.log('sharp OK — libvips encoded', buf.length, 'bytes'); })
+              .catch((err) => { console.error('sharp native binding failed:', err.message); process.exit(1); });
+          "
 
       - name: Boot the image and probe it
         # Mirrors the compiled-artifact smoke above: same dummy secrets (RESEND_API_KEY
@@ -547,8 +559,16 @@ jobs:
           echo "Image booted and responded on / — this is what Railway will run."
 
       - name: Container log (always)
+        # Quiet when the container was never created (e.g. the build or the sharp
+        # assertion failed first) — otherwise this logs a confusing
+        # "No such container" on top of the real error.
         if: ${{ always() }}
-        run: docker logs api-ci 2>&1 | tail -60 || true
+        run: |
+          if docker container inspect api-ci >/dev/null 2>&1; then
+            docker logs api-ci 2>&1 | tail -60
+          else
+            echo "container api-ci was never started — see the failing step above"
+          fi
 
       - name: Remove container
         if: ${{ always() }}
