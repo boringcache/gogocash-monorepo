@@ -204,7 +204,7 @@ const p0Routes = [
   },
   {
     path: "/quest",
-    requiredText: ["How to win!", "Tasks", "Leaderboard"],
+    requiredText: ["How to score!", "Task", "Leaderboard"],
   },
   {
     path: "/golink",
