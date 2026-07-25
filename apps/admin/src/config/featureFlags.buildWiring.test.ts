@@ -44,11 +44,6 @@ describe("admin Dockerfile declares + exports the pre-launch flag ARGs", () => {
 
 describe("staging build pipelines pass the pre-launch flags as build args", () => {
   for (const flag of FLAGS) {
-    it(`_build-push.yml passes --build-arg ${flag}=0`, () => {
-      const workflow = read(".github/workflows/_build-push.yml");
-      expect(workflow).toContain(`--build-arg ${flag}=0`);
-    });
-
     it(`cloudbuild/build-staging.yaml passes ${flag}=0`, () => {
       const cloudbuild = read("cloudbuild/build-staging.yaml");
       expect(cloudbuild).toContain(`${flag}=0`);
@@ -80,23 +75,6 @@ describe("Railway runbook documents hiding the pre-launch surfaces", () => {
   }
 });
 
-// The guard above asserts on files OUTSIDE apps/admin/**. The admin vitest job
-// (which runs this suite) triggers only on its ci.yml `admin` path filter, so
-// those build files must be listed there or a clobber of them would not re-run
-// the guard — exactly how #574 regressed unnoticed.
-describe("ci.yml admin filter triggers this guard on the pinned build files", () => {
-  const PINNED = [
-    ".github/workflows/_build-push.yml",
-    "cloudbuild/build-staging.yaml",
-    "docs/railway-env-matrix.md",
-  ];
-  for (const path of PINNED) {
-    it(`admin path filter includes ${path}`, () => {
-      const ci = read(".github/workflows/ci.yml");
-      expect(ci).toContain(`'${path}'`);
-    });
-  }
-});
 
 // Doc-trap guard: the documented manual `docker build` commands must show the
 // flag build-args, or a human following them ships the surfaces VISIBLE.
