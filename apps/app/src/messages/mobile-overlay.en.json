@@ -492,5 +492,7 @@
   "mobileAgeVerifySaving": "Saving your verification…",
   "mobileAgeVerifySaveFailed": "We could not save your verification. Please try again.",
   "mobileAgeVerifyStoredBirthdateLabel": "Verified birth date",
-  "mobileQuestShopTopBrands": "Shop Top Brands"
+  "mobileQuestShopTopBrands": "Shop Top Brands",
+  "mobileQuestTabHowToScore": "How to score!",
+  "mobileQuestTabTask": "Task"
 }
