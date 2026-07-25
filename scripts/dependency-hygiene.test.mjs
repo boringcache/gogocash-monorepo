@@ -11,6 +11,7 @@
 //   #39 js-yaml  >= 4.0.0, < 4.3.0   (merge-key quadratic CPU, dev scope)
 //   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
 //   #69 brace-expansion <= 5.0.7     (GHSA-mh99-v99m-4gvg, unbounded expansion DoS)
+//   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -112,5 +113,33 @@ test("lockfile > brace-expansion > no 5.x copy below 5.0.8 (Dependabot #69)", ()
     stale,
     [],
     "brace-expansion 5.x below the GHSA-mh99-v99m-4gvg floor — restore the package-lock.json pin (see issue #61)",
+  );
+});
+
+// sharp reaches libvips, so the floor covers BOTH the wrapper and its @img/*
+// platform binaries — bumping sharp alone would leave the vulnerable libvips
+// binaries installed. next pins sharp as an optionalDependency at ^0.34.5, so the
+// root copy is held here by a lockfile pin until next widens the range (its
+// canary already requires ^0.35.3).
+test("lockfile > sharp > every copy is >= 0.35.0 (Dependabot #43)", () => {
+  const stale = lockEntriesFor("sharp").filter(
+    ({ version }) => compareVersions(version, "0.35.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "sharp below the libvips-CVE floor — restore the package-lock.json pin (npm overrides are ignored in this workspaces repo; see issue #61 and #778)",
+  );
+});
+
+test("lockfile > @img/sharp-libvips-* > every copy is >= 1.3.2 (Dependabot #43)", () => {
+  const stale = Object.entries(lock.packages ?? {})
+    .filter(([path]) => /node_modules\/@img\/sharp-libvips-/.test(path))
+    .map(([path, meta]) => ({ path, version: meta.version }))
+    .filter(({ version }) => compareVersions(version, "1.3.2") < 0);
+  assert.deepEqual(
+    stale,
+    [],
+    "@img/sharp-libvips-* below 1.3.2 — the vulnerable libvips binaries would still be installed even with sharp bumped (see #778)",
   );
 });
