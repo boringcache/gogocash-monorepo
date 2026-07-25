@@ -2196,8 +2196,10 @@ export class WithdrawService {
       // `verified_phone_e164` to the same recycled value.
       //
       // Fails CLOSED: an unlinked user resolves to no accounts, so the balance
-      // below is zero and the deduction query matches nothing. Both sides of the
-      // ledger read this same resolver, so they cannot disagree.
+      // below is zero and the deduction query matches nothing. Both sides of
+      // the ledger are scoped to the account set this resolver returns, and
+      // nothing else — see the deduction query below for why it must not also
+      // narrow by `user_id`.
       const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
       if (linkedMyCashbackIds.length > 0) {
         myCashbackDataList = await this.userMyCashbackModel
@@ -2260,9 +2262,36 @@ export class WithdrawService {
       .map((item) => item?._id)
       .filter(Boolean)
       .map((oid) => new Types.ObjectId(String(oid)));
+    // Scoped BY ACCOUNT ONLY — the absence of a `user_id` filter is deliberate.
+    //
+    // Every satang credited above comes from an account in
+    // `myCashbackObjectIds`, so every withdrawal ever settled against those
+    // accounts must be deducted, whoever it was recorded under. A `user_id`
+    // clause narrows the deduction side but not the balance side, and a
+    // withdrawal booked against the SAME account under a DIFFERENT user then
+    // goes invisible while that account's full balance is still credited: the
+    // same real money pays out twice. That is reachable, not theoretical — the
+    // 11 pre-#810 settled withdrawals were stamped by the old phone/email
+    // heuristic and carry whichever user it happened to pick, so resolving one
+    // of backfill's `contested` accounts in favour of the other user puts a
+    // fresh user in front of an already-drawn balance. The
+    // `uniq_user_mycashback_linked_id` index does not catch it, because the two
+    // links never coexist.
+    //
+    // For rows written after #810 the clause would select nothing extra anyway:
+    // that index allows an account at most one user, and
+    // buildAutoMyCashbackWithdrawFields books the companion row under exactly
+    // that linked user. So dropping it only changes historical or cross-user
+    // rows — precisely where it under-deducted.
+    //
+    // Accepted cost, in the safe direction: a pre-#810 row stamped with 2-3
+    // account ids is returned once and its FULL `amount_net` is deducted here
+    // even when only part of that account set is linked to this user, and it is
+    // deducted again in any other linked user's balance. That under-pays rather
+    // than over-pays, is recoverable by hand, and only touches accounts that are
+    // contested to begin with.
     const withdrawListApproved = await this.withdrawModel
       .find({
-        ...(user?._id ? { user_id: new Types.ObjectId(String(user._id)) } : {}),
         mycashback_id: {
           $in: myCashbackObjectIds,
         },
