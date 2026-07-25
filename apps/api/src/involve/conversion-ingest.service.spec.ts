@@ -178,6 +178,44 @@ describe('ConversionIngestService', () => {
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
+    /**
+     * Minimal Mongo query matcher, just expressive enough to evaluate the
+     * predicates `hasIssuedMint` actually sends: top-level equality, `$or`,
+     * and `$exists`. Used so the legacy-mint test below proves the *shape* of
+     * the filter (does it treat a missing `source` as a match?), not just
+     * whatever a hardcoded `mockResolvedValue` says — a stub that always
+     * resolves truthy would pass equally well against the buggy
+     * equality-only predicate this fix replaces.
+     */
+    function matchesMongoFilter(
+      filter: Record<string, unknown>,
+      doc: Record<string, unknown>,
+    ): boolean {
+      return Object.entries(filter).every(([key, condition]) => {
+        if (key === '$or') {
+          return (condition as Record<string, unknown>[]).some((clause) =>
+            matchesMongoFilter(clause, doc),
+          );
+        }
+        if (
+          condition !== null &&
+          typeof condition === 'object' &&
+          '$exists' in (condition as Record<string, unknown>)
+        ) {
+          const present = key in doc && doc[key] !== undefined;
+          return present === (condition as { $exists: boolean }).$exists;
+        }
+        const value = doc[key];
+        if (
+          value instanceof Types.ObjectId &&
+          condition instanceof Types.ObjectId
+        ) {
+          return value.equals(condition);
+        }
+        return value === condition;
+      });
+    }
+
     function buildService(deeplinkExists: boolean) {
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
@@ -254,6 +292,91 @@ describe('ConversionIngestService', () => {
       const { service, captured } = buildService(false);
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).not.toBe('approved');
+    });
+
+    it('given a legacy mint row with no `source` field > still counts as an issued mint and stays approved', async () => {
+      // Deeplink rows minted before the `source` field existed (commit
+      // c6524b0d, 2026-07-13) have no `source` key at all — not `source: null`,
+      // simply absent. `findOne({ source: 'involve' })` never matches a
+      // missing key, so a naive equality predicate would quarantine every
+      // legacy-minted conversion as an unmatched/forged claim.
+      const legacyDeeplink = {
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 1,
+      };
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn((filter: Record<string, unknown>) =>
+          Promise.resolve(
+            matchesMongoFilter(filter, legacyDeeplink)
+              ? { _id: 'legacy-dl' }
+              : null,
+          ),
+        ),
+      };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
+      expect(deeplinkModel.exists).toHaveBeenCalled();
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+    });
+
+    it('given a forged postback routed through the lifecycle service (production path) > the projected status is still quarantined', async () => {
+      const lifecycleCaptured: Record<string, unknown>[] = [];
+      const lifecycleStub = {
+        ingest: jest.fn((doc: Record<string, unknown>) => {
+          lifecycleCaptured.push(doc);
+          return Promise.resolve({ outcome: 'applied' });
+        }),
+      };
+      const conversionModel = { findOneAndUpdate: jest.fn() };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = { exists: jest.fn(() => Promise.resolve(null)) };
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        lifecycleStub as never,
+        undefined,
+      );
+
+      await service.upsertFromPostback(query);
+
+      // InvolveModule imports QuestTaskEngineModule, which provides
+      // QuestConversionLifecycleService — so in production the @Optional()
+      // lifecycleService IS injected, and upsertConversion routes through
+      // `this.lifecycleService.ingest(...)` instead of
+      // `conversionModel.findOneAndUpdate`. This test exercises that branch
+      // directly so the quarantine guarantee is pinned on the writer
+      // production actually uses, not only on the DI-less fallback.
+      expect(lifecycleStub.ingest).toHaveBeenCalled();
+      expect(lifecycleCaptured[0].conversion_status).toBe('quarantined');
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 });

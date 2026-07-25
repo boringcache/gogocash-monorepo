@@ -50,13 +50,32 @@ export class ConversionIngestService {
   }
 
   /**
-   * True when we actually minted a tracking link for this (user, offer). Reads
-   * the `affiliate_destination_identity_unique_v1` index prefix
-   * (source, user_id, offer_id), so no new index is required.
+   * True when we actually minted a tracking link for this (user, offer).
+   *
+   * `source` must be matched as "'involve' OR absent": rows minted before the
+   * `source` field was introduced (commit c6524b0d, 2026-07-13) have no
+   * `source` key at all, and a plain equality predicate does not match a
+   * missing field. Those legacy rows are still served live (see
+   * `InvolveService.findLegacyGeneralDestination`), so excluding them here
+   * would quarantine real conversions as forgeries. Same predicate shape as
+   * `findLegacyGeneralDestination` (`involve.service.ts`).
+   *
+   * This is an **unindexed** lookup on the postback ingest path: the only
+   * index that touches `(source, user_id, offer_id)` is
+   * `affiliate_destination_identity_unique_v1`, but that index carries a
+   * `partialFilterExpression` on `destination_hash` and `source` (see
+   * `deeplink.schema.ts`) that this query's predicate does not satisfy —
+   * Mongo cannot use a partial index unless the query is provably confined to
+   * the indexed subset, and the `source: { $exists: false }` branch above
+   * falls outside it. So every call here collection-scans `deeplinks`. Adding
+   * an index is out of scope for this task (schemas here have
+   * `autoIndex: false` and index creation is a separate, controlled
+   * migration) — a follow-up should add a dedicated `(user_id, offer_id)`
+   * index once this scan is proven to be a hot-path cost in practice.
    */
   async hasIssuedMint(userId: string, offerId: number): Promise<boolean> {
     const found = await this.deeplinkModel.exists({
-      source: 'involve',
+      $or: [{ source: 'involve' }, { source: { $exists: false } }],
       user_id: new Types.ObjectId(userId),
       offer_id: offerId,
     });
