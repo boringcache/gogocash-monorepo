@@ -536,6 +536,35 @@ jobs:
               .catch((err) => { console.error('sharp native binding failed:', err.message); process.exit(1); });
           "
 
+      - name: Assert an operator script actually runs inside the image
+        # #855 shipped `apps/api/scripts` so migrations could run where the data
+        # is (MONGO_URI points at *.railway.internal, reachable only from inside
+        # Railway). It was not enough: the scripts import application modules by
+        # source path, and the runtime image carried only `dist`, so the first
+        # real invocation in staging died with
+        #   Error: Cannot find module '../src/offer/schemas/offer.schema'
+        #
+        # Merely checking that the files are present would not have caught that.
+        # Run one end to end instead — this exercises the whole chain the
+        # operator depends on: the .ts require hook, the TypeScript source, the
+        # mongoose model registration, and a real query. The dry run writes
+        # nothing, and it runs against the ephemeral CI mongo service.
+        run: |
+          set -uo pipefail
+          out=$(docker run --rm --network host \
+            -e MONGO_URI=mongodb://localhost:27017/smoke \
+            gogocash-api:ci npm run backfill:brand-category-enabled:dry 2>&1) || {
+              echo "::error::An operator script failed inside the image — see output below"
+              printf '%s\n' "$out"
+              exit 1
+            }
+          printf '%s\n' "$out"
+          printf '%s' "$out" | grep -q 'DRY RUN — no writes' || {
+            echo "::error::Script exited 0 but never reached its dry-run summary"
+            exit 1
+          }
+          echo "Operator scripts resolve and execute inside the image."
+
       - name: Boot the image and probe it
         # Mirrors the compiled-artifact smoke above: same dummy secrets (RESEND_API_KEY
         # must be non-empty — its client constructor throws on an empty key), and
