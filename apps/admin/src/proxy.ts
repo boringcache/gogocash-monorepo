@@ -19,7 +19,13 @@ export function isPublicPath(pathname: string): boolean {
   if (
     pathname === "/favicon.ico" ||
     pathname === "/site.webmanifest" ||
-    pathname === "/robots.txt"
+    pathname === "/robots.txt" ||
+    // Cross-environment build-reuse manifest (#646). Written into public/ by
+    // scripts/write-env-manifest.mjs and read by scripts/railway-acceptance.sh
+    // from CI, which has no admin session — behind auth it 307s to /signin and
+    // the release guard can never see it. Contents are non-secret: the API host
+    // is already inlined in the public JS bundle.
+    pathname === "/env-manifest.json"
   ) {
     return true;
   }

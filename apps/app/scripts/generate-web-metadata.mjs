@@ -2,6 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  buildWebEnvManifest,
+  ENV_MANIFEST_FILENAME,
+  serializeEnvManifest,
+} from "./webEnvManifest.mjs";
 import { assertWebExportEnv } from "./webExportEnvGuard.mjs";
 
 // Runs before `expo export`. A hosted build that lost its EXPO_PUBLIC_* args
@@ -50,4 +55,12 @@ fs.writeFileSync(
 fs.writeFileSync(
   path.join(publicDir, "robots.txt"),
   `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+);
+// Cross-environment build-reuse guard (#646). public/ is copied verbatim into
+// the export output, so this ships alongside the bundle and lets
+// scripts/railway-acceptance.sh ask the DEPLOYED artifact which API host it was
+// built against — the one question a bundle grep cannot answer.
+fs.writeFileSync(
+  path.join(publicDir, ENV_MANIFEST_FILENAME),
+  serializeEnvManifest(buildWebEnvManifest(process.env))
 );
