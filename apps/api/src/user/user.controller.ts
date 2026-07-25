@@ -15,6 +15,12 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { UserService } from './user.service';
+import { MyCashbackClaimService } from './mycashback-claim.service';
+import {
+  ClaimMyCashbackByPhoneDto,
+  RequestMyCashbackEmailClaimDto,
+  VerifyMyCashbackEmailClaimDto,
+} from './dto/mycashback-claim.dto';
 import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Types } from 'mongoose';
@@ -26,7 +32,10 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly myCashbackClaimService: MyCashbackClaimService,
+  ) {}
 
   @UseGuards(FirebaseAuthGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -186,5 +195,54 @@ export class UserController {
   @Get('balance/me/mycashback/admin/:id')
   balanceMyCashbackAdmin(@Param('id') id: string) {
     return this.userService.getBalanceMyCashback(id);
+  }
+
+  // #810 — claim a MyCashback account by PROVING possession of the contact
+  // stored on it. Never infers a link from the caller's own profile fields:
+  // that inference is what let a recycled Thai mobile hand one customer
+  // another's balance. Dark unless MYCASHBACK_CLAIM_ENABLED=true.
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/email/request')
+  requestMyCashbackEmailClaim(
+    @Req() req: Request,
+    @Body() dto: RequestMyCashbackEmailClaimDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.requestEmailClaim(user?.sub, dto.email);
+  }
+
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/email/verify')
+  verifyMyCashbackEmailClaim(
+    @Req() req: Request,
+    @Body() dto: VerifyMyCashbackEmailClaimDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.verifyEmailClaim(
+      user?.sub,
+      dto.email,
+      dto.code,
+    );
+  }
+
+  // Phone claims need no SMS vendor: Firebase already sends the login SMS, so
+  // the client verifies there and we check the resulting token's claim.
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/phone')
+  claimMyCashbackByPhone(
+    @Req() req: Request,
+    @Body() dto: ClaimMyCashbackByPhoneDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.claimByPhoneToken(
+      user?.sub,
+      dto.idToken,
+    );
   }
 }
