@@ -16,7 +16,10 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { RateLimitGuard, RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
-import { CREATE_AFFILIATE_RATE_LIMIT } from './involve.controller';
+import {
+  CREATE_AFFILIATE_RATE_LIMIT,
+  POSTBACK_RATE_LIMIT,
+} from './involve.controller';
 
 /**
  * InvolveController is a thin HTTP boundary in front of InvolveService. The
@@ -354,6 +357,30 @@ describe('InvolveController', () => {
         'uid-3',
       );
       expect(result).toEqual({ total: 0 });
+    });
+  });
+
+  describe('postback route guards', () => {
+    it('given the postback handler > declares a rate-limit budget', () => {
+      const options = Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        InvolveController.prototype.handlePostback,
+      );
+      expect(options).toEqual(POSTBACK_RATE_LIMIT);
+    });
+
+    it('given the postback budget > allows well above a normal conversion burst', () => {
+      expect(POSTBACK_RATE_LIMIT.max).toBeGreaterThanOrEqual(600);
+    });
+
+    it('given the postback handler > still applies the token guard', () => {
+      const guards = Reflect.getMetadata(
+        '__guards__',
+        InvolveController.prototype.handlePostback,
+      );
+      const names = (guards ?? []).map((g: { name: string }) => g.name);
+      expect(names).toContain('InvolvePostbackTokenGuard');
+      expect(names).toContain('RateLimitGuard');
     });
   });
 });

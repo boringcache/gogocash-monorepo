@@ -42,6 +42,19 @@ export const CREATE_AFFILIATE_RATE_LIMIT = {
   max: 10,
 } as const;
 
+/**
+ * Postback budget. Deliberately generous: this route is the vendor's
+ * server-to-server conversion feed, the guard keys per source IP, and Involve
+ * posts from a small IP set — a tight cap would silently drop real
+ * conversions. It exists to bound abuse of a leaked token, not to shape
+ * normal traffic. Tighten only after observing the real peak (see the
+ * `rate-limit hit` warn log emitted by RateLimitGuard).
+ */
+export const POSTBACK_RATE_LIMIT = {
+  windowMs: 60_000,
+  max: 600,
+} as const;
+
 @ApiTags('Involve')
 @Controller('involve')
 export class InvolveController {
@@ -71,7 +84,8 @@ export class InvolveController {
   // Involve Asia server-to-server GET postback (real-time conversion notifications).
   // Guarded by INVOLVE_POSTBACK_SECRET query token; always returns 200 OK for valid
   // auth so Involve does not disable the URL after repeated 4xx/5xx responses.
-  @UseGuards(InvolvePostbackTokenGuard)
+  @UseGuards(InvolvePostbackTokenGuard, RateLimitGuard)
+  @RateLimit(POSTBACK_RATE_LIMIT)
   @Get('postback')
   async handlePostback(@Req() req: Request): Promise<string> {
     await this.conversionIngestService.upsertFromPostback(
