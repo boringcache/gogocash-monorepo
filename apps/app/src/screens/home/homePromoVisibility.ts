@@ -10,6 +10,9 @@ type HomePromoSurface = {
 const productionCustomerHostnames = new Set([
   "app.gogocash.co",
   "beta.gogocash.co",
+  // Path A apex Expo (cutover): same production hide list as app./beta.
+  "gogocash.co",
+  "www.gogocash.co",
 ]);
 
 const hiddenProductionPromoSectionIds = new Set(["makeup", "travel"]);
