@@ -112,7 +112,8 @@ describe("Account hub route parity", () => {
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webQuestTabs");
-    expect(designFile).toContain("How to win!");
+    expect(designFile).toContain("How to score!");
+    expect(designFile).toContain('label: "Task"');
     expect(designFile).toContain("Leaderboard");
     expect(designFile).toContain("webQuestAssets");
     expect(designFile).toContain("quest/banner_en.png");

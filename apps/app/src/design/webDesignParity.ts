@@ -742,14 +742,12 @@ export const webAccountPageSurface = {
 /**
  * Horizontal width frame for the account/profile shell (AccountPageShell).
  *
- * `alignToNavbarShell` pages (the profile rail / account-section surfaces) reuse the
- * desktop header's column cap (mobileShellLayout.desktopContentMaxWidth) and gutter
- * (getDesktopShellHorizontalPadding) so the user-section card's left edge meets the
- * navbar logo and its right edge meets the globe — the same rule the home page uses
- * in getResponsiveHomeLayoutMetrics. Non-rail desktop pages (e.g. Quest, whose hero
- * and grid are sized from webAccountPageSurface.desktopContentMaxWidth) keep the
- * legacy 1180/16 frame. Below the desktop breakpoint both use the full-bleed mobile
- * content width.
+ * `alignToNavbarShell` pages (profile rail + Quest) reuse the desktop header's
+ * column cap (mobileShellLayout.desktopContentMaxWidth) and gutter
+ * (getDesktopShellHorizontalPadding) so content edges meet the navbar logo/globe —
+ * the same rule the home page uses in getResponsiveHomeLayoutMetrics. Other
+ * non-rail desktop pages keep the legacy 1180/16 frame. Below the desktop
+ * breakpoint both use the full-bleed mobile content width.
  */
 export function getAccountShellFrameMetrics(
   viewportWidth: number,
@@ -896,10 +894,12 @@ export const webWalletEmptyState = {
   subtitle: "Let's go shopping and save cash on every spend!",
 } as const;
 
+// Mobile tab strip (desktop hides these and shows both columns at once).
+// Labels match the mobile quest mock: How to score! | Task | Leaderboard.
 export const webQuestTabs = [
-  { label: "How to win!", id: "how-to-win" },
-  { label: "Tasks", id: "tasks" },
-  { label: "Leaderboard", id: "leaderboard", icon: "champ" },
+  { label: "How to score!", id: "how-to-win" },
+  { label: "Task", id: "tasks" },
+  { label: "Leaderboard", id: "leaderboard" },
 ] as const;
 
 export const webQuestAssets = {

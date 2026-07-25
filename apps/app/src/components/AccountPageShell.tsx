@@ -100,12 +100,12 @@ export function AccountPageShell({
   // The rounded surface card wraps content whenever the rail shows, plus the
   // mobile hub screens (profile/wallet) that opt in via showProfileRail.
   const useProfileSurface = showDesktopRail || (!isDesktop && showProfileRail);
-  // Profile/account-section pages (those with the desktop rail) adopt the navbar
-  // shell's width + gutter so the user-section card lines up with the header logo
-  // (left) and globe (right). Quest (no rail) keeps the legacy 1180/16 frame its
-  // internal hero/grid math depends on.
+  // Profile rail pages AND Quest adopt the homepage/navbar shell width + gutter
+  // so content left/right edges match Top Brands / header chrome. Other non-rail
+  // account pages keep the legacy 1180/16 frame.
+  const alignToHomepageShell = showDesktopRail || activeRouteId === "quest";
   const frameMetrics = getAccountShellFrameMetrics(width, {
-    alignToNavbarShell: showDesktopRail,
+    alignToNavbarShell: alignToHomepageShell,
     tabletFluid: tabletContentMode === "fluid",
   });
   // Rail and quest desktop pages use full-bleed scroll so the footer can break out to
@@ -179,9 +179,11 @@ export function AccountPageShell({
                 useDesktopHomepageFooter
                   ? [
                       styles.questContentDesktopCap,
+                      // Match homepage vertical rhythm (64 top) + horizontal shell gutters.
                       {
                         maxWidth: frameMetrics.maxWidth,
                         paddingHorizontal: frameMetrics.paddingHorizontal,
+                        paddingTop: mobileShellLayout.desktopHomeTopGap,
                       },
                     ]
                   : null,
@@ -677,6 +679,8 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   },
   questContentDesktopCap: {
     alignSelf: "center",
+    // Homepage section stack gap between hero and the two-column body.
+    gap: mobileShellLayout.desktopHomeStackGap,
   },
   desktopHomepageFooterCap: {
     alignSelf: "center",
