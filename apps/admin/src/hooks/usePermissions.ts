@@ -1,9 +1,10 @@
-"use client";
-
 import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
-import { asRole, can as staticCan, type Permission } from "@/lib/rbac";
+import {
+  canWithDynamicPermissions,
+  type Permission,
+} from "@/lib/rbac";
 
 /**
  * Resolves the current user's role + permission checks from the dynamic role
@@ -22,9 +23,7 @@ export function usePermissions() {
 
   const can = useCallback(
     (permission: Permission): boolean =>
-      perms
-        ? perms.includes(permission)
-        : staticCan(asRole(roleId), permission),
+      canWithDynamicPermissions(roleId, permission, perms),
     [perms, roleId],
   );
   const canAny = useCallback(

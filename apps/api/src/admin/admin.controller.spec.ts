@@ -202,6 +202,29 @@ describe('AdminController', () => {
         ]),
       );
     });
+
+    it('getRoles > given built-in roles > then catalog/inventory/orders permissions are present', () => {
+      const result = controller.getRoles();
+      const viewer = result.data.find((role) => role.id === 'viewer');
+      const superAdmin = result.data.find((role) => role.id === 'super_admin');
+
+      expect(viewer?.permissions).toEqual(
+        expect.arrayContaining([
+          'catalog:view',
+          'inventory:view',
+          'orders:view',
+          'payments:view',
+          'activity:view',
+        ]),
+      );
+      expect(superAdmin?.permissions).toEqual(
+        expect.arrayContaining([
+          'catalog:manage',
+          'payments:refund',
+          'withdraw:approve',
+        ]),
+      );
+    });
   });
 
   describe('register', () => {

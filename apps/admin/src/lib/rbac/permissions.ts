@@ -3,7 +3,7 @@
  * strings; roles map to the permissions they hold. Pure and unit-tested so the
  * same logic backs UI gating, route middleware, and API enforcement.
  */
-import type { Role } from "./roles";
+import { asRole, isRole, type Role } from "./roles";
 
 export const RESOURCES = [
   "dashboard",
@@ -105,6 +105,24 @@ export function canAny(
   permissions: Permission[],
 ): boolean {
   return permissions.some((p) => can(role, p));
+}
+
+/**
+ * Client permission check against an optional dynamic role payload
+ * (GET /admin/roles). Built-in tiers never lose static-matrix grants when the
+ * API list lags (e.g. missing catalog:*); custom roles stay exact to the API.
+ */
+export function canWithDynamicPermissions(
+  roleId: string | null | undefined,
+  permission: Permission,
+  dynamicPerms?: readonly string[] | null,
+): boolean {
+  if (!roleId) return false;
+  if (!dynamicPerms) {
+    return can(asRole(roleId), permission);
+  }
+  if (dynamicPerms.includes(permission)) return true;
+  return isRole(roleId) && ROLE_PERMISSIONS[roleId].includes(permission);
 }
 
 /** The permission needed to view a route, or null if the route isn't gated. */

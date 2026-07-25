@@ -99,7 +99,7 @@ const ACTIVE_OFFER_FILTER = {
 // is auto-filled with the highest-conversion brands.
 const MIN_TOP_BRANDS = 10;
 const TOP_BRAND_CARD_FIELDS =
-  'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle commission_store commissions';
+  'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions';
 // Conversion-ranking window + cache for the fill (aggregation runs at most once
 // per TTL, not per homepage request).
 const TOP_BRAND_FILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
@@ -126,6 +126,8 @@ function toTopBrandCard(offer: unknown): TopBrandCard {
     logo_desktop?: string;
     logo_mobile?: string;
     logo_circle?: string;
+    banner?: string;
+    banner_mobile?: string;
     commission_store?: unknown;
     commissions?: unknown[];
   };
@@ -1700,7 +1702,7 @@ export class OfferService implements OnApplicationBootstrap {
               ...ACTIVE_OFFER_FILTER,
             } as any)
             .select(
-              'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle commission_store commissions',
+              'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions',
             )
             .exec();
     const offerById = new Map(
@@ -1723,6 +1725,8 @@ export class OfferService implements OnApplicationBootstrap {
             logo_desktop?: string;
             logo_mobile?: string;
             logo_circle?: string;
+            banner?: string;
+            banner_mobile?: string;
             commission_store?: unknown;
             commissions?: unknown[];
           };

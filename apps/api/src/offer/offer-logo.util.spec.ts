@@ -1,7 +1,7 @@
 import { resolvePublicOfferLogo } from './offer-logo.util';
 
 describe('resolvePublicOfferLogo', () => {
-  it('resolvePublicOfferLogo > given admin desktop logo > then prefers it over circle and legacy', () => {
+  it('resolvePublicOfferLogo > given admin https desktop logo > then prefers it over circle and legacy', () => {
     expect(
       resolvePublicOfferLogo({
         logo_desktop: 'https://media/admin-logo.png',
@@ -19,12 +19,34 @@ describe('resolvePublicOfferLogo', () => {
     ).toBe('https://involve/legacy.png');
   });
 
-  it('resolvePublicOfferLogo > given mobile only > then uses mobile before circle', () => {
+  it('resolvePublicOfferLogo > given https mobile only > then uses mobile before circle', () => {
     expect(
       resolvePublicOfferLogo({
         logo_mobile: 'https://media/mobile.png',
         logo_circle: 'https://media/circle.png',
       }),
     ).toBe('https://media/mobile.png');
+  });
+
+  it('resolvePublicOfferLogo > given legacy Drive desktop + square circle > then prefers circle for cards', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_mobile: '18iIB4WEVP0PJT_CYx1gXPOpTVR9RHqr8',
+        logo_circle: '1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt',
+        banner: '1kt8YWX3F7lWXfNcdfFK4SeCqygFoikc_',
+        logo: 'https://img.involve.asia/ia_logo/shopee.png',
+      }),
+    ).toBe('1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt');
+  });
+
+  it('resolvePublicOfferLogo > given logo_circle mirrored from banner > then skips it for card logo', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: 'https://media-staging.gogocash.co/brands/square.webp',
+        logo_circle: 'https://media-staging.gogocash.co/brands/wide.webp',
+        banner: 'https://media-staging.gogocash.co/brands/wide.webp',
+      }),
+    ).toBe('https://media-staging.gogocash.co/brands/square.webp');
   });
 });

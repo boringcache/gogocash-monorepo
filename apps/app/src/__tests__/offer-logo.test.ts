@@ -6,12 +6,12 @@ import {
 } from "@mobile/api/offerLogo";
 
 describe("offerLogo > resolvePublicOfferLogo", () => {
-  it("given logo_desktop > then prefers it over legacy logo", () => {
+  it("given https logo_desktop > then prefers it over legacy logo", () => {
     expect(
       resolvePublicOfferLogo({
         logo_desktop: "https://cdn.example/desktop.png",
         logo: "https://cdn.example/legacy.png",
-      })
+      }),
     ).toBe("https://cdn.example/desktop.png");
   });
 
@@ -20,8 +20,28 @@ describe("offerLogo > resolvePublicOfferLogo", () => {
       resolvePublicOfferLogo({
         logo_circle: "https://cdn.example/circle.png",
         logo: "https://cdn.example/legacy.png",
-      })
+      }),
     ).toBe("https://cdn.example/circle.png");
+  });
+
+  it("given legacy Drive desktop + square circle > then prefers circle for cards", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt",
+        banner: "1kt8YWX3F7lWXfNcdfFK4SeCqygFoikc_",
+      }),
+    ).toBe("1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt");
+  });
+
+  it("given logo_circle mirrored from banner > then skips circle for card logo", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "https://cdn.example/square.png",
+        logo_circle: "https://cdn.example/wide.png",
+        banner: "https://cdn.example/wide.png",
+      }),
+    ).toBe("https://cdn.example/square.png");
   });
 });
 
@@ -31,7 +51,7 @@ describe("offerLogo > resolveShopPageBannerUri", () => {
       resolveShopPageBannerUri({
         banner: "https://cdn.example/banner.png",
         logo_circle: "https://cdn.example/cover.png",
-      })
+      }),
     ).toBe("https://cdn.example/banner.png");
   });
 
@@ -40,7 +60,7 @@ describe("offerLogo > resolveShopPageBannerUri", () => {
       resolveShopPageBannerUri({
         banner: "",
         logo_circle: "https://cdn.example/cover.png",
-      })
+      }),
     ).toBe("https://cdn.example/cover.png");
   });
 });

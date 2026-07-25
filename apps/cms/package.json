@@ -1,0 +1,49 @@
+{
+  "name": "@gogocash/cms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "GoGoCash Learn CMS (Payload 3) — guides hub for gogocash.co/learn",
+  "license": "UNLICENSED",
+  "type": "module",
+  "packageManager": "npm@10.9.8",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "cross-env NODE_OPTIONS=--no-deprecation next dev -p 3002",
+    "devsafe": "rm -rf .next && cross-env NODE_OPTIONS=--no-deprecation next dev -p 3002",
+    "build": "cross-env NODE_OPTIONS=\"--no-deprecation --max-old-space-size=8000\" next build",
+    "build:standalone": "cross-env NODE_OPTIONS=\"--no-deprecation --max-old-space-size=8000\" next build",
+    "start": "cross-env NODE_OPTIONS=--no-deprecation next start -p ${PORT:-3002}",
+    "payload": "cross-env NODE_OPTIONS=--no-deprecation payload",
+    "generate:importmap": "cross-env NODE_OPTIONS=--no-deprecation payload generate:importmap",
+    "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",
+    "seed:learn-from-gitbook": "cross-env NODE_OPTIONS=--no-deprecation tsx scripts/seed-learn-from-gitbook.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --config ./vitest.config.mts",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@payloadcms/db-mongodb": "3.86.0",
+    "@payloadcms/next": "3.86.0",
+    "@payloadcms/richtext-lexical": "3.86.0",
+    "cross-env": "10.1.0",
+    "dotenv": "16.4.7",
+    "graphql": "^16.8.1",
+    "next": "16.2.11",
+    "payload": "3.86.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "sharp": "0.35.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "eslint": "^9.16.0",
+    "eslint-config-next": "16.2.11",
+    "tsx": "4.22.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}
