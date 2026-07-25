@@ -105,7 +105,7 @@ export function displayTitleForPage(title: string, parentTitle: string | undefin
   return t || parentTitle || 'Untitled'
 }
 
-export function publicUrlForPath(path: string): string {
+function publicUrlForPath(path: string): string {
   const clean = path.replace(/\/undefined$/, '').replace(/\/$/, '')
   return `${GITBOOK_SITE_URL}/${clean}`
 }
