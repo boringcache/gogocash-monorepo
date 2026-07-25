@@ -365,8 +365,14 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (!user.email || !user?.mobile) {
-      throw new Error('User email or mobile not found');
+    // A phone-OTP customer legitimately has no email (and an email-only account
+    // has no mobile). Requiring BOTH threw a bare Error — a 500 on
+    // GET /user/balance/me/mycashback and on the admin "View info" lookup, which
+    // only catches UnauthorizedException. Having no contact detail is simply "no
+    // MyCashback match", not a server fault. (Same class as the
+    // `$regex: undefined` fix already applied on the withdraw path.)
+    if (!user.email && !user?.mobile) {
+      return { userMyCashback: null, user };
     }
     // let userMyCashback: UserMyCashback[] = null;
     // if (user?.mobile) {
@@ -423,7 +429,9 @@ export class UserService {
         .lean();
     }
 
-    if (myCashbackDataList?.length < 1) {
+    // Only fall back to email when there IS one — otherwise this built
+    // `$regex: '^undefined$'` for phone-only users.
+    if (myCashbackDataList?.length < 1 && user.email) {
       myCashbackDataList = await this.userMyCashbacksModel
         .find({
           email: {
