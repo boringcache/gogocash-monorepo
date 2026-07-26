@@ -25,6 +25,17 @@ describe("Play Store launch readiness", () => {
     // source-map upload. Remove once SENTRY_AUTH_TOKEN lives in EAS secrets.
     expect(prod.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
     expect(prod.EXPO_PUBLIC_API_URL).toBe("https://api.gogocash.co");
+    // GoGoTrack must be pinned OFF explicitly, not left unset. The two readers
+    // disagree on what "unset" means: src/config/featureFlags.ts:12-14 treats it
+    // as ENABLED (only the literal "0" hides), while app.config.js:129-133 treats
+    // it as DISABLED for APP_ENV=production and so strips PACKAGE_USAGE_STATS,
+    // FOREGROUND_SERVICE(_SPECIAL_USE), POST_NOTIFICATIONS and the monitor
+    // service/receiver via tools:node="remove". An unpinned production profile
+    // therefore ships a half-wired feature: /gototrack renders and the profile
+    // menu row shows, but the app can never appear in the OS Usage Access list,
+    // so detection silently never works. closedtest and beta already pin "0";
+    // production was the only store profile left incoherent.
+    expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
   });
 
   it("closedtest profile > given the 14-day closed-test clock > then it builds a store AAB on staging config", () => {

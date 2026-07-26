@@ -77,6 +77,7 @@
         "EXPO_PUBLIC_FRONTEND_URL": "https://app.gogocash.co",
         "EXPO_PUBLIC_SENTRY_DSN": "https://REPLACE_WITH_YOUR_SENTRY_DSN@o0.ingest.sentry.io/0",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0"
       }
     }
