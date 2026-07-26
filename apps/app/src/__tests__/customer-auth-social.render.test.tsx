@@ -126,7 +126,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
-    expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+    expect(routerReplace).toHaveBeenCalledWith("/method/create");
   });
 
   it("native Google > given configured client > uses nativeGoogleAuth and exchanges the token", async () => {

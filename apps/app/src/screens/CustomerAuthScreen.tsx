@@ -54,6 +54,7 @@ import { buildDemoMobileSession, persistMobileSession, type MobileSession } from
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import {
@@ -2561,5 +2562,9 @@ function resolvePostLoginPath(callbackUrlParam: string | string[] | undefined): 
   const raw = Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam;
   const sanitized = sanitizeCallbackPath(raw);
 
-  return sanitized === "/" ? "/link-mycashback" : sanitized;
+  // #957 — only funnel into MyCashback link when the wizard can actually run
+  // (fixtures demo, or backend + EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true).
+  return sanitized === "/"
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource)
+    : sanitized;
 }

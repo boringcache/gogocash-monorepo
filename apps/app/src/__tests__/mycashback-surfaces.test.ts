@@ -1,13 +1,19 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LIVE_WALLET_SUMMARY_ACCESSIBILITY_LABEL,
   isMyCashbackLinkFlowAvailable,
+  resolveDefaultPostLoginPath,
   resolveLinkedMyCashbackAccounts,
+  resolveMyCashbackClaimClientEnabled,
   resolveWalletSummaryAccessibilityLabel,
   shouldRenderMyCashbackFixtureSummary,
 } from "@mobile/account/myCashbackSurfaces";
 import { webWalletAccessibleSummary } from "@mobile/design/webDesignParity";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 // #810 — the app must not assert a MyCashback link, or MyCashback money, that no
 // backend response supports. Since #831 the API settles MyCashback only against an
@@ -48,20 +54,50 @@ describe("shouldRenderMyCashbackFixtureSummary (#810)", () => {
   });
 });
 
-describe("isMyCashbackLinkFlowAvailable (#810)", () => {
-  // The wizard has no network calls: it compares the typed code against a
-  // constant and renders "Verification successful". There is no bind endpoint,
-  // so a live build must never reach that success screen.
-  it("given a live backend build > then the mock verification is unavailable", () => {
-    expect(isMyCashbackLinkFlowAvailable("backend")).toBe(false);
+describe("isMyCashbackLinkFlowAvailable (#810 / #957)", () => {
+  // Claim stays dark unless EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true — a live
+  // build must not run the mock OTP path or present a fillable dead-end form.
+  it("given a live backend build with claim dark > then the wizard is unavailable", () => {
+    expect(isMyCashbackLinkFlowAvailable("backend", false)).toBe(false);
+  });
+
+  it("given a live backend build with claim enabled > then the real claim wizard is available", () => {
+    expect(isMyCashbackLinkFlowAvailable("backend", true)).toBe(true);
   });
 
   it("given the design-fixtures build > then the demo flow still runs", () => {
-    expect(isMyCashbackLinkFlowAvailable("fixtures")).toBe(true);
+    expect(isMyCashbackLinkFlowAvailable("fixtures", false)).toBe(true);
   });
 
-  it("given any non-fixtures mode > then the mock verification is unavailable", () => {
-    expect(isMyCashbackLinkFlowAvailable("disabled")).toBe(false);
+  it("given any non-fixtures mode with claim dark > then the wizard is unavailable", () => {
+    expect(isMyCashbackLinkFlowAvailable("disabled", true)).toBe(false);
+  });
+});
+
+describe("resolveMyCashbackClaimClientEnabled (#957)", () => {
+  it("given true > then enabled", () => {
+    expect(resolveMyCashbackClaimClientEnabled("true")).toBe(true);
+    expect(resolveMyCashbackClaimClientEnabled("TRUE")).toBe(true);
+  });
+
+  it("given unset or other values > then fail-closed", () => {
+    expect(resolveMyCashbackClaimClientEnabled(undefined)).toBe(false);
+    expect(resolveMyCashbackClaimClientEnabled("1")).toBe(false);
+    expect(resolveMyCashbackClaimClientEnabled("false")).toBe(false);
+  });
+});
+
+describe("resolveDefaultPostLoginPath (#957)", () => {
+  it("given claim dark on backend > then skips the dead-end link intro", () => {
+    expect(resolveDefaultPostLoginPath("backend", false)).toBe("/method/create");
+  });
+
+  it("given claim enabled on backend > then keeps the link intro funnel", () => {
+    expect(resolveDefaultPostLoginPath("backend", true)).toBe("/link-mycashback");
+  });
+
+  it("given fixtures > then keeps the link intro funnel", () => {
+    expect(resolveDefaultPostLoginPath("fixtures", false)).toBe("/link-mycashback");
   });
 });
 

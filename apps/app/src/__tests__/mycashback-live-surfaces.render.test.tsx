@@ -77,7 +77,7 @@ describe("/withdraw/my-cashback — fixture money must not render live (#810)", 
 describe("MyCashback link wizard — no mock verification on a live build (#810)", () => {
   const signInScreen = createElement(CustomerMyCashbackSignInScreen);
 
-  it("given a live build > then the flow says it is unavailable and Next is disabled", () => {
+  it("given a live build with claim dark > then the flow says it is unavailable and Next is disabled", () => {
     renderLive(signInScreen);
 
     expect(screen.getByText("This sign-in method is not available yet.")).toBeTruthy();
@@ -85,6 +85,26 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
 
     const next = screen.getByRole("button", { name: "Next" });
     expect(next.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("given a live build with claim client enabled > then the unavailable banner is gone and Next can enable", () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      createElement(QueryClientProvider, { client: queryClient }, signInScreen),
+    );
+
+    expect(screen.queryByText("This sign-in method is not available yet.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
+      target: { value: "0812345678" },
+    });
+    const next = screen.getByRole("button", { name: "Next" });
+    expect(next.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   // The core lie: consent + a phone number + the constant "123456" produced a

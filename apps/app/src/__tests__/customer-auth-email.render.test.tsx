@@ -113,7 +113,7 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
-    expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+    expect(routerReplace).toHaveBeenCalledWith("/method/create");
   });
 
   it("email sign-in > given wrong credentials > shows one non-probing error, persists nothing", async () => {

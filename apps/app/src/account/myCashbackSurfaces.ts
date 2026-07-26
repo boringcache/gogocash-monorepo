@@ -9,29 +9,16 @@ import type { AccountDataSource } from "@mobile/auth/routeGuard";
  * authority, money settles only against an explicitly persisted link
  * (`User.mycashback_linked_ids`), and an unlinked user resolves to nothing.
  *
- * The app never caught up. Four surfaces still assert a MyCashback link, or
- * MyCashback money, that no backend response supports:
- *   - the profile "MyCashBack ***5678 — Linked" row, hardcoded and rendered for
- *     EVERY user (there is no link API to read, so nobody is provably linked);
- *   - `/withdraw/my-cashback`, printing 3,504.60 / 633.60 / 3,180.24 THB with no
- *     request behind them;
- *   - the wallet summary card's screen-reader label, which reads the fixture
- *     total 3,180.24 aloud regardless of the real balance;
- *   - the link wizard, which accepts a hardcoded OTP and shows "Verification
- *     successful" while sending nothing anywhere.
- *
- * THE RULE
- * A live build may only show what the backend actually returned. There is no
- * link/bind endpoint yet, so in a live build the honest answers are "no linked
- * account", "no MyCashback figures", and "linking is not available" — never a
- * plausible-looking number. This mirrors `resolveProfileCashbackBreakdownRows`,
- * which already hides the profile balance-breakdown fixtures in live mode.
+ * #957 — the post-login link wizard is wired to
+ * `POST /user/mycashback/claim/*` when BOTH gates are on:
+ *   - API: `MYCASHBACK_CLAIM_ENABLED=true` (ops; legacy withdraw adjudication)
+ *   - App: `EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true` (build-time mirror)
+ * Until then a live build must not funnel users into a fillable form that only
+ * shows "This sign-in method is not available yet."
  *
  * Fails CLOSED: fixtures render ONLY under the explicit `"fixtures"` data
- * source. Any other value — including a future or misspelled mode that
- * `parseAccountDataSource` lets through — is treated as live and shows nothing.
- * A missing row is a design regression; a fabricated balance next to a Withdraw
- * button is a money bug.
+ * source. Claim-enabled live linking requires the explicit client env string
+ * `true` — unset / any other value keeps the wizard dark on backend builds.
  */
 function isDesignFixtureBuild(accountDataSource: AccountDataSource): boolean {
   return accountDataSource === "fixtures";
@@ -77,18 +64,50 @@ export function shouldRenderMyCashbackFixtureSummary(
 }
 
 /**
- * Whether the MyCashback link wizard may run its mock verification.
+ * Client mirror of API `MYCASHBACK_CLAIM_ENABLED`. Only the literal `true`
+ * (case-insensitive) enables live claim wiring — fail-closed like the API.
+ */
+export function resolveMyCashbackClaimClientEnabled(
+  value: string | undefined = process.env.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED,
+): boolean {
+  return value?.trim().toLowerCase() === "true";
+}
+
+export function isMyCashbackClaimClientEnabled(): boolean {
+  return resolveMyCashbackClaimClientEnabled();
+}
+
+/**
+ * Whether the MyCashback link wizard may run.
  *
- * False in a live build. The wizard has no network calls at all: it compares
- * the typed code against a constant and shows "Verification successful". A user
- * who completes it believes their MyCashback account is linked when nothing was
- * sent or persisted — and, since #831, an unlinked user's MyCashback balance is
- * correctly zero, so the app would be promising money it will never show.
+ * - fixtures → mock OTP demo (no network)
+ * - backend + EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true → real claim APIs
+ * - anything else → unavailable (no fake OTP, no dead-end form as the happy path)
  */
 export function isMyCashbackLinkFlowAvailable(
   accountDataSource: AccountDataSource,
+  claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
 ): boolean {
-  return isDesignFixtureBuild(accountDataSource);
+  if (isDesignFixtureBuild(accountDataSource)) return true;
+  if (accountDataSource === "backend") return claimClientEnabled;
+  return false;
+}
+
+/**
+ * Default post-login landing when the callback is `/` (or missing).
+ *
+ * #957: do not send live users into `/link-mycashback` while claim is dark —
+ * that is the "fill form → no OTP → unavailable" dead end. Send them into the
+ * normal post-auth onboarding instead (`/method/create`, same as Skip on the
+ * intro). When claim is live, keep the product funnel to the link intro.
+ */
+export function resolveDefaultPostLoginPath(
+  accountDataSource: AccountDataSource,
+  claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
+): "/link-mycashback" | "/method/create" {
+  return isMyCashbackLinkFlowAvailable(accountDataSource, claimClientEnabled)
+    ? "/link-mycashback"
+    : "/method/create";
 }
 
 /** Wallet summary a11y label: the fixture string only in a fixtures build. */
