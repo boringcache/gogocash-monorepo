@@ -4,6 +4,7 @@ import { MEDIA_FOLDER, resolveMediaFolder } from './media-folders.config';
 import {
   ImageOptimizerService,
   resolveMaxImageWidth,
+  resolveWebpOptions,
   resolveWebpQuality,
 } from './image-optimizer.service';
 
@@ -60,12 +61,8 @@ describe('ImageOptimizerService', () => {
     expect(meta.width).toBe(resolveMaxImageWidth(MEDIA_FOLDER.BANNER_HOME));
   });
 
-  it('optimizeUpload > given the same wide source > then brand banners keep more bytes than same-width logo-tier folders (q90 wired end-to-end)', async () => {
-    // BRAND_BANNERS and BANNER_HOME share the 1920px width cap, so the ONLY thing that can
-    // differ in their output is the WebP quality (90 vs 82). Running one source through both
-    // and asserting brand-banner bytes > home-banner bytes proves resolveWebpQuality is
-    // actually applied inside optimizeUpload — not merely returned in isolation. (#493)
-    const original = await makePng(2400, 820);
+  it('optimizeUpload > given a wide brand hero > then keeps the retina width and high-fidelity encode', async () => {
+    const original = await makePng(3840, 1312);
 
     const brandBanner = await service.optimizeUpload(
       asUpload(original, 'hero.png', 'image/png'),
@@ -78,12 +75,10 @@ describe('ImageOptimizerService', () => {
 
     const brandMeta = await sharp(brandBanner.buffer).metadata();
     const homeMeta = await sharp(homeBanner.buffer).metadata();
-    // Same width cap...
-    expect(brandMeta.width).toBe(1920);
-    expect(brandMeta.width).toBe(homeMeta.width);
-    // ...so the higher quality is the only reason brand banners carry more detail (bytes).
+    expect(brandMeta.width).toBe(2560);
+    expect(homeMeta.width).toBe(1920);
     expect(brandBanner.buffer.length).toBeGreaterThan(homeBanner.buffer.length);
-    // And q90 still clears the size-guard (both smaller than the source PNG).
+    // The high-fidelity result still clears the size guard.
     expect(brandBanner.buffer.length).toBeLessThan(original.length);
   });
 
@@ -163,32 +158,35 @@ describe('ImageOptimizerService', () => {
    * #493 — brand banners were downsampled to the 1024px `brands` cap because the wide
    * hero and the square logo shared one folder. A 2400-3840px banner lost 2.3-3.75x of
    * its linear resolution on upload and the original was never retained, so the loss is
-   * permanent. Wide hero art gets its own folder at the same 1920px the other banner
-   * folders already use; the logo cap stays 1024 because logos render at <=320px and
-   * raising it would inflate every card image.
+   * permanent. Wide hero art gets its own 2560px retina cap; the logo cap stays
+   * 1024 because logos render at <=320px and raising it would inflate every card image.
    */
-  it('brand banners > given the wide hero folder > then it is capped like other banners, not like logos', () => {
+  it('brand banners > given the wide hero folder > then it keeps a retina-specific cap without inflating logos', () => {
     expect(MEDIA_FOLDER.BRAND_BANNERS).toBe('brand-banners');
-    expect(resolveMaxImageWidth(MEDIA_FOLDER.BRAND_BANNERS)).toBe(1920);
-    expect(resolveMaxImageWidth(MEDIA_FOLDER.BRAND_BANNERS)).toBe(
-      resolveMaxImageWidth(MEDIA_FOLDER.BANNER_HOME),
-    );
-    // The split only helps if logos did NOT come along for the ride.
+    expect(resolveMaxImageWidth(MEDIA_FOLDER.BRAND_BANNERS)).toBe(2560);
+    expect(resolveMaxImageWidth(MEDIA_FOLDER.BANNER_HOME)).toBe(1920);
     expect(resolveMaxImageWidth(MEDIA_FOLDER.BRANDS)).toBe(1024);
   });
 
   /**
-   * #493 — the width split stops the banner being downsampled, but the global WebP
-   * quality (82) is tuned for logos/cards. Wide hero art gets q90 so the re-encode does
-   * not add visible softening on top of the already-correct resolution. Every other
-   * folder keeps 82. The size-guard in optimizeUpload still stores the ORIGINAL whenever
-   * the higher-quality re-encode is not smaller, so q90 never bloats storage.
+   * Brand art has hard edges and transparent typography that visibly soften at the
+   * generic q82 tier. Logos and heroes use q100 with full alpha/chroma detail while
+   * unrelated folders keep the lean default.
    */
-  it('brand banners > given the per-folder webp quality > then hero art is q90 while logos stay q82', () => {
-    expect(resolveWebpQuality(MEDIA_FOLDER.BRAND_BANNERS)).toBe(90);
-    expect(resolveWebpQuality(MEDIA_FOLDER.BRANDS)).toBe(82);
+  it('brand media > given the per-folder webp options > then logos and heroes use the high-fidelity tier', () => {
+    expect(resolveWebpQuality(MEDIA_FOLDER.BRAND_BANNERS)).toBe(100);
+    expect(resolveWebpQuality(MEDIA_FOLDER.BRANDS)).toBe(100);
     expect(resolveWebpQuality(MEDIA_FOLDER.CATEGORIES)).toBe(82);
     expect(resolveWebpQuality(MEDIA_FOLDER.BANNER_HOME)).toBe(82);
+    expect(resolveWebpOptions(MEDIA_FOLDER.BRANDS)).toEqual({
+      quality: 100,
+      alphaQuality: 100,
+      effort: 5,
+      smartSubsample: true,
+    });
+    expect(resolveWebpOptions(MEDIA_FOLDER.BANNER_HOME)).toEqual({
+      quality: 82,
+    });
   });
 
   it('brand banners > given the env prefix map > then the new folder is overridable like every other', () => {

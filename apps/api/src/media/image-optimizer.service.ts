@@ -25,13 +25,13 @@ import {
 
 const WEBP_QUALITY = 82;
 
-// #493 — wide hero art gets a higher WebP quality than logos/cards. The resolution split
-// (BRAND_BANNERS -> 1920) fixes downsampling; q90 keeps the re-encode from adding its own
-// softening on top. Every unlisted folder keeps the 82 default. The size-guard in
-// optimizeUpload still stores the ORIGINAL if the richer re-encode is not smaller, so this
-// never bloats storage.
+// Brand artwork contains sharp typography, hard color boundaries, and transparency that
+// visibly soften at the generic q82 upload tier. Keep other folders on the lean default,
+// while square logos and wide shop heroes use the high-fidelity tier. The size guard in
+// optimizeUpload still stores the ORIGINAL when the richer encode is not smaller.
 const WEBP_QUALITY_BY_FOLDER: Partial<Record<MediaFolder, number>> = {
-  [MEDIA_FOLDER.BRAND_BANNERS]: 90,
+  [MEDIA_FOLDER.BRAND_BANNERS]: 100,
+  [MEDIA_FOLDER.BRANDS]: 100,
 };
 
 const OPTIMIZABLE_MIME_TYPES = new Set([
@@ -47,9 +47,10 @@ const MAX_IMAGE_WIDTH_BY_FOLDER: Partial<Record<MediaFolder, number>> = {
   [MEDIA_FOLDER.BANNER_SPECIFIC_PAGE]: 1920,
   // Full-bleed modal artwork; same cap as the other banner folders.
   [MEDIA_FOLDER.APP_OPEN_POPUPS]: 1920,
-  // Wide hero art, same cap as the other banner folders. BRANDS stays 1024 because
-  // logos render at <=320px and raising it would inflate every card image (#493).
-  [MEDIA_FOLDER.BRAND_BANNERS]: 1920,
+  // Shop heroes can span a retina desktop viewport; 2560 prevents browser upscaling
+  // without retaining the full 3840px source. BRANDS stays 1024 because logos render
+  // at <=320px and raising it would inflate every card image.
+  [MEDIA_FOLDER.BRAND_BANNERS]: 2560,
   [MEDIA_FOLDER.BRANDS]: 1024,
   [MEDIA_FOLDER.CATEGORIES]: 512,
   [MEDIA_FOLDER.QUESTS]: 1920,
@@ -62,6 +63,21 @@ export function resolveMaxImageWidth(folder: MediaFolder): number {
 
 export function resolveWebpQuality(folder: MediaFolder): number {
   return WEBP_QUALITY_BY_FOLDER[folder] ?? WEBP_QUALITY;
+}
+
+export function resolveWebpOptions(folder: MediaFolder) {
+  const highFidelityBrandMedia =
+    folder === MEDIA_FOLDER.BRANDS || folder === MEDIA_FOLDER.BRAND_BANNERS;
+  return {
+    quality: resolveWebpQuality(folder),
+    ...(highFidelityBrandMedia
+      ? {
+          alphaQuality: 100,
+          effort: 5,
+          smartSubsample: true,
+        }
+      : {}),
+  };
 }
 
 function webpFilename(originalname: string): string {
@@ -94,7 +110,7 @@ export class ImageOptimizerService {
           width: resolveMaxImageWidth(folder),
           withoutEnlargement: true,
         })
-        .webp({ quality: resolveWebpQuality(folder) })
+        .webp(resolveWebpOptions(folder))
         .toBuffer();
 
       if (optimizedBuffer.length >= file.buffer.length) {
