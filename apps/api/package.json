@@ -10,6 +10,7 @@
   },
   "scripts": {
     "audit:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/audit-legacy-mycashback-companions.ts",
+    "audit:user-cashback-963": "node scripts/audit-user-cashback-963.mjs",
     "backfill:brand-category-enabled": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts",
     "backfill:brand-category-enabled:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-brand-category-enabled.ts --dry-run",
     "backfill:conversion-userid": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts",

@@ -191,12 +191,28 @@ function legacyCandidateLookup(
   };
 }
 
+function parseOptionalUserIdFilter(argv: string[]): string | null {
+  const flag = argv.find((arg) => arg.startsWith('--user-id='));
+  if (!flag) return null;
+  const value = flag.slice('--user-id='.length).trim();
+  if (!Types.ObjectId.isValid(value)) {
+    throw new Error(
+      `--user-id must be a 24-hex ObjectId (got ${JSON.stringify(value)})`,
+    );
+  }
+  return value;
+}
+
 async function main() {
   // SAFE BY DEFAULT: nothing is written unless --apply is passed, and an
   // explicit --dry-run always wins so pasting either sibling script's flag can
   // never write by accident.
   const dryRun =
     !process.argv.includes('--apply') || process.argv.includes('--dry-run');
+  // Optional focus filter (#963): still scans EVERY user in pass 1 so contested
+  // detection stays honest; only pass-2 link/would-link + focused reports are
+  // narrowed to this id.
+  const userIdFilter = parseOptionalUserIdFilter(process.argv);
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) {
     console.error('MONGO_URI is not set. Aborting.');
@@ -204,7 +220,9 @@ async function main() {
   }
 
   console.log(
-    `[backfill-mycashback-links] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`,
+    `[backfill-mycashback-links] connecting (${dryRun ? 'DRY RUN' : 'APPLY'}${
+      userIdFilter ? `; focus user=${userIdFilter}` : ''
+    })…`,
   );
   await mongoose.connect(mongoUri);
 
@@ -340,6 +358,9 @@ async function main() {
   // lands in exactly ONE of them or gets linked, so the summary counters stay
   // disjoint and sum to `linkable.length` (asserted at the end of the run).
   for (const claim of linkable) {
+    if (userIdFilter && claim.userId !== userIdFilter) {
+      continue;
+    }
     const userId = new Types.ObjectId(claim.userId);
     const candidateId = new Types.ObjectId(claim.mycashbackId);
 
@@ -380,6 +401,9 @@ async function main() {
 
     if (dryRun) {
       wouldLink += 1;
+      console.log(
+        `[backfill-mycashback-links] WOULD LINK user=${claim.userId} mycashback_id=${claim.mycashbackId} matched_by=${claim.matchedBy} mobile=${claim.maskedMobile} email=${claim.maskedEmail} buyerId=${claim.buyerId} balance=[${claim.balanceSummary}]`,
+      );
       continue;
     }
 
