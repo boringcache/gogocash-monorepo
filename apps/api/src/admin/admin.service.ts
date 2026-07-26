@@ -91,6 +91,7 @@ import {
   mongoFilter,
   mongoIn,
   mongoSetUpdate,
+  normalizeSlugSegment,
   requireFiniteNumber,
   requireObjectId,
   requireOneOf,
@@ -150,6 +151,18 @@ type AdminOfferUpdateData = {
   custom_terms?: string;
   note_to_user?: string;
 };
+
+function resolveBrandMediaSlug(
+  values: readonly unknown[],
+  offerId: string,
+): string {
+  for (const value of values) {
+    if (typeof value !== 'string') continue;
+    const slug = normalizeSlugSegment(value, 80);
+    if (slug) return slug;
+  }
+  return `offer-${offerId.slice(0, 8)}`;
+}
 
 /** Persist product_type rows; string input is validated (400 on bad JSON). */
 function coerceProductTypeForPersist(
@@ -1355,6 +1368,17 @@ export class AdminService {
     const logoUpload = updateData.logo_desktop ?? updateData.logo_mobile;
     const bannerUpload =
       updateData.banner ?? updateData.banner_mobile ?? updateData.logo_circle;
+    const mediaOfferId = requireObjectId(id).toHexString();
+    const brandSlug = resolveBrandMediaSlug(
+      [
+        updateData.offer_name_display,
+        offer.offer_name_display,
+        offer.offer_name,
+        offer.lookup_value,
+      ],
+      mediaOfferId,
+    );
+    const mediaKeyRoot = `${brandSlug}/${mediaOfferId}`;
     let logoAsset: string | undefined;
     let bannerAsset: string | undefined;
     let logoAssetProof: PolicyMediaWriteAssets[string] | undefined;
@@ -1545,6 +1569,7 @@ export class AdminService {
           request_key: cleanupRequestKey,
           owner_id: String(ownerId),
           operation: 'offer-update',
+          media_key_root: mediaKeyRoot,
           has_logo: Boolean(logoUpload),
           has_banner: Boolean(bannerUpload),
         }),
@@ -1553,10 +1578,24 @@ export class AdminService {
         operation: 'offer-update',
         uploads: [
           ...(logoUpload
-            ? [{ role: 'logo', file: logoUpload, folder: logoFolder }]
+            ? [
+                {
+                  role: 'logo',
+                  file: logoUpload,
+                  folder: logoFolder,
+                  keyPath: `${mediaKeyRoot}/logo`,
+                },
+              ]
             : []),
           ...(bannerUpload
-            ? [{ role: 'banner', file: bannerUpload, folder: bannerFolder }]
+            ? [
+                {
+                  role: 'banner',
+                  file: bannerUpload,
+                  folder: bannerFolder,
+                  keyPath: `${mediaKeyRoot}/banner`,
+                },
+              ]
             : []),
         ],
         commit: async (assets, session) => {

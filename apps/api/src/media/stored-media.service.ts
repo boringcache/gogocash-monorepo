@@ -14,6 +14,7 @@ import {
   resolveMediaFolder,
 } from './media-folders.config';
 import {
+  buildReadableMediaOriginalName,
   buildCommandOwnedMediaObjectKey,
   canonicalMediaContentType,
   canonicalMediaOriginalName,
@@ -103,12 +104,16 @@ export class StoredMediaService {
     folder: MediaFolder,
     ownerKey: string,
     ownerAttemptToken: string,
+    keyPath?: string,
   ): Promise<PreparedCommandOwnedUpload> {
     const prefix = resolveMediaFolder(folder);
     const access = isPrivateMediaFolder(folder) ? 'private' : 'public';
+    const canonicalOriginalName = canonicalMediaOriginalName(file.originalname);
     const canonicalInput = {
       ...file,
-      originalname: canonicalMediaOriginalName(file.originalname),
+      originalname: keyPath
+        ? buildReadableMediaOriginalName(keyPath, canonicalOriginalName)
+        : canonicalOriginalName,
       mimetype: canonicalMediaContentType(file.mimetype),
     };
     const optimized = await this.imageOptimizer.optimizeUpload(

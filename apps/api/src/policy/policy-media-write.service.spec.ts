@@ -194,6 +194,7 @@ function makeHarness(options: { commitReplyLost?: boolean } = {}) {
         _folder: string,
         ownerKey: string,
         attemptToken: string,
+        _keyPath?: string,
       ): Promise<PreparedCommandOwnedUpload> => ({
         file,
         access: 'public',
@@ -344,6 +345,32 @@ describe('PolicyMediaWriteService', () => {
       planned_assets: [{ upload_state: 'confirmed' }],
     });
     expect(harness.cleanup.compensateMediaWriteCommand).not.toHaveBeenCalled();
+  });
+
+  it('passes a readable upload key path into deterministic media preparation', async () => {
+    const harness = makeHarness();
+    const keyPath = `tiktok-shop/${OWNER_ID.toHexString()}/logo`;
+
+    await harness.service.execute(
+      input({
+        uploads: [
+          {
+            role: 'logo',
+            file: FILE,
+            folder: MEDIA_FOLDER.BRANDS,
+            keyPath,
+          },
+        ],
+      }),
+    );
+
+    expect(harness.media.prepareCommandOwned).toHaveBeenCalledWith(
+      FILE,
+      MEDIA_FOLDER.BRANDS,
+      `${REQUEST_KEY}:logo`,
+      expect.any(String),
+      keyPath,
+    );
   });
 
   it('returns the authoritative owner and refuses cleanup when commit succeeds but its reply is lost', async () => {

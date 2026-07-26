@@ -1,6 +1,7 @@
 import {
   buildGcsPublicUrl,
   buildCommandOwnedMediaObjectKey,
+  buildReadableMediaOriginalName,
   buildLocalMediaRef,
   classifyStoredMediaValue,
   isLegacyGoogleDriveFileId,
@@ -81,6 +82,35 @@ describe('stored-media.util', () => {
         'default.png',
       );
       expect(attemptB).not.toBe(attemptA);
+    });
+
+    it('groups readable brand media by brand, offer, and role without weakening immutable identity', () => {
+      const originalName = buildReadableMediaOriginalName(
+        'TikTok Shop/68e360b8d1a55e0e7f455ba4/Banner',
+        'source artwork.PNG',
+      );
+      const key = buildCommandOwnedMediaObjectKey(
+        'brand-banners',
+        'offer-media:68e360b8d1a55e0e7f455ba4:request-1:banner',
+        'attempt-a',
+        'a'.repeat(64),
+        originalName,
+      );
+
+      expect(originalName).toBe(
+        'readable-media-v1--tiktok-shop--68e360b8d1a55e0e7f455ba4--banner.png',
+      );
+      expect(key).toMatch(
+        new RegExp(
+          `^brand-banners/tiktok-shop/68e360b8d1a55e0e7f455ba4/banner/[a-f0-9]{16}-[a-f0-9]{16}-${'a'.repeat(64)}\\.png$`,
+        ),
+      );
+    });
+
+    it('rejects an empty readable media path instead of falling back to a broad prefix', () => {
+      expect(() => buildReadableMediaOriginalName('../', 'logo.png')).toThrow(
+        'Invalid readable media path',
+      );
     });
   });
 
