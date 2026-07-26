@@ -4,12 +4,12 @@ Downloads all merchant logos from the [Merchant Brands logo redesigned](https://
 
 ## Size categories
 
-| Folder | Figma source | Dimensions | Admin FormOffer field |
-|--------|--------------|------------|------------------------|
-| `default-shop-card` | Default Shop Card symbols (`Cover=False`) | 264×148.5 | (legacy card art; not synced by default) |
-| `default-shop-card-cover` | Default Shop Card symbols (`Cover=True`) | 264×148.5 | cover art variant |
-| `logo-circle` | Mini Shop Card / 1:1 Logo symbols | 144×144 | **Logo** → `logo_desktop` + `logo_mobile` |
-| `shop-page-banner` | Logo Banner for Shop Page instances | 1200×410 | **Banner** → `banner` + `banner_mobile` |
+| Folder                    | Figma source                              | Dimensions | Admin FormOffer field                     |
+| ------------------------- | ----------------------------------------- | ---------- | ----------------------------------------- |
+| `default-shop-card`       | Default Shop Card symbols (`Cover=False`) | 264×148.5  | (legacy card art; not synced by default)  |
+| `default-shop-card-cover` | Default Shop Card symbols (`Cover=True`)  | 264×148.5  | cover art variant                         |
+| `logo-circle`             | Mini Shop Card / 1:1 Logo symbols         | 144×144    | **Logo** → `logo_desktop` + `logo_mobile` |
+| `shop-page-banner`        | Logo Banner for Shop Page instances       | 1200×410   | **Banner** → `banner` + `banner_mobile`   |
 
 ## Prerequisites
 
@@ -70,3 +70,50 @@ Field mapping matches admin **FormOffer → Logos & media**:
 square `logo_desktop`/`logo_mobile` as the card logo, and the shop hero reads `banner`.
 
 Requires the same `MONGO_URI` and `R2_*` env vars as `gogocash-api`. Default is dry-run; pass `--apply` to upload and patch offers.
+
+## Sync the checked-in library to live brands
+
+`sync-live-brand-media.mjs` is the production-safe path for bulk brand refreshes.
+Unlike the legacy manifest writer above, it sends the same two multipart fields
+as Admin → Brands → Logos & media through the authenticated admin BFF. The API
+therefore retains its superadmin guard, optimization, structured media
+ownership, replacement journal, and cleanup behavior.
+
+```bash
+# Default mode: read production, classify every live offer, and write a private
+# local report under ~/.gogocash/brand-media-sync/. No credentials or writes.
+npm run brand-media:sync
+
+# Five-offer production canary. Supply either the complete Cookie header or the
+# encrypted NextAuth cookie value on stdin; it is never logged or written.
+printf '%s' "$ADMIN_SESSION_COOKIE" |
+  npm run brand-media:sync -- --apply --canary
+
+# Roll back one verified offer from the archived pre-write images.
+printf '%s' "$ADMIN_SESSION_COOKIE" |
+  npm run brand-media:sync -- \
+    --rollback=/absolute/private/run-directory \
+    --only-offer-id=offer-id
+
+# Resume after the required rollback rehearsal. This reapplies the rehearsed
+# target, skips the other verified canaries, and processes the remaining plan.
+# The same command safely resumes an interruption.
+printf '%s' "$ADMIN_SESSION_COOKIE" |
+  npm run brand-media:sync -- --resume=/absolute/private/run-directory
+```
+
+Safety rules:
+
+- The checked-in `manifest.json` and its `logo-circle` + `shop-page-banner`
+  files are the only asset source.
+- The approved Lazada offer `6a5ee0caa19f58525d294a2d` is protected.
+- Generic assets win over qualified variants (`shein` before `shein_global`,
+  `taobao` before `taobao_deeplinkable`). True ties are reported, never guessed.
+- One matched core-brand asset is applied to all live regional variants.
+- Unmatched brands remain unchanged.
+- Every offer is re-read immediately before upload; catalog/media drift stops
+  the run.
+- Apply is sequential and stops on the first archive, upload, or verification
+  failure. Resume uses the append-only run journal.
+- Direct full apply is rejected. A five-offer canary and one targeted rollback
+  rehearsal must be journaled before resume unlocks the remaining offers.
