@@ -130,6 +130,9 @@ type ShopDetail = Omit<
   /** #503 — platform/marketplace brand; drives the suggestion rails below. */
   isPlatform?: boolean;
   logoUri?: string;
+  /** #955 — structured Max cap from live offer; null/absent when unset. */
+  maxCap?: number | null;
+  maxCapCurrency?: string;
   merchantId?: number;
   noteToUser?: string;
   offerId?: number;
@@ -769,6 +772,13 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
       ? productRates.slice(0, PRODUCT_RATE_COLLAPSED_LIMIT)
       : productRates;
   const hiddenRateCount = productRates.length - PRODUCT_RATE_COLLAPSED_LIMIT;
+  // #955 — labeled Max cap from live offer; fixture prose only when no structured cap.
+  const maxCapRow =
+    shop.maxCap != null ? (
+      <Text style={styles.maxCapText} testID="shop-detail-max-cap">
+        {tc("Max cap")} {shop.maxCap} {shop.maxCapCurrency ?? "THB"}
+      </Text>
+    ) : null;
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
@@ -811,8 +821,12 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
       </View>
       <View style={styles.rateDetails}>
         <Text style={styles.disclaimer}>{tc(shop.disclaimer)}</Text>
-        <Text style={styles.disclaimer}>{tc(shop.maxPerTransaction)}</Text>
-        {shop.allProductTypes ? null : (
+        {shop.maxCap == null && shop.maxPerTransaction ? (
+          <Text style={styles.disclaimer}>{tc(shop.maxPerTransaction)}</Text>
+        ) : null}
+        {shop.allProductTypes ? (
+          maxCapRow
+        ) : (
           <>
             <View style={styles.rateSummaryRow}>
               <Text style={styles.rateSummaryText}>
@@ -822,6 +836,7 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
                 {tc("up to")} {shop.rateSummary.upTo}
               </Text>
             </View>
+            {maxCapRow}
             <View style={styles.productRateList}>
               {visibleRates.map((rate) => (
                 <View key={rate.name} style={styles.productRateRow}>
@@ -1514,6 +1529,14 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: typography.bodyWeight,
+      lineHeight: 20,
+    },
+    // #955 — recognizable Max cap fact (stronger than disclaimer prose).
+    maxCapText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
       lineHeight: 20,
     },
     productRateList: {

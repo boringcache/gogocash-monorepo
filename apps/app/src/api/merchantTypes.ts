@@ -18,6 +18,10 @@ export type MerchantOfferResponse = {
   offer_id?: number;
   merchant_id?: number;
   commission_store?: number | string;
+  /** Offer currency code from public GET /offer/:id (e.g. THB) — used with max_cap (#955). */
+  currency?: string;
+  /** Admin Max cap offered to users; public on GET /offer/:id (#955). */
+  max_cap?: number | null;
   /** Per-product cashback rows (`Offer.product_type`) — headline fallback (#428). */
   product_type?: Array<Record<string, unknown>>;
   /**
