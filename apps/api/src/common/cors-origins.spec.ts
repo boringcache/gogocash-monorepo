@@ -10,6 +10,10 @@ it('allows the bank-withdraw idempotency header through browser preflight', () =
   expect(API_CORS_ALLOWED_HEADERS).toContain('Idempotency-Key');
 });
 
+it('allows the customer PDPA consent id through browser preflight', () => {
+  expect(API_CORS_ALLOWED_HEADERS).toContain('X-PDPA-Consent-ID');
+});
+
 it('keeps the server-only Learn session credential out of browser CORS', () => {
   expect(API_CORS_ALLOWED_HEADERS).not.toContain('X-Learn-Session');
 });
