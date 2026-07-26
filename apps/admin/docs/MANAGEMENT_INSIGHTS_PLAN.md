@@ -31,6 +31,12 @@ is unavailable; it never substitutes fixture data.
 - Deeplink clicks and favorites are directional intent signals. They are not an
   attributed click-to-conversion funnel because current conversions do not have
   reliable user attribution coverage.
+- Favorite rankings are bounded to the selected window and use the
+  `createdAt + offer_id` dashboard read index.
+- Reward issuance counts only `type=add` point rows. Revocations (`type=remove`)
+  are reported separately and never inflate issued points or unique earners.
+- Catalog logo health accepts the same desktop, mobile, circle, and legacy
+  fallback family used by public offer cards.
 - Quest live/scheduled/ended values come from schedule dates. Quest engagement
   and attribution remain unavailable until real event analytics are connected.
 - Additive insight blocks are optional in the Admin type during rolling deploys.
@@ -47,8 +53,8 @@ npm run migrate:dashboard-indexes --workspace=gogocash-api
 After reviewing the target database and dry-run report, use the script's explicit
 `--apply` and target-confirmation arguments in a reviewed change window. The
 migration covers conversion dates, user creation dates, withdrawals, deeplink
-click dates, and point creation/action fields. It never changes provider identity
-indexes.
+click dates, point creation/action fields, and favorite creation/offer fields.
+It never changes provider identity indexes.
 
 ## Component map
 

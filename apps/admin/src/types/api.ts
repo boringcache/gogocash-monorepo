@@ -345,6 +345,9 @@ export interface DashboardRewards {
   events: number;
   pointsIssued: number;
   uniqueEarners: number;
+  /** Added after the base rewards block; optional during rolling deploys. */
+  revokedEvents?: number;
+  pointsRevoked?: number;
   byCategory: {
     category: string;
     events: number;

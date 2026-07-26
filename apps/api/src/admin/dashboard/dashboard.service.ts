@@ -8,6 +8,7 @@ import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { resolvePublicOfferLogo } from 'src/offer/offer-logo.util';
 import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
 import { Point } from 'src/point/schemas/point.schema';
 
@@ -1143,29 +1144,6 @@ export class DashboardService {
                   disabled: {
                     $sum: { $cond: [{ $eq: ['$disabled', true] }, 1, 0] },
                   },
-                  missingLogo: {
-                    $sum: {
-                      $cond: [
-                        {
-                          $and: [
-                            { $ne: ['$disabled', true] },
-                            {
-                              $eq: [
-                                {
-                                  $strLenCP: {
-                                    $ifNull: ['$logo_desktop', ''],
-                                  },
-                                },
-                                0,
-                              ],
-                            },
-                          ],
-                        },
-                        1,
-                        0,
-                      ],
-                    },
-                  },
                   missingBanner: {
                     $sum: {
                       $cond: [
@@ -1259,10 +1237,29 @@ export class DashboardService {
               { $sort: { live: -1, _id: 1 } },
               { $limit: 8 },
             ],
+            media: [
+              { $match: { disabled: { $ne: true } } },
+              {
+                $project: {
+                  _id: 0,
+                  logo_desktop: 1,
+                  logo_mobile: 1,
+                  logo_circle: 1,
+                  logo: 1,
+                  banner: 1,
+                  banner_mobile: 1,
+                },
+              },
+            ],
           },
         },
       ]),
       this.favoriteOfferModel.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: window.current.from, $lte: window.current.to },
+          },
+        },
         { $group: { _id: '$offer_id', favorites: { $sum: 1 } } },
         { $sort: { favorites: -1, _id: 1 } },
         { $limit: 8 },
@@ -1304,6 +1301,7 @@ export class DashboardService {
             createdAt: 1,
             action: 1,
             point: 1,
+            type: 1,
             user_id: 1,
             category: {
               $switch: {
@@ -1330,6 +1328,7 @@ export class DashboardService {
         {
           $facet: {
             summary: [
+              { $match: { type: 'add' } },
               {
                 $group: {
                   _id: null,
@@ -1348,6 +1347,7 @@ export class DashboardService {
               },
             ],
             byCategory: [
+              { $match: { type: 'add' } },
               {
                 $group: {
                   _id: '$category',
@@ -1356,6 +1356,16 @@ export class DashboardService {
                 },
               },
               { $sort: { events: -1, _id: 1 } },
+            ],
+            revoked: [
+              { $match: { type: 'remove' } },
+              {
+                $group: {
+                  _id: null,
+                  events: { $sum: 1 },
+                  points: { $sum: numericMongoField('$point') },
+                },
+              },
             ],
           },
         },
@@ -1466,11 +1476,17 @@ export class DashboardService {
       string,
       unknown
     >;
+    const missingPublicLogos = (offerFacet.media ?? []).filter(
+      (raw) =>
+        !resolvePublicOfferLogo(
+          raw as Parameters<typeof resolvePublicOfferLogo>[0],
+        ),
+    ).length;
     const catalogHealth = {
       totalOffers: finiteNumber(offerHealth.total),
       liveOffers: finiteNumber(offerHealth.live),
       disabledOffers: finiteNumber(offerHealth.disabled),
-      missingLogo: finiteNumber(offerHealth.missingLogo),
+      missingLogo: missingPublicLogos,
       missingBanner: finiteNumber(offerHealth.missingBanner),
       missingTrackingLink: finiteNumber(offerHealth.missingTrackingLink),
       missingCommission: finiteNumber(offerHealth.missingCommission),
@@ -1496,10 +1512,16 @@ export class DashboardService {
       string,
       unknown
     >;
+    const revokedSummary = (pointFacet.revoked?.[0] ?? {}) as Record<
+      string,
+      unknown
+    >;
     const rewards = {
       events: finiteNumber(rewardSummary.events),
       pointsIssued: finiteNumber(rewardSummary.pointsIssued),
       uniqueEarners: finiteNumber(rewardSummary.uniqueEarners),
+      revokedEvents: finiteNumber(revokedSummary.events),
+      pointsRevoked: finiteNumber(revokedSummary.points),
       byCategory: (pointFacet.byCategory ?? []).map((raw) => {
         const row = raw as Record<string, unknown>;
         return {
@@ -1654,7 +1676,7 @@ export class DashboardService {
         category: 'catalog',
         severity: 'low',
         title: 'Live brand media is incomplete',
-        body: `${catalogHealth.missingLogo} live offer(s) lack a desktop logo and ${catalogHealth.missingBanner} lack a banner.`,
+        body: `${catalogHealth.missingLogo} live offer(s) lack a usable public logo and ${catalogHealth.missingBanner} lack a banner.`,
         href: '/brands',
         metric: 'catalog_media_gaps',
         evidence: `${catalogMediaGap} missing required media field(s)`,

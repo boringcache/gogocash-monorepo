@@ -1138,6 +1138,108 @@ export function buildDashboardInsights(
   const alerts = sortAlertsBySeverity([...baseAlerts, ...questAlerts]);
 
   const summaryText = insightSentence(kpis, buckets, ratio, quests);
+  const statusCounts = conversionsByStatus(conversionsInPeriod);
+  const percentage = (value: number, total: number): number | null =>
+    total > 0 ? Math.round((value / total) * 1000) / 10 : null;
+
+  const registrationsByDate = new Map<string, number>();
+  const countryCounts = new Map<string, number>();
+  for (const user of mockUsers) {
+    const createdAt = toDate(user.createdAt);
+    if (createdAt && inRange(createdAt, win.current.from, win.current.to)) {
+      const date = createdAt.toISOString().slice(0, 10);
+      registrationsByDate.set(date, (registrationsByDate.get(date) ?? 0) + 1);
+    }
+    const country = String(user.country || "Unknown");
+    countryCounts.set(country, (countryCounts.get(country) ?? 0) + 1);
+  }
+
+  const currencyMap = new Map<
+    string,
+    { conversions: number; gmv: number; payout: number }
+  >();
+  for (const row of conversionsInPeriod) {
+    const currency = String(row.currency || "UNKNOWN").toUpperCase();
+    const current = currencyMap.get(currency) ?? {
+      conversions: 0,
+      gmv: 0,
+      payout: 0,
+    };
+    current.conversions += 1;
+    if (isFinanciallyEligibleConversion(row)) {
+      current.gmv += Number(row.sale_amount) || 0;
+      current.payout += Number(row.payout) || 0;
+    }
+    currencyMap.set(currency, current);
+  }
+
+  const mockTopOffers = topOffers(conversionsInPeriod, 8);
+  const clickCount = conversionsInPeriod.length * CLICK_FACTOR;
+  const latestConversion = conversionsInPeriod.reduce<Date | null>(
+    (latest, row) => {
+      const candidate = toDate(row.datetime_conversion);
+      return candidate && (!latest || candidate > latest) ? candidate : latest;
+    },
+    null,
+  );
+
+  const liveOffers = mockOffers.filter((offer) => !offer.disabled);
+  const sourceCounts = new Map<string, { total: number; live: number }>();
+  const categoryCounts = new Map<string, { total: number; live: number }>();
+  for (const offer of mockOffers) {
+    const source = String(offer.affiliate_partner || "mock");
+    const sourceRow = sourceCounts.get(source) ?? { total: 0, live: 0 };
+    sourceRow.total += 1;
+    if (!offer.disabled) sourceRow.live += 1;
+    sourceCounts.set(source, sourceRow);
+
+    const category = String(offer.categories || "Uncategorized");
+    const categoryRow = categoryCounts.get(category) ?? { total: 0, live: 0 };
+    categoryRow.total += 1;
+    if (!offer.disabled) categoryRow.live += 1;
+    categoryCounts.set(category, categoryRow);
+  }
+
+  const pendingAgeBuckets = {
+    under24h: 0,
+    from24To48h: 0,
+    over48h: 0,
+  };
+  let pendingNet = 0;
+  let approvedGross = 0;
+  let approvedNet = 0;
+  let feesCollected = 0;
+  for (const withdraw of mockWithdraws) {
+    if (withdraw.currency !== "THB") continue;
+    const status = String(withdraw.status || "").toLowerCase();
+    if (status === "pending") {
+      pendingNet += Number(withdraw.amount_net) || 0;
+      const createdAt = toDate(withdraw.createdAt);
+      const age = createdAt ? now.getTime() - createdAt.getTime() : 0;
+      if (age > 2 * MS_DAY) pendingAgeBuckets.over48h += 1;
+      else if (age > MS_DAY) pendingAgeBuckets.from24To48h += 1;
+      else pendingAgeBuckets.under24h += 1;
+    } else if (status === "approved") {
+      const gross = Number(withdraw.amount_total) || 0;
+      const net = Number(withdraw.amount_net) || 0;
+      approvedGross += gross;
+      approvedNet += net;
+      feesCollected += Math.max(0, gross - net);
+    }
+  }
+
+  const approvedConversions =
+    (statusCounts.approved ?? 0) + (statusCounts.paid ?? 0);
+  const pendingConversions = statusCounts.pending ?? 0;
+  const rejectedConversions = [
+    "rejected",
+    "declined",
+    "cancelled",
+    "reversed",
+  ].reduce((total, status) => total + (statusCounts[status] ?? 0), 0);
+  const attributedConversions = conversionsInPeriod.filter((row) =>
+    Boolean(row.aff_sub1),
+  ).length;
 
   return {
     lastUpdated: iso(now),
@@ -1148,9 +1250,142 @@ export function buildDashboardInsights(
     kpis,
     withdrawByStatus: buckets,
     withdrawMetrics: wm,
-    conversionsByStatus: conversionsByStatus(conversionsInPeriod),
+    growth: {
+      newGoGoCashUsers: kpis.newUsersInPeriod,
+      newMyCashbackReach:
+        kpis.prior == null
+          ? null
+          : Math.max(
+              0,
+              kpis.current.mycashbackUsers - kpis.prior.mycashbackUsers,
+            ),
+      registrations: [...registrationsByDate.entries()]
+        .map(([date, users]) => ({ date, users }))
+        .sort((a, b) => a.date.localeCompare(b.date)),
+      providerMix: [{ provider: "firebase", users: mockUsers.length }],
+      countryMix: [...countryCounts.entries()]
+        .map(([country, users]) => ({ country, users }))
+        .sort(
+          (a, b) => b.users - a.users || a.country.localeCompare(b.country),
+        ),
+    },
+    conversionHealth: {
+      approvedRatePct: percentage(
+        approvedConversions,
+        conversionsInPeriod.length,
+      ),
+      pendingRatePct: percentage(
+        pendingConversions,
+        conversionsInPeriod.length,
+      ),
+      rejectedRatePct: percentage(
+        rejectedConversions,
+        conversionsInPeriod.length,
+      ),
+      latestConversionAt: latestConversion ? iso(latestConversion) : null,
+      attributedConversions,
+      attributionCoveragePct: percentage(
+        attributedConversions,
+        conversionsInPeriod.length,
+      ),
+    },
+    currencyBreakdown: [...currencyMap.entries()]
+      .map(([currency, row]) => ({
+        currency,
+        conversions: row.conversions,
+        gmv: Math.round(row.gmv * 100) / 100,
+        payout: Math.round(row.payout * 100) / 100,
+      }))
+      .sort(
+        (a, b) =>
+          b.conversions - a.conversions || a.currency.localeCompare(b.currency),
+      ),
+    intent: {
+      clicks: clickCount,
+      uniqueClickers: Math.min(
+        mockUsers.length,
+        Math.ceil(clickCount / CLICK_FACTOR),
+      ),
+      latestClickAt: latestConversion ? iso(latestConversion) : null,
+      topClickedOffers: mockTopOffers.map((row) => ({
+        offerId: row.offerId,
+        merchantId: row.merchantId,
+        networkId: row.networkId,
+        offerName: row.offerName,
+        clicks: row.conversions * CLICK_FACTOR,
+      })),
+      topFavoritedOffers: mockTopOffers.map((row, index) => ({
+        offerId: String(row.offerId),
+        offerName: row.offerName,
+        favorites: Math.max(1, row.conversions - index),
+      })),
+    },
+    rewards: {
+      events: quests.engagement.fullCompletesInOverlapping,
+      pointsIssued: quests.engagement.pointsIssuedInOverlapping,
+      uniqueEarners: quests.engagement.activeInOverlapping,
+      revokedEvents: 0,
+      pointsRevoked: 0,
+      byCategory: [
+        {
+          category: "quest",
+          events: quests.engagement.fullCompletesInOverlapping,
+          pointsIssued: quests.engagement.pointsIssuedInOverlapping,
+        },
+      ],
+    },
+    catalogHealth: {
+      totalOffers: mockOffers.length,
+      liveOffers: liveOffers.length,
+      disabledOffers: mockOffers.length - liveOffers.length,
+      missingLogo: liveOffers.filter(
+        (offer) =>
+          !(
+            offer.logo_desktop ||
+            offer.logo_mobile ||
+            offer.logo_circle ||
+            offer.logo
+          ),
+      ).length,
+      missingBanner: liveOffers.filter((offer) => !offer.banner).length,
+      missingTrackingLink: liveOffers.filter((offer) => !offer.tracking_link)
+        .length,
+      missingCommission: liveOffers.filter(
+        (offer) => !Number.isFinite(Number(offer.commission_store)),
+      ).length,
+      sources: [...sourceCounts.entries()]
+        .map(([source, row]) => ({ source, ...row }))
+        .sort((a, b) => b.live - a.live || a.source.localeCompare(b.source)),
+      categories: [...categoryCounts.entries()]
+        .map(([category, row]) => ({ category, ...row }))
+        .sort((a, b) => b.live - a.live || a.category.localeCompare(b.category))
+        .slice(0, 8),
+    },
+    withdrawQueue: {
+      pendingAgeBuckets,
+      oldestPendingAt: buckets.pending.oldestAt ?? null,
+      pendingGross: buckets.pending.total,
+      pendingNet: Math.round(pendingNet * 100) / 100,
+      approvedGross: Math.round(approvedGross * 100) / 100,
+      approvedNet: Math.round(approvedNet * 100) / 100,
+      feesCollected: Math.round(feesCollected * 100) / 100,
+    },
+    dataQuality: {
+      level: "high",
+      notices: [],
+      latestConversionAt: latestConversion ? iso(latestConversion) : null,
+      latestClickAt: latestConversion ? iso(latestConversion) : null,
+      attributedConversions,
+      attributionCoveragePct: percentage(
+        attributedConversions,
+        conversionsInPeriod.length,
+      ),
+      unknownConversionStatuses: 0,
+      unknownWithdrawalStatuses: 0,
+    },
+    conversionsByStatus: statusCounts,
     payoutRatio: ratio != null ? Math.round(ratio * 100_000) / 100_000 : null,
-    topOffers: topOffers(conversionsInPeriod, 8),
+    topOffers: mockTopOffers,
     networkBreakdown: networkBreakdown(conversionsInPeriod),
     commissionHealth: health,
     alerts,

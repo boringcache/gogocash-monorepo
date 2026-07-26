@@ -81,6 +81,11 @@ describe('dashboard index migration', () => {
       { createdAt: 1, action: 1 },
       { name: 'dashboard_point_created_action_v1' },
     );
+    expect(createIndex).toHaveBeenCalledWith(
+      'favoriteoffers',
+      { createdAt: 1, offer_id: 1 },
+      { name: 'dashboard_favorite_created_offer_v1' },
+    );
     expect(createIndex.mock.calls.flat().join(' ')).not.toContain(
       'uniq_conversion_provider_identity',
     );

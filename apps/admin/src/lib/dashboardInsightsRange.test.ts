@@ -8,6 +8,7 @@ import {
 import {
   mockConversions,
   mockMyCashback,
+  mockOffers,
   mockUsers,
 } from "@/app/api/mock/data";
 
@@ -127,5 +128,21 @@ describe("mock dashboard commercial-count and financial-currency contract", () =
     expect(insights.kpis.prior?.mycashbackUsers).toBe(
       countAsOf(mockMyCashback, window.prior!.to),
     );
+  });
+
+  it("populates every additive management panel in mock mode", () => {
+    const insights = buildDashboardInsights(new URLSearchParams("range=30d"));
+
+    expect(insights.growth?.providerMix).not.toHaveLength(0);
+    expect(insights.conversionHealth?.latestConversionAt).toBeTruthy();
+    expect(insights.currencyBreakdown).not.toHaveLength(0);
+    expect(insights.intent?.topClickedOffers).not.toHaveLength(0);
+    expect(insights.rewards).toMatchObject({
+      revokedEvents: 0,
+      pointsRevoked: 0,
+    });
+    expect(insights.catalogHealth?.totalOffers).toBe(mockOffers.length);
+    expect(insights.withdrawQueue?.pendingAgeBuckets).toBeDefined();
+    expect(insights.dataQuality?.level).toBe("high");
   });
 });

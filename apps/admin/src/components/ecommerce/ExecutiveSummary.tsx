@@ -228,7 +228,7 @@ export function ExecutiveSummary({
             </span>
           ) : null}
         </p>
-        {insights.payoutRatio != null ? (
+        {insights.dataQuality || insights.payoutRatio != null ? (
           <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
             {insights.dataQuality ? (
               <span
@@ -241,12 +241,14 @@ export function ExecutiveSummary({
                 Data confidence: {insights.dataQuality.level}
               </span>
             ) : null}
-            <span>
-              Payout / GMV:{" "}
-              <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
-                {(insights.payoutRatio * 100).toFixed(2)}%
+            {insights.payoutRatio != null ? (
+              <span>
+                Payout / GMV:{" "}
+                <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
+                  {(insights.payoutRatio * 100).toFixed(2)}%
+                </span>
               </span>
-            </span>
+            ) : null}
           </div>
         ) : null}
       </div>

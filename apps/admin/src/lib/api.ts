@@ -197,7 +197,12 @@ function isDashboardAlert(value: unknown): boolean {
     typeof value.title === "string" &&
     typeof value.body === "string" &&
     typeof value.href === "string" &&
+    (value.category === undefined ||
+      ["commercial", "withdrawals", "catalog", "data-quality"].includes(
+        String(value.category),
+      )) &&
     (value.metric === undefined || typeof value.metric === "string") &&
+    (value.evidence === undefined || typeof value.evidence === "string") &&
     (value.deltaPct === undefined || isFiniteNumber(value.deltaPct))
   );
 }
@@ -222,6 +227,174 @@ function isDashboardNetwork(value: unknown): boolean {
     typeof value.networkName === "string" &&
     hasFiniteNumbers(value, ["offersCount", "conversions", "gmv", "payout"]) &&
     value.currency === "THB"
+  );
+}
+
+function isOptionalDashboardBlock(
+  value: unknown,
+  validator: (candidate: unknown) => boolean,
+): boolean {
+  return value === undefined || validator(value);
+}
+
+function isStringCountRows(
+  value: unknown,
+  label: string,
+  count: string,
+): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row[label] === "string" &&
+        isFiniteNumber(row[count]),
+    )
+  );
+}
+
+function isDashboardGrowth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.newGoGoCashUsers) &&
+    isNullableFiniteNumber(value.newMyCashbackReach) &&
+    isStringCountRows(value.registrations, "date", "users") &&
+    isStringCountRows(value.providerMix, "provider", "users") &&
+    isStringCountRows(value.countryMix, "country", "users")
+  );
+}
+
+function isDashboardConversionHealth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNullableFiniteNumber(value.approvedRatePct) &&
+    isNullableFiniteNumber(value.pendingRatePct) &&
+    isNullableFiniteNumber(value.rejectedRatePct) &&
+    (value.latestConversionAt === null ||
+      typeof value.latestConversionAt === "string") &&
+    isFiniteNumber(value.attributedConversions) &&
+    isNullableFiniteNumber(value.attributionCoveragePct)
+  );
+}
+
+function isDashboardCurrencyBreakdown(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.currency === "string" &&
+        hasFiniteNumbers(row, ["conversions", "gmv", "payout"]),
+    )
+  );
+}
+
+function isDashboardIntent(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, ["clicks", "uniqueClickers"]) &&
+    (value.latestClickAt === null || typeof value.latestClickAt === "string") &&
+    Array.isArray(value.topClickedOffers) &&
+    value.topClickedOffers.every(
+      (row) =>
+        isRecord(row) &&
+        hasFiniteNumbers(row, ["offerId", "merchantId", "clicks"]) &&
+        typeof row.networkId === "string" &&
+        typeof row.offerName === "string",
+    ) &&
+    Array.isArray(value.topFavoritedOffers) &&
+    value.topFavoritedOffers.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.offerId === "string" &&
+        typeof row.offerName === "string" &&
+        isFiniteNumber(row.favorites),
+    )
+  );
+}
+
+function isDashboardRewards(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, ["events", "pointsIssued", "uniqueEarners"]) &&
+    (value.revokedEvents === undefined ||
+      isFiniteNumber(value.revokedEvents)) &&
+    (value.pointsRevoked === undefined ||
+      isFiniteNumber(value.pointsRevoked)) &&
+    Array.isArray(value.byCategory) &&
+    value.byCategory.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.category === "string" &&
+        hasFiniteNumbers(row, ["events", "pointsIssued"]),
+    )
+  );
+}
+
+function isDashboardCatalogHealth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, [
+      "totalOffers",
+      "liveOffers",
+      "disabledOffers",
+      "missingLogo",
+      "missingBanner",
+      "missingTrackingLink",
+      "missingCommission",
+    ]) &&
+    Array.isArray(value.sources) &&
+    value.sources.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.source === "string" &&
+        hasFiniteNumbers(row, ["total", "live"]),
+    ) &&
+    Array.isArray(value.categories) &&
+    value.categories.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.category === "string" &&
+        hasFiniteNumbers(row, ["total", "live"]),
+    )
+  );
+}
+
+function isDashboardWithdrawQueue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value.pendingAgeBuckets, [
+      "under24h",
+      "from24To48h",
+      "over48h",
+    ]) &&
+    (value.oldestPendingAt === null ||
+      typeof value.oldestPendingAt === "string") &&
+    hasFiniteNumbers(value, [
+      "pendingGross",
+      "pendingNet",
+      "approvedGross",
+      "approvedNet",
+      "feesCollected",
+    ])
+  );
+}
+
+function isDashboardDataQuality(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ["high", "limited"].includes(String(value.level)) &&
+    Array.isArray(value.notices) &&
+    value.notices.every((notice) => typeof notice === "string") &&
+    (value.latestConversionAt === null ||
+      typeof value.latestConversionAt === "string") &&
+    (value.latestClickAt === null || typeof value.latestClickAt === "string") &&
+    hasFiniteNumbers(value, [
+      "attributedConversions",
+      "unknownConversionStatuses",
+      "unknownWithdrawalStatuses",
+    ]) &&
+    isNullableFiniteNumber(value.attributionCoveragePct)
   );
 }
 
@@ -385,6 +558,20 @@ function decodeDashboardInsights(value: unknown): DashboardInsightsResponse {
     isNullableFiniteNumber(value.withdrawMetrics.approvalRatePct) &&
     isFiniteNumber(value.withdrawMetrics.pendingOver48hCount) &&
     isNullableFiniteNumber(value.withdrawMetrics.rejectedSharePct) &&
+    isOptionalDashboardBlock(value.growth, isDashboardGrowth) &&
+    isOptionalDashboardBlock(
+      value.conversionHealth,
+      isDashboardConversionHealth,
+    ) &&
+    isOptionalDashboardBlock(
+      value.currencyBreakdown,
+      isDashboardCurrencyBreakdown,
+    ) &&
+    isOptionalDashboardBlock(value.intent, isDashboardIntent) &&
+    isOptionalDashboardBlock(value.rewards, isDashboardRewards) &&
+    isOptionalDashboardBlock(value.catalogHealth, isDashboardCatalogHealth) &&
+    isOptionalDashboardBlock(value.withdrawQueue, isDashboardWithdrawQueue) &&
+    isOptionalDashboardBlock(value.dataQuality, isDashboardDataQuality) &&
     isNumberRecord(value.conversionsByStatus) &&
     isNullableFiniteNumber(value.payoutRatio) &&
     Array.isArray(value.topOffers) &&
