@@ -73,6 +73,10 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  FavoriteOffer,
+  FavoriteOfferSchema,
+} from 'src/offer/schemas/favorite-offer.schema';
 import { Category, CategorySchema } from 'src/offer/schemas/category.schema';
 import {
   Conversion,
@@ -208,6 +212,7 @@ import { NotificationModule } from 'src/notification/notification.module';
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Offer.name, schema: OfferSchema },
+      { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },

@@ -7,6 +7,9 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
+import { Point } from 'src/point/schemas/point.schema';
 
 type DashboardBucket = {
   count: number;
@@ -41,9 +44,23 @@ type RawConversionFacets = {
   currentTotals?: unknown[];
   priorTotals?: unknown[];
   byStatus?: unknown[];
+  currencyBreakdown?: unknown[];
+  dataQuality?: unknown[];
   topOffers?: unknown[];
   networkBreakdown?: unknown[];
   timeSeries?: unknown[];
+};
+
+type DashboardAlertRow = {
+  id: string;
+  category: 'commercial' | 'withdrawals' | 'catalog' | 'data-quality';
+  severity: 'low' | 'medium' | 'high';
+  title: string;
+  body: string;
+  href: string;
+  metric: string;
+  evidence?: string;
+  deltaPct?: number;
 };
 
 const MS_DAY = 86_400_000;
@@ -163,6 +180,47 @@ function aggregateWithdrawBuckets(
     }
   }
   return { buckets, unknownCount };
+}
+
+function withdrawQueueFromRows(rows: unknown[]) {
+  const pending = rows.find(
+    (raw) =>
+      normalizeWithdrawStatus((raw as Record<string, unknown>)._id) ===
+      'pending',
+  ) as Record<string, unknown> | undefined;
+  const approvedRows = rows.filter(
+    (raw) =>
+      normalizeWithdrawStatus((raw as Record<string, unknown>)._id) ===
+      'approved',
+  ) as Record<string, unknown>[];
+  return {
+    pendingAgeBuckets: {
+      under24h: finiteNumber(pending?.pendingUnder24h),
+      from24To48h: finiteNumber(pending?.pending24To48h),
+      over48h: finiteNumber(pending?.pendingOver48h),
+    },
+    oldestPendingAt: isoDate(pending?.oldestAt),
+    pendingGross: roundMoney(pending?.totalAmount),
+    pendingNet: roundMoney(pending?.netAmount),
+    approvedGross: roundMoney(
+      approvedRows.reduce(
+        (total, row) => total + finiteNumber(row.totalAmount),
+        0,
+      ),
+    ),
+    approvedNet: roundMoney(
+      approvedRows.reduce(
+        (total, row) => total + finiteNumber(row.netAmount),
+        0,
+      ),
+    ),
+    feesCollected: roundMoney(
+      approvedRows.reduce(
+        (total, row) => total + finiteNumber(row.feeAmount),
+        0,
+      ),
+    ),
+  };
 }
 
 function parseBangkokDate(value: string): Date | null {
@@ -308,6 +366,33 @@ function financiallyEligibleAmount(field: string) {
       0,
     ],
   };
+}
+
+function nativeFinanciallyEligibleAmount(field: string) {
+  return {
+    $cond: [
+      {
+        $in: [
+          normalizedMongoString('$conversion_status', 'lower'),
+          FINANCIAL_INCLUDED_STATUSES,
+        ],
+      },
+      numericMongoField(field),
+      0,
+    ],
+  };
+}
+
+function percentage(numerator: number, denominator: number): number | null {
+  if (denominator <= 0) return null;
+  return Math.round((numerator / denominator) * 1000) / 10;
+}
+
+function normalizeBreakdownLabel(value: unknown, fallback: string): string {
+  const text = String(value ?? '')
+    .trim()
+    .replace(/\s+/g, ' ');
+  return text || fallback;
 }
 
 function totalsGroup() {
@@ -586,6 +671,12 @@ export class DashboardService {
     private readonly questModel: Model<Quest>,
     @InjectModel(Deeplink.name)
     private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(Offer.name)
+    private readonly offerModel: Model<Offer>,
+    @InjectModel(FavoriteOffer.name)
+    private readonly favoriteOfferModel: Model<FavoriteOffer>,
+    @InjectModel(Point.name)
+    private readonly pointModel: Model<Point>,
   ) {}
 
   async getStats() {
@@ -603,7 +694,7 @@ export class DashboardService {
         dashboardCommercialConversionScope(),
         totalsGroup(),
       ]),
-      this.aggregateWithdraws(),
+      this.aggregateWithdraws(now),
     ]);
     const conversions = conversionTotals(conversionRows[0]);
     const withdrawals = aggregateWithdrawBuckets(withdrawRows);
@@ -636,11 +727,14 @@ export class DashboardService {
       priorGogocashUsers,
       priorMycashbackUsers,
       newUsersInPeriod,
+      userGrowthRows,
       conversionRows,
       withdrawRows,
-      pendingOver48hCount,
       questFacet,
-      clickRows,
+      clickFacetRows,
+      offerFacetRows,
+      favoriteRows,
+      pointFacetRows,
     ] = await Promise.all([
       this.userModel.countDocuments(currentUserFilter),
       this.myCashbackModel.countDocuments(currentUserFilter),
@@ -653,6 +747,79 @@ export class DashboardService {
       this.userModel.countDocuments({
         createdAt: { $gte: window.current.from, $lte: window.current.to },
       }),
+      this.userModel.aggregate([
+        { $match: { createdAt: { $lte: window.current.to } } },
+        {
+          $project: {
+            createdAt: 1,
+            provider: 1,
+            country: 1,
+          },
+        },
+        {
+          $facet: {
+            timeSeries: [
+              {
+                $match: {
+                  createdAt: {
+                    $gte: window.current.from,
+                    $lte: window.current.to,
+                  },
+                },
+              },
+              {
+                $group: {
+                  _id: {
+                    $dateToString: {
+                      format: '%Y-%m-%d',
+                      date: '$createdAt',
+                      timezone: BANGKOK_TIMEZONE,
+                    },
+                  },
+                  users: { $sum: 1 },
+                },
+              },
+              { $sort: { _id: 1 } },
+            ],
+            providers: [
+              {
+                $group: {
+                  _id: {
+                    $toLower: {
+                      $convert: {
+                        input: '$provider',
+                        to: 'string',
+                        onError: '',
+                        onNull: '',
+                      },
+                    },
+                  },
+                  users: { $sum: 1 },
+                },
+              },
+              { $sort: { users: -1, _id: 1 } },
+              { $limit: 8 },
+            ],
+            countries: [
+              {
+                $group: {
+                  _id: {
+                    $convert: {
+                      input: '$country',
+                      to: 'string',
+                      onError: '',
+                      onNull: '',
+                    },
+                  },
+                  users: { $sum: 1 },
+                },
+              },
+              { $sort: { users: -1, _id: 1 } },
+              { $limit: 8 },
+            ],
+          },
+        },
+      ]),
       this.conversionModel.aggregate([
         dashboardCommercialConversionScope({
           from: earliestConversionBoundary,
@@ -674,6 +841,7 @@ export class DashboardService {
             source: 1,
             provider_account: 1,
             network_account: 1,
+            user_id: 1,
           },
         },
         {
@@ -690,6 +858,40 @@ export class DashboardService {
                     },
                   },
                   count: { $sum: 1 },
+                },
+              },
+            ],
+            currencyBreakdown: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: normalizedMongoString('$currency', 'upper'),
+                  conversions: { $sum: 1 },
+                  gmv: {
+                    $sum: nativeFinanciallyEligibleAmount('$sale_amount'),
+                  },
+                  payout: {
+                    $sum: nativeFinanciallyEligibleAmount('$payout'),
+                  },
+                },
+              },
+              { $sort: { conversions: -1, _id: 1 } },
+            ],
+            dataQuality: [
+              conversionMatch(window.current),
+              {
+                $group: {
+                  _id: null,
+                  latestConversionAt: { $max: '$datetime_conversion' },
+                  attributedCount: {
+                    $sum: {
+                      $cond: [
+                        { $eq: [{ $type: '$user_id' }, 'objectId'] },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
                 },
               },
             ],
@@ -787,12 +989,7 @@ export class DashboardService {
           },
         },
       ]),
-      this.aggregateWithdraws(),
-      this.withdrawModel.countDocuments({
-        currency: DASHBOARD_CURRENCY,
-        status: 'pending',
-        createdAt: { $lt: new Date(now.getTime() - 48 * 60 * 60 * 1000) },
-      }),
+      this.aggregateWithdraws(now),
       this.questModel.aggregate(
         buildQuestCountsPipeline(now, window.current.from, window.current.to),
       ),
@@ -811,7 +1008,15 @@ export class DashboardService {
             },
           },
         },
-        { $project: { click_date: 1 } },
+        {
+          $project: {
+            click_date: 1,
+            offer_id: 1,
+            merchant_id: 1,
+            source: 1,
+            user_id: 1,
+          },
+        },
         { $unwind: '$click_date' },
         {
           $match: {
@@ -819,33 +1024,368 @@ export class DashboardService {
           },
         },
         {
-          $group: {
-            _id: {
-              $dateToString: {
-                format: '%Y-%m-%d',
-                date: '$click_date',
-                timezone: BANGKOK_TIMEZONE,
+          $facet: {
+            timeSeries: [
+              {
+                $group: {
+                  _id: {
+                    $dateToString: {
+                      format: '%Y-%m-%d',
+                      date: '$click_date',
+                      timezone: BANGKOK_TIMEZONE,
+                    },
+                  },
+                  clicks: { $sum: 1 },
+                },
               },
-            },
-            clicks: { $sum: 1 },
+              { $sort: { _id: 1 } },
+            ],
+            summary: [
+              {
+                $group: {
+                  _id: null,
+                  clicks: { $sum: 1 },
+                  uniqueUsers: { $addToSet: '$user_id' },
+                  latestClickAt: { $max: '$click_date' },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  clicks: 1,
+                  uniqueUsers: { $size: '$uniqueUsers' },
+                  latestClickAt: 1,
+                },
+              },
+            ],
+            topOffers: [
+              {
+                $group: {
+                  _id: {
+                    source: {
+                      $toLower: { $ifNull: ['$source', 'involve'] },
+                    },
+                    offerId: '$offer_id',
+                    merchantId: '$merchant_id',
+                  },
+                  clicks: { $sum: 1 },
+                },
+              },
+              { $sort: { clicks: -1, '_id.offerId': 1 } },
+              { $limit: 8 },
+              {
+                $lookup: {
+                  from: 'offers',
+                  let: {
+                    source: '$_id.source',
+                    offerId: '$_id.offerId',
+                  },
+                  pipeline: [
+                    {
+                      $match: {
+                        $expr: {
+                          $and: [
+                            {
+                              $eq: [
+                                {
+                                  $toLower: {
+                                    $ifNull: ['$source', 'involve'],
+                                  },
+                                },
+                                '$$source',
+                              ],
+                            },
+                            { $eq: ['$offer_id', '$$offerId'] },
+                          ],
+                        },
+                      },
+                    },
+                    {
+                      $project: {
+                        _id: 0,
+                        offerName: {
+                          $ifNull: ['$offer_name_display', '$offer_name'],
+                        },
+                      },
+                    },
+                    { $limit: 1 },
+                  ],
+                  as: 'offer',
+                },
+              },
+              {
+                $project: {
+                  _id: 1,
+                  clicks: 1,
+                  offerName: {
+                    $ifNull: [
+                      { $arrayElemAt: ['$offer.offerName', 0] },
+                      'Unknown offer',
+                    ],
+                  },
+                },
+              },
+            ],
           },
         },
-        { $sort: { _id: 1 } },
+      ]),
+      this.offerModel.aggregate([
+        {
+          $facet: {
+            health: [
+              {
+                $group: {
+                  _id: null,
+                  total: { $sum: 1 },
+                  live: {
+                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
+                  },
+                  disabled: {
+                    $sum: { $cond: [{ $eq: ['$disabled', true] }, 1, 0] },
+                  },
+                  missingLogo: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $ne: ['$disabled', true] },
+                            {
+                              $eq: [
+                                {
+                                  $strLenCP: {
+                                    $ifNull: ['$logo_desktop', ''],
+                                  },
+                                },
+                                0,
+                              ],
+                            },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                  missingBanner: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $ne: ['$disabled', true] },
+                            {
+                              $eq: [
+                                { $strLenCP: { $ifNull: ['$banner', ''] } },
+                                0,
+                              ],
+                            },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                  missingTrackingLink: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $ne: ['$disabled', true] },
+                            {
+                              $eq: [
+                                {
+                                  $strLenCP: {
+                                    $ifNull: ['$tracking_link', ''],
+                                  },
+                                },
+                                0,
+                              ],
+                            },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                  missingCommission: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $ne: ['$disabled', true] },
+                            {
+                              $not: [
+                                {
+                                  $in: [
+                                    { $type: '$commission_store' },
+                                    ['double', 'int', 'long', 'decimal'],
+                                  ],
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+            sources: [
+              {
+                $group: {
+                  _id: { $toLower: { $ifNull: ['$source', 'involve'] } },
+                  total: { $sum: 1 },
+                  live: {
+                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
+                  },
+                },
+              },
+              { $sort: { live: -1, _id: 1 } },
+            ],
+            categories: [
+              {
+                $group: {
+                  _id: { $ifNull: ['$categories', 'Uncategorized'] },
+                  total: { $sum: 1 },
+                  live: {
+                    $sum: { $cond: [{ $ne: ['$disabled', true] }, 1, 0] },
+                  },
+                },
+              },
+              { $sort: { live: -1, _id: 1 } },
+              { $limit: 8 },
+            ],
+          },
+        },
+      ]),
+      this.favoriteOfferModel.aggregate([
+        { $group: { _id: '$offer_id', favorites: { $sum: 1 } } },
+        { $sort: { favorites: -1, _id: 1 } },
+        { $limit: 8 },
+        {
+          $lookup: {
+            from: 'offers',
+            localField: '_id',
+            foreignField: '_id',
+            as: 'offer',
+          },
+        },
+        {
+          $project: {
+            _id: 0,
+            offerId: '$_id',
+            favorites: 1,
+            offerName: {
+              $ifNull: [
+                { $arrayElemAt: ['$offer.offer_name_display', 0] },
+                {
+                  $ifNull: [
+                    { $arrayElemAt: ['$offer.offer_name', 0] },
+                    'Unknown offer',
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      ]),
+      this.pointModel.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: window.current.from, $lte: window.current.to },
+          },
+        },
+        {
+          $project: {
+            createdAt: 1,
+            action: 1,
+            point: 1,
+            user_id: 1,
+            category: {
+              $switch: {
+                branches: [
+                  {
+                    case: { $eq: ['$action', 'purchase'] },
+                    then: 'purchase',
+                  },
+                  {
+                    case: {
+                      $regexMatch: {
+                        input: { $ifNull: ['$action', ''] },
+                        regex: '^reward_quest_social:',
+                      },
+                    },
+                    then: 'social',
+                  },
+                ],
+                default: 'other',
+              },
+            },
+          },
+        },
+        {
+          $facet: {
+            summary: [
+              {
+                $group: {
+                  _id: null,
+                  events: { $sum: 1 },
+                  pointsIssued: { $sum: numericMongoField('$point') },
+                  uniqueEarners: { $addToSet: '$user_id' },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  events: 1,
+                  pointsIssued: 1,
+                  uniqueEarners: { $size: '$uniqueEarners' },
+                },
+              },
+            ],
+            byCategory: [
+              {
+                $group: {
+                  _id: '$category',
+                  events: { $sum: 1 },
+                  pointsIssued: { $sum: numericMongoField('$point') },
+                },
+              },
+              { $sort: { events: -1, _id: 1 } },
+            ],
+          },
+        },
       ]),
     ]);
 
     const facets = (conversionRows[0] ?? {}) as RawConversionFacets;
+    const userGrowthFacet = (userGrowthRows[0] ?? {}) as Record<
+      string,
+      unknown[]
+    >;
+    const clickFacet = (clickFacetRows[0] ?? {}) as Record<string, unknown[]>;
+    const offerFacet = (offerFacetRows[0] ?? {}) as Record<string, unknown[]>;
+    const pointFacet = (pointFacetRows[0] ?? {}) as Record<string, unknown[]>;
     const clicksByDate = new Map<string, number>();
-    for (const raw of (clickRows ?? []) as unknown[]) {
+    for (const raw of clickFacet.timeSeries ?? []) {
       const row = raw as Record<string, unknown>;
       const date = String(row._id ?? '');
       if (date) clicksByDate.set(date, finiteNumber(row.clicks));
     }
+    const clickSummary = (clickFacet.summary?.[0] ?? {}) as Record<
+      string,
+      unknown
+    >;
     const current = conversionTotals(facets.currentTotals?.[0]);
     const prior = window.prior
       ? conversionTotals(facets.priorTotals?.[0])
       : null;
     const withdrawAggregation = aggregateWithdrawBuckets(withdrawRows);
+    const withdrawQueue = withdrawQueueFromRows(withdrawRows);
     const buckets = withdrawAggregation.buckets;
     const decided = buckets.approved.count + buckets.rejected.count;
     const payoutRatio =
@@ -861,6 +1401,145 @@ export class DashboardService {
       const status = String(row._id ?? 'unknown');
       conversionsByStatus[status] = finiteNumber(row.count);
     }
+
+    const approvedConversionCount =
+      finiteNumber(conversionsByStatus.approved) +
+      finiteNumber(conversionsByStatus.paid);
+    const pendingConversionCount = finiteNumber(conversionsByStatus.pending);
+    const rejectedConversionCount = [
+      'rejected',
+      'declined',
+      'cancelled',
+      'reversed',
+    ].reduce(
+      (total, status) => total + finiteNumber(conversionsByStatus[status]),
+      0,
+    );
+    const conversionQuality = (facets.dataQuality?.[0] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const attributedCount = finiteNumber(conversionQuality.attributedCount);
+    const latestConversionAt = isoDate(conversionQuality.latestConversionAt);
+    const latestClickAt = isoDate(clickSummary.latestClickAt);
+
+    const currencyBreakdown = (facets.currencyBreakdown ?? []).map((raw) => {
+      const row = raw as Record<string, unknown>;
+      return {
+        currency: normalizeBreakdownLabel(row._id, 'UNKNOWN').toUpperCase(),
+        conversions: finiteNumber(row.conversions),
+        gmv: roundMoney(row.gmv),
+        payout: roundMoney(row.payout),
+      };
+    });
+
+    const growth = {
+      newGoGoCashUsers: newUsersInPeriod,
+      newMyCashbackReach:
+        window.prior == null
+          ? null
+          : Math.max(0, mycashbackUsers - (priorMycashbackUsers ?? 0)),
+      registrations: (userGrowthFacet.timeSeries ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          date: String(row._id ?? ''),
+          users: finiteNumber(row.users),
+        };
+      }),
+      providerMix: (userGrowthFacet.providers ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          provider: normalizeBreakdownLabel(row._id, 'Unknown'),
+          users: finiteNumber(row.users),
+        };
+      }),
+      countryMix: (userGrowthFacet.countries ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          country: normalizeBreakdownLabel(row._id, 'Unknown'),
+          users: finiteNumber(row.users),
+        };
+      }),
+    };
+
+    const offerHealth = (offerFacet.health?.[0] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const catalogHealth = {
+      totalOffers: finiteNumber(offerHealth.total),
+      liveOffers: finiteNumber(offerHealth.live),
+      disabledOffers: finiteNumber(offerHealth.disabled),
+      missingLogo: finiteNumber(offerHealth.missingLogo),
+      missingBanner: finiteNumber(offerHealth.missingBanner),
+      missingTrackingLink: finiteNumber(offerHealth.missingTrackingLink),
+      missingCommission: finiteNumber(offerHealth.missingCommission),
+      sources: (offerFacet.sources ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          source: normalizeBreakdownLabel(row._id, 'involve'),
+          total: finiteNumber(row.total),
+          live: finiteNumber(row.live),
+        };
+      }),
+      categories: (offerFacet.categories ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          category: normalizeBreakdownLabel(row._id, 'Uncategorized'),
+          total: finiteNumber(row.total),
+          live: finiteNumber(row.live),
+        };
+      }),
+    };
+
+    const rewardSummary = (pointFacet.summary?.[0] ?? {}) as Record<
+      string,
+      unknown
+    >;
+    const rewards = {
+      events: finiteNumber(rewardSummary.events),
+      pointsIssued: finiteNumber(rewardSummary.pointsIssued),
+      uniqueEarners: finiteNumber(rewardSummary.uniqueEarners),
+      byCategory: (pointFacet.byCategory ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          category: normalizeBreakdownLabel(row._id, 'other'),
+          events: finiteNumber(row.events),
+          pointsIssued: finiteNumber(row.pointsIssued),
+        };
+      }),
+    };
+
+    const topClickedOffers = (clickFacet.topOffers ?? []).map((raw) => {
+      const row = raw as Record<string, unknown>;
+      const id = (row._id ?? {}) as Record<string, unknown>;
+      const offerId = finiteNumber(id.offerId);
+      return {
+        offerId,
+        merchantId: finiteNumber(id.merchantId),
+        networkId: String(id.source ?? 'involve'),
+        offerName: normalizeBreakdownLabel(
+          row.offerName,
+          offerId ? `Offer ${offerId}` : 'Unknown offer',
+        ),
+        clicks: finiteNumber(row.clicks),
+      };
+    });
+
+    const intent = {
+      clicks: finiteNumber(clickSummary.clicks),
+      uniqueClickers: finiteNumber(clickSummary.uniqueUsers),
+      latestClickAt,
+      topClickedOffers,
+      topFavoritedOffers: (favoriteRows ?? []).map((raw) => {
+        const row = raw as Record<string, unknown>;
+        return {
+          offerId: String(row.offerId ?? ''),
+          offerName: normalizeBreakdownLabel(row.offerName, 'Unknown offer'),
+          favorites: finiteNumber(row.favorites),
+        };
+      }),
+    };
 
     const topOffers = (facets.topOffers ?? []).map((raw) => {
       const row = raw as Record<string, unknown>;
@@ -893,22 +1572,30 @@ export class DashboardService {
       };
     });
 
-    const alerts: Array<{
-      id: string;
-      severity: 'low' | 'medium' | 'high';
-      title: string;
-      body: string;
-      href: string;
-      metric: string;
-    }> = [];
-    if (buckets.pending.count > 0) {
+    const alerts: DashboardAlertRow[] = [];
+    if (withdrawQueue.pendingAgeBuckets.over48h > 0) {
+      alerts.push({
+        id: 'withdraw-aged',
+        category: 'withdrawals',
+        severity: 'high',
+        title: 'Aged withdrawals require review',
+        body: `${withdrawQueue.pendingAgeBuckets.over48h} pending request(s) are older than 48 hours.`,
+        href: '/withdraw?status=pending',
+        metric: 'pending_withdrawals_over_48h',
+        evidence: withdrawQueue.oldestPendingAt
+          ? `Oldest pending request: ${withdrawQueue.oldestPendingAt}`
+          : undefined,
+      });
+    } else if (buckets.pending.count > 0) {
       alerts.push({
         id: 'withdraw-pending',
+        category: 'withdrawals',
         severity: 'medium',
         title: 'Withdrawal queue needs attention',
         body: `${buckets.pending.count} pending request(s) (${buckets.pending.total.toLocaleString()} total).`,
         href: '/withdraw?status=pending',
         metric: 'pending_withdrawals',
+        evidence: `${buckets.pending.count} pending in ${DASHBOARD_CURRENCY}`,
       });
     }
     const unknownConversionCount = Object.entries(conversionsByStatus).reduce(
@@ -919,23 +1606,113 @@ export class DashboardService {
     if (unknownConversionCount > 0) {
       alerts.push({
         id: 'conversion-status-unknown',
+        category: 'data-quality',
         severity: 'high',
         title: 'Unknown conversion statuses require review',
         body: `${unknownConversionCount} conversion(s) have an unrecognized status. Their money is excluded until normalized.`,
         href: '/conversion',
         metric: 'unknown_conversion_statuses',
+        evidence: `${unknownConversionCount} unmapped conversion status row(s)`,
       });
     }
     if (withdrawAggregation.unknownCount > 0) {
       alerts.push({
         id: 'withdraw-status-unknown',
+        category: 'data-quality',
         severity: 'high',
         title: 'Unknown withdrawal statuses require review',
         body: `${withdrawAggregation.unknownCount} withdrawal request(s) have an unrecognized status and are excluded from status totals.`,
         href: '/withdraw',
         metric: 'unknown_withdraw_statuses',
+        evidence: `${withdrawAggregation.unknownCount} unmapped withdrawal row(s)`,
       });
     }
+
+    const conversionDeltaPct =
+      prior && prior.count >= 20
+        ? Math.round(((current.count - prior.count) / prior.count) * 1000) / 10
+        : null;
+    if (conversionDeltaPct != null && conversionDeltaPct <= -30) {
+      alerts.push({
+        id: 'conversion-drop',
+        category: 'commercial',
+        severity: 'medium',
+        title: 'Conversions dropped versus the prior period',
+        body: `Commercial conversions are down ${Math.abs(conversionDeltaPct)}% with a sufficient comparison sample.`,
+        href: '/conversion',
+        metric: 'conversion_period_delta',
+        evidence: `${current.count} current vs ${prior?.count ?? 0} prior`,
+        deltaPct: conversionDeltaPct,
+      });
+    }
+
+    const catalogMediaGap =
+      catalogHealth.missingLogo + catalogHealth.missingBanner;
+    if (catalogMediaGap > 0) {
+      alerts.push({
+        id: 'catalog-media-gaps',
+        category: 'catalog',
+        severity: 'low',
+        title: 'Live brand media is incomplete',
+        body: `${catalogHealth.missingLogo} live offer(s) lack a desktop logo and ${catalogHealth.missingBanner} lack a banner.`,
+        href: '/brands',
+        metric: 'catalog_media_gaps',
+        evidence: `${catalogMediaGap} missing required media field(s)`,
+      });
+    }
+
+    const isCurrentWindow =
+      Math.abs(now.getTime() - window.current.to.getTime()) <= MS_DAY;
+    const freshnessThreshold = now.getTime() - 3 * MS_DAY;
+    const conversionStale =
+      latestConversionAt != null &&
+      new Date(latestConversionAt).getTime() < freshnessThreshold;
+    const clickStale =
+      latestClickAt != null &&
+      new Date(latestClickAt).getTime() < freshnessThreshold;
+    if (isCurrentWindow && conversionStale && clickStale) {
+      alerts.push({
+        id: 'activity-ingestion-stale',
+        category: 'data-quality',
+        severity: 'high',
+        title: 'Commercial activity ingestion may be stale',
+        body: 'Both the latest conversion and affiliate click are more than 72 hours old.',
+        href: '/conversion',
+        metric: 'commercial_ingestion_freshness',
+        evidence: `Conversion ${latestConversionAt}; click ${latestClickAt}`,
+      });
+    }
+
+    const attributionCoveragePct = percentage(attributedCount, current.count);
+    const dataQualityNotices: string[] = [];
+    if (attributionCoveragePct != null && attributionCoveragePct < 95) {
+      dataQualityNotices.push(
+        `${attributionCoveragePct}% of conversions have a parsed user reference.`,
+      );
+    }
+    if (unknownConversionCount > 0) {
+      dataQualityNotices.push(
+        `${unknownConversionCount} conversion(s) use unmapped statuses.`,
+      );
+    }
+    if (withdrawAggregation.unknownCount > 0) {
+      dataQualityNotices.push(
+        `${withdrawAggregation.unknownCount} withdrawal(s) use unmapped statuses.`,
+      );
+    }
+    const dataQuality = {
+      level:
+        dataQualityNotices.length === 0
+          ? ('high' as const)
+          : ('limited' as const),
+      notices: dataQualityNotices,
+      latestConversionAt,
+      latestClickAt,
+      attributedConversions: attributedCount,
+      attributionCoveragePct,
+      unknownConversionStatuses: unknownConversionCount,
+      unknownWithdrawalStatuses: withdrawAggregation.unknownCount,
+    };
 
     return {
       lastUpdated: now.toISOString(),
@@ -972,12 +1749,27 @@ export class DashboardService {
           decided > 0
             ? Math.round((buckets.approved.count / decided) * 1000) / 10
             : null,
-        pendingOver48hCount,
+        pendingOver48hCount: withdrawQueue.pendingAgeBuckets.over48h,
         rejectedSharePct:
           decided > 0
             ? Math.round((buckets.rejected.count / decided) * 1000) / 10
             : null,
       },
+      growth,
+      conversionHealth: {
+        approvedRatePct: percentage(approvedConversionCount, current.count),
+        pendingRatePct: percentage(pendingConversionCount, current.count),
+        rejectedRatePct: percentage(rejectedConversionCount, current.count),
+        latestConversionAt,
+        attributedConversions: attributedCount,
+        attributionCoveragePct,
+      },
+      currencyBreakdown,
+      intent,
+      rewards,
+      catalogHealth,
+      withdrawQueue,
+      dataQuality,
       conversionsByStatus,
       payoutRatio,
       topOffers,
@@ -1007,7 +1799,9 @@ export class DashboardService {
     };
   }
 
-  private aggregateWithdraws() {
+  private aggregateWithdraws(now = new Date()) {
+    const oneDayAgo = new Date(now.getTime() - MS_DAY);
+    const twoDaysAgo = new Date(now.getTime() - 2 * MS_DAY);
     return this.withdrawModel.aggregate([
       { $match: { currency: DASHBOARD_CURRENCY } },
       {
@@ -1015,7 +1809,97 @@ export class DashboardService {
           _id: { $toLower: { $ifNull: ['$status', 'unknown'] } },
           count: { $sum: 1 },
           totalAmount: { $sum: numericMongoField('$amount_total') },
+          netAmount: { $sum: numericMongoField('$amount_net') },
+          feeAmount: {
+            $sum: {
+              $cond: [
+                {
+                  $gt: [
+                    {
+                      $subtract: [
+                        numericMongoField('$amount_total'),
+                        numericMongoField('$amount_net'),
+                      ],
+                    },
+                    0,
+                  ],
+                },
+                {
+                  $subtract: [
+                    numericMongoField('$amount_total'),
+                    numericMongoField('$amount_net'),
+                  ],
+                },
+                0,
+              ],
+            },
+          },
           oldestAt: { $min: '$createdAt' },
+          newestAt: { $max: '$createdAt' },
+          pendingUnder24h: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    {
+                      $eq: [
+                        {
+                          $toLower: { $ifNull: ['$status', 'unknown'] },
+                        },
+                        'pending',
+                      ],
+                    },
+                    { $gte: ['$createdAt', oneDayAgo] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          pending24To48h: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    {
+                      $eq: [
+                        {
+                          $toLower: { $ifNull: ['$status', 'unknown'] },
+                        },
+                        'pending',
+                      ],
+                    },
+                    { $gte: ['$createdAt', twoDaysAgo] },
+                    { $lt: ['$createdAt', oneDayAgo] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          pendingOver48h: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    {
+                      $eq: [
+                        {
+                          $toLower: { $ifNull: ['$status', 'unknown'] },
+                        },
+                        'pending',
+                      ],
+                    },
+                    { $lt: ['$createdAt', twoDaysAgo] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
         },
       },
     ]);

@@ -280,10 +280,12 @@ export type DashboardAlertSeverity = "low" | "medium" | "high";
 export interface DashboardAlert {
   id: string;
   severity: DashboardAlertSeverity;
+  category?: "commercial" | "withdrawals" | "catalog" | "data-quality";
   title: string;
   body: string;
   href: string;
   metric?: string;
+  evidence?: string;
   deltaPct?: number;
 }
 
@@ -291,6 +293,100 @@ export interface DashboardWithdrawMetrics {
   approvalRatePct: number | null;
   pendingOver48hCount: number;
   rejectedSharePct: number | null;
+}
+
+export interface DashboardCountMixRow {
+  users: number;
+}
+
+export interface DashboardGrowth {
+  newGoGoCashUsers: number;
+  newMyCashbackReach: number | null;
+  registrations: { date: string; users: number }[];
+  providerMix: ({ provider: string } & DashboardCountMixRow)[];
+  countryMix: ({ country: string } & DashboardCountMixRow)[];
+}
+
+export interface DashboardConversionHealth {
+  approvedRatePct: number | null;
+  pendingRatePct: number | null;
+  rejectedRatePct: number | null;
+  latestConversionAt: string | null;
+  attributedConversions: number;
+  attributionCoveragePct: number | null;
+}
+
+export interface DashboardCurrencyRow {
+  currency: string;
+  conversions: number;
+  gmv: number;
+  payout: number;
+}
+
+export interface DashboardIntent {
+  clicks: number;
+  uniqueClickers: number;
+  latestClickAt: string | null;
+  topClickedOffers: {
+    offerId: number;
+    merchantId: number;
+    networkId: string;
+    offerName: string;
+    clicks: number;
+  }[];
+  topFavoritedOffers: {
+    offerId: string;
+    offerName: string;
+    favorites: number;
+  }[];
+}
+
+export interface DashboardRewards {
+  events: number;
+  pointsIssued: number;
+  uniqueEarners: number;
+  byCategory: {
+    category: string;
+    events: number;
+    pointsIssued: number;
+  }[];
+}
+
+export interface DashboardCatalogHealth {
+  totalOffers: number;
+  liveOffers: number;
+  disabledOffers: number;
+  missingLogo: number;
+  missingBanner: number;
+  missingTrackingLink: number;
+  missingCommission: number;
+  sources: { source: string; total: number; live: number }[];
+  categories: { category: string; total: number; live: number }[];
+}
+
+export interface DashboardWithdrawQueue {
+  pendingAgeBuckets: {
+    under24h: number;
+    from24To48h: number;
+    over48h: number;
+  };
+  oldestPendingAt: string | null;
+  pendingGross: number;
+  pendingNet: number;
+  approvedGross: number;
+  approvedNet: number;
+  feesCollected: number;
+}
+
+export interface DashboardDataQuality {
+  level: "high" | "limited";
+  notices: string[];
+  latestConversionAt: string | null;
+  latestClickAt: string | null;
+  attributedConversions: number;
+  attributionCoveragePct: number | null;
+  unknownConversionStatuses: number;
+  unknownWithdrawalStatuses: number;
 }
 
 export type DashboardQuestLifecycle = "live" | "scheduled" | "ended";
@@ -408,6 +504,15 @@ export interface DashboardInsightsResponse {
   kpis: DashboardKpiBlock;
   withdrawByStatus: DashboardSummaryResponse["withdrawByStatus"];
   withdrawMetrics: DashboardWithdrawMetrics;
+  /** Additive v1 insight blocks are optional during rolling API/Admin deploys. */
+  growth?: DashboardGrowth;
+  conversionHealth?: DashboardConversionHealth;
+  currencyBreakdown?: DashboardCurrencyRow[];
+  intent?: DashboardIntent;
+  rewards?: DashboardRewards;
+  catalogHealth?: DashboardCatalogHealth;
+  withdrawQueue?: DashboardWithdrawQueue;
+  dataQuality?: DashboardDataQuality;
   conversionsByStatus: Record<string, number>;
   payoutRatio: number | null;
   topOffers: DashboardTopOfferRow[];
@@ -498,8 +603,7 @@ export function normalizeOfferProductTypes(
         deeplink: String(o.deeplink ?? "").trim(),
         description: String(o.description ?? "").trim(),
         // Non-empty saved description ⇒ rewrite was on (#467 load).
-        ...(o.description_rewrite === true ||
-        String(o.description ?? "").trim()
+        ...(o.description_rewrite === true || String(o.description ?? "").trim()
           ? { description_rewrite: true }
           : {}),
         ...(o.is_others === true ? { is_others: true } : {}),
