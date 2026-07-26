@@ -34,7 +34,10 @@ import {
 } from "@mobile/components/ProfileSocialBrandIcons";
 import type { MobileSession } from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
-import { parseDmyDate } from "@mobile/lib/birthdate";
+import {
+  collectProfileSaveErrors,
+  type ProfileEditableFields,
+} from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { mobileShellLayout, webProfileInfoCashbackCard } from "@mobile/design/webDesignParity";
@@ -43,22 +46,13 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
-// Identity validators were too loose — passport was length-only (accepted "#@!ABC1" despite the
-// "alphanumeric" copy), and birthdate was format-only (accepted "45-13-2026" and future dates).
-// Exported as pure functions for unit testing (mirrors isOver20).
-export function isValidPassportId(input: string): boolean {
-  return /^[A-Za-z0-9]{7,15}$/.test(input.trim());
-}
-
-// Birthdate is entered as DD-MM-YYYY (Thai-locale format). parseDmyDate handles the strict format +
-// calendar-roll-over rejection; here we only add the "not in the future" rule.
-export function isValidBirthdate(input: string, now: Date = new Date()): boolean {
-  const parsed = parseDmyDate(input);
-  if (!parsed) {
-    return false;
-  }
-  return parsed.getTime() <= now.getTime();
-}
+// Re-export validators for CustomerProfileDetailScreen / existing test imports.
+export {
+  collectProfileSaveErrors,
+  isValidBirthdate,
+  isValidPassportId,
+  type ProfileEditableFields,
+} from "@mobile/lib/profileSaveValidation";
 
 /**
  * Shared rich profile panel (web `ProfileInfo` parity). Renders, in order:
@@ -92,6 +86,15 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [zip, setZip] = useState("");
   const [gender] = useState("");
   const [birthdate, setBirthdate] = useState("");
+  // Baseline captured when entering edit — dirty/empty scope for #958 saves.
+  const [editBaseline, setEditBaseline] = useState<ProfileEditableFields>({
+    username: "",
+    idType: "national",
+    idNumber: "",
+    address: "",
+    zip: "",
+    birthdate: "",
+  });
   // Read-only display values — derived straight from the session on every render
   // rather than held in state, so they cannot get stuck on the pre-hydration
   // empty session (see the note above).
@@ -101,33 +104,16 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [successMsg, setSuccessMsg] = useState("");
 
   const validateAndSave = () => {
-    const nextErrors: string[] = [];
     setSuccessMsg("");
-
-    if (!username.trim() || username.trim().length < 3) {
-      nextErrors.push("Username must be at least 3 characters.");
-    }
-
-    if (idType === "national") {
-      const cleaned = idNumber.replace(/\D/g, "");
-      if (cleaned.length !== 13) {
-        nextErrors.push("National ID must be exactly 13 digits.");
-      }
-    } else if (!isValidPassportId(idNumber)) {
-      nextErrors.push("Passport must be between 7 and 15 alphanumeric characters.");
-    }
-
-    if (!address.trim() || address.trim().length < 10) {
-      nextErrors.push("Address must be at least 10 characters.");
-    }
-
-    if (zip.replace(/\D/g, "").length !== 5) {
-      nextErrors.push("Zip Code must be exactly 5 digits.");
-    }
-
-    if (!isValidBirthdate(birthdate)) {
-      nextErrors.push("Birthdate must be in DD-MM-YYYY format.");
-    }
+    const current: ProfileEditableFields = {
+      username,
+      idType,
+      idNumber,
+      address,
+      zip,
+      birthdate,
+    };
+    const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
     if (nextErrors.length > 0) {
       setErrors(nextErrors);
@@ -162,6 +148,14 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
           if (isEditing) {
             validateAndSave();
           } else {
+            setEditBaseline({
+              username,
+              idType,
+              idNumber,
+              address,
+              zip,
+              birthdate,
+            });
             setIsEditing(true);
             setSuccessMsg("");
           }
