@@ -140,6 +140,10 @@ export function parseArgs(argv) {
   if (onlyOfferId && mode !== "rollback") {
     throw new Error("--only-offer-id is only valid with --rollback");
   }
+  const onlyAsset = valueAfter(argv, "--only-asset=") || undefined;
+  if (onlyAsset && mode !== "resume") {
+    throw new Error("--only-asset is only valid with --resume");
+  }
   return {
     adminBaseUrl:
       valueAfter(argv, "--admin-base-url=") || DEFAULT_ADMIN_BASE_URL,
@@ -147,6 +151,7 @@ export function parseArgs(argv) {
     assetRoot,
     canary,
     mode,
+    onlyAsset,
     onlyOfferId,
     runDir,
   };
@@ -455,7 +460,12 @@ export function latestJournalState(records) {
   return latest;
 }
 
-export function selectResumeTargets({ targets, metadata, journalRecords }) {
+export function selectResumeTargets({
+  targets,
+  metadata,
+  journalRecords,
+  onlyAsset,
+}) {
   const canaryIds = new Set(metadata?.canaryOfferIds || []);
   if (metadata?.mode !== "apply" || canaryIds.size === 0) {
     throw new Error("Resume requires a canary-gated apply run");
@@ -490,10 +500,31 @@ export function selectResumeTargets({ targets, metadata, journalRecords }) {
       "Canary is verified; rehearse --rollback on one canary before rollout",
     );
   }
+  let rolloutTargets = targets;
+  if (onlyAsset) {
+    const selectedTargets = targets.filter(
+      (target) => target.asset.slug === onlyAsset,
+    );
+    if (selectedTargets.length === 0) {
+      throw new Error(`Asset "${onlyAsset}" has no target in the saved plan`);
+    }
+    const rolledBackCanaries = canaryTargets.filter(
+      (target) =>
+        state.get(String(target.offer._id))?.status === "rollback_verified",
+    );
+    rolloutTargets = [
+      ...new Map(
+        [...rolledBackCanaries, ...selectedTargets].map((target) => [
+          String(target.offer._id),
+          target,
+        ]),
+      ).values(),
+    ];
+  }
   return {
     stage: "rollout",
     shouldUnlock: !alreadyUnlocked,
-    targets,
+    targets: rolloutTargets,
   };
 }
 
@@ -1203,6 +1234,7 @@ export async function main(argv = process.argv.slice(2)) {
       targets: planTargets,
       metadata,
       journalRecords,
+      onlyAsset: args.onlyAsset,
     });
     targets = selection.targets;
     if (selection.shouldUnlock) {

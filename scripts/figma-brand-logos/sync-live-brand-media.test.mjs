@@ -57,6 +57,7 @@ test("parseArgs defaults to dry-run and keeps every mutating mode explicit", () 
     assetRoot: undefined,
     canary: false,
     mode: "dry-run",
+    onlyAsset: undefined,
     onlyOfferId: undefined,
     runDir: undefined,
   });
@@ -86,6 +87,14 @@ test("parseArgs defaults to dry-run and keeps every mutating mode explicit", () 
         "--asset-root=/private/drive-download",
       ]),
     /asset-root is only valid/,
+  );
+  assert.equal(
+    parseArgs(["--resume=/private/run", "--only-asset=tiktok_shop"]).onlyAsset,
+    "tiktok_shop",
+  );
+  assert.throws(
+    () => parseArgs(["--apply", "--canary", "--only-asset=tiktok_shop"]),
+    /only-asset is only valid with --resume/,
   );
 });
 
@@ -487,6 +496,37 @@ test("resume stays on an incomplete canary and unlocks only after rollback rehea
   assert.equal(rehearsed.stage, "rollout");
   assert.equal(rehearsed.shouldUnlock, true);
   assert.equal(rehearsed.targets.length, 4);
+});
+
+test("targeted resume restores a rolled-back canary and selects only the requested asset", () => {
+  const targets = [
+    { offer: offer({ _id: "agoda" }), asset: { slug: "agoda" } },
+    {
+      offer: offer({ _id: "tiktok-a" }),
+      asset: { slug: "tiktok_shop" },
+    },
+    {
+      offer: offer({ _id: "tiktok-b" }),
+      asset: { slug: "tiktok_shop" },
+    },
+    { offer: offer({ _id: "other" }), asset: { slug: "other" } },
+  ];
+  const result = selectResumeTargets({
+    targets,
+    metadata: {
+      mode: "apply",
+      canaryOfferIds: ["agoda"],
+    },
+    journalRecords: [{ offerId: "agoda", status: "rollback_verified" }],
+    onlyAsset: "tiktok_shop",
+  });
+
+  assert.equal(result.stage, "rollout");
+  assert.equal(result.shouldUnlock, true);
+  assert.deepEqual(
+    result.targets.map((entry) => entry.offer._id),
+    ["agoda", "tiktok-a", "tiktok-b"],
+  );
 });
 
 test("mutating runs checkpoint sequential work in batches of ten", async () => {

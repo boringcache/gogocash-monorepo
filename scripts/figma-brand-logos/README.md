@@ -106,6 +106,13 @@ printf '%s' "$ADMIN_SESSION_COOKIE" |
 # The same command safely resumes an interruption.
 printf '%s' "$ADMIN_SESSION_COOKIE" |
   npm run brand-media:sync -- --resume=/absolute/private/run-directory
+
+# Narrow a gated resume to one mapped asset. A rehearsed canary is restored
+# first, and no unrelated remaining brand is processed.
+printf '%s' "$ADMIN_SESSION_COOKIE" |
+  npm run brand-media:sync -- \
+    --resume=/absolute/private/run-directory \
+    --only-asset=tiktok_shop
 ```
 
 Safety rules:
