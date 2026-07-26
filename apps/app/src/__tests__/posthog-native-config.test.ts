@@ -26,6 +26,15 @@ describe("posthog native config > env and dependencies", () => {
     expect(packageJson.dependencies?.["posthog-react-native"]).toBeTruthy();
   });
 
+  // PostHog SDK Health: keep RN client on a current minor (dashboard flags 4.57+ as outdated).
+  it("pins posthog-react-native to a current 4.60.x release", () => {
+    const packageJson = JSON.parse(readMobileFile("package.json")) as {
+      dependencies?: Record<string, string>;
+    };
+    const version = packageJson.dependencies?.["posthog-react-native"] ?? "";
+    expect(version).toMatch(/^4\.60(\.|$)/);
+  });
+
   it("wires PostHogProvider through the crash-fenced client factory", () => {
     const appProviders = readMobileFile("src/providers/AppProviders.tsx");
     const observability = readMobileFile("src/observability/client.ts");
