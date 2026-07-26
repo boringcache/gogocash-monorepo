@@ -7,6 +7,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -18,7 +19,26 @@ const DEFAULT_MANIFEST_PATH = path.join(
 const DEFAULT_ADMIN_BASE_URL = "https://admin.gogocash.co";
 const DEFAULT_API_BASE_URL = "https://api.gogocash.co";
 const DEFAULT_PAGE_LIMIT = 1000;
-const CANARY_SLUGS = ["agoda", "adidas", "shopee_th", "tripcom", "sephora_th"];
+const CANARY_SLUG_GROUPS = [
+  ["agoda"],
+  ["adidas"],
+  ["shopee", "shopee_th"],
+  ["tripcom"],
+  ["sephora", "sephora_th"],
+];
+const DRIVE_FILE_ALIASES = new Map([["unipinunipin", "unipin"]]);
+const DRIVE_MATCH_ALIASES = new Map([
+  ["airasia", ["airasia_move"]],
+  ["domino_s_pizza", ["dominos_pizza"]],
+  ["etihad", ["etihad_airways"]],
+  ["klook", ["klook_travel"]],
+  ["lotus_s", ["lotuss"]],
+  ["ninja_wifi129", ["ninja_wifi"]],
+  ["omio", ["omio_goeuro"]],
+  ["powerbuy", ["power_buy"]],
+  ["super_sport", ["supersports"]],
+  ["wps", ["wps_software"]],
+]);
 const MUTATING_MODES = new Set(["apply", "resume", "rollback"]);
 const MEDIA_FIELDS = [
   "logo",
@@ -112,6 +132,10 @@ export function parseArgs(argv) {
   }
   const runDir =
     rollbackDir || resumeDir || valueAfter(argv, "--run-dir=") || undefined;
+  const assetRoot = valueAfter(argv, "--asset-root=") || undefined;
+  if (assetRoot && !["apply", "dry-run"].includes(mode)) {
+    throw new Error("--asset-root is only valid for dry-run or apply");
+  }
   const onlyOfferId = valueAfter(argv, "--only-offer-id=") || undefined;
   if (onlyOfferId && mode !== "rollback") {
     throw new Error("--only-offer-id is only valid with --rollback");
@@ -120,6 +144,7 @@ export function parseArgs(argv) {
     adminBaseUrl:
       valueAfter(argv, "--admin-base-url=") || DEFAULT_ADMIN_BASE_URL,
     apiBaseUrl: valueAfter(argv, "--api-base-url=") || DEFAULT_API_BASE_URL,
+    assetRoot,
     canary,
     mode,
     onlyOfferId,
@@ -187,6 +212,112 @@ export function buildAssetCatalog(manifest) {
       ].filter(Boolean),
     }))
     .sort((left, right) => left.slug.localeCompare(right.slug));
+}
+
+function driveFileKey(fileName, kind) {
+  const withoutPrefix =
+    kind === "logo"
+      ? String(fileName).replace(/^Logo=/i, "")
+      : String(fileName);
+  const key = normalizeBrandName(withoutPrefix.replace(/\.png$/i, ""));
+  return DRIVE_FILE_ALIASES.get(key) || key;
+}
+
+function uniqueDriveFiles(files, kind) {
+  const byKey = new Map();
+  for (const fileName of files.filter((entry) => /\.png$/i.test(entry))) {
+    const key = driveFileKey(fileName, kind);
+    if (!key) continue;
+    if (byKey.has(key)) {
+      throw new Error(`Drive has duplicate normalized ${kind} name "${key}"`);
+    }
+    byKey.set(key, fileName);
+  }
+  return byKey;
+}
+
+export function buildDriveAssetCatalog({ assetRoot, logoFiles, coverFiles }) {
+  const root = path.resolve(assetRoot);
+  const logos = uniqueDriveFiles(logoFiles, "logo");
+  const covers = uniqueDriveFiles(coverFiles, "cover");
+  const assets = [];
+  const unpairedLogos = [];
+  for (const [key, logoFile] of logos) {
+    const coverFile = covers.get(key);
+    if (!coverFile) {
+      unpairedLogos.push(logoFile);
+      continue;
+    }
+    assets.push({
+      brand: logoFile.replace(/^Logo=/i, "").replace(/\.png$/i, ""),
+      slug: key,
+      logoPath: path.join(root, "Brand Logo 1_1", logoFile),
+      bannerPath: path.join(root, "Cover", coverFile),
+      keys: [
+        ...new Set([
+          key,
+          ...(DRIVE_MATCH_ALIASES.get(key) || []).map(normalizeBrandName),
+        ]),
+      ].filter(Boolean),
+    });
+  }
+  const unpairedCovers = [...covers]
+    .filter(([key]) => !logos.has(key))
+    .map(([, fileName]) => fileName)
+    .sort();
+  return {
+    assets: assets.sort((left, right) => left.slug.localeCompare(right.slug)),
+    unpairedLogos: unpairedLogos.sort(),
+    unpairedCovers,
+  };
+}
+
+async function fingerprintFile(filePath) {
+  const bytes = await fs.readFile(filePath);
+  return {
+    bytes: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+}
+
+export function verifySourceFingerprint(bytes, expected, label) {
+  if (!expected) return;
+  const actual = {
+    bytes: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) {
+    throw new Error(`${label} changed after planning; refusing upload`);
+  }
+}
+
+async function readPlannedSource(filePath, expected, label) {
+  const bytes = await fs.readFile(path.resolve(REPO_ROOT, filePath));
+  verifySourceFingerprint(bytes, expected, label);
+  return bytes;
+}
+
+export async function loadDriveAssetCatalog(assetRoot) {
+  const root = path.resolve(assetRoot);
+  const logoDir = path.join(root, "Brand Logo 1_1");
+  const coverDir = path.join(root, "Cover");
+  const [logoFiles, coverFiles] = await Promise.all([
+    fs.readdir(logoDir),
+    fs.readdir(coverDir),
+  ]);
+  const catalog = buildDriveAssetCatalog({
+    assetRoot: root,
+    logoFiles,
+    coverFiles,
+  });
+  const assets = await Promise.all(
+    catalog.assets.map(async (asset) => ({
+      ...asset,
+      logoSource: await fingerprintFile(asset.logoPath),
+      bannerSource: await fingerprintFile(asset.bannerPath),
+    })),
+  );
+  return { ...catalog, assets, assetRoot: root };
 }
 
 function offerKeys(offer) {
@@ -285,14 +416,16 @@ export function classifyOffers({ offers, assets }) {
 }
 
 export function selectCanaryTargets(targets) {
-  return CANARY_SLUGS.map((slug) => {
+  return CANARY_SLUG_GROUPS.map((slugs) => {
     const matches = targets
-      .filter((target) => target.asset.slug === slug)
+      .filter((target) => slugs.includes(target.asset.slug))
       .sort((left, right) =>
         String(left.offer._id).localeCompare(String(right.offer._id)),
       );
     if (matches.length === 0) {
-      throw new Error(`Canary asset "${slug}" has no matching live offer`);
+      throw new Error(
+        `Canary asset "${slugs.join("/")}" has no matching live offer`,
+      );
     }
     return matches[0];
   });
@@ -833,8 +966,16 @@ async function uploadTarget({
   fetchImpl = fetch,
 }) {
   const [logo, banner] = await Promise.all([
-    fs.readFile(path.resolve(REPO_ROOT, logoPath)),
-    fs.readFile(path.resolve(REPO_ROOT, bannerPath)),
+    readPlannedSource(
+      logoPath,
+      target.asset.logoSource,
+      `${target.asset.slug} logo`,
+    ),
+    readPlannedSource(
+      bannerPath,
+      target.asset.bannerSource,
+      `${target.asset.slug} banner`,
+    ),
   ]);
   const form = buildMediaFormData({
     logo,
@@ -1022,6 +1163,7 @@ export async function main(argv = process.argv.slice(2)) {
   const classificationPath = path.join(runDir, "classification.json");
   const planPath = path.join(runDir, "plan.json");
   const metadataPath = path.join(runDir, "run.json");
+  const assetInventoryPath = path.join(runDir, "asset-inventory.json");
   const journalPath = path.join(runDir, "journal.jsonl");
   const beforePath = path.join(runDir, "before.jsonl");
   if (args.mode === "apply" || args.mode === "dry-run") {
@@ -1031,6 +1173,7 @@ export async function main(argv = process.argv.slice(2)) {
       metadataPath,
       journalPath,
       beforePath,
+      assetInventoryPath,
       path.join(runDir, "summary.json"),
     ]);
   }
@@ -1071,18 +1214,26 @@ export async function main(argv = process.argv.slice(2)) {
       journalRecords = [...journalRecords, unlock];
     }
   } else {
-    const [manifest, offers] = await Promise.all([
-      readJson(DEFAULT_MANIFEST_PATH),
+    const [assetSource, offers] = await Promise.all([
+      args.assetRoot
+        ? loadDriveAssetCatalog(args.assetRoot)
+        : readJson(DEFAULT_MANIFEST_PATH).then((manifest) => ({
+            assetRoot: null,
+            assets: buildAssetCatalog(manifest),
+            unpairedCovers: [],
+            unpairedLogos: [],
+          })),
       fetchLiveOffers(args.apiBaseUrl),
     ]);
     classification = classifyOffers({
-      assets: buildAssetCatalog(manifest),
+      assets: assetSource.assets,
       offers,
     });
     const planTargets = classification.update;
     targets = args.canary ? selectCanaryTargets(planTargets) : planTargets;
     await Promise.all([
       writeJson(classificationPath, publicClassification(classification)),
+      writeJson(assetInventoryPath, assetSource),
       writeJson(planPath, planTargets),
       writeJson(metadataPath, {
         canaryOfferIds: args.canary
@@ -1090,6 +1241,7 @@ export async function main(argv = process.argv.slice(2)) {
           : [],
         createdAt: new Date().toISOString(),
         fullTargetCount: planTargets.length,
+        assetRoot: assetSource.assetRoot,
         mode: args.mode,
         version: 1,
       }),

@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   APPROVED_LAZADA_OFFER_ID,
   buildAssetCatalog,
+  buildDriveAssetCatalog,
   buildMediaFormData,
   buildRollbackTargets,
   classifyOffers,
@@ -14,6 +15,7 @@ import {
   parseArgs,
   selectCanaryTargets,
   selectResumeTargets,
+  verifySourceFingerprint,
 } from "./sync-live-brand-media.mjs";
 
 function completeManifest(...rows) {
@@ -52,12 +54,17 @@ test("parseArgs defaults to dry-run and keeps every mutating mode explicit", () 
   assert.deepEqual(parseArgs([]), {
     adminBaseUrl: "https://admin.gogocash.co",
     apiBaseUrl: "https://api.gogocash.co",
+    assetRoot: undefined,
     canary: false,
     mode: "dry-run",
     onlyOfferId: undefined,
     runDir: undefined,
   });
   assert.equal(parseArgs(["--apply", "--canary"]).mode, "apply");
+  assert.equal(
+    parseArgs(["--asset-root=/private/drive-download"]).assetRoot,
+    "/private/drive-download",
+  );
   assert.throws(
     () => parseArgs(["--apply"]),
     /must start with --apply --canary/,
@@ -71,6 +78,95 @@ test("parseArgs defaults to dry-run and keeps every mutating mode explicit", () 
   assert.throws(
     () => parseArgs(["--resume=/private/run", "--canary"]),
     /canary is only valid with --apply/,
+  );
+  assert.throws(
+    () =>
+      parseArgs([
+        "--resume=/private/run",
+        "--asset-root=/private/drive-download",
+      ]),
+    /asset-root is only valid/,
+  );
+});
+
+test("Drive catalog pairs authoritative files and reports unresolved exceptions", () => {
+  const result = buildDriveAssetCatalog({
+    assetRoot: "/private/drive-download",
+    logoFiles: [
+      "Logo=AppSumo.png",
+      "Logo=Klook.png",
+      "Logo=PowerBuy.png",
+      "Logo=Super Sport.png",
+      "Logo=True TH - CPS + CPA.png",
+      "Logo=Unipin.png",
+    ],
+    coverFiles: [
+      "Klook.png",
+      "Logo Banner for Shop Page.png",
+      "PowerBuy.png",
+      "Super Sport.png",
+      "UnipinUnipin.png",
+      "true.png",
+    ],
+  });
+
+  assert.deepEqual(
+    result.assets.map((asset) => asset.slug),
+    ["klook", "powerbuy", "super_sport", "true", "unipin"],
+  );
+  assert.ok(
+    result.assets
+      .find((asset) => asset.slug === "klook")
+      .keys.includes("klook_travel"),
+  );
+  assert.ok(
+    result.assets
+      .find((asset) => asset.slug === "super_sport")
+      .keys.includes("supersports"),
+  );
+  assert.ok(
+    result.assets
+      .find((asset) => asset.slug === "powerbuy")
+      .keys.includes("power_buy"),
+  );
+  assert.deepEqual(result.unpairedLogos, ["Logo=AppSumo.png"]);
+  assert.deepEqual(result.unpairedCovers, ["Logo Banner for Shop Page.png"]);
+  assert.equal(
+    result.assets.find((asset) => asset.slug === "unipin").bannerPath,
+    "/private/drive-download/Cover/UnipinUnipin.png",
+  );
+});
+
+test("Drive catalog refuses normalized duplicate filenames", () => {
+  assert.throws(
+    () =>
+      buildDriveAssetCatalog({
+        assetRoot: "/private/drive-download",
+        logoFiles: ["Logo=HP.png", "Logo=hp.png"],
+        coverFiles: ["HP.png"],
+      }),
+    /duplicate normalized logo name "hp"/,
+  );
+});
+
+test("Drive source fingerprints stop an upload when bytes drift after planning", () => {
+  const bytes = Buffer.from("authoritative-drive-image");
+  const expected = {
+    bytes: bytes.length,
+    sha256: "b994c7d17ce8b3507efef606f4e7e05787629f850f57ce42f931cbd20593893b",
+  };
+
+  assert.doesNotThrow(() =>
+    verifySourceFingerprint(bytes, expected, "Swarovski banner"),
+  );
+  assert.throws(
+    () =>
+      verifySourceFingerprint(
+        Buffer.from("changed-drive-image"),
+        expected,
+        "Swarovski banner",
+      ),
+    /Swarovski banner changed after planning/,
   );
 });
 

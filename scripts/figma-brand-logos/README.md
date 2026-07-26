@@ -84,6 +84,12 @@ ownership, replacement journal, and cleanup behavior.
 # local report under ~/.gogocash/brand-media-sync/. No credentials or writes.
 npm run brand-media:sync
 
+# Audit an authoritative Google Drive folder download instead of the legacy
+# checked-in Figma manifest. The folder must contain "Brand Logo 1_1" and
+# "Cover"; every source file is fingerprinted into the private run report.
+npm run brand-media:sync -- \
+  --asset-root="/absolute/path/to/Brand image for beta version"
+
 # Five-offer production canary. Supply either the complete Cookie header or the
 # encrypted NextAuth cookie value on stdin; it is never logged or written.
 printf '%s' "$ADMIN_SESSION_COOKIE" |
@@ -104,8 +110,11 @@ printf '%s' "$ADMIN_SESSION_COOKIE" |
 
 Safety rules:
 
-- The checked-in `manifest.json` and its `logo-circle` + `shop-page-banner`
-  files are the only asset source.
+- Without `--asset-root`, the checked-in `manifest.json` and its `logo-circle`
+  - `shop-page-banner` files are the asset source.
+- With `--asset-root`, only exact PNG pairs from `Brand Logo 1_1` + `Cover`
+  are eligible. Unpaired files are reported, and every SHA-256 is rechecked
+  immediately before upload so a source cannot drift after planning.
 - The approved Lazada offer `6a5ee0caa19f58525d294a2d` is protected.
 - Generic assets win over qualified variants (`shein` before `shein_global`,
   `taobao` before `taobao_deeplinkable`). True ties are reported, never guessed.
