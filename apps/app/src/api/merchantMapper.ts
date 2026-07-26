@@ -108,6 +108,31 @@ export function resolveActiveShopCashback(
   };
 }
 
+/** Positive finite number, or null (hides Max cap in the rail). */
+function positiveCap(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+/**
+ * #955 — active upsize prefers `upsize_max_cap` when set; otherwise base `max_cap`.
+ * Same window gate as #471 rate selection.
+ */
+export function resolveActiveShopMaxCap(
+  offer: MerchantOfferResponse,
+  nowMs: number = Date.now(),
+): number | null {
+  if (isUpsizeActiveNow(offer, nowMs)) {
+    const upsizeCap = positiveCap(offer.upsize_max_cap);
+    if (upsizeCap != null) {
+      return upsizeCap;
+    }
+  }
+  return positiveCap(offer.max_cap);
+}
+
 type LiveShopDetailFields = {
   /**
    * True when a single headline rate applies ("All product types" in admin, or an
@@ -126,6 +151,15 @@ type LiveShopDetailFields = {
   offerId?: number;
   /** #503 — platform/marketplace brand; gates the brand-detail suggestion rails. */
   isPlatform: boolean;
+  /**
+   * #955 — admin Max cap for the active cashback source; null when unset.
+   * Cleared fixture `maxPerTransaction` so Grocery Galaxy prose cannot leak.
+   */
+  maxCap: number | null;
+  /** Currency code shown with Max cap (defaults to THB when cap is set). */
+  maxCapCurrency: string;
+  /** Always "" on live map — fixture prose must not render as a fake cap. */
+  maxPerTransaction: string;
   note: string;
   noteToUser?: string;
   policyCategoryId?: string;
@@ -271,6 +305,12 @@ export function mapMerchantOfferToShopDetail<
       })
     : [{ name: brand, rate: cashback }];
 
+  // #955 — structured Max cap; never inherit fixture “50 THB” prose.
+  const maxCap = resolveActiveShopMaxCap(offer);
+  const currencyTrim =
+    typeof offer.currency === "string" ? offer.currency.trim() : "";
+  const maxCapCurrency = maxCap != null ? currencyTrim || "THB" : "";
+
   return {
     ...fixtureShop,
     // The per-type breakdown is redundant when the mapper collapses to a single
@@ -291,6 +331,9 @@ export function mapMerchantOfferToShopDetail<
     isPlatform: offer.is_platform === true,
     logoText: initialsFromBrand(brand),
     logoUri: firstImageUri(apiBaseUrl, BRAND_LOGO_IMAGE_WIDTH, resolvePublicOfferLogo(offer)),
+    maxCap,
+    maxCapCurrency,
+    maxPerTransaction: "",
     merchantId: typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,
     offerId: typeof offer.offer_id === "number" ? offer.offer_id : undefined,
     note:

@@ -4,6 +4,7 @@ import {
   buildTrackingPeriodSteps,
   mapMerchantOfferToShopDetail,
   resolveActiveShopCashback,
+  resolveActiveShopMaxCap,
 } from "../api/merchantMapper";
 
 vi.mock("@mobile/config/env", () => ({
@@ -25,6 +26,8 @@ const fixtureShop = {
   shopNowLabel: "Shop Now",
   trackingUrl: "https://fixture.example/must-not-leak",
   disclaimer: "static legal copy",
+  // Grocery Galaxy fixture prose — must not leak onto live-mapped shops (#955).
+  maxPerTransaction: "Cashback maximum up to 50 THB per transaction.",
   trackingPeriod: [
     { label: "Purchase", detail: "with GoGoCash", icon: "shopping" },
     { label: "Tracking", detail: "within 30 day", icon: "check" },
@@ -572,5 +575,84 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
 
     expect(shop.allProductTypes).toBe(true);
+  });
+
+  // #955 — admin Max cap must surface on shop detail; fixture prose must not leak.
+  it("#955 > given max_cap 500 > then maps maxCap and THB currency", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        max_cap: 500,
+        currency: "THB",
+      },
+      fixtureShop,
+    );
+
+    expect(shop.maxCap).toBe(500);
+    expect(shop.maxCapCurrency).toBe("THB");
+    expect(shop.maxPerTransaction).toBe("");
+  });
+
+  it("#955 > given missing / zero / null max_cap > then maxCap is null and fixture prose is cleared", () => {
+    for (const max_cap of [undefined, null, 0, -1] as const) {
+      const shop = mapMerchantOfferToShopDetail(
+        {
+          ...liveOffer,
+          ...(max_cap === undefined ? {} : { max_cap }),
+        },
+        fixtureShop,
+      );
+      expect(shop.maxCap).toBeNull();
+      expect(shop.maxPerTransaction).toBe("");
+      expect(shop.maxPerTransaction).not.toBe(
+        "Cashback maximum up to 50 THB per transaction.",
+      );
+    }
+  });
+
+  it("#955 > given active upsize with upsize_max_cap > then prefers the upsize cap", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        max_cap: 500,
+        upsize_max_cap: 800,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_special_commission: 4.2,
+      },
+      fixtureShop,
+    );
+
+    expect(shop.maxCap).toBe(800);
+  });
+
+  it("#955 > given active upsize without upsize_max_cap > then falls back to base max_cap", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        max_cap: 500,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+        upsize_special_commission: 4.2,
+      },
+      fixtureShop,
+    );
+
+    expect(shop.maxCap).toBe(500);
+  });
+
+  it("#955 > resolveActiveShopMaxCap > given expired upsize > then uses base max_cap", () => {
+    expect(
+      resolveActiveShopMaxCap(
+        {
+          ...liveOffer,
+          max_cap: 500,
+          upsize_max_cap: 800,
+          upsize_start_date: "2020-01-01",
+          upsize_end_date: "2020-12-31",
+        },
+        Date.parse("2026-07-15T12:00:00"),
+      ),
+    ).toBe(500);
   });
 });

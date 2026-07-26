@@ -992,6 +992,59 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("Small Cat D")).toBeTruthy();
     expect(screen.queryByTestId("shop-detail-product-rate-toggle")).toBeNull();
   });
+
+  // #955 — Max cap from admin/API above the product-type rate list.
+  it("#955 > shows Max cap above product rates for a live offer with max_cap", () => {
+    merchantResourceState.data = {
+      _id: "merchant-max-cap",
+      offer_name: "Cap Brand",
+      offer_name_display: "Cap Brand",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/cap",
+      max_cap: 500,
+      currency: "THB",
+      all_product_types: false,
+      product_type: [
+        { name: "Cat A", pay_in: "cashback", commission_info: "1" },
+        { name: "Cat B", pay_in: "cashback", commission_info: "2" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    const maxCap = screen.getByTestId("shop-detail-max-cap");
+    expect(maxCap).toBeTruthy();
+    expect(maxCap.textContent).toContain("Max cap");
+    expect(maxCap.textContent).toContain("500");
+    expect(maxCap.textContent).toContain("THB");
+    // Fixture Grocery Galaxy prose must not appear on live-mapped shops.
+    expect(
+      screen.queryByText("Cashback maximum up to 50 THB per transaction."),
+    ).toBeNull();
+  });
+
+  it("#955 > hides Max cap when max_cap is unset", () => {
+    merchantResourceState.data = {
+      _id: "merchant-no-max-cap",
+      offer_name: "No Cap Brand",
+      offer_name_display: "No Cap Brand",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/nocap",
+      all_product_types: false,
+      product_type: [
+        { name: "Plain Cat", pay_in: "cashback", commission_info: "2" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.queryByTestId("shop-detail-max-cap")).toBeNull();
+    expect(
+      screen.queryByText("Cashback maximum up to 50 THB per transaction."),
+    ).toBeNull();
+  });
 });
 
 describe("CustomerShopDetailScreen — Wave B foundations adopted (source signals)", () => {
