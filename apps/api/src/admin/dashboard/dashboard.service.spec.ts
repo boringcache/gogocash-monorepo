@@ -7,6 +7,7 @@ import {
 describe('DashboardService response contract', () => {
   const userModel = {
     countDocuments: jest.fn(),
+    aggregate: jest.fn(),
   };
   const myCashbackModel = {
     countDocuments: jest.fn(),
@@ -24,6 +25,15 @@ describe('DashboardService response contract', () => {
   const deeplinkModel = {
     aggregate: jest.fn(),
   };
+  const offerModel = {
+    aggregate: jest.fn(),
+  };
+  const favoriteOfferModel = {
+    aggregate: jest.fn(),
+  };
+  const pointModel = {
+    aggregate: jest.fn(),
+  };
 
   let service: DashboardService;
 
@@ -32,8 +42,12 @@ describe('DashboardService response contract', () => {
     jest.clearAllMocks();
     // Default: no quest campaigns. Individual tests override with a facet.
     questModel.aggregate.mockResolvedValue([{}]);
-    // Default: no deeplink clicks. Click-flow tests override with day rows.
-    deeplinkModel.aggregate.mockResolvedValue([]);
+    userModel.aggregate.mockResolvedValue([{}]);
+    // Default: no deeplink clicks. Click-flow tests override the facet.
+    deeplinkModel.aggregate.mockResolvedValue([{}]);
+    offerModel.aggregate.mockResolvedValue([{}]);
+    favoriteOfferModel.aggregate.mockResolvedValue([]);
+    pointModel.aggregate.mockResolvedValue([{}]);
     service = new DashboardService(
       userModel as never,
       myCashbackModel as never,
@@ -41,6 +55,9 @@ describe('DashboardService response contract', () => {
       withdrawModel as never,
       questModel as never,
       deeplinkModel as never,
+      offerModel as never,
+      favoriteOfferModel as never,
+      pointModel as never,
     );
   });
 
@@ -68,6 +85,7 @@ describe('DashboardService response contract', () => {
         count: 2,
         totalAmount: 300,
         oldestAt: new Date('2026-07-15T08:00:00.000Z'),
+        pendingOver48h: 1,
       },
       { _id: 'completed', count: 1, totalAmount: 200 },
       { _id: 'rejected', count: 1, totalAmount: 50 },
@@ -150,6 +168,15 @@ describe('DashboardService response contract', () => {
             payout: 30,
           },
         ],
+        currencyBreakdown: [
+          { _id: 'THB', conversions: 2, gmv: 300, payout: 30 },
+        ],
+        dataQuality: [
+          {
+            attributedCount: 0,
+            latestConversionAt: new Date('2026-07-17T10:00:00.000Z'),
+          },
+        ],
         timeSeries: [
           {
             _id: '2026-07-17',
@@ -165,12 +192,80 @@ describe('DashboardService response contract', () => {
         _id: 'pending',
         count: 2,
         totalAmount: 300,
+        netAmount: 290,
         oldestAt: new Date('2026-07-15T08:00:00.000Z'),
+        pendingUnder24h: 0,
+        pending24To48h: 1,
+        pendingOver48h: 1,
       },
-      { _id: 'approved', count: 3, totalAmount: 400 },
+      {
+        _id: 'approved',
+        count: 3,
+        totalAmount: 400,
+        netAmount: 380,
+        feeAmount: 20,
+      },
       { _id: 'rejected', count: 1, totalAmount: 50 },
     ]);
-    withdrawModel.countDocuments.mockResolvedValueOnce(1);
+    userModel.aggregate.mockResolvedValueOnce([
+      {
+        timeSeries: [{ _id: '2026-07-17', users: 2 }],
+        providers: [{ _id: 'google', users: 8 }],
+        countries: [{ _id: 'Thailand', users: 10 }],
+      },
+    ]);
+    deeplinkModel.aggregate.mockResolvedValueOnce([
+      {
+        timeSeries: [{ _id: '2026-07-17', clicks: 5 }],
+        summary: [
+          {
+            clicks: 5,
+            uniqueUsers: 3,
+            latestClickAt: new Date('2026-07-17T11:00:00.000Z'),
+          },
+        ],
+        topOffers: [
+          {
+            _id: { source: 'involve', offerId: 101, merchantId: 501 },
+            offerName: 'Example Store',
+            clicks: 5,
+          },
+        ],
+      },
+    ]);
+    offerModel.aggregate.mockResolvedValueOnce([
+      {
+        health: [
+          {
+            total: 10,
+            live: 8,
+            disabled: 2,
+            missingLogo: 1,
+            missingBanner: 2,
+            missingTrackingLink: 0,
+            missingCommission: 1,
+          },
+        ],
+        sources: [{ _id: 'involve', total: 10, live: 8 }],
+        categories: [{ _id: 'Shopping', total: 6, live: 5 }],
+      },
+    ]);
+    favoriteOfferModel.aggregate.mockResolvedValueOnce([
+      {
+        offerId: 'offer-101',
+        offerName: 'Example Store',
+        favorites: 4,
+      },
+    ]);
+    pointModel.aggregate.mockResolvedValueOnce([
+      {
+        summary: [{ events: 3, pointsIssued: 25, uniqueEarners: 2 }],
+        byCategory: [
+          { _id: 'purchase', events: 2, pointsIssued: 20 },
+          { _id: 'social', events: 1, pointsIssued: 5 },
+        ],
+      },
+    ]);
     // Quest campaign schedule counts: 4 live now, 2 scheduled, 5 ended,
     // 6 overlapping the selected window, 11 total.
     questModel.aggregate.mockResolvedValueOnce([
@@ -227,6 +322,72 @@ describe('DashboardService response contract', () => {
         pendingOver48hCount: 1,
         rejectedSharePct: 25,
       },
+      growth: {
+        newGoGoCashUsers: 2,
+        newMyCashbackReach: 1,
+        registrations: [{ date: '2026-07-17', users: 2 }],
+        providerMix: [{ provider: 'google', users: 8 }],
+        countryMix: [{ country: 'Thailand', users: 10 }],
+      },
+      conversionHealth: {
+        approvedRatePct: 50,
+        pendingRatePct: 50,
+        rejectedRatePct: 0,
+        latestConversionAt: '2026-07-17T10:00:00.000Z',
+        attributedConversions: 0,
+        attributionCoveragePct: 0,
+      },
+      currencyBreakdown: [
+        { currency: 'THB', conversions: 2, gmv: 300, payout: 30 },
+      ],
+      intent: {
+        clicks: 5,
+        uniqueClickers: 3,
+        latestClickAt: '2026-07-17T11:00:00.000Z',
+        topClickedOffers: [
+          expect.objectContaining({
+            offerName: 'Example Store',
+            clicks: 5,
+          }),
+        ],
+        topFavoritedOffers: [
+          {
+            offerId: 'offer-101',
+            offerName: 'Example Store',
+            favorites: 4,
+          },
+        ],
+      },
+      rewards: {
+        events: 3,
+        pointsIssued: 25,
+        uniqueEarners: 2,
+      },
+      catalogHealth: {
+        totalOffers: 10,
+        liveOffers: 8,
+        disabledOffers: 2,
+        missingLogo: 1,
+        missingBanner: 2,
+      },
+      withdrawQueue: {
+        pendingAgeBuckets: {
+          under24h: 0,
+          from24To48h: 1,
+          over48h: 1,
+        },
+        pendingGross: 300,
+        pendingNet: 290,
+        approvedGross: 400,
+        approvedNet: 380,
+        feesCollected: 20,
+      },
+      dataQuality: {
+        level: 'limited',
+        attributionCoveragePct: 0,
+        unknownConversionStatuses: 0,
+        unknownWithdrawalStatuses: 0,
+      },
       conversionsByStatus: { approved: 1, pending: 1 },
       payoutRatio: 0.1,
       topOffers: [
@@ -262,7 +423,7 @@ describe('DashboardService response contract', () => {
     expect(result.statistics.day).toEqual({
       categories: ['2026-07-17'],
       series: [
-        { name: 'Clicks', data: [0] },
+        { name: 'Clicks', data: [5] },
         { name: 'Conversions', data: [2] },
         { name: 'Sale Amount', data: [300] },
         { name: 'Estimated Earnings', data: [30] },
@@ -285,9 +446,15 @@ describe('DashboardService response contract', () => {
         'alerts',
         'availability',
         'commissionHealth',
+        'conversionHealth',
         'conversionsByStatus',
         'currency',
+        'currencyBreakdown',
+        'dataQuality',
+        'catalogHealth',
+        'growth',
         'insightSummary',
+        'intent',
         'kpis',
         'lastUpdated',
         'networkBreakdown',
@@ -295,10 +462,12 @@ describe('DashboardService response contract', () => {
         'period',
         'quests',
         'range',
+        'rewards',
         'statistics',
         'topOffers',
         'withdrawByStatus',
         'withdrawMetrics',
+        'withdrawQueue',
       ].sort(),
     );
   });
@@ -323,8 +492,12 @@ describe('DashboardService response contract', () => {
     // 2026-07-16 has clicks but no conversion (click-through, no purchase yet);
     // 2026-07-17 has both. The chart must span the union of the two date sets.
     deeplinkModel.aggregate.mockResolvedValueOnce([
-      { _id: '2026-07-16', clicks: 3 },
-      { _id: '2026-07-17', clicks: 5 },
+      {
+        timeSeries: [
+          { _id: '2026-07-16', clicks: 3 },
+          { _id: '2026-07-17', clicks: 5 },
+        ],
+      },
     ]);
 
     const result = await service.getInsights('30d');
@@ -352,9 +525,7 @@ describe('DashboardService response contract', () => {
       $lte: new Date('2026-07-18T12:00:00.000Z'),
     });
     expect(pipeline).toContainEqual({ $unwind: '$click_date' });
-    const group = pipeline.find(
-      (stage: Record<string, unknown>) => '$group' in stage,
-    ).$group;
+    const group = pipeline[4].$facet.timeSeries[0].$group;
     expect(group._id.$dateToString.timezone).toBe('+07:00');
     expect(group.clicks).toEqual({ $sum: 1 });
   });
@@ -429,11 +600,11 @@ describe('DashboardService response contract', () => {
     expect(facet.timeSeries[1].$group._id.$dateToString.timezone).toBe(
       '+07:00',
     );
-    expect(withdrawModel.countDocuments).toHaveBeenCalledWith({
-      currency: 'THB',
-      status: 'pending',
-      createdAt: { $lt: new Date('2026-07-16T12:00:00.000Z') },
-    });
+    const withdrawGroup = withdrawModel.aggregate.mock.calls[0][0][1].$group;
+    expect(withdrawGroup.pendingOver48h).toBeDefined();
+    expect(JSON.stringify(withdrawGroup.pendingOver48h)).toContain(
+      '2026-07-16T12:00:00.000Z',
+    );
   });
 
   it('keeps mixed-currency commercial counts while summing only eligible THB money', async () => {

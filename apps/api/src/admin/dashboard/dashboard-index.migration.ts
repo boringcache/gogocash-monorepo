@@ -19,6 +19,16 @@ export const DASHBOARD_INDEX_DEFINITIONS = [
     name: 'dashboard_withdraw_currency_status_created_v1',
     key: { currency: 1, status: 1, createdAt: 1 },
   },
+  {
+    collection: 'deeplinks',
+    name: 'dashboard_deeplink_click_date_v1',
+    key: { click_date: 1 },
+  },
+  {
+    collection: 'points',
+    name: 'dashboard_point_created_action_v1',
+    key: { createdAt: 1, action: 1 },
+  },
 ] as const;
 
 type DashboardIndexCollection = {

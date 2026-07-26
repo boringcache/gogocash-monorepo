@@ -64,6 +64,7 @@ vi.mock("@/hooks/useHtmlDarkClass", () => ({
 }));
 
 import { DashboardInsightDetails } from "./DashboardInsightDetails";
+import { DashboardActionCenter } from "./DashboardActionCenter";
 import { DashboardQuestAnalyticsSection } from "./DashboardQuestAnalyticsSection";
 import { ExecutiveSummary } from "./ExecutiveSummary";
 import StatisticsChart from "./StatisticsChart";
@@ -106,6 +107,77 @@ const fixture: DashboardInsightsResponse = {
     approvalRatePct: null,
     pendingOver48hCount: 0,
     rejectedSharePct: null,
+  },
+  growth: {
+    newGoGoCashUsers: 1,
+    newMyCashbackReach: 0,
+    registrations: [{ date: "2026-07-18", users: 1 }],
+    providerMix: [{ provider: "google", users: 1 }],
+    countryMix: [{ country: "Thailand", users: 1 }],
+  },
+  conversionHealth: {
+    approvedRatePct: 100,
+    pendingRatePct: 0,
+    rejectedRatePct: 0,
+    latestConversionAt: "2026-07-18T10:00:00.000Z",
+    attributedConversions: 0,
+    attributionCoveragePct: 0,
+  },
+  currencyBreakdown: [
+    { currency: "THB", conversions: 1, gmv: 100, payout: 10 },
+  ],
+  intent: {
+    clicks: 4,
+    uniqueClickers: 2,
+    latestClickAt: "2026-07-18T11:00:00.000Z",
+    topClickedOffers: [
+      {
+        offerId: 1,
+        merchantId: 1,
+        networkId: "involve",
+        offerName: "Example",
+        clicks: 4,
+      },
+    ],
+    topFavoritedOffers: [
+      { offerId: "offer-1", offerName: "Example", favorites: 2 },
+    ],
+  },
+  rewards: {
+    events: 1,
+    pointsIssued: 10,
+    uniqueEarners: 1,
+    byCategory: [{ category: "purchase", events: 1, pointsIssued: 10 }],
+  },
+  catalogHealth: {
+    totalOffers: 2,
+    liveOffers: 1,
+    disabledOffers: 1,
+    missingLogo: 0,
+    missingBanner: 1,
+    missingTrackingLink: 0,
+    missingCommission: 0,
+    sources: [{ source: "involve", total: 2, live: 1 }],
+    categories: [{ category: "Shopping", total: 2, live: 1 }],
+  },
+  withdrawQueue: {
+    pendingAgeBuckets: { under24h: 0, from24To48h: 0, over48h: 0 },
+    oldestPendingAt: null,
+    pendingGross: 0,
+    pendingNet: 0,
+    approvedGross: 0,
+    approvedNet: 0,
+    feesCollected: 0,
+  },
+  dataQuality: {
+    level: "limited",
+    notices: ["0% of conversions have a parsed user reference."],
+    latestConversionAt: "2026-07-18T10:00:00.000Z",
+    latestClickAt: "2026-07-18T11:00:00.000Z",
+    attributedConversions: 0,
+    attributionCoveragePct: 0,
+    unknownConversionStatuses: 0,
+    unknownWithdrawalStatuses: 0,
   },
   conversionsByStatus: { approved: 1 },
   payoutRatio: 0.1,
@@ -259,5 +331,52 @@ describe("dashboard unavailable analytics", () => {
         show: false,
       }),
     ]);
+  });
+
+  it("keeps legacy reach separate and labels confidence and intent honestly", () => {
+    queryState.value = { data: fixture, isLoading: false, isError: false };
+    const { rerender } = render(<ExecutiveSummary range="30d" />);
+
+    expect(screen.getByText("MyCashback legacy reach")).toBeTruthy();
+    expect(
+      screen.getByText("Separate legacy audience; not active GoGoCash users"),
+    ).toBeTruthy();
+    expect(screen.getByText("Data confidence: limited")).toBeTruthy();
+
+    rerender(<DashboardInsightDetails range="30d" />);
+    expect(
+      screen.getByText(
+        "Clicks and favorites are directional demand signals, not an attributed conversion funnel.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("renders action evidence and links operators to the affected workflow", () => {
+    queryState.value = {
+      data: {
+        ...fixture,
+        alerts: [
+          {
+            id: "catalog-media-gap",
+            category: "catalog",
+            severity: "low",
+            title: "Catalog media needs attention",
+            body: "One live offer is missing a banner.",
+            evidence: "1 missing banner",
+            href: "/brands",
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    };
+
+    render(<DashboardActionCenter range="30d" />);
+
+    expect(screen.getByText("Catalog media needs attention")).toBeTruthy();
+    expect(screen.getByText("Evidence: 1 missing banner")).toBeTruthy();
+    expect(
+      screen.getByText("Catalog media needs attention").closest("a"),
+    ).toHaveAttribute("href", "/brands");
   });
 });

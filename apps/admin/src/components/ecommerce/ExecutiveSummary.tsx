@@ -77,7 +77,7 @@ export function ExecutiveSummary({
   if (isLoading) {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-3 xl:grid-cols-4">
-        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
           <div
             key={i}
             className="min-w-0 animate-pulse rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
@@ -132,13 +132,25 @@ export function ExecutiveSummary({
       href: "/users",
     },
     {
-      label: "MyCashBack users",
+      label: "MyCashback legacy reach",
+      sublabel: "Separate legacy audience; not active GoGoCash users",
       value: k.mycashbackUsers.toLocaleString(),
       icon: (
         <UserCircleIcon className="size-6 text-gray-800 dark:text-white/90" />
       ),
       bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/users/mycashback",
+    },
+    {
+      label: `Conversion approval (${insightRangeShortLabel(range)})`,
+      sublabel: "Approved or paid share of commercial conversions",
+      value:
+        insights.conversionHealth?.approvedRatePct != null
+          ? `${insights.conversionHealth.approvedRatePct}%`
+          : "Unavailable",
+      icon: <BoxIconLine className="size-6 text-gray-800" />,
+      bgIcon: "bg-gray-100",
+      href: "/conversion",
     },
     {
       // Live/scheduled/ended are derived from campaign schedules and are always
@@ -217,12 +229,25 @@ export function ExecutiveSummary({
           ) : null}
         </p>
         {insights.payoutRatio != null ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Payout / GMV:{" "}
-            <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
-              {(insights.payoutRatio * 100).toFixed(2)}%
+          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            {insights.dataQuality ? (
+              <span
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  insights.dataQuality.level === "high"
+                    ? "bg-success-50 text-success-700"
+                    : "bg-warning-50 text-warning-700"
+                }`}
+              >
+                Data confidence: {insights.dataQuality.level}
+              </span>
+            ) : null}
+            <span>
+              Payout / GMV:{" "}
+              <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
+                {(insights.payoutRatio * 100).toFixed(2)}%
+              </span>
             </span>
-          </p>
+          </div>
         ) : null}
       </div>
       <p className="text-sm leading-relaxed break-words text-gray-600 dark:text-gray-400">

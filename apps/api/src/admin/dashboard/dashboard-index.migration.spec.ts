@@ -71,6 +71,16 @@ describe('dashboard index migration', () => {
       { datetime_conversion: 1 },
       { name: 'dashboard_conversion_scope_v1' },
     );
+    expect(createIndex).toHaveBeenCalledWith(
+      'deeplinks',
+      { click_date: 1 },
+      { name: 'dashboard_deeplink_click_date_v1' },
+    );
+    expect(createIndex).toHaveBeenCalledWith(
+      'points',
+      { createdAt: 1, action: 1 },
+      { name: 'dashboard_point_created_action_v1' },
+    );
     expect(createIndex.mock.calls.flat().join(' ')).not.toContain(
       'uniq_conversion_provider_identity',
     );
