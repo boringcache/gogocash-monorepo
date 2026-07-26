@@ -16,6 +16,9 @@ import {
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
+import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
+import { useSocialLinks } from "@mobile/account/useSocialLinks";
+import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
 import {
   formatProfileWalletAmountTHB,
   resolveProfileCashbackBreakdownRows,
@@ -196,11 +199,15 @@ const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as cons
 
 // Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
 // icons + types available for when those providers are re-enabled.
-const PROFILE_SOCIAL_PROVIDERS: { brand: ProfileSocialBrand; label: string }[] = [
-  { brand: "google", label: "Link with Gmail" },
-  { brand: "facebook", label: "Link with Facebook" },
-  { brand: "line", label: "Link with Line" },
-  { brand: "telegram", label: "Link with Telegram" },
+const PROFILE_SOCIAL_PROVIDERS: {
+  brand: ProfileSocialBrand;
+  label: string;
+  provider: SocialLinkProvider;
+}[] = [
+  { brand: "google", label: "Link with Gmail", provider: "google" },
+  { brand: "facebook", label: "Link with Facebook", provider: "facebook" },
+  { brand: "line", label: "Link with Line", provider: "line" },
+  { brand: "telegram", label: "Link with Telegram", provider: "telegram" },
 ];
 
 /**
@@ -267,7 +274,13 @@ function ProfileMyCashbackLinkSection() {
 
 /**
  * "Link to your Social Media for Easy in One-click!" — one row per provider with the brand
- * mark + a green Link pill. Linking is a placeholder (toast) like the web demo. 2-col on desktop.
+ * mark + a green Link pill, or a Linked pill with Unlink once attached. 2-col on desktop.
+ *
+ * Linking runs the provider's own credential flow and then POSTs it to
+ * `/auth/link/*` with the backend JWT (see `useSocialLinks`). In a fixtures build
+ * — or on native, where none of the three credential flows exist yet — the rows
+ * keep the web demo's coming-soon toast rather than offering a button that
+ * cannot work.
  */
 function ProfileSocialLinkSection() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
@@ -275,37 +288,100 @@ function ProfileSocialLinkSection() {
   const toast = useToast();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const { busyProvider, isSupported, link, state, unlink } = useSocialLinks();
+
+  const handlePress = async (provider: SocialLinkProvider) => {
+    if (!isSupported) {
+      toast.show(
+        `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
+      );
+      return;
+    }
+    if (busyProvider) {
+      return;
+    }
+
+    const outcome = state.links[provider]
+      ? await unlink(provider)
+      : await link(provider);
+
+    if (outcome.status === "linked") {
+      toast.show(tc("Account linked."));
+      void haptics.success();
+      return;
+    }
+    if (outcome.status === "unlinked") {
+      toast.show(tc("Account unlinked."));
+      void haptics.success();
+      return;
+    }
+    // "cancelled" (member closed the popup) and "redirecting" (LINE handoff in
+    // flight) are both non-events — a toast for either would read as a failure.
+    if (outcome.status === "failed") {
+      toast.show(tc(socialLinkFailureCopy[outcome.code]));
+      void haptics.error();
+    }
+  };
+
   return (
     <View style={styles.linkSectionCard}>
       <Text style={styles.socialHeading}>
         {tc("Link to your Social Media for Easy in One-click!")}
       </Text>
       <View style={styles.socialGrid}>
-        {PROFILE_SOCIAL_PROVIDERS.map((provider) => (
-          <View
-            key={provider.brand}
-            style={[styles.socialRow, isDesktop ? styles.socialRowDesktop : null]}
-          >
-            <View style={styles.socialRowLeft}>
-              <ProfileSocialBrandIcon brand={provider.brand} />
-              <Text numberOfLines={1} style={styles.socialRowLabel}>
-                {tc(provider.label)}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel={tc(provider.label)}
-              accessibilityRole="button"
-              onPress={() =>
-                toast.show(
-                  `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
-                )
-              }
-              style={styles.socialLinkButton}
+        {PROFILE_SOCIAL_PROVIDERS.map((provider) => {
+          const isLinked = state.links[provider.provider];
+          const isBusy = busyProvider === provider.provider;
+          // A provider that IS the account's only (or primary) sign-in method
+          // reports can_unlink: false — showing Unlink there would offer a
+          // lockout the API is going to refuse anyway.
+          const canUnlink = state.canUnlink[provider.provider];
+          return (
+            <View
+              key={provider.brand}
+              style={[styles.socialRow, isDesktop ? styles.socialRowDesktop : null]}
             >
-              <Text style={styles.socialLinkButtonText}>{tc("Link")}</Text>
-            </Pressable>
-          </View>
-        ))}
+              <View style={styles.socialRowLeft}>
+                <ProfileSocialBrandIcon brand={provider.brand} />
+                <Text numberOfLines={1} style={styles.socialRowLabel}>
+                  {tc(provider.label)}
+                </Text>
+              </View>
+              {isLinked ? (
+                <View style={styles.linkedAccountActions}>
+                  <View style={styles.linkedPill}>
+                    <Text style={styles.linkedPillText}>{tc("Linked")}</Text>
+                  </View>
+                  {canUnlink ? (
+                    <Pressable
+                      accessibilityLabel={`${tc("Unlink")} ${tc(provider.label)}`}
+                      accessibilityRole="button"
+                      disabled={isBusy}
+                      onPress={() => void handlePress(provider.provider)}
+                      style={styles.linkInline}
+                    >
+                      <Text style={styles.unlinkText}>
+                        {isBusy ? tc("Unlinking…") : tc("Unlink")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityLabel={tc(provider.label)}
+                  accessibilityRole="button"
+                  disabled={isBusy}
+                  onPress={() => void handlePress(provider.provider)}
+                  style={[styles.socialLinkButton, isBusy ? styles.socialLinkButtonBusy : null]}
+                >
+                  <Text style={styles.socialLinkButtonText}>
+                    {isBusy ? tc("Linking…") : tc("Link")}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          );
+        })}
       </View>
     </View>
   );
@@ -1059,6 +1135,11 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     outlineColor: "transparent",
     outlineWidth: 0,
     paddingHorizontal: 18,
+  },
+  // Mid-flight: the pill stays in place (no layout shift) and reads as inactive
+  // while the provider popup / API call is outstanding.
+  socialLinkButtonBusy: {
+    opacity: 0.6,
   },
   socialLinkButtonText: {
     color: colors.white,

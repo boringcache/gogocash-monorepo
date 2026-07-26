@@ -35,6 +35,15 @@ const LIFF_SDK_SCRIPT = "https://static.line-scdn.net/liff/edge/2/sdk.js";
 export const LINE_AUTH_CALLBACK_PATH = "/auth/line-callback";
 /** After LINE handoff, land on Profile so the logged-in account is visible. */
 export const LINE_AUTH_DEFAULT_POST_LOGIN_PATH = "/profile";
+/**
+ * `?intent=link` on the callback route means "attach this LINE identity to the
+ * account already signed in", not "sign in with LINE". Without it the callback
+ * would exchange the credential for a NEW session and silently replace whoever
+ * started the link.
+ */
+export const LINE_AUTH_LINK_INTENT = "link";
+/** Where a Profile-initiated link returns to. */
+export const LINE_AUTH_DEFAULT_POST_LINK_PATH = "/profile/info";
 /** sessionStorage key for the Safari←LINE OAuth/LIFF return URL. */
 export const LINE_AUTH_RETURN_HREF_KEY = "gogocash.line.auth.returnHref.v1";
 
@@ -134,6 +143,34 @@ export function buildLineLoginCallbackUrl(currentHref: string): string {
   callbackUrl.searchParams.set("callbackUrl", postLoginPath);
 
   return callbackUrl.toString();
+}
+
+/**
+ * Callback URL for a Profile-initiated LINK. Same route as login, plus the
+ * intent marker the callback screen branches on; the post-link destination is
+ * sanitized exactly like the login one.
+ */
+export function buildLineLinkCallbackUrl(
+  currentHref: string,
+  postLinkPath = LINE_AUTH_DEFAULT_POST_LINK_PATH,
+): string {
+  const callbackUrl = new URL(
+    LINE_AUTH_CALLBACK_PATH,
+    resolveLineLoginOrigin(currentHref),
+  );
+  callbackUrl.searchParams.set(
+    "callbackUrl",
+    sanitizeCallbackPath(postLinkPath, LINE_AUTH_DEFAULT_POST_LINK_PATH),
+  );
+  callbackUrl.searchParams.set("intent", LINE_AUTH_LINK_INTENT);
+
+  return callbackUrl.toString();
+}
+
+/** True when a callback-route `intent` param asks for linking, not sign-in. */
+export function isLineLinkIntent(value: string | string[] | undefined): boolean {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return raw?.trim() === LINE_AUTH_LINK_INTENT;
 }
 
 /**
@@ -338,7 +375,13 @@ async function loadLiffSdk(): Promise<LiffSdk> {
  * Opens LIFF login (web). When already logged in inside LINE Mini App / LIFF,
  * returns the access token + profile without a redirect.
  */
-export async function requestLineLogin(liffId = getLiffId()): Promise<{
+export async function requestLineLogin(
+  liffId = getLiffId(),
+  // A Profile-initiated link passes its own callback URL (carrying
+  // `intent=link`) so the return trip attaches the identity instead of minting a
+  // fresh session.
+  options: { redirectUri?: string } = {},
+): Promise<{
   accessToken: string;
   profile: LineProfilePayload;
 }> {
@@ -358,7 +401,8 @@ export async function requestLineLogin(liffId = getLiffId()): Promise<{
 
   if (!liff.isLoggedIn()) {
     liff.login({
-      redirectUri: buildLineLoginCallbackUrl(window.location.href),
+      redirectUri:
+        options.redirectUri ?? buildLineLoginCallbackUrl(window.location.href),
     });
     // Redirect in progress — reject so the caller does not keep a busy spinner forever.
     throw new LineLoginRedirectStartedError();

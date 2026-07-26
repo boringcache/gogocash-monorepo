@@ -3,12 +3,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   exchangeLineAuth,
+  isLineLinkIntent,
+  LINE_AUTH_DEFAULT_POST_LINK_PATH,
   LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
   LineAuthExchangeError,
   LineLoginSessionMissingError,
   navigateAfterLineAuthSuccess,
   resumeLineLogin,
 } from "@mobile/auth/lineLogin";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  linkLineAccount,
+  SocialLinkError,
+} from "@mobile/auth/socialLinkClient";
 import {
   buildLoginRedirectWithCallback,
   sanitizeCallbackPath,
@@ -63,22 +71,54 @@ const lineCallbackCopy: Record<
   },
 };
 
+// A Profile-initiated link returns to the same route with `intent=link`. The
+// member is ALREADY signed in, so the wording must not suggest a sign-in — and
+// on failure it must not send them to the login screen, which would look like
+// their session broke.
+const lineLinkCopy: Partial<Record<LineCallbackState, { body: string; title: string }>> =
+  {
+    "account-link-failed": {
+      body: "We couldn't link your LINE account. Please try again from your profile.",
+      title: "Could not link LINE",
+    },
+    error: {
+      body: "Something went wrong. Please try again from your profile.",
+      title: "Could not link LINE",
+    },
+    pending: {
+      body: "Attaching your LINE account to your GoGoCash profile.",
+      title: "Linking your LINE account",
+    },
+    "session-expired": {
+      body: "Your LINE session expired. Start linking again from your profile.",
+      title: "LINE linking expired",
+    },
+    success: {
+      body: "Your LINE account is linked. Redirecting now.",
+      title: "LINE account linked",
+    },
+  };
+
 export function CustomerLineAuthCallbackScreen() {
   const params = useLocalSearchParams<{
     callbackUrl?: string | string[];
+    intent?: string | string[];
   }>();
   const { replace } = useRouter();
   const tc = useCopy();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LineCallbackState>("pending");
   const completionRef = useRef<Promise<void> | null>(null);
+  const isLinkIntent = isLineLinkIntent(params.intent);
   const callbackPath = useMemo(
     () =>
       sanitizeCallbackPath(
         normalizeParam(params.callbackUrl),
-        LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
+        isLinkIntent
+          ? LINE_AUTH_DEFAULT_POST_LINK_PATH
+          : LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
       ),
-    [params.callbackUrl],
+    [isLinkIntent, params.callbackUrl],
   );
   const signInHref = useMemo(
     () => buildLoginRedirectWithCallback(callbackPath),
@@ -88,7 +128,10 @@ export function CustomerLineAuthCallbackScreen() {
   useEffect(() => {
     let cancelled = false;
     const completion =
-      completionRef.current ?? completeLineCallback(getMobileEnv().apiUrl);
+      completionRef.current ??
+      (isLinkIntent
+        ? completeLineLink(getMobileEnv().apiUrl)
+        : completeLineCallback(getMobileEnv().apiUrl));
     completionRef.current = completion;
 
     void completion.then(
@@ -114,7 +157,7 @@ export function CustomerLineAuthCallbackScreen() {
     return () => {
       cancelled = true;
     };
-  }, [attempt, callbackPath, replace]);
+  }, [attempt, callbackPath, isLinkIntent, replace]);
 
   const retry = useCallback(() => {
     completionRef.current = null;
@@ -126,7 +169,14 @@ export function CustomerLineAuthCallbackScreen() {
     state === "account-link-failed" ||
     state === "error" ||
     state === "provider-unavailable";
-  const copy = lineCallbackCopy[state];
+  const copy = (isLinkIntent ? lineLinkCopy[state] : undefined) ?? lineCallbackCopy[state];
+  // On the link path the member is still signed in, so the way out is their
+  // profile. Sign-in stays available for a genuine re-auth (session-expired).
+  const backToProfile = {
+    href: LINE_AUTH_DEFAULT_POST_LINK_PATH,
+    label: tc("Back to profile"),
+  };
+  const backToSignIn = { href: signInHref, label: tc("Back to sign in") };
 
   return (
     <CustomerRouteState
@@ -134,14 +184,20 @@ export function CustomerLineAuthCallbackScreen() {
         retryable
           ? { label: tc("Try again"), onPress: retry }
           : state === "account-disabled" || state === "session-expired"
-            ? { href: signInHref, label: tc("Back to sign in") }
+            ? isLinkIntent && state === "session-expired"
+              ? backToProfile
+              : backToSignIn
             : undefined
       }
       body={tc(copy.body)}
       secondaryAction={
         retryable
-          ? { href: signInHref, label: tc("Back to sign in") }
-          : undefined
+          ? isLinkIntent
+            ? backToProfile
+            : backToSignIn
+          : isLinkIntent && state === "session-expired"
+            ? backToSignIn
+            : undefined
       }
       testID="line-auth-callback-state"
       title={tc(copy.title)}
@@ -176,7 +232,40 @@ async function completeLineCallback(apiUrl: string): Promise<void> {
   markIntroModalPending();
 }
 
+/**
+ * Link path: the LIFF credential is attached to the session the member already
+ * holds. Nothing is persisted locally — the account row changed server-side, and
+ * the Profile section re-reads `/auth/social-links` when it mounts.
+ */
+async function completeLineLink(apiUrl: string): Promise<void> {
+  const { accessToken, profile } = await resumeLineLogin();
+  const store = await getSharedSessionStore();
+  const session = await store?.getSession();
+  if (
+    !session ||
+    !hasUsableMobileSessionToken(session, getMobileEnv().accountDataSource)
+  ) {
+    throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
+  }
+
+  await linkLineAccount({
+    apiUrl,
+    backendAccessToken: String(session.access_token),
+    idLine: profile.userId,
+    lineAccessToken: accessToken,
+  });
+}
+
 function toLineCallbackFailureState(error: unknown): LineCallbackState {
+  if (error instanceof SocialLinkError) {
+    if (error.code === "SESSION_REAUTH_REQUIRED") {
+      return "session-expired";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "provider-unavailable";
+    }
+    return "account-link-failed";
+  }
   if (error instanceof LineLoginSessionMissingError) {
     return "session-expired";
   }

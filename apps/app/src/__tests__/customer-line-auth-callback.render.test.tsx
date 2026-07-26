@@ -48,6 +48,9 @@ vi.mock("@mobile/auth/lineLogin", () => {
 
   return {
     exchangeLineAuth: (...args: unknown[]) => lineAuth.exchange(...args),
+    isLineLinkIntent: (value: string | string[] | undefined) =>
+      (Array.isArray(value) ? value[0] : value)?.trim() === "link",
+    LINE_AUTH_DEFAULT_POST_LINK_PATH: "/profile/info",
     LINE_AUTH_DEFAULT_POST_LOGIN_PATH: "/profile",
     LineAuthExchangeError,
     LineLoginSessionMissingError,
@@ -67,6 +70,31 @@ const markIntroModalPending = vi.hoisted(() => vi.fn());
 vi.mock("@mobile/features/introModal/introModalSession", () => ({
   markIntroModalPending: () => markIntroModalPending(),
 }));
+
+// `intent=link` path only: the member is already signed in, so the screen reads
+// the existing session and calls the link endpoint instead of exchanging.
+const sessionStore = vi.hoisted(() => ({ getSession: vi.fn() }));
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => sessionStore,
+}));
+
+const socialLink = vi.hoisted(() => ({ linkLine: vi.fn() }));
+vi.mock("@mobile/auth/socialLinkClient", () => {
+  class SocialLinkError extends Error {
+    constructor(
+      public readonly code: string,
+      public readonly status = 0,
+    ) {
+      super(`Social link failed: ${code}`);
+      this.name = "SocialLinkError";
+    }
+  }
+
+  return {
+    linkLineAccount: (...args: unknown[]) => socialLink.linkLine(...args),
+    SocialLinkError,
+  };
+});
 
 const hapticsSuccess = vi.hoisted(() => vi.fn());
 const hapticsError = vi.hoisted(() => vi.fn());
@@ -105,6 +133,16 @@ describe("CustomerLineAuthCallbackScreen", () => {
       provider: "line",
     });
     persistMobileSession.mockResolvedValue(undefined);
+    sessionStore.getSession.mockReset();
+    socialLink.linkLine.mockReset();
+    sessionStore.getSession.mockResolvedValue({
+      access_token: "existing-backend-token",
+      provider: "google",
+    });
+    socialLink.linkLine.mockResolvedValue({
+      canUnlink: { facebook: false, google: true, line: true, telegram: false },
+      links: { facebook: false, google: true, line: true, telegram: false },
+    });
   });
 
   afterEach(() => {
@@ -206,5 +244,70 @@ describe("CustomerLineAuthCallbackScreen", () => {
     expect(lineAuth.resume).toHaveBeenCalledTimes(2);
     expect(lineAuth.exchange).toHaveBeenCalledTimes(2);
     expect(persistMobileSession).toHaveBeenCalledOnce();
+  });
+
+  describe("intent=link (Profile-initiated linking)", () => {
+    // The load-bearing distinction: exchanging here would mint a NEW session from
+    // the LINE identity and silently replace whoever started the link.
+    it("given a live session > links the identity, never exchanges or persists a session", async () => {
+      routerState.params = { callbackUrl: "/profile/info", intent: "link" };
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/profile/info");
+      });
+      expect(socialLink.linkLine).toHaveBeenCalledWith({
+        apiUrl: "https://api-staging.gogocash.co",
+        backendAccessToken: "existing-backend-token",
+        idLine: "U123",
+        lineAccessToken: "line-access",
+      });
+      expect(lineAuth.exchange).not.toHaveBeenCalled();
+      expect(persistMobileSession).not.toHaveBeenCalled();
+      expect(screen.queryByText("Signed in with LINE")).toBeNull();
+    });
+
+    it("given no usable session > shows link-expired copy and never calls the API", async () => {
+      routerState.params = { intent: "link" };
+      sessionStore.getSession.mockResolvedValue(null);
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("LINE linking expired")).toBeTruthy();
+      });
+      expect(socialLink.linkLine).not.toHaveBeenCalled();
+      expect(routerState.replace).not.toHaveBeenCalled();
+    });
+
+    it("given the API refuses > shows link failure copy and offers the profile, not sign-in", async () => {
+      routerState.params = { intent: "link" };
+      const { SocialLinkError } = await import("@mobile/auth/socialLinkClient");
+      socialLink.linkLine.mockRejectedValue(
+        new SocialLinkError("IDENTITY_TAKEN", 409),
+      );
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(screen.getByText("Could not link LINE")).toBeTruthy();
+      });
+      expect(persistMobileSession).not.toHaveBeenCalled();
+      // Still signed in, so the way out is the profile.
+      expect(screen.getByRole("link", { name: "Back to profile" })).toBeTruthy();
+    });
+
+    it("given no intent param > keeps the sign-in exchange behaviour", async () => {
+      routerState.params = { callbackUrl: "/wallet" };
+
+      render(createElement(CustomerLineAuthCallbackScreen));
+
+      await waitFor(() => {
+        expect(routerState.replace).toHaveBeenCalledWith("/wallet");
+      });
+      expect(socialLink.linkLine).not.toHaveBeenCalled();
+      expect(lineAuth.exchange).toHaveBeenCalledOnce();
+    });
   });
 });

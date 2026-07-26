@@ -1,0 +1,159 @@
+import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Chrome inside the panel reaches expo-localization (no native `expo` global under
+// happy-dom). Device locale is not under test — stub it at the seam, as the
+// sibling render suites do.
+vi.mock("expo-localization", () => ({
+  getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+
+const controller = vi.hoisted(() => ({
+  busyProvider: null as string | null,
+  isSupported: true,
+  link: vi.fn(),
+  state: {
+    canUnlink: { facebook: false, google: false, line: false, telegram: false },
+    links: { facebook: false, google: false, line: false, telegram: false },
+  },
+  unlink: vi.fn(),
+}));
+
+vi.mock("@mobile/account/useSocialLinks", () => ({
+  useSocialLinks: () => controller,
+}));
+
+const toastShow = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/hooks/useToast", () => ({
+  useToast: () => ({ show: toastShow }),
+}));
+
+import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
+
+function renderPanel() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(ProfileInfoPanel, { session: { access_token: "token" } }),
+    ),
+  );
+}
+
+beforeEach(() => {
+  controller.busyProvider = null;
+  controller.isSupported = true;
+  controller.state = {
+    canUnlink: { facebook: false, google: false, line: false, telegram: false },
+    links: { facebook: false, google: false, line: false, telegram: false },
+  };
+  controller.link.mockReset().mockResolvedValue({ status: "linked" });
+  controller.unlink.mockReset().mockResolvedValue({ status: "unlinked" });
+  toastShow.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("Profile social links — the Link buttons do something", () => {
+  it("given an unlinked provider > then tapping Link runs the link flow, not a coming-soon toast", async () => {
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Link with Gmail" }));
+
+    await waitFor(() => {
+      expect(controller.link).toHaveBeenCalledWith("google");
+    });
+    expect(toastShow).toHaveBeenCalledWith("Account linked.");
+    expect(toastShow).not.toHaveBeenCalledWith(
+      expect.stringContaining("not available yet"),
+    );
+  });
+
+  it("given a linked provider > then it shows Linked and unlinks on tap", async () => {
+    controller.state = {
+      canUnlink: { facebook: false, google: false, line: true, telegram: false },
+      links: { facebook: false, google: false, line: true, telegram: false },
+    };
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Link with Line" }));
+
+    await waitFor(() => {
+      expect(controller.unlink).toHaveBeenCalledWith("line");
+    });
+    expect(toastShow).toHaveBeenCalledWith("Account unlinked.");
+  });
+
+  // can_unlink: false means the API would refuse — offering the button anyway
+  // would promise a lockout it is going to reject.
+  it("given a linked provider that cannot be unlinked > then no Unlink control is offered", () => {
+    controller.state = {
+      canUnlink: { facebook: false, google: false, line: false, telegram: false },
+      links: { facebook: false, google: true, line: false, telegram: false },
+    };
+    renderPanel();
+
+    expect(screen.queryByRole("button", { name: "Unlink Link with Gmail" })).toBeNull();
+    expect(screen.getAllByText("Linked").length).toBeGreaterThan(0);
+  });
+
+  it("given a refusal > then it surfaces that refusal's own copy", async () => {
+    controller.state = {
+      canUnlink: { facebook: false, google: false, line: true, telegram: false },
+      links: { facebook: false, google: false, line: true, telegram: false },
+    };
+    controller.unlink.mockResolvedValue({ status: "failed", code: "LAST_METHOD" });
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Link with Line" }));
+
+    await waitFor(() => {
+      expect(toastShow).toHaveBeenCalledWith(
+        "This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.",
+      );
+    });
+  });
+
+  // A closed popup is the member changing their mind; a redirect is work in
+  // flight. Neither is a failure worth a toast.
+  it.each(["cancelled", "redirecting"] as const)(
+    "given the %s outcome > then it stays silent",
+    async (status) => {
+      controller.link.mockResolvedValue({ status });
+      renderPanel();
+
+      fireEvent.click(screen.getByRole("button", { name: "Link with Telegram" }));
+
+      await waitFor(() => {
+        expect(controller.link).toHaveBeenCalledWith("telegram");
+      });
+      expect(toastShow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("given a build with no backend to link against > then the coming-soon toast is kept", async () => {
+    controller.isSupported = false;
+    renderPanel();
+
+    fireEvent.click(screen.getByRole("button", { name: "Link with Facebook" }));
+
+    await waitFor(() => {
+      expect(toastShow).toHaveBeenCalledWith(
+        "This sign-in method is not available yet. Try another option or check back later.",
+      );
+    });
+    expect(controller.link).not.toHaveBeenCalled();
+  });
+
+  it("given a provider mid-flight > then its row reports progress", () => {
+    controller.busyProvider = "google";
+    renderPanel();
+
+    expect(screen.getByText("Linking…")).toBeTruthy();
+  });
+});
