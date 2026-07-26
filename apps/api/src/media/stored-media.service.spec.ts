@@ -223,6 +223,27 @@ describe('StoredMediaService', () => {
     );
   });
 
+  it('prepareCommandOwned > given a readable key path > groups the immutable object under that path', async () => {
+    const prepared = await service.prepareCommandOwned(
+      {
+        originalname: 'designer-export.png',
+        mimetype: 'image/png',
+        buffer: Buffer.from('x'),
+      } as Express.Multer.File,
+      MEDIA_FOLDER.BRAND_BANNERS,
+      'offer-media:68e360b8d1a55e0e7f455ba4:request-1:banner',
+      'attempt-a',
+      'TikTok Shop/68e360b8d1a55e0e7f455ba4/Banner',
+    );
+
+    expect(prepared.asset.original_name).toBe(
+      'readable-media-v1--tiktok-shop--68e360b8d1a55e0e7f455ba4--banner.png',
+    );
+    expect(prepared.asset.object_key).toMatch(
+      /^brand-banners\/tiktok-shop\/68e360b8d1a55e0e7f455ba4\/banner\/[a-f0-9]{16}-[a-f0-9]{16}-[a-f0-9]{64}\.png$/,
+    );
+  });
+
   it('deleteCommandOwnedStrict > rejects unverified legacy refs without deleting', async () => {
     await expect(
       service.deleteCommandOwnedStrict(
@@ -265,6 +286,28 @@ describe('StoredMediaService', () => {
         MEDIA_FOLDER.CATEGORIES,
       ),
     ).rejects.toThrow('delete failed');
+  });
+
+  it('deleteCommandOwnedStrict > verifies and deletes a readable brand-media key', async () => {
+    const prepared = await service.prepareCommandOwned(
+      {
+        originalname: 'designer-export.png',
+        mimetype: 'image/png',
+        buffer: Buffer.from('x'),
+      } as Express.Multer.File,
+      MEDIA_FOLDER.BRANDS,
+      'offer-media:68e360b8d1a55e0e7f455ba4:request-1:logo',
+      'attempt-a',
+      'TikTok Shop/68e360b8d1a55e0e7f455ba4/Logo',
+    );
+
+    await service.deleteCommandOwnedStrict(prepared.asset, MEDIA_FOLDER.BRANDS);
+
+    expect(r2ObjectStorage.deleteObjectStrict).toHaveBeenCalledWith(
+      'gogocash-catalog-staging',
+      prepared.asset.object_key,
+      { timeoutMs: 15_000 },
+    );
   });
 
   it('deleteCommandOwnedStrict > purges the public URL from the CDN after the origin delete (#340)', async () => {

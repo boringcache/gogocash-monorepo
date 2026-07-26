@@ -11,13 +11,33 @@ timestamp: 2026-07-26T00:00:00Z
 Each Railway environment writes uploaded catalog media to its own Cloudflare R2
 bucket, served from its own public host.
 
-| Railway env | `R2_BUCKET` | `R2_PUBLIC_BASE_URL` |
-| --- | --- | --- |
-| `preview` | `gogocash-catalog-staging` | `https://media-staging.gogocash.co` |
-| `production` | `gogocash-catalog-production` | `https://media.gogocash.co` |
+| Railway env  | `R2_BUCKET`                   | `R2_PUBLIC_BASE_URL`                |
+| ------------ | ----------------------------- | ----------------------------------- |
+| `preview`    | `gogocash-catalog-staging`    | `https://media-staging.gogocash.co` |
+| `production` | `gogocash-catalog-production` | `https://media.gogocash.co`         |
 
 Both hosts are in the client image allowlist, because both are reachable from
 production data — see below.
+
+## Brand-media object keys
+
+New command-owned offer uploads use a readable, immutable hierarchy:
+
+```text
+brands/<brand-slug>/<offer-id>/logo/<owner>-<attempt>-<sha256>.webp
+brand-banners/<brand-slug>/<offer-id>/banner/<owner>-<attempt>-<sha256>.webp
+```
+
+The readable prefix makes Cloudflare operations searchable by brand and offer.
+The cryptographic suffix is still required: it proves durable-command ownership,
+keeps one-year CDN caching safe, and gives every rollback attempt an immutable
+target. Existing objects retain their legacy key shape and cleanup proof.
+
+Readable keys do not by themselves deduplicate bytes. Offer replacement cleanup
+reclaims superseded, globally unreferenced objects. Sharing one object across
+regional offers belongs in the future canonical Brand model, where all references
+can point to one brand-owned URL and the global deletion fence can prove it is
+unused before removing it.
 
 ## ⚠️ The staging bucket is load-bearing for production
 

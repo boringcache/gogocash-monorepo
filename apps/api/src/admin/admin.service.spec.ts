@@ -1650,6 +1650,8 @@ describe('AdminService', () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
+          offer_name_display: 'ติ๊กต็อกช็อป',
+          offer_name: 'TikTok Shop',
           logo_desktop: 'old-logo',
           logo_mobile: 'keep-mobile',
         }),
@@ -1669,6 +1671,16 @@ describe('AdminService', () => {
         'brands',
       );
       expect(storedMediaService.replace).not.toHaveBeenCalled();
+      expect(policyMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          uploads: [
+            expect.objectContaining({
+              role: 'logo',
+              keyPath: `tiktok-shop/${offerId}/logo`,
+            }),
+          ],
+        }),
+      );
       expect(policyMediaCleanup.journalLegacyReplacements).toHaveBeenCalledWith(
         expect.objectContaining({
           owner_type: 'offer',

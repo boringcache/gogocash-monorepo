@@ -4,6 +4,7 @@ import { normalizeSlugSegment } from 'src/common/mongo-query';
 
 const GCS_PUBLIC_HOST = 'storage.googleapis.com';
 const LOCAL_MEDIA_PREFIX = 'local-media:';
+const READABLE_MEDIA_ORIGINAL_PREFIX = 'readable-media-v1--';
 
 export type GcsObjectLocation = {
   bucket: string;
@@ -74,7 +75,70 @@ export function buildCommandOwnedMediaObjectKey(
           .replace(/[^a-z0-9]+/g, '')
           .slice(0, 10)
       : '';
+  const readablePath = parseReadableMediaOriginalName(trimmed);
+  if (readablePath) {
+    return `${safeFolder}/${readablePath}/${ownerDigest}-${attemptDigest}-${digest}${extension ? `.${extension}` : ''}`;
+  }
   return `${safeFolder}/${safeOwner}-${ownerDigest}/${safeAttempt}-${attemptDigest}/${digest}${extension ? `.${extension}` : ''}`;
+}
+
+function normalizeReadableMediaKeyPath(value: string): string {
+  const rawSegments = value
+    .normalize('NFKC')
+    .split('/')
+    .map((segment) => segment.trim());
+  if (rawSegments.length < 1 || rawSegments.length > 6) {
+    throw new Error('Invalid readable media path');
+  }
+  const segments = rawSegments.map((segment) =>
+    normalizeSlugSegment(segment, 80),
+  );
+  if (segments.some((segment) => !segment)) {
+    throw new Error('Invalid readable media path');
+  }
+  return segments.join('/');
+}
+
+function parseReadableMediaOriginalName(originalName: string): string | null {
+  const dotIndex = originalName.lastIndexOf('.');
+  const baseName =
+    dotIndex > 0 ? originalName.slice(0, dotIndex) : originalName;
+  if (!baseName.startsWith(READABLE_MEDIA_ORIGINAL_PREFIX)) {
+    return null;
+  }
+  const encodedPath = baseName.slice(READABLE_MEDIA_ORIGINAL_PREFIX.length);
+  const encodedSegments = encodedPath.split('--');
+  const readablePath = normalizeReadableMediaKeyPath(encodedSegments.join('/'));
+  if (readablePath.split('/').join('--') !== encodedPath) {
+    throw new Error('Invalid readable media path');
+  }
+  return readablePath;
+}
+
+/**
+ * Encode a human-readable path into the persisted original-name proof.
+ *
+ * The optimizer may change only the extension (for example PNG -> WebP), so
+ * strict deletion can later reconstruct the exact readable object key without
+ * adding a schema field or weakening legacy key verification.
+ */
+export function buildReadableMediaOriginalName(
+  keyPath: string,
+  originalName: string,
+): string {
+  const readablePath = normalizeReadableMediaKeyPath(keyPath);
+  const trimmed = canonicalMediaOriginalName(originalName);
+  const dotIndex = trimmed.lastIndexOf('.');
+  const extension =
+    dotIndex > 0
+      ? trimmed
+          .slice(dotIndex + 1)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '')
+          .slice(0, 10)
+      : '';
+  const encodedPath = readablePath.split('/').join('--');
+  return `${READABLE_MEDIA_ORIGINAL_PREFIX}${encodedPath}${extension ? `.${extension}` : ''}`;
 }
 
 /** Canonical upload inputs shared by idempotency hashing and preparation. */

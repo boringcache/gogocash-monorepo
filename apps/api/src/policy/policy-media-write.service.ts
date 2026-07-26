@@ -33,6 +33,8 @@ export type PolicyMediaWriteUpload = {
   role: string;
   file: Express.Multer.File;
   folder: MediaFolder;
+  /** Human-readable R2 grouping, e.g. `tiktok-shop/<offer-id>/logo`. */
+  keyPath?: string;
 };
 
 export type PolicyMediaWriteAssets = Record<
@@ -327,6 +329,7 @@ export class PolicyMediaWriteService {
         upload.folder,
         ownerKey,
         attemptToken,
+        upload.keyPath,
       );
       if (
         prepared.asset.owner_key !== ownerKey ||
