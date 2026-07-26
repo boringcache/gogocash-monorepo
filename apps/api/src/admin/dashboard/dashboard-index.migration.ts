@@ -29,6 +29,11 @@ export const DASHBOARD_INDEX_DEFINITIONS = [
     name: 'dashboard_point_created_action_v1',
     key: { createdAt: 1, action: 1 },
   },
+  {
+    collection: 'favoriteoffers',
+    name: 'dashboard_favorite_created_offer_v1',
+    key: { createdAt: 1, offer_id: 1 },
+  },
 ] as const;
 
 type DashboardIndexCollection = {

@@ -75,10 +75,16 @@ describe("apiClient dashboard routes", () => {
       [
         "alerts",
         "availability",
+        "catalogHealth",
         "commissionHealth",
+        "conversionHealth",
         "conversionsByStatus",
         "currency",
+        "currencyBreakdown",
+        "dataQuality",
+        "growth",
         "insightSummary",
+        "intent",
         "kpis",
         "lastUpdated",
         "networkBreakdown",
@@ -86,10 +92,12 @@ describe("apiClient dashboard routes", () => {
         "period",
         "quests",
         "range",
+        "rewards",
         "statistics",
         "topOffers",
         "withdrawByStatus",
         "withdrawMetrics",
+        "withdrawQueue",
       ].sort(),
     );
     expect(Object.keys(insights.availability).sort()).toEqual([
@@ -103,6 +111,11 @@ describe("apiClient dashboard routes", () => {
         providerAccount: expect.any(String),
       }),
     );
+    expect(insights.growth?.providerMix).not.toHaveLength(0);
+    expect(insights.conversionHealth?.approvedRatePct).not.toBeNull();
+    expect(insights.intent?.topClickedOffers).not.toHaveLength(0);
+    expect(insights.catalogHealth?.totalOffers).toBeGreaterThan(0);
+    expect(insights.withdrawQueue?.pendingAgeBuckets).toBeDefined();
   });
 
   it("fails closed when the stats endpoint still returns the legacy contract", async () => {
@@ -161,6 +174,45 @@ describe("apiClient dashboard routes", () => {
     ).rejects.toMatchObject({
       name: "DashboardResponseCompatibilityError",
       code: "DASHBOARD_API_INCOMPATIBLE",
+      endpoint: "insights",
+    });
+    await expect(
+      apiClient.getDashboardInsights({ range: "30d" }),
+    ).rejects.toMatchObject({
+      name: "DashboardResponseCompatibilityError",
+      endpoint: "insights",
+    });
+  });
+
+  it("fails closed when additive insight blocks or alert metadata are malformed", async () => {
+    const malformedGrowth = buildDashboardInsights(
+      new URLSearchParams("range=30d"),
+    ) as unknown as Record<string, unknown>;
+    malformedGrowth.growth = { registrations: "not-an-array" };
+
+    const malformedAlert = buildDashboardInsights(
+      new URLSearchParams("range=30d"),
+    );
+    malformedAlert.alerts = [
+      {
+        id: "bad-category",
+        severity: "low",
+        category: 42 as never,
+        title: "Invalid alert",
+        body: "Invalid category type",
+        href: "/dashboard",
+      },
+    ];
+
+    axiosMock.request
+      .mockResolvedValueOnce({ data: malformedGrowth })
+      .mockResolvedValueOnce({ data: malformedAlert });
+    const { apiClient } = await import("./api");
+
+    await expect(
+      apiClient.getDashboardInsights({ range: "30d" }),
+    ).rejects.toMatchObject({
+      name: "DashboardResponseCompatibilityError",
       endpoint: "insights",
     });
     await expect(

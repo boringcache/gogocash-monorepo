@@ -240,7 +240,6 @@ describe('DashboardService response contract', () => {
             total: 10,
             live: 8,
             disabled: 2,
-            missingLogo: 1,
             missingBanner: 2,
             missingTrackingLink: 0,
             missingCommission: 1,
@@ -248,6 +247,10 @@ describe('DashboardService response contract', () => {
         ],
         sources: [{ _id: 'involve', total: 10, live: 8 }],
         categories: [{ _id: 'Shopping', total: 6, live: 5 }],
+        media: [
+          { logo_mobile: 'https://media.gogocash.co/brands/example.webp' },
+          {},
+        ],
       },
     ]);
     favoriteOfferModel.aggregate.mockResolvedValueOnce([
@@ -264,6 +267,7 @@ describe('DashboardService response contract', () => {
           { _id: 'purchase', events: 2, pointsIssued: 20 },
           { _id: 'social', events: 1, pointsIssued: 5 },
         ],
+        revoked: [{ events: 1, points: 5 }],
       },
     ]);
     // Quest campaign schedule counts: 4 live now, 2 scheduled, 5 ended,
@@ -362,6 +366,8 @@ describe('DashboardService response contract', () => {
         events: 3,
         pointsIssued: 25,
         uniqueEarners: 2,
+        revokedEvents: 1,
+        pointsRevoked: 5,
       },
       catalogHealth: {
         totalOffers: 10,
@@ -440,6 +446,28 @@ describe('DashboardService response contract', () => {
       timeline: [],
       leaderboardPreview: null,
     });
+    const favoritePipeline = favoriteOfferModel.aggregate.mock.calls[0][0];
+    expect(favoritePipeline[0]).toEqual({
+      $match: {
+        createdAt: {
+          $gte: new Date('2026-06-18T12:00:00.000Z'),
+          $lte: new Date('2026-07-18T12:00:00.000Z'),
+        },
+      },
+    });
+    const pointFacet = pointModel.aggregate.mock.calls[0][0][2].$facet;
+    expect(pointFacet.summary[0]).toEqual({ $match: { type: 'add' } });
+    expect(pointFacet.byCategory[0]).toEqual({ $match: { type: 'add' } });
+    expect(pointFacet.revoked[0]).toEqual({ $match: { type: 'remove' } });
+    const offerPipeline = JSON.stringify(offerModel.aggregate.mock.calls[0][0]);
+    for (const field of [
+      '"logo_desktop"',
+      '"logo_mobile"',
+      '"logo_circle"',
+      '"logo"',
+    ]) {
+      expect(offerPipeline).toContain(field);
+    }
 
     expect(Object.keys(result).sort()).toEqual(
       [

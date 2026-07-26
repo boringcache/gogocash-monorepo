@@ -263,7 +263,7 @@ export function DashboardInsightDetails({
         >
           {intent && rewards ? (
             <>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <Metric
                   label="Deeplink clicks"
                   value={intent.clicks.toLocaleString()}
@@ -275,6 +275,14 @@ export function DashboardInsightDetails({
                 <Metric
                   label="Points issued"
                   value={rewards.pointsIssued.toLocaleString()}
+                />
+                <Metric
+                  label="Points revoked"
+                  value={
+                    rewards.pointsRevoked == null
+                      ? "Unavailable"
+                      : rewards.pointsRevoked.toLocaleString()
+                  }
                 />
               </dl>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">

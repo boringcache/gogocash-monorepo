@@ -147,6 +147,8 @@ const fixture: DashboardInsightsResponse = {
     events: 1,
     pointsIssued: 10,
     uniqueEarners: 1,
+    revokedEvents: 0,
+    pointsRevoked: 0,
     byCategory: [{ category: "purchase", events: 1, pointsIssued: 10 }],
   },
   catalogHealth: {
@@ -349,6 +351,19 @@ describe("dashboard unavailable analytics", () => {
         "Clicks and favorites are directional demand signals, not an attributed conversion funnel.",
       ),
     ).toBeTruthy();
+  });
+
+  it("keeps data confidence visible when the payout ratio is unavailable", () => {
+    queryState.value = {
+      data: { ...fixture, payoutRatio: null },
+      isLoading: false,
+      isError: false,
+    };
+
+    render(<ExecutiveSummary range="30d" />);
+
+    expect(screen.getByText("Data confidence: limited")).toBeTruthy();
+    expect(screen.queryByText(/Payout \/ GMV:/)).toBeNull();
   });
 
   it("renders action evidence and links operators to the affected workflow", () => {
