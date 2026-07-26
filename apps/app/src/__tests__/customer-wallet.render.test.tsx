@@ -292,5 +292,8 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // The transactions list consumes mapped rows via a prop (not the module-level mock).
     expect(walletSource).toContain("rows={txRows}");
     expect(walletSource).toContain("fixtureData: WALLET_TX_ROWS");
+    // #964 — list-check load/error must not collapse to the empty illustration.
+    expect(walletSource).toContain("isWalletResourceBlocking(txResource.status)");
+    expect(walletSource).toContain('resourceLabel="wallet transactions"');
   });
 });
