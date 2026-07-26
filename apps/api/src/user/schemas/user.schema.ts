@@ -116,6 +116,20 @@ export class User {
   @Prop()
   id_line: string;
 
+  // ── Social identities linked from Profile ──
+  //
+  // Google and Facebook both authenticate through Firebase, and `id_firebase`
+  // holds exactly one uid (it is `unique: true`), so a member who registered
+  // with LINE/Telegram/phone has nowhere to put a SECOND Firebase identity.
+  // These fields are that place: `signInFirebase` resolves an incoming
+  // google.com / facebook.com token against them, which is what makes a link
+  // made in Profile actually work as a sign-in method later.
+  @Prop({ type: String, required: false })
+  id_google?: string;
+
+  @Prop({ type: String, required: false })
+  id_facebook?: string;
+
   @Prop({ default: false })
   email_verified: boolean;
 
@@ -250,3 +264,22 @@ UserSchema.index(
     unique: true,
   },
 );
+// Same argument for every other linked social identity: each is resolved by its
+// own field on a sign-in path, so two accounts holding one identity makes which
+// account a verified credential lands in a coin flip. The database — not a
+// check-then-write in the service — has to arbitrate, because concurrent link
+// requests can hit different API replicas.
+//
+// `id_line` predates this index. If a duplicate pair exists in an environment,
+// the build fails there and must be reconciled before it can be created; see the
+// same operator step `uniq_user_id_telegram` needed.
+for (const field of ['id_line', 'id_google', 'id_facebook'] as const) {
+  UserSchema.index(
+    { [field]: 1 },
+    {
+      name: `uniq_user_${field}`,
+      partialFilterExpression: { [field]: { $type: 'string', $gt: '' } },
+      unique: true,
+    },
+  );
+}

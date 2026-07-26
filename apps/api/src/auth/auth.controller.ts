@@ -1,8 +1,12 @@
 /* eslint-disable prettier/prettier */
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
+  Headers,
+  Param,
   Post,
   Req,
   UnauthorizedException,
@@ -21,6 +25,7 @@ import {
 import {
   FirebaseIdTokenDto,
   LineAuthDto,
+  LinkLineDto,
   MiniPaySiweDto,
   PhoneLoginEligibilityDto,
   RequestOtpDto,
@@ -45,6 +50,7 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
+import { isLinkableSocialProvider } from './social-link-policy';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -346,6 +352,94 @@ export class AuthController {
     const token = body.idToken ? body.idToken : null;
     if (!token) throw new UnauthorizedException('Missing token');
     return this.auth.verifyPhone(token, id);
+  }
+
+  // ── Social account linking (Profile → "Link to your Social Media") ────────
+  //
+  // All authenticated as an existing member: `Authorization` carries the
+  // GoGoCash session (who you are), the body/header carries the provider
+  // credential (that you own the identity). None of these mint a session — they
+  // attach an identity to the one you already have.
+
+  @Get('social-links')
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Linked social identities for the current member' })
+  @ApiResponse({ status: 200, description: 'Link + unlink availability flags' })
+  async listSocialLinks(@Req() req: Request) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.getSocialLinks(id);
+  }
+
+  @Post('link/social')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: FirebaseIdTokenDto })
+  @ApiOperation({ summary: 'Link a Google or Facebook identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkFirebaseSocial(
+    @Req() req: Request,
+    @Body() body: FirebaseIdTokenDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    const token = body.idToken ? body.idToken : null;
+    if (!token) throw new UnauthorizedException('Missing token');
+    return this.auth.linkFirebaseSocialIdentity(token, id);
+  }
+
+  @Post('link/line')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: LinkLineDto })
+  @ApiOperation({ summary: 'Link a LINE identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkLine(
+    @Req() req: Request,
+    @Body() body: LinkLineDto,
+    // `Authorization` is the GoGoCash session here, so the LINE token needs its
+    // own header (the login route, being unauthenticated, could use Bearer).
+    @Headers('x-line-access-token') lineAccessToken?: string,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkLineIdentity({
+      accessToken: lineAccessToken?.trim() || undefined,
+      idLine: body.id_line,
+      userId: id,
+    });
+  }
+
+  @Post('link/telegram')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: TelegramAuthDto })
+  @ApiOperation({ summary: 'Link a Telegram identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkTelegramIdentity({ telegram: body, userId: id });
+  }
+
+  @Delete('link/:provider')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Unlink a social identity' })
+  @ApiResponse({ status: 200, description: 'Identity unlinked' })
+  async unlinkSocial(@Req() req: Request, @Param('provider') provider: string) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    const normalized = provider?.trim().toLowerCase() ?? '';
+    if (!isLinkableSocialProvider(normalized)) {
+      throw new BadRequestException('Unknown sign-in method.');
+    }
+    return this.auth.unlinkSocialIdentity(id, normalized);
   }
 
   /**

@@ -11,6 +11,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User } from 'src/user/schemas/user.schema';
 import { verifyFirebaseIdToken } from './firebase-admin.provider';
+import { firebaseSocialIdentityField } from './social-link-policy';
 
 type CachedDecode = { sub: string; firebaseId: string; expiresAt: number };
 
@@ -85,19 +86,45 @@ export class FirebaseAuthGuard implements CanActivate {
         decoded.email && decoded.email_verified === true
           ? [{ email: decoded.email }]
           : [];
+      // A Google/Facebook identity linked from Profile is stored in its own
+      // field (`id_firebase` is single-valued), so without this the member could
+      // complete that sign-in and then get 401 on every authenticated request —
+      // the token's uid matches no `id_firebase`. Mirrors signInFirebase.
+      const linkedSocialField = firebaseSocialIdentityField(
+        decoded.firebase?.sign_in_provider,
+      );
+      const linkedSocialFallback = linkedSocialField
+        ? [{ [linkedSocialField]: decoded.uid }]
+        : [];
       const user = await this.userModel
         .findOne(
           {
-            $or: [{ id_firebase: decoded.uid }, ...emailFallback],
+            $or: [
+              { id_firebase: decoded.uid },
+              ...linkedSocialFallback,
+              ...emailFallback,
+            ],
           },
-          { _id: 1, id_firebase: 1 },
+          { _id: 1, id_firebase: 1, id_google: 1, id_facebook: 1 },
         )
         .lean();
 
       if (!user) {
         throw new UnauthorizedException('User not found');
       }
-      if (user.id_firebase && user.id_firebase !== decoded.uid) {
+      // On a linked-social match the stored uid SHOULD differ — that is the
+      // whole point of the extra field — so only the email-fallback case is
+      // worth a warning.
+      const matchedLinkedSocial = Boolean(
+        linkedSocialField &&
+        (user as unknown as Record<string, unknown>)[linkedSocialField] ===
+          decoded.uid,
+      );
+      if (
+        !matchedLinkedSocial &&
+        user.id_firebase &&
+        user.id_firebase !== decoded.uid
+      ) {
         this.logger.warn(
           `Firebase uid mismatch on email-fallback login: token uid ${decoded.uid} resolved user ${String(user._id)} (stored uid differs)`,
         );
