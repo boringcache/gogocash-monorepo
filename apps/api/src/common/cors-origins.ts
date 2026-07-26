@@ -16,6 +16,7 @@ export const API_CORS_ALLOWED_HEADERS = [
   'X-PostHog-Distinct-Id',
   'X-PostHog-Anonymous-Id',
   'X-App-Locale',
+  'X-PDPA-Consent-ID',
 ] as const;
 
 /** Stable Railway preview browser origins; these must not depend on optional env wiring. */
