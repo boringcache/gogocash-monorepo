@@ -1,0 +1,46 @@
+---
+type: Index
+title: Change log
+description: Chronological history of concept additions, retirements, and material edits.
+tags: [audience:internal, okf]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Change log
+
+- **2026-07-26** — Tree created. 31 concepts sourced from `AGENTS.md`
+  (Learned User Preferences / Learned Workspace Facts), `apps/api/src/gototrack/`,
+  `packages/gototrack-mcp/README.md`, and `docs/`.
+  Spec: [`docs/superpowers/specs/2026-07-26-ai-context-stack-design.md`](../docs/superpowers/specs/2026-07-26-ai-context-stack-design.md).
+- **2026-07-26** — Added `Directive` to the type vocabulary and the
+  [practice](./practice/index.md) domain (13 concepts): the CTO mandate, decomposed.
+  `CLAUDE.md` marked as derived. Deduplicated the 120Hz target out of
+  [theme-scope](./surfaces/theme-scope.md) into
+  [latency-budget](./practice/latency-budget.md).
+- **2026-07-26** — Coverage pass. Six new domains — [admin](./admin/index.md),
+  [content](./content/index.md), [rewards](./rewards/index.md),
+  [compliance](./compliance/index.md), [testing](./testing/index.md),
+  [platform](./platform/index.md) — plus
+  [integration-scope](./delivery/integration-scope.md), plus
+  [device-acceptance](./gototrack/device-acceptance.md) and
+  [figma-assets](./content/figma-assets.md) found by a self-audit.
+  All ten known `AGENTS.md` gaps are closed.
+- **2026-07-26** — Verification sweep. Five parallel agents fact-checked every
+  concrete claim against the codebase. **12 false claims found and corrected**,
+  most inherited stale from `AGENTS.md`. Notable: the server does **not** trust
+  caller-supplied `offerId`/`networkMerchantId`
+  ([activation](./gototrack/activation.md)); Facebook and Telegram auth were
+  re-enabled ([auth-providers](./identity/auth-providers.md)); and the repo
+  contradicts itself about which stack is production
+  ([production-cutover-status](./delivery/production-cutover-status.md)).
+  The in-process money cron claim was **confirmed**.
+- **2026-07-26** — Loss check before generating `AGENTS.md`. Two agents audited
+  the hand-written file for facts with no concept: **22 missing, 12 partial**.
+  Closed with [ci-workflows](./delivery/ci-workflows.md),
+  [eas-profiles](./delivery/eas-profiles.md),
+  [customer-entry](./gototrack/customer-entry.md), and
+  [working-with-the-founder](./practice/working-with-the-founder.md), plus
+  detail restored across nine existing concepts.
+- **2026-07-26** — Phase 2. `AGENTS.md` and `CLAUDE.md` are now **generated**
+  from this tree by `scripts/knowledge/generate.mjs`. Hand edits to either will
+  be overwritten and are caught by the `pre-push` drift gate.

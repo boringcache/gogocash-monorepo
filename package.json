@@ -19,6 +19,8 @@
     "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "knowledge:validate": "node scripts/knowledge/validate.mjs",
+    "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
     "knip": "knip --no-progress",
     "validate:eas-workflows": "cd apps/app && npx --yes eas-cli@21.0.1 workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
@@ -33,7 +35,10 @@
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
-    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs"
+    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
+    "knowledge:generate": "node scripts/knowledge/generate.mjs",
+    "knowledge:check": "node scripts/knowledge/generate.mjs --check",
+    "check:links": "node scripts/check-markdown-links.mjs"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",

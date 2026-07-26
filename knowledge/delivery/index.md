@@ -1,0 +1,29 @@
+---
+type: Index
+title: Delivery
+description: Environments, hosts, deploy lanes, and what can ship over the air.
+tags: [audience:internal, delivery]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Delivery
+
+Where code runs and how it gets there. This is the highest-traffic source of
+wrong answers in this repo — check here before assuming any host, branch, or
+deploy mechanism.
+
+**There is no CI.** GitHub Actions was retired for cost on 2026-07-25. The only
+automated gates are the git hooks in `.githooks/`. See
+[deploy-lanes](./deploy-lanes.md).
+
+## Concepts
+
+- [production-cutover-status](./production-cutover-status.md) — real prod is Google Cloud + Atlas; Railway is beta
+- [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
+- [environments](./environments.md) — dev, staging, production hosts
+- [deploy-lanes](./deploy-lanes.md) — what actually deploys what
+- [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
+- [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission
+- [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
+- [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker
+- [ci-workflows](./ci-workflows.md) — what the retired Actions lanes did, kept for restore

@@ -60,9 +60,26 @@ ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsco
 # flags as build args — so a change there must re-run the ADMIN suite even though
 # it touches no admin file. ci.yml used to guarantee this via its `admin` path
 # filter, and #574 regressed unnoticed the last time that link was missing.
+# knowledge/ is the source of truth for AGENTS.md and CLAUDE.md, so a change to
+# either the tree, its tooling, or the generated files themselves must re-run the
+# drift check — otherwise a hand-edit to a generated file survives silently and
+# the tree stops being canonical.
+# The MCP package ships the audience filter that decides what third parties can
+# read. `touched '^packages/'` below fans out to the api/app/admin suites but
+# never runs this package's OWN tests — so without this filter the leak test
+# guarding that surface would never run automatically.
+MCP=0
+touched '^packages/gototrack-mcp/' && MCP=1
+
+KNOWLEDGE=0
+touched '^knowledge/' && KNOWLEDGE=1
+touched '^scripts/knowledge/' && KNOWLEDGE=1
+touched '^AGENTS\.md$' && KNOWLEDGE=1
+touched '^CLAUDE\.md$' && KNOWLEDGE=1
+
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
-  API=1; APP=1; ADMIN=1
+  API=1; APP=1; ADMIN=1; KNOWLEDGE=1
 else
   API=0; APP=0; ADMIN=0
   touched '^apps/api/' && API=1
@@ -101,6 +118,19 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
 fi
 
+if [ "$MCP" = 1 ]; then
+  run 'mcp  · tests'     npm run test -w @gogocash/gototrack-mcp
+fi
+
+if [ "$KNOWLEDGE" = 1 ]; then
+  # Order matters: unit tests first (fastest failure), then structural validation
+  # of the tree, then the byte-comparison that proves AGENTS.md and CLAUDE.md
+  # still match what knowledge/ generates.
+  run 'know · tests'     npm run test:knowledge
+  run 'know · validate'  npm run knowledge:validate
+  run 'know · drift'     npm run knowledge:check
+fi
+
 # Repo-wide, and cheap. The dependency contract parses package-lock.json before
 # checking security floors, so unresolved merge markers fail locally instead of
 # reaching every Railway Docker build as npm's misleading "no package-lock"
@@ -109,6 +139,11 @@ run 'repo · dependency hygiene' npm run test:dependency-hygiene
 
 # Catches the dead exports that used to fail the `dead-code scan` gate.
 run 'repo · dead code'    npx knip --no-progress
+
+# Repo-wide on purpose, not path-filtered: deleting a SOURCE file can break a
+# link in a doc the same commit never touched. That is exactly how 916e72f5 left
+# five files pointing at three deleted docs with nothing complaining.
+run 'repo · md links'     npm run check:links
 
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
 printf "${YELLOW}[pre-push] reminder: no CI runs after this — this was the only gate.${OFF}\n" >&2
