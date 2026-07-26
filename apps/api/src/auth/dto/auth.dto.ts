@@ -181,6 +181,22 @@ export class FirebaseIdTokenDto {
 }
 
 /**
+ * Link a LINE identity to the already-authenticated account.
+ *
+ * Deliberately narrower than {@link LineAuthDto}: linking carries no email,
+ * referral or country, so it cannot be used as a side door to change
+ * account-level fields that the login path is allowed to set on first sight.
+ * The LINE access token travels in the `x-line-access-token` header, because
+ * `Authorization` is already carrying the GoGoCash session.
+ */
+export class LinkLineDto {
+  @ApiProperty({ description: 'LINE User ID from LIFF' })
+  @IsString()
+  @IsNotEmpty()
+  id_line: string;
+}
+
+/**
  * MiniPay SIWE (EIP-4361) sign-in payload. The client signs a message of the
  * standard SIWE shape inside MiniPay; the server verifies the signature
  * recovers the claimed address, that `Issued At` is fresh (≤ 5 min old), and

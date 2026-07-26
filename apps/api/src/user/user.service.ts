@@ -203,6 +203,53 @@ export class UserService {
     }
   }
 
+  /**
+   * Atomically claims one social identity (`id_google` / `id_facebook` /
+   * `id_line` / `id_telegram`) for one user.
+   *
+   * Same contract as `claimVerifiedPhone`: each field carries a partial unique
+   * index, so the DATABASE arbitrates two members racing to link the same
+   * identity across API replicas. A check-then-write in the service cannot —
+   * both replicas would read "free" and both would write.
+   */
+  async claimSocialIdentity(
+    id: Types.ObjectId | string,
+    field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
+    value: string,
+  ) {
+    try {
+      return await this.userModel.findByIdAndUpdate(
+        id,
+        { $set: { [field]: value } },
+        { new: true, runValidators: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        throw new ConflictException(
+          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Drops a linked social identity. `$unset` rather than `$set: ''` so the
+   * partial unique index (which only covers non-empty strings) stops tracking
+   * the document entirely, and a later re-link cannot collide with its own
+   * leftover empty value.
+   */
+  async releaseSocialIdentity(
+    id: Types.ObjectId | string,
+    field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
+  ) {
+    return this.userModel.findByIdAndUpdate(
+      id,
+      { $unset: { [field]: '' } },
+      { new: true },
+    );
+  }
+
   async update(id: Types.ObjectId, updateUserDto: UpdateUserDto) {
     // delete updateUserDto.mobile; // prevent updating mobile directly;
     // Order matters: unwrap the legacy { data: {...} } envelope FIRST, THEN

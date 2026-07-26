@@ -38,6 +38,14 @@ import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { verifyTelegramInitData } from './telegram-initdata';
+import {
+  evaluateSocialUnlink,
+  firebaseSocialIdentityField,
+  firebaseSocialProviderFromSignInProvider,
+  listUsableSignInMethods,
+  SOCIAL_IDENTITY_FIELDS,
+  type LinkableSocialProvider,
+} from './social-link-policy';
 
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
@@ -123,6 +131,22 @@ export class AuthService {
       let userExist = await this.userService.findOne({
         id_firebase: data.uid,
       });
+
+      // A Google/Facebook identity LINKED from Profile lives in its own field,
+      // because `id_firebase` is single-valued and already holds whatever the
+      // account originally registered with. Resolving it here is what turns the
+      // link into a working sign-in method instead of a decorative row.
+      const linkedSocialField = firebaseSocialIdentityField(
+        data.firebase?.sign_in_provider,
+      );
+      let resolvedByLinkedSocial = false;
+      if (!userExist && linkedSocialField) {
+        userExist = await this.userService.findOne({
+          [linkedSocialField]: data.uid,
+        });
+        resolvedByLinkedSocial = Boolean(userExist);
+      }
+
       if (!userExist && data.email && data.email_verified === true) {
         userExist = await this.userService.findOne({
           email: data.email,
@@ -142,8 +166,15 @@ export class AuthService {
         // A verified phone is an additional sign-in method for an existing
         // account. Do not replace the original Firebase/social identity or
         // provider when the account was resolved by its linked phone number.
+        //
+        // A Google/Facebook identity linked from Profile is the same case: the
+        // account was resolved by a SECONDARY credential, so overwriting
+        // `id_firebase` would re-point the JWT identity binding
+        // (`FirebaseAuthGuard`) at it and orphan whatever the member originally
+        // registered with.
         const preserveOriginalIdentity =
-          isPhoneSignIn && Boolean(userExist.id_firebase);
+          (isPhoneSignIn || resolvedByLinkedSocial) &&
+          Boolean(userExist.id_firebase);
 
         // Firebase has already proved ownership of this E.164 number. Claim it
         // through the database's sparse unique index before issuing a session;
@@ -176,7 +207,8 @@ export class AuthService {
             : data.uid,
           country: toIso2Server(payload?.country),
           provider: preserveOriginalIdentity
-            ? verifiedPhoneUser.provider || 'phone'
+            ? verifiedPhoneUser.provider ||
+              (isPhoneSignIn ? 'phone' : data?.firebase?.sign_in_provider)
             : data?.firebase?.sign_in_provider,
         });
         if (user?.disabled) {
@@ -753,6 +785,318 @@ export class AuthService {
         "We couldn't link this phone number right now. Please try again or contact support.",
       );
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Social account linking (Profile → "Link to your Social Media")
+  //
+  // Every method below is authenticated as an EXISTING member: the backend JWT
+  // says who you are, the provider credential proves you own the identity being
+  // attached. That split is the whole security model — same shape as
+  // {@link verifyPhone} — and it is why none of these mint a session.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** Resolve the authenticated member, or fail closed. */
+  private async requireLinkableUser(userId: string) {
+    if (!Types.ObjectId.isValid(userId ?? '')) {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again before linking an account.',
+      );
+    }
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again before linking an account.',
+      );
+    }
+    if (user.disabled) {
+      throw new ForbiddenException(
+        'This account is disabled. Contact support.',
+      );
+    }
+    return user;
+  }
+
+  private socialLinkSummary(user: {
+    id_firebase?: string;
+    provider?: string;
+    verified_phone_e164?: string;
+    id_google?: string;
+    id_facebook?: string;
+    id_line?: string;
+    id_telegram?: string;
+  }) {
+    const methods = listUsableSignInMethods(user);
+    return {
+      // Booleans only: the app needs "is this linked", never the provider id of
+      // an account it is not currently authenticating with.
+      links: {
+        google: Boolean(user.id_google),
+        facebook: Boolean(user.id_facebook),
+        line: Boolean(user.id_line),
+        telegram: Boolean(user.id_telegram),
+      },
+      can_unlink: {
+        google: evaluateSocialUnlink(user, 'google').allowed,
+        facebook: evaluateSocialUnlink(user, 'facebook').allowed,
+        line: evaluateSocialUnlink(user, 'line').allowed,
+        telegram: evaluateSocialUnlink(user, 'telegram').allowed,
+      },
+      sign_in_methods: methods,
+    };
+  }
+
+  /** GET /auth/social-links — what the Profile section renders from. */
+  async getSocialLinks(userId: string) {
+    const user = await this.requireLinkableUser(userId);
+    return this.socialLinkSummary(user);
+  }
+
+  /**
+   * Attach a verified provider identity to the authenticated account.
+   *
+   * The unique partial index on each `id_*` field is the real arbiter (two
+   * replicas can both read "free"); `countBy` runs first only so the common case
+   * gets a specific message instead of a duplicate-key conflict.
+   */
+  private async attachSocialIdentity(
+    userId: string,
+    provider: LinkableSocialProvider,
+    identity: string,
+  ) {
+    const trimmedIdentity = identity?.trim() ?? '';
+    if (!trimmedIdentity) {
+      throw new BadRequestException(
+        "We couldn't read that account. Start the linking step again.",
+      );
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    const field = SOCIAL_IDENTITY_FIELDS[provider];
+    const current = (user as unknown as Record<string, unknown>)[field];
+
+    // Idempotent: re-tapping Link after a slow response must not 409.
+    if (current === trimmedIdentity) {
+      return {
+        provider,
+        already_linked: true,
+        ...this.socialLinkSummary(user),
+      };
+    }
+    if (typeof current === 'string' && current.trim()) {
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+        message: `A different ${provider} account is already linked to your profile. Unlink it first, then link the new one.`,
+      });
+    }
+
+    const holders = await this.userService.countBy({
+      [field]: trimmedIdentity,
+    });
+    if (!Number.isInteger(holders)) {
+      throw new InternalServerErrorException(
+        "We couldn't link this account right now. Please try again.",
+      );
+    }
+    if (holders > 0) {
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+        message:
+          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+      });
+    }
+
+    const updated = await this.userService.claimSocialIdentity(
+      user._id,
+      field,
+      trimmedIdentity,
+    );
+    if (!updated) {
+      throw new InternalServerErrorException(
+        "We couldn't link this account right now. Please try again.",
+      );
+    }
+
+    return {
+      provider,
+      already_linked: false,
+      ...this.socialLinkSummary(updated),
+    };
+  }
+
+  /**
+   * Link a Google or Facebook identity, proved by a Firebase ID token from the
+   * client-side provider popup.
+   *
+   * Stored in `id_google` / `id_facebook` rather than `id_firebase`: that field
+   * is single-valued and unique, and already holds whatever credential the
+   * member registered with. `signInFirebase` resolves both fields, so the link
+   * becomes a working sign-in method rather than a decoration.
+   */
+  async linkFirebaseSocialIdentity(token: string, userId: string) {
+    let decoded: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
+    try {
+      decoded = await verifyFirebaseIdToken(token);
+    } catch (error: any) {
+      this.logger.warn(
+        `Social link token failed: ${error?.message ?? 'unknown error'}`,
+      );
+      throw new UnauthorizedException(
+        "We couldn't verify that account. Start the linking step again.",
+      );
+    }
+
+    const provider = firebaseSocialProviderFromSignInProvider(
+      decoded?.firebase?.sign_in_provider,
+    );
+    if (!provider || !decoded?.uid) {
+      throw new BadRequestException({
+        code: 'SOCIAL_LINK_PROVIDER_MISMATCH',
+        message:
+          'Only Google and Facebook can be linked this way. Use the matching option on your profile.',
+      });
+    }
+
+    return this.attachSocialIdentity(userId, provider, decoded.uid);
+  }
+
+  /**
+   * Link a LINE identity. Mirrors {@link signInLine}'s verification exactly —
+   * channel-scoped token, then profile lookup to prove the token belongs to the
+   * claimed LINE user id — because a link is an identity claim of the same
+   * weight as a login.
+   */
+  async linkLineIdentity(payload: {
+    userId: string;
+    accessToken?: string;
+    idLine: string;
+  }) {
+    if (!payload.accessToken) {
+      throw new UnauthorizedException(
+        'Your LINE session is missing. Start LINE linking again.',
+      );
+    }
+
+    const verifiedLineToken = await this.verifyLineAccessToken(
+      payload.accessToken,
+    );
+    const expectedLineChannelId = this.config
+      .get<string>('env.LINE_CHANNEL_ID')
+      ?.trim();
+    if (!expectedLineChannelId) {
+      throw new ServiceUnavailableException(
+        'LINE linking is not configured. Please try again later.',
+      );
+    }
+    if (verifiedLineToken?.client_id !== expectedLineChannelId) {
+      throw new UnauthorizedException(
+        "We couldn't verify this LINE session. Start LINE linking again.",
+      );
+    }
+
+    const lineProfile = await this.getLineProfile(payload.accessToken);
+    if (!lineProfile?.userId || lineProfile.userId !== payload.idLine) {
+      throw new UnauthorizedException(
+        "We couldn't verify this LINE account. Start LINE linking again.",
+      );
+    }
+
+    return this.attachSocialIdentity(payload.userId, 'line', payload.idLine);
+  }
+
+  /**
+   * Link a Telegram identity from a Login Widget callback.
+   *
+   * Verifies the HMAC, the freshness window and burns the signature under the
+   * SAME `widget` scope the login path uses, so one captured callback cannot be
+   * redeemed twice — as a login and then again as a link.
+   */
+  async linkTelegramIdentity(payload: {
+    userId: string;
+    telegram: TelegramAuthDto;
+  }) {
+    if (!this.getTelegramLoginBotToken()) {
+      throw new ServiceUnavailableException(
+        'Telegram linking is not configured on this server',
+      );
+    }
+    const valid = await this.verifyTelegramAuth(payload.telegram);
+    if (!valid) {
+      throw new UnauthorizedException('Invalid Telegram signature');
+    }
+    const authDate = Number(payload.telegram.auth_date || 0);
+    const ageSeconds = Math.floor(Date.now() / 1000) - authDate;
+    if (
+      !Number.isFinite(ageSeconds) ||
+      ageSeconds < 0 ||
+      ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS
+    ) {
+      throw new UnauthorizedException('Telegram auth payload expired');
+    }
+
+    await this.consumeTelegramSignature(
+      'widget',
+      payload.telegram.hash,
+      authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+    );
+
+    return this.attachSocialIdentity(
+      payload.userId,
+      'telegram',
+      payload.telegram.id.toString(),
+    );
+  }
+
+  /**
+   * Remove a linked social identity.
+   *
+   * Refuses when it would leave the member with no way back in, and when the
+   * provider IS the account's primary Firebase credential (clearing the link
+   * field would report success while that sign-in kept working). See
+   * `social-link-policy.ts`.
+   */
+  async unlinkSocialIdentity(userId: string, provider: LinkableSocialProvider) {
+    const user = await this.requireLinkableUser(userId);
+    const decision = evaluateSocialUnlink(user, provider);
+
+    // Machine codes as well as prose: the client renders a DIFFERENT message for
+    // each refusal, and matching on prose would break the moment the copy is
+    // reworded or translated.
+    if (!decision.allowed) {
+      if (decision.reason === 'not-linked') {
+        throw new BadRequestException({
+          code: 'SOCIAL_UNLINK_NOT_LINKED',
+          message: `No ${provider} account is linked to your profile.`,
+        });
+      }
+      if (decision.reason === 'primary-method') {
+        throw new ConflictException({
+          code: 'SOCIAL_UNLINK_PRIMARY_METHOD',
+          message: `${provider} is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.`,
+        });
+      }
+      throw new ConflictException({
+        code: 'SOCIAL_UNLINK_LAST_METHOD',
+        message:
+          'This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.',
+      });
+    }
+
+    const updated = await this.userService.releaseSocialIdentity(
+      user._id,
+      SOCIAL_IDENTITY_FIELDS[provider],
+    );
+    if (!updated) {
+      throw new InternalServerErrorException(
+        "We couldn't unlink this account right now. Please try again.",
+      );
+    }
+
+    return { provider, unlinked: true, ...this.socialLinkSummary(updated) };
   }
 
   async generateToken(payload: { userId: string; firebaseId: string }) {
