@@ -27,6 +27,8 @@ import { GolinkModule } from './golink/golink.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
+import { LearnSsoModule } from './learn-sso/learn-sso.module';
+
 @Module({
   imports: [
     // ScheduleModule stays the in-process scheduler (staging); feature/bug-old's
@@ -43,6 +45,7 @@ import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
     QuestTaskEngineModule,
     NotificationModule,
     AppOpenPopupModule,
+    LearnSsoModule,
     ConfigModule.forRoot({
       load: [envConfig],
     }),
