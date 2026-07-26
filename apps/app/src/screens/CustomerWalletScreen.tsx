@@ -131,13 +131,24 @@ export function CustomerWalletScreen() {
       {isDesktop ? null : <WalletHeader />}
       <WalletSupportBanner compact={!isDesktop} />
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
-      <WalletTransactions
-        rows={txRows}
-        onRefresh={() => {
-          walletResource.retry();
-          txResource.retry();
-        }}
-      />
+      {/* #964 — list-check failures used to look like "no conversions" (empty
+          illustration). Surface load/error the same way as the wallet totals. */}
+      {isWalletResourceBlocking(txResource.status) ? (
+        <CustomerAccountResourceState
+          embedded
+          loadingSkeleton={<WalletSkeleton />}
+          resource={txResource}
+          resourceLabel="wallet transactions"
+        />
+      ) : (
+        <WalletTransactions
+          rows={txRows}
+          onRefresh={() => {
+            walletResource.retry();
+            txResource.retry();
+          }}
+        />
+      )}
     </AccountPageShell>
   );
 }

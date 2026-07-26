@@ -54,11 +54,29 @@ describe("resolveWalletListCheckMetricExtras", () => {
 
     expect(extras.pendingAmountTHB).toBeCloseTo(1.34, 5);
     expect(extras.withdrawnAmountTHB).toBe(12.5);
+    // #964 — admin "GoGoCash Wallet" reads this approved totalTHB, not netAmountTHB.
+    expect(extras.approvedAmountTHB).toBe(99);
   });
 
   it("returns empty extras for non list-check payloads", () => {
     expect(resolveWalletListCheckMetricExtras(null)).toEqual({});
     expect(resolveWalletListCheckMetricExtras({ netAmountTHB: 1 })).toEqual({});
+  });
+
+  it("resolveWalletListCheckMetricExtras > given wannatt-shaped list-check > then approved matches admin GoGoCash Wallet", () => {
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [{ conversion_id: 1 }],
+      withdrawList: [{ status: "approved" }],
+      totalsByStatusAndCurrency: [
+        { status: "approved", totalTHB: 4296.5723 },
+        { status: "pending", totalTHB: 2164.736 },
+      ],
+      withdrawSumThbApproved: { netAmount: 4007.571, count: 2 },
+    });
+
+    expect(extras.approvedAmountTHB).toBeCloseTo(4296.5723, 4);
+    expect(extras.pendingAmountTHB).toBeCloseTo(2164.736, 4);
+    expect(extras.withdrawnAmountTHB).toBeCloseTo(4007.571, 4);
   });
 });
 
@@ -87,6 +105,27 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
       { pendingAmountTHB: 1.34, withdrawnAmountTHB: 0 },
     );
 
+    // Without approvedAmountTHB, headline still falls back to withdrawable net.
     expect(metrics.map((m) => m.amount)).toEqual(["85.51", "1.34", "0.00"]);
+  });
+
+  it("mapCheckWithdrawToWalletMetrics > given list-check approved total > then Total Cashback matches admin GoGoCash Wallet (not withdrawable net)", () => {
+    // #964: wannatt — /withdraw/check netAmountTHB is 0 after withdrawals, but
+    // list-check approved totalTHB is 4296.57 (admin GoGoCash Wallet card).
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 0, totalPayoutTHB: -22.14 },
+      fixtureMetrics,
+      {
+        approvedAmountTHB: 4296.5723,
+        pendingAmountTHB: 2164.736,
+        withdrawnAmountTHB: 4007.571,
+      },
+    );
+
+    expect(metrics.map((m) => m.amount)).toEqual([
+      "4,296.57",
+      "2,164.74",
+      "4,007.57",
+    ]);
   });
 });

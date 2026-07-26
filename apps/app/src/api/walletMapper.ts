@@ -16,6 +16,12 @@ type WalletMetricFixture = ReadonlyArray<
 >;
 
 export type WalletMetricExtras = {
+  /**
+   * Approved conversion cashback in THB (from list-check
+   * `totalsByStatusAndCurrency` where status === "approved"). Same figure as
+   * admin "GoGoCash Wallet". Not withdrawable net — that is `netAmountTHB`.
+   */
+  approvedAmountTHB?: number;
   /** Pending earning cashback converted to THB (from list-check). */
   pendingAmountTHB?: number;
   /** Approved/paid withdrawals converted to THB (from list-check). */
@@ -61,9 +67,14 @@ export function resolveWalletListCheckMetricExtras(
     : [];
 
   let pendingAmountTHB = 0;
+  let approvedAmountTHB = 0;
   for (const row of rows) {
     if (row == null || typeof row !== "object" || Array.isArray(row)) continue;
     const status = typeof row.status === "string" ? row.status : "";
+    if (status.toLowerCase() === "approved") {
+      approvedAmountTHB += num(row.totalTHB);
+      continue;
+    }
     if (!isPendingConversionStatus(status)) continue;
     pendingAmountTHB += num(row.totalTHB);
   }
@@ -74,16 +85,26 @@ export function resolveWalletListCheckMetricExtras(
       ? num((withdrawn as { netAmount?: unknown }).netAmount)
       : 0;
 
-  return { pendingAmountTHB, withdrawnAmountTHB };
+  // Only publish approvedAmountTHB when list-check actually returned status
+  // totals — otherwise the wallet mapper must fall back to netAmountTHB.
+  return {
+    ...(rows.length > 0 ? { approvedAmountTHB } : {}),
+    pendingAmountTHB,
+    withdrawnAmountTHB,
+  };
 }
 
 /**
  * Money rule: in live mode every amount is backend-derived or zero — fixture
  * demo numbers must never render as a real balance.
  *
- * - Total Cashback → `/withdraw/check` `netAmountTHB`
+ * - Total Cashback → list-check approved `totalTHB` when present (admin
+ *   "GoGoCash Wallet" parity, #964); else `/withdraw/check` `netAmountTHB`
  * - Pending Cashback → list-check `totalsByStatusAndCurrency` pending `totalTHB`
  * - Withdrawn → list-check `withdrawSumThbApproved.netAmount`
+ *
+ * Profile "AVAILABLE TO WITHDRAW" still uses `netAmountTHB` only — do not wire
+ * approved lifetime into the withdraw gate.
  */
 export function mapCheckWithdrawToWalletMetrics(
   response: CheckWithdrawResponse,
@@ -92,11 +113,15 @@ export function mapCheckWithdrawToWalletMetrics(
 ): WalletMetricView[] {
   const pending = extras.pendingAmountTHB ?? 0;
   const withdrawn = extras.withdrawnAmountTHB ?? 0;
+  const totalCashback =
+    extras.approvedAmountTHB !== undefined
+      ? extras.approvedAmountTHB
+      : response.netAmountTHB;
 
   return fixtureMetrics.map((metric, index) => {
     let amount = "0.00";
     if (index === 0 || /total\s*cashback/i.test(metric.label)) {
-      amount = formatThb(response.netAmountTHB);
+      amount = formatThb(totalCashback);
     } else if (index === 1 || /pending\s*cashback/i.test(metric.label)) {
       amount = formatThb(pending);
     } else if (index === 2 || /withdrawn/i.test(metric.label)) {
