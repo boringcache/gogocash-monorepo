@@ -432,7 +432,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolveSocial({ idToken: "social-id-token" });
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+      expect(routerReplace).toHaveBeenCalledWith("/method/create");
     });
   });
 
@@ -481,7 +481,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolveEmail({ idToken: "email-id-token" });
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+      expect(routerReplace).toHaveBeenCalledWith("/method/create");
     });
   });
 
@@ -523,7 +523,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
-    expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+    expect(routerReplace).toHaveBeenCalledWith("/method/create");
   });
 
   it("backend mode > while persistence is pending > blocks change-phone and social transitions until the session finishes", async () => {
@@ -570,7 +570,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolvePersist();
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+      expect(routerReplace).toHaveBeenCalledWith("/method/create");
     });
   });
 
@@ -648,7 +648,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(confirmPhoneOtp).toHaveBeenCalledTimes(1);
     expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
     expect(sendPhoneOtp).toHaveBeenCalledTimes(1);
-    expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+    expect(routerReplace).toHaveBeenCalledWith("/method/create");
   });
 
   it("#332 > given a verified phone is not linked > shows original-method recovery instead of an OTP or system error", async () => {

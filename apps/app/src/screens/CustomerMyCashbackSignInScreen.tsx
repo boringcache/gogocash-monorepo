@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   StyleSheet,
@@ -15,7 +16,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
+import {
+  createMyCashbackClaimApi,
+  interpretMyCashbackClaimResult,
+} from "@mobile/account/mycashbackClaimApi";
 import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
+import { ApiError } from "@mobile/api/client";
+import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import { toPhoneE164 } from "@mobile/auth/phoneE164";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { getMobileEnv } from "@mobile/config/env";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
@@ -38,14 +48,9 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts).
 //
-// #810 — DESIGN DEMO ONLY. This wizard makes zero network calls: it compares the
-// typed code against the constant below and shows "Verification successful",
-// persisting nothing. A live user who completed it believed their MyCashback
-// account was linked, while the API (since #831) settles money only against an
-// explicit `User.mycashback_linked_ids` link that this flow never writes — so the
-// app promised a balance the money path would always report as zero. There is no
-// bind endpoint to wire this to yet, so a live build must not run the mock at
-// all; see isMyCashbackLinkFlowAvailable.
+// #810 / #957 — fixtures keep the local demo OTP. Live (backend) builds only
+// run when EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true and call
+// POST /user/mycashback/claim/* with the GoGoCash session JWT.
 const LINK_VERIFY_OTP = "123456";
 const RESEND_COUNTDOWN_SECONDS = 60;
 
@@ -75,9 +80,18 @@ const linkCopy = {
   verifyResend: "Resend ?",
   verifyOtpAria: "Verification code",
   verifyInvalidOtp: "That code doesn’t match. Check the code and try again.",
+  claimNoMatch:
+    "No MyCashBack account matched that contact. Check the details and try again.",
+  claimConflict:
+    "That MyCashBack account is already linked to another GoGoCash member.",
+  claimDisabled: "MyCashback account linking is not enabled right now.",
+  claimSessionExpired: "Your session has expired. Sign in again before linking.",
+  claimGenericError: "We couldn’t link that account right now. Please try again.",
   successTitle: "Verification successful",
   successDescription:
-    "Your contact details have been confirmed. Continue to finish linking your MyCashBack account.",
+    "Your MyCashBack account is linked. Continue to your wallet to see the balance.",
+  successAlreadyLinked:
+    "That MyCashBack account is already linked to your profile.",
   successContinue: "Continue",
   successEditCode: "Change code",
 } as const;
@@ -175,6 +189,8 @@ export function CustomerMyCashbackSignInScreen() {
   const shellPadding = isDesktop
     ? getDesktopShellHorizontalPadding(width)
     : mobileShellLayout.contentHorizontalPadding;
+  const { sendPhoneOtpWithRecaptcha, recaptchaModal } = useFirebasePhoneRecaptcha();
+  const phoneConfirmationRef = useRef<PhoneOtpConfirmation | null>(null);
 
   const [linkStep, setLinkStep] = useState<LinkStep>("method");
   const [linkChannel, setLinkChannel] = useState<LinkChannel>("phone");
@@ -186,22 +202,28 @@ export function CustomerMyCashbackSignInScreen() {
   const [consentChecked, setConsentChecked] = useState(false);
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState(false);
+  const [otpErrorMessage, setOtpErrorMessage] = useState<string | null>(null);
+  const [methodError, setMethodError] = useState<string | null>(null);
+  const [successKind, setSuccessKind] = useState<"linked" | "already-linked">(
+    "linked",
+  );
+  const [busy, setBusy] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
 
-  // #810 — no bind endpoint exists, so a live build must not run the mock
-  // verification (hardcoded OTP -> "Verification successful", nothing sent).
-  // Gating at the METHOD step, not at the OTP step, is deliberate: the verify
-  // step already lies before any code is typed, telling the user "Code is sent
-  // to phone number: ***1234" when nothing was sent.
-  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(getMobileEnv().accountDataSource);
+  // #810 / #957 — fixtures keep the mock OTP; backend needs the claim client flag.
+  // Gate at METHOD step so we never claim "code sent" without a real send.
+  const env = getMobileEnv();
+  const isFixturesBuild = env.accountDataSource === "fixtures";
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(env.accountDataSource);
 
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const otpDigits = otpInput.replace(/\D/g, "");
   const canSubmitMethod =
     linkFlowAvailable &&
+    !busy &&
     consentChecked &&
     (linkChannel === "phone" ? phoneDigits.length >= 9 : emailValue.trim().length > 0);
-  const canSubmitOtp = linkFlowAvailable && otpDigits.length === 6;
+  const canSubmitOtp = linkFlowAvailable && !busy && otpDigits.length === 6;
 
   useEffect(() => {
     if (linkStep !== "verify" || resendSeconds <= 0) {
@@ -211,43 +233,190 @@ export function CustomerMyCashbackSignInScreen() {
     return () => clearTimeout(timer);
   }, [linkStep, resendSeconds]);
 
-  const goToVerify = () => {
+  const mapClaimError = (error: unknown): string => {
+    if (error instanceof ApiError) {
+      if (error.status === 403) return tc(linkCopy.claimDisabled);
+      if (error.status === 401) return tc(linkCopy.claimSessionExpired);
+      if (error.message.trim()) return error.message;
+    }
+    if (error instanceof Error && error.message.trim()) {
+      return error.message;
+    }
+    return tc(linkCopy.claimGenericError);
+  };
+
+  const applyClaimResult = (result: {
+    linked: string[];
+    conflicted: string[];
+    alreadyLinked: string[];
+  }): boolean => {
+    const outcome = interpretMyCashbackClaimResult(result);
+    switch (outcome.kind) {
+      case "linked":
+        setSuccessKind("linked");
+        void haptics.success();
+        setLinkStep("success");
+        return true;
+      case "already-linked":
+        setSuccessKind("already-linked");
+        void haptics.success();
+        setLinkStep("success");
+        return true;
+      case "conflict":
+        void haptics.error();
+        setOtpError(true);
+        setOtpErrorMessage(tc(linkCopy.claimConflict));
+        return false;
+      case "no-match":
+        void haptics.error();
+        setOtpError(true);
+        setOtpErrorMessage(tc(linkCopy.claimNoMatch));
+        return false;
+      default: {
+        const _exhaustive: never = outcome;
+        return _exhaustive;
+      }
+    }
+  };
+
+  const requireSessionClaimApi = async () => {
+    const apiUrl = env.apiUrl?.trim() ?? "";
+    if (!apiUrl) {
+      throw new ApiError(tc(linkCopy.claimGenericError), 0);
+    }
+    const sessionStore = await getSharedSessionStore();
+    const session = await sessionStore?.getSession();
+    const rawToken = session?.access_token;
+    const accessToken = typeof rawToken === "string" ? rawToken.trim() : "";
+    if (!accessToken) {
+      throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
+    }
+    return createMyCashbackClaimApi({ apiUrl, accessToken });
+  };
+
+  const startLivePhoneChallenge = async () => {
+    const phoneE164 = toPhoneE164("+66", phoneDigits);
+    const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
+    phoneConfirmationRef.current = confirmation;
+  };
+
+  const startLiveEmailChallenge = async () => {
+    const api = await requireSessionClaimApi();
+    await api.requestEmailClaim(emailValue.trim());
+  };
+
+  const goToVerify = async () => {
     if (!canSubmitMethod) {
       return;
     }
+    setMethodError(null);
     setOtpInput("");
     setOtpError(false);
-    setResendSeconds(RESEND_COUNTDOWN_SECONDS);
-    setLinkStep("verify");
+    setOtpErrorMessage(null);
+
+    if (isFixturesBuild) {
+      setResendSeconds(RESEND_COUNTDOWN_SECONDS);
+      setLinkStep("verify");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (linkChannel === "phone") {
+        await startLivePhoneChallenge();
+      } else {
+        await startLiveEmailChallenge();
+      }
+      setResendSeconds(RESEND_COUNTDOWN_SECONDS);
+      setLinkStep("verify");
+    } catch (error) {
+      void haptics.error();
+      setMethodError(mapClaimError(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleOtpChange = (next: string) => {
     setOtpInput(next.replace(/\D/g, "").slice(0, 6));
     setOtpError(false);
+    setOtpErrorMessage(null);
   };
 
-  const handleResend = () => {
-    if (resendSeconds > 0) {
+  const handleResend = async () => {
+    if (resendSeconds > 0 || busy) {
       return;
     }
     setOtpInput("");
     setOtpError(false);
-    setResendSeconds(RESEND_COUNTDOWN_SECONDS);
+    setOtpErrorMessage(null);
+
+    if (isFixturesBuild) {
+      setResendSeconds(RESEND_COUNTDOWN_SECONDS);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (linkChannel === "phone") {
+        await startLivePhoneChallenge();
+      } else {
+        await startLiveEmailChallenge();
+      }
+      setResendSeconds(RESEND_COUNTDOWN_SECONDS);
+    } catch (error) {
+      void haptics.error();
+      setOtpError(true);
+      setOtpErrorMessage(mapClaimError(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleVerifySubmit = () => {
+  const handleVerifySubmit = async () => {
     if (!canSubmitOtp) {
       return;
     }
-    if (otpDigits === LINK_VERIFY_OTP) {
-      // B1: confirm a successful link/sign-in with a success haptic (no-op on web).
-      void haptics.success();
-      setLinkStep("success");
+
+    if (isFixturesBuild) {
+      if (otpDigits === LINK_VERIFY_OTP) {
+        void haptics.success();
+        setSuccessKind("linked");
+        setLinkStep("success");
+        return;
+      }
+      void haptics.error();
+      setOtpError(true);
+      setOtpErrorMessage(tc(linkCopy.verifyInvalidOtp));
       return;
     }
-    // B1: signal the failed verification with an error haptic.
-    void haptics.error();
-    setOtpError(true);
+
+    setBusy(true);
+    setOtpError(false);
+    setOtpErrorMessage(null);
+    try {
+      const api = await requireSessionClaimApi();
+      if (linkChannel === "phone") {
+        const confirmation = phoneConfirmationRef.current;
+        if (!confirmation) {
+          throw new Error(tc(linkCopy.claimGenericError));
+        }
+        const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+        const { idToken } = await confirmPhoneOtp(confirmation, otpDigits);
+        const result = await api.claimByPhone(idToken);
+        applyClaimResult(result);
+        return;
+      }
+
+      const result = await api.verifyEmailClaim(emailValue.trim(), otpDigits);
+      applyClaimResult(result);
+    } catch (error) {
+      void haptics.error();
+      setOtpError(true);
+      setOtpErrorMessage(mapClaimError(error));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const maskedDestination =
@@ -417,7 +586,7 @@ export function CustomerMyCashbackSignInScreen() {
                     </Text>
                   </Pressable>
 
-                  {/* #810 — say so, rather than leaving Next inertly disabled. */}
+                  {/* #810 / #957 — say so, rather than leaving Next inertly disabled. */}
                   {linkFlowAvailable ? null : (
                     <View accessibilityRole="alert" style={styles.unavailableNotice}>
                       <Text style={styles.unavailableTitle}>
@@ -428,6 +597,11 @@ export function CustomerMyCashbackSignInScreen() {
                       </Text>
                     </View>
                   )}
+                  {methodError ? (
+                    <View accessibilityRole="alert" style={styles.unavailableNotice}>
+                      <Text style={styles.unavailableDescription}>{methodError}</Text>
+                    </View>
+                  ) : null}
 
                   <View style={styles.actionRow}>
                     <MotionPressable
@@ -447,21 +621,29 @@ export function CustomerMyCashbackSignInScreen() {
                       accessibilityState={{ disabled: !canSubmitMethod }}
                       disabled={!canSubmitMethod}
                       hoverLift={false}
-                      onPress={goToVerify}
+                      onPress={() => {
+                        void goToVerify();
+                      }}
                       pressScale={motion.scale.subtlePress}
                       style={StyleSheet.flatten([
                         styles.actionButton,
                         canSubmitMethod ? styles.nextButton : styles.nextButtonDisabled,
                       ])}
                     >
-                      <Text
-                        style={[
-                          styles.actionButtonText,
-                          canSubmitMethod ? styles.nextButtonText : styles.nextButtonTextDisabled,
-                        ]}
-                      >
-                        {tc(linkCopy.next)}
-                      </Text>
+                      {busy ? (
+                        <ActivityIndicator color={colors.white} />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.actionButtonText,
+                            canSubmitMethod
+                              ? styles.nextButtonText
+                              : styles.nextButtonTextDisabled,
+                          ]}
+                        >
+                          {tc(linkCopy.next)}
+                        </Text>
+                      )}
                     </MotionPressable>
                   </View>
                 </View>
@@ -495,16 +677,18 @@ export function CustomerMyCashbackSignInScreen() {
                   />
                   {otpError ? (
                     <Text accessibilityRole="alert" style={styles.otpErrorText}>
-                      {tc(linkCopy.verifyInvalidOtp)}
+                      {otpErrorMessage ?? tc(linkCopy.verifyInvalidOtp)}
                     </Text>
                   ) : null}
 
                   <View style={styles.resendRow}>
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityState={{ disabled: resendSeconds > 0 }}
-                      disabled={resendSeconds > 0}
-                      onPress={handleResend}
+                      accessibilityState={{ disabled: resendSeconds > 0 || busy }}
+                      disabled={resendSeconds > 0 || busy}
+                      onPress={() => {
+                        void handleResend();
+                      }}
                     >
                       <Text
                         style={[
@@ -527,6 +711,8 @@ export function CustomerMyCashbackSignInScreen() {
                         setLinkStep("method");
                         setOtpInput("");
                         setOtpError(false);
+                        setOtpErrorMessage(null);
+                        phoneConfirmationRef.current = null;
                       }}
                       pressScale={motion.scale.subtlePress}
                       style={StyleSheet.flatten([styles.actionButton, styles.backButton])}
@@ -540,21 +726,29 @@ export function CustomerMyCashbackSignInScreen() {
                       accessibilityState={{ disabled: !canSubmitOtp }}
                       disabled={!canSubmitOtp}
                       hoverLift={false}
-                      onPress={handleVerifySubmit}
+                      onPress={() => {
+                        void handleVerifySubmit();
+                      }}
                       pressScale={motion.scale.subtlePress}
                       style={StyleSheet.flatten([
                         styles.actionButton,
                         canSubmitOtp ? styles.nextButton : styles.nextButtonDisabled,
                       ])}
                     >
-                      <Text
-                        style={[
-                          styles.actionButtonText,
-                          canSubmitOtp ? styles.nextButtonText : styles.nextButtonTextDisabled,
-                        ]}
-                      >
-                        {tc(linkCopy.next)}
-                      </Text>
+                      {busy ? (
+                        <ActivityIndicator color={colors.white} />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.actionButtonText,
+                            canSubmitOtp
+                              ? styles.nextButtonText
+                              : styles.nextButtonTextDisabled,
+                          ]}
+                        >
+                          {tc(linkCopy.next)}
+                        </Text>
+                      )}
                     </MotionPressable>
                   </View>
                 </View>
@@ -562,7 +756,13 @@ export function CustomerMyCashbackSignInScreen() {
                 <View style={styles.successBody}>
                   <CheckCircle color={colors.primary} size={64} weight="fill" />
                   <Text style={styles.successTitle}>{tc(linkCopy.successTitle)}</Text>
-                  <Text style={styles.successDescription}>{tc(linkCopy.successDescription)}</Text>
+                  <Text style={styles.successDescription}>
+                    {tc(
+                      successKind === "already-linked"
+                        ? linkCopy.successAlreadyLinked
+                        : linkCopy.successDescription,
+                    )}
+                  </Text>
                   <View style={styles.successActions}>
                     <MotionPressable
                       accessibilityRole="button"
@@ -591,6 +791,7 @@ export function CustomerMyCashbackSignInScreen() {
           {isDesktop ? <CustomerDesktopFooterSlot style={styles.desktopFooter} /> : null}
         </KeyboardAwareScreen>
       </View>
+      {recaptchaModal}
     </View>
   );
 }
