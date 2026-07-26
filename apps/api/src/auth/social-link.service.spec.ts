@@ -32,7 +32,6 @@ import { AuthService } from './auth.service';
 import { TelegramAuthDto } from './dto/auth.dto';
 
 const USER_ID = '507f191e810c19729de860ea';
-const OTHER_USER_ID = '507f1f77bcf86cd799439011';
 
 type MockUser = Record<string, unknown> & {
   _id: unknown;
