@@ -886,9 +886,10 @@ export class AuthService {
       };
     }
     if (typeof current === 'string' && current.trim()) {
-      throw new ConflictException(
-        `A different ${provider} account is already linked to your profile. Unlink it first, then link the new one.`,
-      );
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+        message: `A different ${provider} account is already linked to your profile. Unlink it first, then link the new one.`,
+      });
     }
 
     const holders = await this.userService.countBy({
@@ -900,9 +901,11 @@ export class AuthService {
       );
     }
     if (holders > 0) {
-      throw new ConflictException(
-        'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
-      );
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+        message:
+          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+      });
     }
 
     const updated = await this.userService.claimSocialIdentity(
@@ -951,9 +954,11 @@ export class AuthService {
       decoded?.firebase?.sign_in_provider,
     );
     if (!provider || !decoded?.uid) {
-      throw new BadRequestException(
-        'Only Google and Facebook can be linked this way. Use the matching option on your profile.',
-      );
+      throw new BadRequestException({
+        code: 'SOCIAL_LINK_PROVIDER_MISMATCH',
+        message:
+          'Only Google and Facebook can be linked this way. Use the matching option on your profile.',
+      });
     }
 
     return this.attachSocialIdentity(userId, provider, decoded.uid);
@@ -1058,20 +1063,27 @@ export class AuthService {
     const user = await this.requireLinkableUser(userId);
     const decision = evaluateSocialUnlink(user, provider);
 
+    // Machine codes as well as prose: the client renders a DIFFERENT message for
+    // each refusal, and matching on prose would break the moment the copy is
+    // reworded or translated.
     if (!decision.allowed) {
       if (decision.reason === 'not-linked') {
-        throw new BadRequestException(
-          `No ${provider} account is linked to your profile.`,
-        );
+        throw new BadRequestException({
+          code: 'SOCIAL_UNLINK_NOT_LINKED',
+          message: `No ${provider} account is linked to your profile.`,
+        });
       }
       if (decision.reason === 'primary-method') {
-        throw new ConflictException(
-          `${provider} is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.`,
-        );
+        throw new ConflictException({
+          code: 'SOCIAL_UNLINK_PRIMARY_METHOD',
+          message: `${provider} is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.`,
+        });
       }
-      throw new ConflictException(
-        'This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.',
-      );
+      throw new ConflictException({
+        code: 'SOCIAL_UNLINK_LAST_METHOD',
+        message:
+          'This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.',
+      });
     }
 
     const updated = await this.userService.releaseSocialIdentity(

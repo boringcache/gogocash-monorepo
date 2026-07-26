@@ -220,6 +220,11 @@ describe('AuthService social linking', () => {
 
       await expect(
         service.linkFirebaseSocialIdentity('tok', USER_ID),
+      ).rejects.toMatchObject({
+        response: { code: 'SOCIAL_LINK_IDENTITY_TAKEN' },
+      });
+      await expect(
+        service.linkFirebaseSocialIdentity('tok', USER_ID),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(userService.claimSocialIdentity).not.toHaveBeenCalled();
     });
@@ -436,10 +441,16 @@ describe('AuthService social linking', () => {
 
   describe('unlinkSocialIdentity', () => {
     // The lockout guard. LINE is the only way in; `line_U123` is filler.
-    it('given LINE is the only sign-in method > then it refuses with 409', async () => {
+    it('given LINE is the only sign-in method > then it refuses with 409 and a machine code', async () => {
       const { service, userService } = makeService();
       userService.findOne.mockResolvedValue(makeUser());
 
+      // The code — not the prose — is what the client branches its copy on.
+      await expect(
+        service.unlinkSocialIdentity(USER_ID, 'line'),
+      ).rejects.toMatchObject({
+        response: { code: 'SOCIAL_UNLINK_LAST_METHOD' },
+      });
       await expect(
         service.unlinkSocialIdentity(USER_ID, 'line'),
       ).rejects.toBeInstanceOf(ConflictException);
