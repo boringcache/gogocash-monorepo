@@ -18,13 +18,37 @@ import test from "node:test";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const promoteScript = resolve(repoRoot, "scripts/promote.sh");
+const ambientGitVariables = [
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_CONFIG",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_GRAFT_FILE",
+  "GIT_INDEX_FILE",
+  "GIT_NO_REPLACE_OBJECTS",
+  "GIT_REPLACE_REF_BASE",
+  "GIT_PREFIX",
+  "GIT_SHALLOW_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_QUARANTINE_PATH",
+];
+
+function isolatedGitEnv(env = process.env) {
+  const isolated = { ...env };
+  for (const variable of ambientGitVariables) delete isolated[variable];
+  return isolated;
+}
 
 function git(cwd, ...args) {
   return execFileSync("git", args, {
     cwd,
     encoding: "utf8",
     env: {
-      ...process.env,
+      ...isolatedGitEnv(),
       GIT_AUTHOR_NAME: "Promote Test",
       GIT_AUTHOR_EMAIL: "promote@test.invalid",
       GIT_COMMITTER_NAME: "Promote Test",
@@ -83,7 +107,7 @@ function runPromote(cwd, args) {
   return spawnSync("bash", [promoteScript, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+    env: { ...isolatedGitEnv(), GIT_CONFIG_GLOBAL: "/dev/null" },
   });
 }
 
@@ -96,6 +120,25 @@ function fixture(shape) {
 
 test.after(() => {
   for (const root of fixtures) rmSync(root, { recursive: true, force: true });
+});
+
+test("promotion fixtures discard ambient repository variables", () => {
+  const isolated = isolatedGitEnv({
+    PATH: process.env.PATH,
+    GIT_DIR: "/real/repository/.git",
+    GIT_WORK_TREE: "/real/repository",
+    GIT_OBJECT_DIRECTORY: "/real/repository/.git/objects",
+    GIT_COMMON_DIR: "/real/repository/.git",
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: "/real/repository/.git/objects/alternate",
+    GIT_INDEX_FILE: "/real/repository/.git/index",
+    GIT_PREFIX: "scripts/",
+    GIT_QUARANTINE_PATH: "/real/repository/.git/quarantine",
+  });
+
+  assert.equal(isolated.PATH, process.env.PATH);
+  for (const variable of ambientGitVariables) {
+    assert.equal(isolated[variable], undefined);
+  }
 });
 
 test("promote --dry-run > given target is an ancestor of source > then it reports PROMOTABLE and exits 0", () => {

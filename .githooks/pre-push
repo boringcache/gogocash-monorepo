@@ -23,6 +23,16 @@
 # Disable entirely:       git config --unset core.hooksPath
 set -eu
 
+# Git exports repository-scoped variables into hooks. Nested test repositories
+# then ignore their own `cwd` / `git -C` and operate on the checkout that
+# triggered this hook. The promotion fixture previously inherited those values
+# and pushed its empty test commits to the real preview branch. Ask Git for the
+# complete local-variable set so linked worktrees and alternates are covered too.
+for variable in $(git rev-parse --local-env-vars); do
+  unset "$variable"
+done
+unset GIT_QUARANTINE_PATH
+
 BLUE='\033[36m'
 RED='\033[31m'
 GREEN='\033[32m'
