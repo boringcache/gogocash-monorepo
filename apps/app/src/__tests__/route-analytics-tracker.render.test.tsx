@@ -80,7 +80,10 @@ describe("RouteAnalyticsTracker (render)", () => {
       session_replay: false,
       marketing_analytics: false,
     };
-    await writeGranularConsent({ product_analytics: true });
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true },
+    );
   });
 
   afterEach(() => {
@@ -162,7 +165,12 @@ describe("RouteAnalyticsTracker (render)", () => {
   });
 
   it("clears the path latch on product_analytics false→true and re-fires landing page_view", async () => {
-    await writeGranularConsent({ product_analytics: false });
+    // skipRemote: denying would otherwise emit consent_revoked via the PH adapter
+    // and poison the capture count before page_view is asserted.
+    await writeGranularConsent(
+      { product_analytics: false },
+      { skipRemote: true },
+    );
     mockConsent = {
       essential: true,
       product_analytics: false,
@@ -179,7 +187,10 @@ describe("RouteAnalyticsTracker (render)", () => {
     expect(capture).toHaveBeenCalledTimes(0);
 
     // Granting consent while the user sits still must re-fire (A2 / D3).
-    await writeGranularConsent({ product_analytics: true });
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true },
+    );
     mockConsent = {
       essential: true,
       product_analytics: true,
