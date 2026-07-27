@@ -32,4 +32,11 @@ describe("@gogocash/analytics-schema contract rules", () => {
       }
     }
   });
+
+  it("routing policy keys and metadata keys are the same set", () => {
+    const routingKeys = Object.keys(EVENT_ROUTING_POLICY).sort();
+    const metadataKeys = Object.keys(EVENT_METADATA).sort();
+
+    expect(routingKeys).toEqual(metadataKeys);
+  });
 });
