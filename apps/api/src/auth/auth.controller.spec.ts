@@ -220,14 +220,16 @@ describe('AuthController', () => {
   });
 
   describe('analytics person properties > PDPA-safe $set allowlist', () => {
-    it('POST /auth/log-in > $set drops email/username/pathname, keeps allowlisted person props', async () => {
+    it('POST /auth/log-in > $set allowlist + signup_date via $set_once', async () => {
       authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'login',
         token: 'jwt',
         user: {
           _id: 'user-1',
           email: 'member@gogocash.co',
           provider: 'google',
           username: 'member',
+          createdAt: new Date('2026-01-15T12:00:00.000Z'),
         },
       });
 
@@ -247,16 +249,22 @@ describe('AuthController', () => {
       expect(set).not.toHaveProperty('email');
       expect(set).not.toHaveProperty('username');
       expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
       expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        signup_method: 'google',
         locale: 'th',
         region: 'TH',
         platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'login',
+        signup_source: 'google',
       });
+      expect(props.$set_once).toEqual({ signup_date: '2026-01-15' });
     });
 
-    it('POST /auth/register > $set drops email/username/pathname, keeps allowlisted person props', async () => {
+    it('POST /auth/register > $set allowlist + signup_date via $set_once', async () => {
       authService.signInFirebase.mockResolvedValue({
         auth_flow: 'register',
         is_new_user: true,
@@ -266,6 +274,7 @@ describe('AuthController', () => {
           email: 'newbie@gogocash.co',
           provider: 'phone',
           username: 'newbie',
+          createdAt: new Date('2026-07-27T08:00:00.000Z'),
         },
       });
 
@@ -284,13 +293,19 @@ describe('AuthController', () => {
       expect(set).not.toHaveProperty('email');
       expect(set).not.toHaveProperty('username');
       expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
       expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        signup_method: 'phone',
         locale: 'en',
         region: 'TH',
         platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'register',
+        signup_source: 'phone',
       });
+      expect(props.$set_once).toEqual({ signup_date: '2026-07-27' });
     });
   });
 

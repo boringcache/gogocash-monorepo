@@ -91,6 +91,45 @@ export class AuthController {
   }
 
   /**
+   * PDPA-safe person properties for auth identify/$set.
+   * Never includes email, phone_e164, full_name, or username.
+   * signup_date is $set_once so re-login cannot overwrite first-seen.
+   */
+  private buildAuthPersonProperties(input: {
+    analyticsCtx: ReturnType<typeof extractAnalyticsContext>;
+    authFlow: 'login' | 'register';
+    signupSource: string;
+    createdAt?: Date | string;
+  }): {
+    $set: Record<string, unknown>;
+    $set_once: Record<string, unknown>;
+  } {
+    const created =
+      input.createdAt instanceof Date
+        ? input.createdAt
+        : typeof input.createdAt === 'string' && input.createdAt
+          ? new Date(input.createdAt)
+          : new Date();
+    const signupDate = Number.isNaN(created.getTime())
+      ? new Date().toISOString().slice(0, 10)
+      : created.toISOString().slice(0, 10);
+
+    return {
+      $set: {
+        locale: input.analyticsCtx.locale,
+        region: input.analyticsCtx.region,
+        platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: input.authFlow,
+        signup_source: input.signupSource,
+      },
+      $set_once: {
+        signup_date: signupDate,
+      },
+    };
+  }
+
+  /**
    * Sign-in alert. `security.new_sign_in` is `alwaysSend: true`, so unlike every
    * other wired event it ignores the per-user email opt-out — an alert a thief
    * can switch off is not a security control. That makes the occurrence grain the
@@ -188,18 +227,17 @@ export class AuthController {
         region: body.country,
       });
 
-      // PDPA: person-property allowlist — email and username are dropped
-      // entirely (the Mongo user id is already the distinct_id / join key).
-      // pathname is also omitted from event props (navigation PII). Only
-      // non-PII profile attributes are $set.
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const person = this.buildAuthPersonProperties({
+        analyticsCtx,
+        authFlow: 'login',
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
+      });
       void this.analytics.capture('user_login', analyticsCtx, {
         auth_provider: user.user.provider || 'unknown',
-        $set: {
-          signup_method: user.user.provider || 'unknown',
-          locale: analyticsCtx.locale,
-          region: analyticsCtx.region,
-          platform: 'api',
-        },
+        ...person,
       });
     }
 
@@ -242,26 +280,26 @@ export class AuthController {
         region: body.country,
       });
 
-      // PDPA: person-property allowlist — email and username are dropped
-      // entirely (the Mongo user id is already the distinct_id / join key).
-      // pathname is also omitted from event props (navigation PII). Only
-      // non-PII profile attributes are $set.
-      const personSet = {
-        signup_method: user.user.provider || 'unknown',
-        locale: analyticsCtx.locale,
-        region: analyticsCtx.region,
-        platform: 'api',
-      };
-      if (user.auth_flow === 'register') {
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const authFlow =
+        user.auth_flow === 'register' ? 'register' : 'login';
+      const person = this.buildAuthPersonProperties({
+        analyticsCtx,
+        authFlow,
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
+      });
+      if (authFlow === 'register') {
         void this.analytics.capture('complete_registration', analyticsCtx, {
           auth_provider: user.user.provider || 'unknown',
           referrer_code: body.referral_id,
-          $set: personSet,
+          ...person,
         });
       } else {
         void this.analytics.capture('user_login', analyticsCtx, {
           auth_provider: user.user.provider || 'unknown',
-          $set: personSet,
+          ...person,
         });
       }
     }

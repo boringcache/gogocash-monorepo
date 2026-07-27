@@ -17,7 +17,7 @@ export {
   normalizeConsentPurpose,
   purposeCodeAliases,
 } from "./consent";
-export { amountBand, referrerCohortBand } from "./bands";
+export { amountBand, ltvBand, pointsBand, referrerCohortBand } from "./bands";
 
 import type { ConsentPurpose } from "./consent";
 
@@ -74,13 +74,8 @@ export interface PersonProperties {
   gototrack_activation_count?: number;
   referral_count?: number;
   referred_by_cohort?: string;
-  // PII (Gated on marketing_analytics purpose, written server-side only)
-  email?: string;
-  phone_e164?: string;
-  full_name?: string;
-  // Pseudonymous
-  email_sha256?: string;
-  phone_sha256?: string;
+  // Intentionally unpopulated (Workstream E / PDPA): never write email,
+  // phone_e164, full_name, username, or their hashes to PostHog person profiles.
 }
 
 /** Group analytics targets */
