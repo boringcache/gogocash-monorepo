@@ -276,6 +276,24 @@ export class PointService {
     action?: string,
     idempotencyKey?: string,
   ): Promise<Point> {
+    const resolvedAction = action || 'purchase';
+    const emitPointsGranted = async () => {
+      await this.analytics.capture(
+        'points_granted',
+        {
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        },
+        {
+          points,
+          conversion_id,
+          action: resolvedAction,
+          source_flow: 'conversion_approval',
+        },
+      );
+    };
+
     if (idempotencyKey !== undefined) {
       const key = idempotencyKey.trim();
       if (!key || key.length > 512) {
@@ -288,20 +306,42 @@ export class PointService {
         point: points,
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
         idempotency_key: key,
       };
       try {
-        const durable = await this.pointModel
+        // includeResultMetadata so we can tell a fresh upsert insert from an
+        // idempotent replay — points_granted must fire only on insert.
+        const rawResult = (await this.pointModel
           .findOneAndUpdate(
             { idempotency_key: key },
             { $setOnInsert: pointEntry },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
+            {
+              upsert: true,
+              new: true,
+              setDefaultsOnInsert: true,
+              includeResultMetadata: true,
+            },
           )
-          .exec();
-        return assertSamePointLedgerEffect(durable, pointEntry);
+          .exec()) as {
+          value: Point | null;
+          upsertedId?: unknown;
+          lastErrorObject?: { upserted?: unknown };
+        };
+        const durable = assertSamePointLedgerEffect(
+          rawResult.value,
+          pointEntry,
+        );
+        const upsertedId =
+          rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+        if (upsertedId != null) {
+          await emitPointsGranted();
+        }
+        return durable;
       } catch (error) {
         if ((error as { code?: number })?.code !== 11000) throw error;
+        // Unique-key race: another writer already inserted. Treat as replay —
+        // the winner emits; we must not double-fire analytics.
         const winner = await this.pointModel
           .findOne({ idempotency_key: key })
           .exec();
@@ -315,7 +355,7 @@ export class PointService {
         user_id: new Types.ObjectId(userId),
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       })
       .exec();
     // console.log('pointDup', pointDup);
@@ -326,25 +366,10 @@ export class PointService {
         point: points,
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       });
       const savedPoint = await pointEntry.save();
-
-      await this.analytics.capture(
-        'points_granted',
-        {
-          userId,
-          distinctId: userId,
-          platform: 'api',
-        },
-        {
-          points,
-          conversion_id,
-          action: 'purchase',
-          source_flow: 'conversion_approval',
-        },
-      );
-
+      await emitPointsGranted();
       return savedPoint;
     }
 
