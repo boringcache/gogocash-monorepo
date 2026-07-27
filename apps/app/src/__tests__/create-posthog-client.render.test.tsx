@@ -1,10 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Crash-resilience contract for analytics client construction. On web,
+// Crash-resilience + teardown contract for analytics client construction. On web,
 // posthog-react-native's constructor throws synchronously when no storage
 // module is installed ("PostHog: No storage available...") — which unmounted
 // the entire React root on beta.gogocash.co (blank screen, 2026-07-19).
 // Analytics init failure must degrade to the no-op client, never crash boot.
+//
+// Under vitest.render.config.ts, posthog-react-native is the spy-able stub
+// (PostHog class records calls; usePostHog() still returns undefined).
+// Always dynamic-import the stub alongside createPostHogClient so both share
+// the same module instance after vi.resetModules().
+
+type StubPostHog = {
+  apiKey: string;
+  calls: Array<{ method: string; args: unknown[] }>;
+  resetInstances: () => void;
+  instances: StubPostHog[];
+  lastInstance: StubPostHog | null;
+};
+
+async function loadFactory() {
+  const stub = await import("posthog-react-native");
+  const PostHog = stub.PostHog as unknown as {
+    new (apiKey: string, options?: unknown): StubPostHog;
+    resetInstances: () => void;
+    instances: StubPostHog[];
+    lastInstance: StubPostHog | null;
+  };
+  PostHog.resetInstances();
+  const mod = await import("@mobile/analytics/createPostHogClient");
+  return { PostHog, ...mod };
+}
 
 afterEach(() => {
   vi.resetModules();
@@ -13,11 +39,9 @@ afterEach(() => {
 });
 
 describe("createPostHogClient", () => {
-  it("given the real library on a web-like environment > then never throws (worst case: no-op fallback)", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { createPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+  it("given the stub library with consent > then constructs a live stub client (never throws)", async () => {
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadFactory();
 
     let client: unknown;
     expect(() => {
@@ -37,6 +61,9 @@ describe("createPostHogClient", () => {
     expect(typeof c.capture).toBe("function");
     expect(typeof c.identify).toBe("function");
     expect(typeof c.reset).toBe("function");
+    expect(client).not.toBe(noOpPostHogClient);
+    expect(PostHog.instances).toHaveLength(1);
+    expect(PostHog.lastInstance?.apiKey).toBe("phc_test_key");
   });
 
   it("given the PostHog constructor throws > then falls back to the no-op client and warns", async () => {
@@ -49,6 +76,7 @@ describe("createPostHogClient", () => {
         }
       },
       PostHogProvider: ({ children }: { children?: unknown }) => children,
+      usePostHog: () => undefined,
     }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.resetModules();
@@ -71,9 +99,8 @@ describe("createPostHogClient", () => {
   // PDPA: a configured key must NOT be enough to start tracking — analytics may
   // only initialize after the visitor has explicitly consented. Fail closed.
   it("given a key but NO analytics consent > then returns the no-op client without touching the library", async () => {
-    const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadFactory();
 
     // Omitted flag (the pre-consent default) and an explicit denial both no-op.
     expect(createPostHogClient({ posthogKey: "phc_test_key" })).toBe(
@@ -85,21 +112,18 @@ describe("createPostHogClient", () => {
         { analyticsConsentGranted: false },
       ),
     ).toBe(noOpPostHogClient);
+    expect(PostHog.instances).toHaveLength(0);
   });
 
   it("given no key configured > then returns the shared no-op client", async () => {
-    const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { createPostHogClient, noOpPostHogClient } = await loadFactory();
 
     expect(createPostHogClient(null)).toBe(noOpPostHogClient);
     expect(createPostHogClient({ posthogKey: "" })).toBe(noOpPostHogClient);
   });
 
   it("no-op client methods are safe to call", async () => {
-    const { noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { noOpPostHogClient } = await loadFactory();
     const c = noOpPostHogClient as unknown as {
       capture: (e: string) => void;
       identify: (id: string) => void;
@@ -110,5 +134,49 @@ describe("createPostHogClient", () => {
       c.identify("user");
       c.reset();
     }).not.toThrow();
+  });
+
+  it("given consent is withdrawn > then tears down with reset→optOut→shutdown and never flush", async () => {
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadFactory();
+    const { getRegisteredAnalyticsAdapter } = await import(
+      "@mobile/analytics/adapters"
+    );
+
+    const live = createPostHogClient(
+      { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: true },
+    );
+    expect(live).toBe(PostHog.lastInstance);
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
+
+    const instance = PostHog.lastInstance!;
+    const withdrawn = createPostHogClient(
+      { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: false },
+    );
+
+    expect(withdrawn).toBe(noOpPostHogClient);
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
+
+    const methods = instance.calls.map((c) => c.method);
+    expect(methods).not.toContain("flush");
+    expect(methods).toContain("reset");
+    expect(methods).toContain("optOut");
+    expect(methods).toContain("shutdown");
+    expect(methods.indexOf("reset")).toBeLessThan(methods.indexOf("optOut"));
+    expect(methods.indexOf("optOut")).toBeLessThan(methods.indexOf("shutdown"));
+    expect(instance.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          method: "setPersistedProperty",
+          args: ["queue", null],
+        }),
+        expect.objectContaining({
+          method: "shutdown",
+          args: [30_000],
+        }),
+      ]),
+    );
   });
 });
