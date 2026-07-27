@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from "react-native";
 
-import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
+import { trackSearchOpen } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { normalizeSearchQuery, recordSearchQuery } from "@mobile/search/searchHistory";
 import { webHomeSearchPlaceholder } from "@mobile/design/webDesignParity";
@@ -93,7 +93,8 @@ export function DesktopHeaderSearch({
 
   const handleSubmit = useCallback(() => {
     const normalizedQuery = normalizeSearchQuery(query);
-    trackSearchSubmit(null, { query: normalizedQuery, source: "desktop_header" });
+    // search_submit fires from HomeSearchPopularPopover after results resolve
+    // (bounded metadata only — never the raw query string).
     if (normalizedQuery) {
       void recordSearchQuery(normalizedQuery);
     }

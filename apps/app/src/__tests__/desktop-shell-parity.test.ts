@@ -266,12 +266,11 @@ describe("desktop route shell parity", () => {
     expect(search).toContain("preventDefault");
     expect(search).toContain("trackSearchOpen");
     expect(search).toContain('"keyboard_shortcut"');
-    expect(search).toContain("trackSearchSubmit");
-    expect(search).toContain('"desktop_header"');
     expect(search).toContain("recordSearchQuery");
     expect(search).not.toContain("useAnalytics");
     expect(search).toMatch(/trackSearchOpen\(\s*null/);
-    expect(search).toMatch(/trackSearchSubmit\(\s*null/);
+    // search_submit moves to results-resolved in HomeSearchPopularPopover.
+    expect(search).not.toContain("trackSearchSubmit");
   });
 
   it("desktop header search > given shellFocused dark mode > then focus shadow uses pickThemed", () => {
@@ -293,6 +292,15 @@ describe("desktop route shell parity", () => {
     expect(popover).toContain("clearSearchHistory");
     expect(popover).toContain("removeSearchHistoryItem");
     expect(home).toContain("onSelectRecent={(term) => setSearchQuery(term)}");
+  });
+
+  it("home search popover > emits search_submit after results resolve (bounded metadata)", () => {
+    const popover = readMobileFile("src/screens/home/HomeSearchPopularPopover.tsx");
+    expect(popover).toContain("trackSearchSubmit");
+    expect(popover).toMatch(/trackSearchSubmit\(\s*null/);
+    expect(popover).toContain('source: "desktop_header"');
+    expect(popover).toContain("queryLength:");
+    expect(popover).not.toContain("search_term");
   });
 
   it("desktop home header search > given the home desktop shell > then it opens the popular search popover", () => {

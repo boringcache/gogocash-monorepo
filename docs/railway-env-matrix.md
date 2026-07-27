@@ -70,6 +70,14 @@ railway variables --set 'INVOLVE_AI_API_KEY=<SET_ME: FAILS CLOSED on /involve/cr
 # railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: poller/Mini App BotFather token; single owner only>' --service gogocash-api
 railway variables --set 'RESEND_API_KEY=<SET_ME: email OTP/invites>' --service gogocash-api
 railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --service gogocash-api
+# Production MUST be enforce (API rejects boot on missing/shadow/unknown).
+# Preview/staging may use shadow during soak; use a dedicated PostHog project key.
+# railway variables --set 'SERVER_ANALYTICS_CONSENT_GATE=enforce' --service gogocash-api
+# railway variables --set 'SERVER_ANALYTICS_CONSENT_GATE=shadow' --service gogocash-api  # non-prod soak only
+# OTLP tracing (PostHog Tracing beta) — fail-closed; see docs/posthog-tracing.md
+# railway variables --set 'POSTHOG_TRACING_ENABLED=true' --service gogocash-api
+# railway variables --set 'POSTHOG_TRACING_SAMPLE_RATE=0.1' --service gogocash-api
+
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
 ```

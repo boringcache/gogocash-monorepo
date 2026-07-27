@@ -96,6 +96,31 @@ export function actorKeyForUserId(userId: string): string {
   return `u:${hmacActorSlice(`user:${trimmed}`)}`;
 }
 
+/**
+ * Domains for {@link hashAnalyticsId}. Each domain is HMAC-mixed into the
+ * input so the same raw id hashed under two kinds never collides — a
+ * `conversion_id_hash` can never be confused for a `withdrawal_id_hash`.
+ */
+export type AnalyticsIdKind =
+  | 'activation'
+  | 'affiliate_click'
+  | 'conversion'
+  | 'withdrawal';
+
+/**
+ * Pseudonymize a network/order-adjacent id (affiliate click id, conversion
+ * id, withdrawal id, …) for analytics payloads. Reuses the same HMAC secret
+ * and slicing as the actor key so rotation and derivation behave identically;
+ * never pass a raw network/order/email/phone/payment id to PostHog directly.
+ */
+export function hashAnalyticsId(kind: AnalyticsIdKind, rawId: string): string {
+  const trimmed = rawId.trim();
+  if (!trimmed) {
+    throw new Error('hashAnalyticsId requires a non-empty id');
+  }
+  return hmacActorSlice(`${kind}:${trimmed}`);
+}
+
 export function resolveAnalyticsActor(
   req: ActorRequest,
 ): AnalyticsActor | null {

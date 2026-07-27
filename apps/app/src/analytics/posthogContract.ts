@@ -20,6 +20,11 @@ export type PostHogClientSurface = {
     event: string,
     properties?: Record<string, PostHogPropertyValue>,
   ) => void;
+  /** SDK Error Tracking — produces $exception_list, not a generic event capture. */
+  captureException?: (
+    error: unknown,
+    additionalProperties?: Record<string, PostHogPropertyValue>,
+  ) => void;
   identify: (
     distinctId: string,
     properties?: Record<string, PostHogPropertyValue>,
@@ -32,6 +37,8 @@ export type PostHogClientSurface = {
   optOut?: () => void | Promise<void>;
   shutdown?: (ms?: number) => void | Promise<void>;
   setPersistedProperty?: (key: string, value: unknown) => void;
+  /** UI-only feature flags (PH-4.2) — never wired into money-path decisions. */
+  getFeatureFlag?: (key: string) => string | boolean | undefined;
 };
 
 /**
@@ -42,6 +49,7 @@ export type PostHogClientSurface = {
  */
 export const noOpPostHogClient: PostHogClientSurface = {
   capture: () => undefined,
+  captureException: () => undefined,
   identify: () => undefined,
   reset: () => undefined,
   screen: () => undefined,
@@ -49,6 +57,7 @@ export const noOpPostHogClient: PostHogClientSurface = {
   flush: () => undefined,
   optIn: () => undefined,
   optOut: () => undefined,
+  getFeatureFlag: () => undefined,
 };
 
 /**
@@ -76,4 +85,11 @@ export interface PostHogAnalyticsContract {
     traits?: Record<string, PostHogPropertyValue>,
   ) => void;
   reset: () => void;
+  /**
+   * UI-only feature flags (PH-4.2). Returns undefined when the SDK is not
+   * live/available — callers must treat that as "use the safe default",
+   * never as `false`. NEVER call from ledger/fee/withdraw/payout/
+   * reward-calculation modules — see analytics-flag-money-path-ban.test.ts.
+   */
+  getFeatureFlag: (key: string) => string | boolean | undefined;
 }

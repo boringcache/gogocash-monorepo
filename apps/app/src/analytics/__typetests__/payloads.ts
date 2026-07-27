@@ -33,7 +33,7 @@ const search_open = {
 } satisfies EventPayloadMap["search_open"];
 
 const search_submit = {
-  search_term: "shopee",
+  query_length_band: "6-10",
   source_section: "header",
   result_count: 3,
   has_results: true,

@@ -157,6 +157,30 @@ describe("posthog native config > env and dependencies", () => {
     expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
   });
 
+  it("caps /ingest body size at 1m and rate-limits per IP for SDK batching (PH-0.2)", () => {
+    const nginx = readMobileFile("nginx.conf.template");
+
+    expect(nginx).toMatch(
+      /limit_req_zone\s+\$binary_remote_addr\s+zone=posthog_ingest:\d+m\s+rate=\d+r\/s\s*;/,
+    );
+
+    const ingestStatic = nginx.match(
+      /location\s+\^~\s+\/ingest\/static\/\s*\{([\s\S]*?)\n\s*\}/,
+    );
+    const ingest = nginx.match(
+      /location\s+\^~\s+\/ingest\/\s*\{([\s\S]*?)\n\s*\}/,
+    );
+    expect(ingestStatic?.[1]).toMatch(/client_max_body_size\s+1m\s*;/);
+    expect(ingest?.[1]).toMatch(/client_max_body_size\s+1m\s*;/);
+    expect(ingestStatic?.[1]).toMatch(
+      /limit_req\s+zone=posthog_ingest\s+burst=\d+/,
+    );
+    expect(ingest?.[1]).toMatch(/limit_req\s+zone=posthog_ingest\s+burst=\d+/);
+
+    // Storm hardening: must not keep the previous 64m open relay budget.
+    expect(nginx).not.toMatch(/client_max_body_size\s+64m\s*;/);
+  });
+
   it("privacy-policy nginx redirect > stays relative (no :8080 absolute Location behind Railway)", () => {
     // Without absolute_redirect off, nginx turns `return 301 /privacy-notice`
     // into Location: http://host:8080/privacy-notice — broken on the public edge.

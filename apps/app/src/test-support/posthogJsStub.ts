@@ -10,6 +10,7 @@ const state = {
   calls: [] as StubCall[],
   apiKey: "" as string,
   options: null as unknown,
+  featureFlags: {} as Record<string, string | boolean | undefined>,
 };
 
 function record(method: string, args: unknown[]): void {
@@ -32,6 +33,9 @@ const posthog = {
   },
   capture(...args: unknown[]): void {
     record("capture", args);
+  },
+  captureException(...args: unknown[]): void {
+    record("captureException", args);
   },
   identify(...args: unknown[]): void {
     record("identify", args);
@@ -58,6 +62,10 @@ const posthog = {
   sessionRecordingStarted(): boolean {
     return state.recording;
   },
+  getFeatureFlag(...args: unknown[]): string | boolean | undefined {
+    record("getFeatureFlag", args);
+    return state.featureFlags[args[0] as string];
+  },
   /** Test helpers */
   __reset(): void {
     state.initialized = false;
@@ -66,6 +74,7 @@ const posthog = {
     state.calls = [];
     state.apiKey = "";
     state.options = null;
+    state.featureFlags = {};
   },
   __getState() {
     return state;

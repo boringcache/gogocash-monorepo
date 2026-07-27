@@ -32,6 +32,7 @@ import { GoGoTrackBackgroundPromptBridge } from "@mobile/gototrack/GoGoTrackBack
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
+import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
@@ -109,6 +110,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <SessionReplayGate />
       <AccountResourceWarmup />
       <PublicCatalogRefetchOnFocus />
+      <AppLifecycleTracker />
       <ToastProvider>
         <FavoriteBrandsProvider>{children}</FavoriteBrandsProvider>
       </ToastProvider>

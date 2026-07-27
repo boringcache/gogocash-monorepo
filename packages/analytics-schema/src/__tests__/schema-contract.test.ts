@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  CONSENT_PURPOSES,
   EVENT_METADATA,
   EVENT_ROUTING_POLICY,
   LEGITIMATE_INTEREST_EVENTS,
@@ -99,5 +100,71 @@ describe("@gogocash/analytics-schema contract rules", () => {
       expect(EVENT_ROUTING_POLICY[name]).toBeDefined();
       expect(SERVER_EMITTER_COVERAGE[name]).toMatch(/^apps\/api\//);
     }
+  });
+
+  // PH-1.1: EVENT_METADATA is enrichEventMetadata(EVENT_METADATA_RAW) — every
+  // catalogued event must carry the full enriched contract, not just the
+  // original 5 hand-authored fields.
+  describe("PH-1.1 enriched metadata contract", () => {
+    const eventNames = Object.keys(EVENT_ROUTING_POLICY) as EventName[];
+    const validConsentPurposes = new Set<string>([
+      ...CONSENT_PURPOSES,
+      "legitimate_interest",
+    ]);
+
+    it("every event has a valid lifecycle, business_question, consent_purpose, volume_band, retention_class, and idempotency", () => {
+      for (const name of eventNames) {
+        const meta = EVENT_METADATA[name];
+        expect(["active", "planned", "deprecated"]).toContain(meta.lifecycle);
+        expect(meta.business_question).toBeTruthy();
+        expect(validConsentPurposes.has(meta.consent_purpose)).toBe(true);
+        expect(["low", "medium", "high"]).toContain(meta.volume_band);
+        expect(["ephemeral", "product", "financial_audit"]).toContain(
+          meta.retention_class,
+        );
+        expect(["none", "insert_id", "dedupe_key"]).toContain(
+          meta.idempotency,
+        );
+      }
+    });
+
+    it("business_question defaults to the raw description", () => {
+      for (const name of eventNames) {
+        expect(EVENT_METADATA[name].business_question).toBe(
+          EVENT_METADATA[name].description,
+        );
+      }
+    });
+
+    it("every SERVER_EMITTER_COVERAGE event is lifecycle=active", () => {
+      for (const name of Object.keys(SERVER_EMITTER_COVERAGE) as EventName[]) {
+        expect(EVENT_METADATA[name].lifecycle).toBe("active");
+      }
+    });
+
+    it("money-path events (conversion_*/withdraw_*/points_*) are financial_audit with insert_id idempotency", () => {
+      const moneyPathEvents = eventNames.filter(
+        (name) =>
+          name.startsWith("conversion") ||
+          name.startsWith("withdraw") ||
+          name.startsWith("points"),
+      );
+      expect(moneyPathEvents.length).toBeGreaterThan(0);
+      for (const name of moneyPathEvents) {
+        expect(EVENT_METADATA[name].retention_class).toBe("financial_audit");
+        expect(EVENT_METADATA[name].idempotency).toBe("insert_id");
+        expect(EVENT_METADATA[name].volume_band).toBe("low");
+      }
+    });
+
+    it("page_view and api_* events are volume_band=high", () => {
+      const highVolumeEvents = eventNames.filter(
+        (name) => name === "page_view" || name.startsWith("api_"),
+      );
+      expect(highVolumeEvents.length).toBeGreaterThan(0);
+      for (const name of highVolumeEvents) {
+        expect(EVENT_METADATA[name].volume_band).toBe("high");
+      }
+    });
   });
 });

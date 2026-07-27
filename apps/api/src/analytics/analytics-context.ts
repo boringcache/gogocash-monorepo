@@ -9,6 +9,13 @@ export interface AnalyticsContext {
   locale?: string;
   region?: string;
   platform: 'api';
+  /**
+   * The server subsystem/route family emitting the event (e.g. "withdraw",
+   * "gototrack", "pdpa"). Optional — populate when a caller wants a stable
+   * funnel facet that survives a handler being renamed or moved. See
+   * `ALLOWED_SUPER_PROP_KEYS` in `@gogocash/analytics-schema/project`.
+   */
+  surface?: string;
 }
 
 const readHeaderValue = (value: string | string[] | undefined) => {

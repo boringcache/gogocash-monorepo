@@ -267,6 +267,90 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
+  it('emits conversion_recorded exactly once for a brand-new conversion, with idempotent replay producing nothing further', async () => {
+    const mocks = makeService();
+
+    await mocks.service.ingest(conversion(), {
+      adapter: 'postback',
+      provider_transition_version: 1,
+      occurred_at: new Date('2026-07-17T02:00:00.000Z'),
+    });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        status: 'pending',
+        amount_band: expect.any(String),
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.anything(),
+      expect.anything(),
+    );
+
+    // Replay 100x (same version + payload) — this reduces to `outcome: 'duplicate'`
+    // upstream (already proven by other cases in this file), so
+    // captureLifecycleAnalytics never runs again. One recorded event total.
+    const capturesBeforeReplay = mocks.analytics.capture.mock.calls.length;
+    mocks.conversionModel.findOne.mockResolvedValue(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: 1,
+        lifecycle_payload_hash: mocks.service.payloadHash({
+          ...conversion(),
+          datetime_conversion: new Date('2026-07-17T01:00:00.000Z'),
+        }),
+      }),
+    );
+    for (let i = 0; i < 100; i++) {
+      await mocks.service.ingest(conversion(), {
+        adapter: 'postback',
+        provider_transition_version: 1,
+      });
+    }
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(capturesBeforeReplay);
+  });
+
+  it('emits conversion_status_changed (not conversion_recorded) for a pending > approved transition, tagged backfill for reconciliation', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: 1,
+      }),
+    );
+
+    await mocks.service.ingest(conversion({ conversion_status: 'approved' }), {
+      adapter: 'reconciliation',
+      provider_transition_version: 2,
+      occurred_at: new Date('2026-07-18T00:00:00.000Z'),
+    });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        from_status: 'pending',
+        to_status: 'approved',
+        amount_band: expect.any(String),
+        ingest_mode: 'backfill',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
   it('adopts a legacy Involve row by raw conversion id instead of inserting a duplicate projection', async () => {
     const legacy = {
       _id: conversionObjectId,

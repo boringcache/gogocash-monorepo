@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 
 import {
-  trackAffiliateDeeplinkGenerated,
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
 } from "@mobile/analytics/events";
@@ -192,16 +191,7 @@ export async function openGoLinkTracked(
   const openStartedAt = Date.now();
 
   if (offer.isXtra && offer.tracking_link) {
-    const mintStartedAt = Date.now();
     const attributed = appendUserAffSub(offer.tracking_link, userId);
-    trackAffiliateDeeplinkGenerated(null, {
-      brandId,
-      offerId: offer.offer_id,
-      merchantId: offer.merchant_id,
-      linkType: "xtra_aff_sub",
-      generationMs: Date.now() - mintStartedAt,
-      sourceFlow: "golink",
-    });
     // Fire-and-forget: never block the merchant redirect on bookkeeping.
     void registerXtraClick({
       accessToken,
@@ -247,7 +237,6 @@ export async function openGoLinkTracked(
   }
 
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
-  const mintStartedAt = Date.now();
   const minted = await mintUserTrackingLink({
     accessToken,
     apiUrl,
@@ -278,16 +267,6 @@ export async function openGoLinkTracked(
         .catch(() => undefined);
     },
   });
-  if (minted) {
-    trackAffiliateDeeplinkGenerated(null, {
-      brandId,
-      offerId: offer.offer_id,
-      merchantId: offer.merchant_id,
-      linkType: "minted",
-      generationMs: Date.now() - mintStartedAt,
-      sourceFlow: "golink",
-    });
-  }
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
   const safeTarget = safeHttpUrl(target);
   if (!safeTarget) {

@@ -6,6 +6,10 @@
 # We ONLY substitute ${PORT} (see Dockerfile.web: NGINX_ENVSUBST_FILTER=^PORT$)
 # so nginx variables like $uri are left intact.
 
+# PH-0.2 — per-IP rate limit for PostHog /ingest (http context via conf.d).
+# Burst sized for SDK batch flushes without opening an unbounded open relay.
+limit_req_zone $binary_remote_addr zone=posthog_ingest:10m rate=10r/s;
+
 server {
     listen       ${PORT};
     listen       [::]:${PORT};
@@ -67,21 +71,23 @@ server {
     # Not on the NestJS API: that would turn an authenticated business API into
     # an open relay and make every PostHog outage look like an API outage.
     location ^~ /ingest/static/ {
+        limit_req zone=posthog_ingest burst=40 nodelay;
         proxy_pass https://us-assets.i.posthog.com/static/;
         proxy_set_header Host us-assets.i.posthog.com;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_ssl_server_name on;
         proxy_ssl_name us-assets.i.posthog.com;
-        client_max_body_size 64m;
+        client_max_body_size 1m;
     }
 
     location ^~ /ingest/ {
+        limit_req zone=posthog_ingest burst=40 nodelay;
         proxy_pass https://us.i.posthog.com/;
         proxy_set_header Host us.i.posthog.com;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_ssl_server_name on;
         proxy_ssl_name us.i.posthog.com;
-        client_max_body_size 64m;
+        client_max_body_size 1m;
     }
 
     # expo-router web export emits per-route index.html files (e.g. /home/index.html)

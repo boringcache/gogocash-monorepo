@@ -58,3 +58,23 @@ export function referrerCohortBand(
   if (!hex) return "unknown";
   return `r${hex.slice(-1)}`;
 }
+
+/**
+ * Bucket a search query length for analytics.
+ *
+ * Never send the raw search string — only a coarse length band so funnels
+ * can still segment empty / short / long queries without capturing PII.
+ */
+export function queryLengthBand(
+  length: number | null | undefined,
+): string {
+  if (typeof length !== "number" || !Number.isFinite(length) || length < 0) {
+    return "unknown";
+  }
+  if (length === 0) return "0";
+  if (length <= 2) return "1-2";
+  if (length <= 5) return "3-5";
+  if (length <= 10) return "6-10";
+  if (length <= 20) return "11-20";
+  return "21+";
+}

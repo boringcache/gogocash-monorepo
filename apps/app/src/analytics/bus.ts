@@ -5,6 +5,7 @@ import {
   DESTINATION_CONSENT_PURPOSE,
   EVENT_ROUTING_POLICY,
   LEGITIMATE_INTEREST_EVENTS,
+  projectEventPayload,
   type EventDestination,
   type EventName,
   type EventPayloadMap,
@@ -49,7 +50,11 @@ export {
   _resetAnalyticsAmbientForTesting,
 };
 
+/** Rotate the session after this much wall-clock idle time (PH-1.1 item 4). */
+const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
 let activeSessionId: string | null = null;
+let lastActivityAt: number | null = null;
 
 export function getOrCreateSessionId(): string {
   if (!activeSessionId) {
@@ -62,6 +67,50 @@ export function getOrCreateSessionId(): string {
 export function resetAnalyticsSessionId(): void {
   const rand = () => Math.random().toString(36).slice(2);
   activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
+  lastActivityAt = null;
+}
+
+/**
+ * PH-2.1: `journey_id` correlates one shopping intent — cashback activation
+ * start through deeplink mint, link open/failure, and abandonment — across
+ * events that may fire from different call sites (and, for `affiliate_*`,
+ * even from the server). Unlike `analytics_session_id` (one per app session),
+ * a journey is minted fresh every time the user starts a NEW activation, so
+ * two brands browsed in the same session never share a journey_id.
+ */
+let currentJourneyId: string | null = null;
+
+export function startShoppingJourney(): string {
+  const rand = () => Math.random().toString(36).slice(2);
+  currentJourneyId = `j_${Date.now().toString(36)}_${rand()}`;
+  return currentJourneyId;
+}
+
+export function getCurrentJourneyId(): string | undefined {
+  return currentJourneyId ?? undefined;
+}
+
+export function endShoppingJourney(): void {
+  currentJourneyId = null;
+}
+
+/**
+ * Rotates `analytics_session_id` (and its `session_id` alias) when the last
+ * tracked event was more than `SESSION_IDLE_TIMEOUT_MS` ago, then records
+ * this call as the new last-activity timestamp. Cold start already gets a
+ * fresh id lazily from `getOrCreateSessionId`; logout rotates via
+ * `resetClientUser` → `resetAnalyticsSessionId`. This covers the third leg:
+ * a session left idle past the timeout without an explicit logout.
+ */
+export function touchAnalyticsSession(now: number = Date.now()): void {
+  if (
+    activeSessionId &&
+    lastActivityAt !== null &&
+    now - lastActivityAt > SESSION_IDLE_TIMEOUT_MS
+  ) {
+    resetAnalyticsSessionId();
+  }
+  lastActivityAt = now;
 }
 
 function resolveAnalyticsEnv(): GlobalSuperProperties["env"] {
@@ -93,6 +142,11 @@ export function getGlobalSuperProperties(
     Constants.expoConfig?.ios?.buildNumber ||
     String(Constants.expoConfig?.android?.versionCode || "1");
 
+  // `analytics_session_id` is the schema's canonical name; `session_id` stays
+  // as an alias for dashboards already built on it. Always the same value —
+  // see GlobalSuperProperties in packages/analytics-schema/src/index.ts.
+  const sessionId = getOrCreateSessionId();
+
   return {
     platform,
     app_version: appVersion,
@@ -100,7 +154,8 @@ export function getGlobalSuperProperties(
     env: resolveAnalyticsEnv(),
     locale: getAnalyticsLocale(),
     login_state: loginState,
-    session_id: getOrCreateSessionId(),
+    session_id: sessionId,
+    analytics_session_id: sessionId,
     consent_purposes: getActiveConsentPurposes(),
     schema_version: 1,
   };
@@ -139,6 +194,8 @@ export function trackClientEvent<TName extends EventName>(
   loginState: AnalyticsLoginState = getAnalyticsLoginState(),
 ): void {
   try {
+    touchAnalyticsSession();
+
     // PDPA Gate: product_analytics consent required unless legitimate interest.
     const consentExempt = LEGITIMATE_INTEREST_EVENTS.has(event);
     if (!readAnalyticsConsentGrantedSync() && !consentExempt) {
@@ -146,10 +203,26 @@ export function trackClientEvent<TName extends EventName>(
     }
 
     const superProps = getGlobalSuperProperties(loginState);
+    const journeyId = getCurrentJourneyId();
     const fullPayload: Record<string, unknown> = {
       ...superProps,
+      // Auto-carried, never explicit per call site — projectEventPayload
+      // (PH-1.2) already strips journey_id for any event whose schema
+      // doesn't declare it, so this is safe to stamp unconditionally.
+      ...(journeyId ? { journey_id: journeyId } : {}),
       ...(payload as Record<string, unknown>),
     };
+
+    // PH-1.2 runtime safety: no-ops (with a console warning) for
+    // lifecycle="planned" events and for a client-side emit of a
+    // source="server" event — never throws here, telemetry must not crash
+    // user flows.
+    const projectedPayload = projectEventPayload(event, fullPayload, {
+      side: "client",
+    });
+    if (!projectedPayload) {
+      return;
+    }
 
     const routed = EVENT_ROUTING_POLICY[event] || ["PH"];
     const targetDestinations = consentedDestinations(routed, event);
@@ -158,7 +231,7 @@ export function trackClientEvent<TName extends EventName>(
       const adapter = getRegisteredAnalyticsAdapter(destName);
       if (adapter) {
         try {
-          adapter.track(event, fullPayload);
+          adapter.track(event, projectedPayload);
         } catch (e) {
           console.warn(
             `[analytics-bus] Adapter ${destName} threw on event ${event}`,

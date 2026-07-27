@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 type StubPostHog = {
   apiKey: string;
+  options: unknown;
   calls: Array<{ method: string; args: unknown[] }>;
   resetInstances: () => void;
   instances: StubPostHog[];
@@ -64,6 +65,22 @@ describe("createPostHogClient (native)", () => {
     expect(client).not.toBe(noOpPostHogClient);
     expect(PostHog.instances).toHaveLength(1);
     expect(PostHog.lastInstance?.apiKey).toBe("phc_test_key");
+  });
+
+  // PH-2.4: the native SDK's automatic `Application *` lifecycle events must
+  // stay off — AppLifecycleTracker is the ONLY source of typed
+  // app_installed/app_opened/app_backgrounded/app_foregrounded.
+  it("disables the SDK's automatic Application * lifecycle capture", async () => {
+    const { createPostHogClient, PostHog } = await loadNativeFactory();
+
+    createPostHogClient(
+      { posthogKey: "phc_test_key" },
+      { analyticsConsentGranted: true },
+    );
+
+    expect(PostHog.lastInstance?.options).toMatchObject({
+      captureAppLifecycleEvents: false,
+    });
   });
 
   it("given the PostHog constructor throws > then falls back to the no-op client and warns", async () => {
@@ -147,7 +164,8 @@ describe("createPostHogClient (native)", () => {
       { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
       { analyticsConsentGranted: true },
     );
-    expect(live).toBe(PostHog.lastInstance);
+    expect(live).not.toBe(noOpPostHogClient);
+    expect(PostHog.lastInstance).toBeTruthy();
     expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
 
     const instance = PostHog.lastInstance!;
@@ -237,6 +255,49 @@ describe("createPostHogClient (web / posthog-js)", () => {
       }),
     );
     expect(state.calls.map((c) => c.method)).toContain("opt_in_capturing");
+    expect(state.options).toEqual(
+      expect.objectContaining({
+        before_send: expect.any(Function),
+      }),
+    );
+  });
+
+  it("given consent already granted > then opt_in_capturing only on false→true transition", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    const config = { posthogKey: "phc_web" };
+
+    createPostHogClient(config, { analyticsConsentGranted: true });
+    createPostHogClient(config, { analyticsConsentGranted: true });
+
+    const optIns = posthog
+      .__getState()
+      .calls.filter((c) => c.method === "opt_in_capturing");
+    expect(optIns).toHaveLength(1);
+
+    createPostHogClient(config, { analyticsConsentGranted: false });
+    createPostHogClient(config, { analyticsConsentGranted: true });
+
+    const optInsAfterRegrant = posthog
+      .__getState()
+      .calls.filter((c) => c.method === "opt_in_capturing");
+    expect(optInsAfterRegrant).toHaveLength(2);
+  });
+
+  it("before_send > suppresses vendor $opt_in events", async () => {
+    const { createPostHogClient, posthog } = await loadWebFactory();
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+
+    const options = posthog.__getState().options as {
+      before_send?: (event: { event: string }) => unknown;
+    };
+    expect(options.before_send).toBeTypeOf("function");
+    expect(options.before_send?.({ event: "$opt_in" })).toBeNull();
+    expect(options.before_send?.({ event: "page_view" })).toEqual({
+      event: "page_view",
+    });
   });
 
   it("given consent withdrawn > then opts out without flush", async () => {

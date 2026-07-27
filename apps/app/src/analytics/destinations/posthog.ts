@@ -14,6 +14,16 @@ export function createPostHogAdapter(
         );
       }
     },
+    captureException: (error: unknown, context?: Record<string, unknown>) => {
+      if (typeof client.captureException === "function") {
+        client.captureException(
+          error,
+          context as
+            | Record<string, string | number | boolean | null>
+            | undefined,
+        );
+      }
+    },
     identify: (distinctId: string, traits?: Record<string, unknown>) => {
       if (typeof client.identify === "function") {
         client.identify(

@@ -20,6 +20,13 @@ vi.mock("@sentry/react-native", () => ({
 import * as Sentry from "@sentry/react-native";
 
 import { ApiError, createMobileApiClient } from "@mobile/api/client";
+import {
+  API_REQUEST_FAILED_SESSION_CAP,
+  API_SLOW_RESPONSE_SESSION_CAP,
+  API_TELEMETRY_DEDUPE_WINDOW_MS,
+  classifyApiErrorClass,
+  resetApiTelemetryBudgetForTests,
+} from "@mobile/analytics/apiTelemetryBudget";
 import { API_SLOW_THRESHOLD_MS } from "@mobile/analytics/endpointGroup";
 import {
   ANALYTICS_EVENTS,
@@ -43,13 +50,17 @@ import {
 
 function makeAdapter() {
   const capture = vi.fn();
+  const captureException = vi.fn();
   registerAnalyticsAdapter({
     name: "PH",
     track: (event, props) => {
       capture(event, props);
     },
+    captureException: (error, context) => {
+      captureException(error, context);
+    },
   });
-  return { capture };
+  return { capture, captureException };
 }
 
 function createSessionStore(token: string | null): MobileSessionStore {
@@ -74,6 +85,7 @@ describe("D9 friction analytics helpers", () => {
   beforeEach(async () => {
     _resetConsentCacheForTesting();
     _resetAnalyticsAmbientForTesting();
+    resetApiTelemetryBudgetForTests();
     unregisterAnalyticsAdapter("PH");
     vi.stubGlobal(
       "fetch",
@@ -87,7 +99,9 @@ describe("D9 friction analytics helpers", () => {
 
   afterEach(() => {
     unregisterAnalyticsAdapter("PH");
+    resetApiTelemetryBudgetForTests();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.clearAllMocks();
   });
 
@@ -136,6 +150,7 @@ describe("D9 friction analytics helpers", () => {
       expect.objectContaining({
         endpoint_group: "withdraw/check",
         status_code: 502,
+        error_class: "server",
         latency_ms: 90,
         retry_count: 0,
       }),
@@ -148,6 +163,92 @@ describe("D9 friction analytics helpers", () => {
         threshold_ms: API_SLOW_THRESHOLD_MS,
       }),
     );
+  });
+
+  it("api telemetry budget > dedupes identical failures for 60s and carries suppressed_count", () => {
+    const { capture } = makeAdapter();
+    resetApiTelemetryBudgetForTests();
+
+    trackApiRequestFailed({
+      endpointGroup: "gototrack/settings",
+      statusCode: 401,
+    });
+    trackApiRequestFailed({
+      endpointGroup: "gototrack/settings",
+      statusCode: 401,
+    });
+    trackApiRequestFailed({
+      endpointGroup: "gototrack/settings",
+      statusCode: 401,
+    });
+
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledWith(
+      "api_request_failed",
+      expect.objectContaining({
+        endpoint_group: "gototrack/settings",
+        status_code: 401,
+        error_class: "auth",
+      }),
+    );
+
+    // Advance past the dedupe window — next emit carries suppressed_count.
+    const afterWindow = Date.now() + API_TELEMETRY_DEDUPE_WINDOW_MS + 1;
+    vi.spyOn(Date, "now").mockReturnValue(afterWindow);
+    trackApiRequestFailed({
+      endpointGroup: "gototrack/settings",
+      statusCode: 401,
+    });
+
+    expect(capture).toHaveBeenCalledTimes(2);
+    expect(capture).toHaveBeenLastCalledWith(
+      "api_request_failed",
+      expect.objectContaining({
+        endpoint_group: "gototrack/settings",
+        status_code: 401,
+        error_class: "auth",
+        suppressed_count: 2,
+      }),
+    );
+  });
+
+  it("api telemetry budget > caps api_request_failed at 20 and api_slow_response at 10 per session", () => {
+    const { capture } = makeAdapter();
+    resetApiTelemetryBudgetForTests();
+
+    for (let i = 0; i < API_REQUEST_FAILED_SESSION_CAP + 5; i += 1) {
+      trackApiRequestFailed({
+        endpointGroup: `wallet/${i}`,
+        statusCode: 502,
+      });
+    }
+    expect(
+      capture.mock.calls.filter(([event]) => event === "api_request_failed"),
+    ).toHaveLength(API_REQUEST_FAILED_SESSION_CAP);
+
+    capture.mockClear();
+    resetApiTelemetryBudgetForTests();
+
+    for (let i = 0; i < API_SLOW_RESPONSE_SESSION_CAP + 5; i += 1) {
+      trackApiSlowResponse({
+        endpointGroup: `offer/${i}`,
+        latencyMs: 4000,
+        thresholdMs: API_SLOW_THRESHOLD_MS,
+      });
+    }
+    expect(
+      capture.mock.calls.filter(([event]) => event === "api_slow_response"),
+    ).toHaveLength(API_SLOW_RESPONSE_SESSION_CAP);
+  });
+
+  it("classifyApiErrorClass > maps status codes to low-cardinality classes", () => {
+    expect(classifyApiErrorClass(0)).toBe("network");
+    expect(classifyApiErrorClass(401)).toBe("auth");
+    expect(classifyApiErrorClass(403)).toBe("auth");
+    expect(classifyApiErrorClass(404)).toBe("not_found");
+    expect(classifyApiErrorClass(429)).toBe("rate_limit");
+    expect(classifyApiErrorClass(400)).toBe("client");
+    expect(classifyApiErrorClass(502)).toBe("server");
   });
 
   it("trackEmptyStateShown / trackErrorScreenShown > emit schema props", () => {
@@ -177,12 +278,14 @@ describe("D9 friction > api client wiring", () => {
   beforeEach(async () => {
     _resetConsentCacheForTesting();
     _resetAnalyticsAmbientForTesting();
+    resetApiTelemetryBudgetForTests();
     unregisterAnalyticsAdapter("PH");
     await writeGranularConsent({ product_analytics: true });
   });
 
   afterEach(() => {
     unregisterAnalyticsAdapter("PH");
+    resetApiTelemetryBudgetForTests();
   });
 
   it("api client > given HTTP failure > then emits api_request_failed with endpoint_group", async () => {
@@ -285,33 +388,44 @@ describe("D9 friction > observability choke point", () => {
     vi.clearAllMocks();
   });
 
-  it("captureHandledException > given Error > then emits $exception with sentry id", () => {
-    const { capture } = makeAdapter();
-    captureHandledException(new TypeError("boom"), { page_type: "withdraw" });
+  it("captureHandledException > given Error > then uses adapter captureException (not bus $exception)", () => {
+    const { capture, captureException } = makeAdapter();
+    const error = new TypeError("boom");
+    captureHandledException(error, { page_type: "withdraw" });
 
     expect(Sentry.captureException).toHaveBeenCalled();
-    expect(capture).toHaveBeenCalledWith(
+    expect(capture).not.toHaveBeenCalledWith(
       "$exception",
+      expect.anything(),
+    );
+    expect(captureException).toHaveBeenCalledWith(
+      error,
       expect.objectContaining({
-        exception_type: "TypeError",
         sentry_event_id: "sentry-exc-1",
-        page_type: "withdraw",
-        is_fatal: false,
+        route_group: "withdraw",
+        severity: "error",
+        release: expect.any(String),
+        platform: expect.stringMatching(/^(web|ios|android)$/),
       }),
     );
   });
 
-  it("captureHandledException > given non-Error > then emits Unknown $exception", () => {
-    const { capture } = makeAdapter();
+  it("captureHandledException > given non-Error > then uses adapter captureException with Unknown context", () => {
+    const { capture, captureException } = makeAdapter();
     captureHandledException("string failure");
 
     expect(Sentry.captureMessage).toHaveBeenCalled();
-    expect(capture).toHaveBeenCalledWith(
+    expect(capture).not.toHaveBeenCalledWith(
       "$exception",
+      expect.anything(),
+    );
+    expect(captureException).toHaveBeenCalledWith(
+      expect.any(Error),
       expect.objectContaining({
-        exception_type: "Unknown",
         sentry_event_id: "sentry-msg-1",
-        is_fatal: false,
+        severity: "error",
+        release: expect.any(String),
+        platform: expect.stringMatching(/^(web|ios|android)$/),
       }),
     );
   });

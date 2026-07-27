@@ -1,6 +1,9 @@
+import * as Application from "expo-application";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
 import * as Sentry from "@sentry/react-native";
 
-import { trackException } from "@mobile/analytics/events";
+import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { getMobileEnv } from "@mobile/config/env";
 
 let sentryStarted = false;
@@ -53,7 +56,7 @@ export function captureHandledException(
 ): void {
   if (error instanceof Error) {
     const sentryEventId = Sentry.captureException(error, { extra: context });
-    emitExceptionTelemetry(error.name || "Error", sentryEventId, context);
+    emitExceptionTelemetry(error, sentryEventId, context);
     return;
   }
 
@@ -61,29 +64,50 @@ export function captureHandledException(
     extra: context,
     level: "error",
   });
-  emitExceptionTelemetry("Unknown", sentryEventId, context);
+  emitExceptionTelemetry(new Error(String(error)), sentryEventId, context);
 }
 
+/**
+ * PostHog Error Tracking via the PH adapter's SDK captureException.
+ * Sentry remains authoritative for native crashes / API stacks.
+ */
 function emitExceptionTelemetry(
-  exceptionType: string,
+  error: Error,
   sentryEventId: string | undefined,
   context?: Record<string, unknown>,
 ): void {
   try {
-    const pageType =
-      typeof context?.page_type === "string"
-        ? context.page_type
-        : typeof context?.pageType === "string"
-          ? context.pageType
-          : undefined;
-    trackException({
-      exceptionType,
-      sentryEventId:
-        typeof sentryEventId === "string" && sentryEventId.length > 0
-          ? sentryEventId
-          : undefined,
-      pageType,
-      isFatal: false,
+    const routeGroup =
+      typeof context?.route_group === "string"
+        ? context.route_group
+        : typeof context?.page_type === "string"
+          ? context.page_type
+          : typeof context?.pageType === "string"
+            ? context.pageType
+            : typeof context?.surface === "string"
+              ? context.surface
+              : undefined;
+
+    const release =
+      Application.nativeApplicationVersion ||
+      Constants.expoConfig?.version ||
+      "1.0.0";
+    const platform =
+      Platform.OS === "web"
+        ? "web"
+        : Platform.OS === "ios"
+          ? "ios"
+          : "android";
+
+    const phAdapter = getRegisteredAnalyticsAdapter("PH");
+    phAdapter?.captureException?.(error, {
+      release,
+      platform,
+      severity: "error",
+      ...(routeGroup ? { route_group: routeGroup } : {}),
+      ...(typeof sentryEventId === "string" && sentryEventId.length > 0
+        ? { sentry_event_id: sentryEventId }
+        : {}),
     });
   } catch {
     // Telemetry must never break the Sentry path.

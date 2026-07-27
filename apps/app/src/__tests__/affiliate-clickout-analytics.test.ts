@@ -124,7 +124,13 @@ describe("D9 affiliate click-out helpers", () => {
     });
   });
 
-  it("trackAffiliateDeeplinkGenerated > includes generation_ms", () => {
+  it("trackAffiliateDeeplinkGenerated > no-ops on the client (affiliate_deeplink_generated is source:server — PH-1.2 runtime guard)", () => {
+    // `affiliate_deeplink_generated` is emitted authoritatively by
+    // apps/api/src/involve/involve.controller.ts; server owns it (see
+    // "given mint success > emits link_opened (server owns
+    // deeplink_generated)" below). This helper is retained for call-site
+    // compatibility, but projectEventPayload now refuses a client-side emit
+    // of a source:"server" event rather than double-counting it.
     const { capture } = makeAdapter();
     trackAffiliateDeeplinkGenerated(null, {
       brandId: "shop-1",
@@ -134,15 +140,7 @@ describe("D9 affiliate click-out helpers", () => {
       sourceFlow: "shop_detail",
       linkType: "minted",
     });
-    expect(capture.mock.calls[0][0]).toBe("affiliate_deeplink_generated");
-    expect(capture.mock.calls[0][1]).toMatchObject({
-      brand_id: "shop-1",
-      offer_id: 9,
-      merchant_id: 3,
-      generation_ms: 240,
-      source_flow: "shop_detail",
-      link_type: "minted",
-    });
+    expect(capture).not.toHaveBeenCalled();
   });
 
   it("trackAffiliateLinkOpened / Failed > emit open_method and failure fields", () => {
@@ -169,6 +167,53 @@ describe("D9 affiliate click-out helpers", () => {
       failure_stage: "mint",
       failure_reason: "timeout",
     });
+  });
+
+  it("PH-2.1 journey_id > cashback_activation_started mints a journey_id carried through deeplink_generated/link_opened", () => {
+    const { capture } = makeAdapter();
+    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
+    trackAffiliateLinkOpened(null, {
+      brandId: "shop-1",
+      openMethod: "external",
+    });
+
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    const opened = capture.mock.calls.find(
+      (call) => call[0] === "affiliate_link_opened",
+    );
+    expect(started?.[1].journey_id).toEqual(expect.any(String));
+    expect(started?.[1].journey_id).toBeTruthy();
+    expect(opened?.[1].journey_id).toBe(started?.[1].journey_id);
+  });
+
+  it("PH-2.1 journey_id > each new cashback_activation_started mints a fresh journey_id", () => {
+    const { capture } = makeAdapter();
+    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
+    trackCashbackActivationStarted(null, { brandId: "shop-2", source: "shop_detail" });
+
+    const [first, second] = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    expect(first[1].journey_id).not.toBe(second[1].journey_id);
+  });
+
+  it("PH-2.1 journey_id > cashback_activation_abandoned carries the same journey_id", () => {
+    const { capture } = makeAdapter();
+    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
+    trackCashbackActivationAbandoned(null, {
+      brandId: "shop-1",
+      lastStage: "login_required",
+    });
+
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    const abandoned = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned?.[1].journey_id).toBe(started?.[1].journey_id);
   });
 
   it("trackXtraShopClick > includes is_xtra when supplied", () => {
@@ -214,26 +259,15 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     vi.unstubAllGlobals();
   });
 
-  it("given mint success > emits deeplink_generated then link_opened", async () => {
+  it("given mint success > emits link_opened (server owns deeplink_generated)", async () => {
     const { capture } = makeAdapter();
     mintUserTrackingLink.mockImplementation(async () => "https://invl.me/minted");
 
     await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
 
     const events = capture.mock.calls.map((call) => call[0]);
-    expect(events).toContain("affiliate_deeplink_generated");
+    expect(events).not.toContain("affiliate_deeplink_generated");
     expect(events).toContain("affiliate_link_opened");
-    const generated = capture.mock.calls.find(
-      (call) => call[0] === "affiliate_deeplink_generated",
-    );
-    expect(generated?.[1]).toMatchObject({
-      brand_id: "offer-mongo-1",
-      offer_id: 22,
-      merchant_id: 11,
-      source_flow: "golink",
-      link_type: "minted",
-    });
-    expect(typeof generated?.[1].generation_ms).toBe("number");
     const opened = capture.mock.calls.find(
       (call) => call[0] === "affiliate_link_opened",
     );

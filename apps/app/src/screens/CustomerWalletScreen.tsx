@@ -13,7 +13,7 @@ import {
   Search as SearchIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -28,6 +28,7 @@ import {
 
 import walletNoDataImage from "../../assets/wallet-no-data.png";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
+import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
@@ -106,6 +107,19 @@ export function CustomerWalletScreen() {
       : null;
 
   const walletShellWhileLoading = walletResource.status === "loading";
+
+  // wallet_viewed (PH-2.4): fire once per mount, only after metrics resolve —
+  // banded amounts only, never the raw THB figures over the wire as event props.
+  const walletViewedFiredRef = useRef(false);
+  useEffect(() => {
+    if (walletViewedFiredRef.current) return;
+    if (walletShellWhileLoading || !liveMetrics) return;
+    walletViewedFiredRef.current = true;
+    trackWalletViewed(null, {
+      balanceTHB: metricExtras.approvedAmountTHB ?? 0,
+      pendingTHB: metricExtras.pendingAmountTHB ?? 0,
+    });
+  }, [walletShellWhileLoading, liveMetrics, metricExtras.approvedAmountTHB, metricExtras.pendingAmountTHB]);
 
   if (isWalletResourceBlocking(walletResource.status)) {
     return (

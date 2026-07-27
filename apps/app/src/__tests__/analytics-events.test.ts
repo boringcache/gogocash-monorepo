@@ -14,6 +14,10 @@ import {
   ANALYTICS_EVENTS,
   identifyUser,
   resetIdentity,
+  trackAppBackgrounded,
+  trackAppForegrounded,
+  trackAppInstalled,
+  trackAppOpened,
   trackCashbackWithdrawSuccess,
   trackCategorySelect,
   trackCompleteRegistration,
@@ -21,7 +25,9 @@ import {
   trackPromotionSelect,
   trackQuestStarted,
   trackSearchOpen,
+  trackSearchResultClicked,
   trackSearchSubmit,
+  trackWalletViewed,
 } from "@mobile/analytics/events";
 import {
   _resetAnalyticsAmbientForTesting,
@@ -193,16 +199,22 @@ describe("analytics event helpers (bus delegation)", () => {
     });
   });
 
-  it("trackSearchSubmit > captures search_submit with search_term + result fields", () => {
+  it("trackSearchSubmit > captures bounded search outcome (no raw search_term)", () => {
     const { capture } = makeAdapter();
-    trackSearchSubmit(null, { query: "shopee", source: "desktop_header" });
+    trackSearchSubmit(null, {
+      source: "desktop_header",
+      resultCount: 3,
+      hasResults: true,
+      queryLength: 6,
+    });
     expect(capture.mock.calls[0][0]).toBe("search_submit");
     expect(capture.mock.calls[0][1]).toMatchObject({
-      search_term: "shopee",
       source_section: "desktop_header",
-      result_count: 0,
-      has_results: false,
+      result_count: 3,
+      has_results: true,
+      query_length_band: "6-10",
     });
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("search_term");
   });
 
   it("omits undefined optional properties (compact payload)", () => {
@@ -210,6 +222,80 @@ describe("analytics event helpers (bus delegation)", () => {
     trackQuestStarted(null, { questId: "q1" });
     expect(capture.mock.calls[0][1]).toMatchObject({ quest_id: "q1" });
     expect(capture.mock.calls[0][1]).not.toHaveProperty("source_section");
+  });
+
+  it("trackWalletViewed > captures wallet_viewed with balance/pending bands (no raw amounts)", () => {
+    const { capture } = makeAdapter();
+    trackWalletViewed(null, { balanceTHB: 3180.24, pendingTHB: 88 });
+    expect(capture.mock.calls[0][0]).toBe("wallet_viewed");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      balance_band: "1000-5000",
+      pending_band: "0-100",
+      has_pending_conversions: true,
+    });
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("balanceTHB");
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("pendingTHB");
+  });
+
+  it("trackWalletViewed > has_pending_conversions is false when nothing is pending", () => {
+    const { capture } = makeAdapter();
+    trackWalletViewed(null, { balanceTHB: 0, pendingTHB: 0 });
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      has_pending_conversions: false,
+    });
+  });
+
+  it("trackSearchResultClicked > captures result_id/position/query_length_band (no raw query)", () => {
+    const { capture } = makeAdapter();
+    trackSearchResultClicked(null, {
+      resultId: "brand-42",
+      position: 2,
+      queryLength: 7,
+      resultType: "brand",
+    });
+    expect(capture.mock.calls[0][0]).toBe("search_result_clicked");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      result_id: "brand-42",
+      result_position: 2,
+      query_length_band: "6-10",
+      result_type: "brand",
+    });
+  });
+
+  it("trackAppInstalled > captures app_installed", () => {
+    const { capture } = makeAdapter();
+    trackAppInstalled({});
+    expect(capture.mock.calls[0][0]).toBe("app_installed");
+  });
+
+  it("trackAppOpened > captures app_opened with open_source + time_since_last_open_h", () => {
+    const { capture } = makeAdapter();
+    trackAppOpened({ openSource: "cold", timeSinceLastOpenH: 4.5 });
+    expect(capture.mock.calls[0][0]).toBe("app_opened");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      open_source: "cold",
+      time_since_last_open_h: 4.5,
+    });
+  });
+
+  it("trackAppOpened > omits time_since_last_open_h on first-ever open", () => {
+    const { capture } = makeAdapter();
+    trackAppOpened({ openSource: "cold" });
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("time_since_last_open_h");
+  });
+
+  it("trackAppBackgrounded > captures app_backgrounded with session_duration_s", () => {
+    const { capture } = makeAdapter();
+    trackAppBackgrounded({ sessionDurationS: 120 });
+    expect(capture.mock.calls[0][0]).toBe("app_backgrounded");
+    expect(capture.mock.calls[0][1]).toMatchObject({ session_duration_s: 120 });
+  });
+
+  it("trackAppForegrounded > captures app_foregrounded with session_duration_s", () => {
+    const { capture } = makeAdapter();
+    trackAppForegrounded({ sessionDurationS: 30 });
+    expect(capture.mock.calls[0][0]).toBe("app_foregrounded");
+    expect(capture.mock.calls[0][1]).toMatchObject({ session_duration_s: 30 });
   });
 
   it("ignores a throwing client — traffic still hits the bus adapter", () => {

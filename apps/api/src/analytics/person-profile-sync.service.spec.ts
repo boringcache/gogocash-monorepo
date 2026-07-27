@@ -69,13 +69,13 @@ describe('person-profile RFM helpers', () => {
     expect(churnRiskScore(180)).toBe(100);
   });
 
-  it('buildPersonProfileProperties > bands money/points/LTV and never emits PII keys', () => {
+  it('buildPersonProfileProperties > bands approved cashback/points/LTV and never emits PII keys or a precise balance', () => {
     const now = new Date('2026-07-27T05:00:00.000Z');
     const row: AggregatedProfileRow = {
       _id: new Types.ObjectId(),
-      total_conversions: 4,
-      lifetime_cashback: 750,
-      last_conversion_at: new Date('2026-07-20T05:00:00.000Z'),
+      approved_conversion_count_90d: 4,
+      approved_cashback_90d: 750,
+      last_approved_conversion_at: new Date('2026-07-20T05:00:00.000Z'),
       lifetime_points: 12_000,
       region: 'TH',
       locale: 'th',
@@ -83,10 +83,11 @@ describe('person-profile RFM helpers', () => {
 
     const props = buildPersonProfileProperties(row, now);
 
-    expect(props.lifetime_cashback_band).toBe('500-1000');
+    expect(props.approved_cashback_90d_band).toBe('500-1000');
     expect(props.lifetime_points_band).toBe('5000-25000');
     expect(props.predicted_ltv_band).toBe('500-1000');
-    expect(props.total_conversions).toBe(4);
+    expect(props.approved_conversion_count_90d).toBe(4);
+    expect(props.last_approved_conversion_at).toBe('2026-07-20T05:00:00.000Z');
     expect(props.days_since_last_conversion).toBe(7);
     expect(props.rfm_recency).toBe(5);
     expect(props.rfm_frequency).toBe(3);
@@ -96,12 +97,35 @@ describe('person-profile RFM helpers', () => {
     expect(props.region).toBe('TH');
     expect(props.locale).toBe('th');
 
+    // No precise money value anywhere — only bands, counts, and timestamps.
+    expect(props).not.toHaveProperty('lifetime_cashback');
+    expect(props).not.toHaveProperty('lifetime_cashback_band');
+    expect(props).not.toHaveProperty('approved_cashback_90d');
+    expect(Object.values(props)).not.toContain(750);
+
     expect(props).not.toHaveProperty('email');
     expect(props).not.toHaveProperty('phone_e164');
     expect(props).not.toHaveProperty('full_name');
     expect(props).not.toHaveProperty('username');
     expect(props).not.toHaveProperty('email_sha256');
     expect(props).not.toHaveProperty('phone_sha256');
+  });
+
+  it('buildPersonProfileProperties > given no approved conversion yet > then omits last_approved_conversion_at', () => {
+    const now = new Date('2026-07-27T05:00:00.000Z');
+    const row: AggregatedProfileRow = {
+      _id: new Types.ObjectId(),
+      approved_conversion_count_90d: 0,
+      approved_cashback_90d: 0,
+      last_approved_conversion_at: null,
+      lifetime_points: 0,
+    };
+
+    const props = buildPersonProfileProperties(row, now);
+
+    expect(props.last_approved_conversion_at).toBeUndefined();
+    expect(props.approved_conversion_count_90d).toBe(0);
+    expect(props.approved_cashback_90d_band).toBe('0-100');
   });
 });
 
@@ -189,10 +213,14 @@ describe('PersonProfileSyncService', () => {
 
     const match = pipeline[0].$match as {
       datetime_conversion: { $gte: Date };
+      conversion_status: string;
     };
     expect(match.datetime_conversion.$gte.toISOString()).toBe(
       '2026-04-28T05:00:00.000Z',
     );
+    // Only approved conversions feed the profile — pending/rejected/paid rows
+    // must never inflate "approved" cashback or conversion counts.
+    expect(match.conversion_status).toBe('approved');
 
     const consentMatch = pipeline.find(
       (stage) =>
@@ -206,14 +234,46 @@ describe('PersonProfileSyncService', () => {
     jest.useRealTimers();
   });
 
+  it('aggregateActiveProfiles > given a disabled or anonymized user > then excludes them from the sync (PH-1.3)', async () => {
+    const service = new PersonProfileSyncService(conversionModel as never);
+
+    await service.aggregateActiveProfiles();
+
+    const pipeline = conversionModel.aggregate.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >[];
+    const exclusionMatch = pipeline.find(
+      (stage) =>
+        typeof stage.$match === 'object' &&
+        stage.$match !== null &&
+        'user_disabled' in (stage.$match as object),
+    );
+    expect(exclusionMatch).toBeDefined();
+    const match = exclusionMatch!.$match as {
+      user_disabled: unknown;
+      user_anonymized_at: unknown;
+    };
+    expect(match.user_disabled).toEqual({ $ne: true });
+    expect(match.user_anonymized_at).toBeNull();
+
+    const addFields = pipeline.find(
+      (stage) =>
+        typeof stage.$addFields === 'object' &&
+        stage.$addFields !== null &&
+        'user_disabled' in (stage.$addFields as object),
+    );
+    expect(addFields).toBeDefined();
+  });
+
   it('runSync > identifies consented rows with flushAt 100 and no PII', async () => {
     const userId = new Types.ObjectId();
     aggregateExec.mockResolvedValue([
       {
         _id: userId,
-        total_conversions: 2,
-        lifetime_cashback: 250,
-        last_conversion_at: new Date('2026-07-25T05:00:00.000Z'),
+        approved_conversion_count_90d: 2,
+        approved_cashback_90d: 250,
+        last_approved_conversion_at: new Date('2026-07-25T05:00:00.000Z'),
         lifetime_points: 400,
         region: 'TH',
         locale: 'en',
@@ -231,14 +291,19 @@ describe('PersonProfileSyncService', () => {
     const identifyArg = mockIdentify.mock.calls[0][0];
     expect(identifyArg.distinctId).toBe(userId.toString());
     expect(identifyArg.properties.$set).toMatchObject({
-      lifetime_cashback_band: '100-500',
+      approved_cashback_90d_band: '100-500',
       lifetime_points_band: '100-500',
       predicted_ltv_band: '100-500',
-      total_conversions: 2,
+      approved_conversion_count_90d: 2,
+      last_approved_conversion_at: '2026-07-25T05:00:00.000Z',
     });
     expect(identifyArg.properties.$set).not.toHaveProperty('email');
     expect(identifyArg.properties.$set).not.toHaveProperty('phone_e164');
     expect(identifyArg.properties.$set).not.toHaveProperty('full_name');
+    expect(identifyArg.properties.$set).not.toHaveProperty('lifetime_cashback');
+    expect(identifyArg.properties.$set).not.toHaveProperty(
+      'lifetime_cashback_band',
+    );
     expect(mockFlush).toHaveBeenCalled();
     expect(mockShutdown).toHaveBeenCalledWith(3_000);
   });

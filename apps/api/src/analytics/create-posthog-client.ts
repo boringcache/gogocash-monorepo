@@ -25,8 +25,11 @@ export function createPostHogClient(
 
   const client = new PostHog(key, {
     host: host ?? (process.env.POSTHOG_HOST || 'https://us.i.posthog.com'),
-    flushAt: 1,
-    flushInterval: 0,
+    // PH-1.4: batch server-side delivery (was flushAt:1/flushInterval:0 — a
+    // request per event). Callers needing the old per-request flush (e.g. a
+    // short-lived script) can still override both.
+    flushAt: 20,
+    flushInterval: 5_000,
     ...sdkOptions,
   });
 

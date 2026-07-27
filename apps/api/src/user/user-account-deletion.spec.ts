@@ -3,6 +3,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -34,6 +35,7 @@ describe('UserService account deletion', () => {
   let deleteManyQuestActivities: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
   let analytics: { capture: jest.Mock };
+  let posthogPersonDeletion: { enqueueDeletion: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -46,6 +48,9 @@ describe('UserService account deletion', () => {
       .mockResolvedValue({ deletedCount: 0 });
     deleteFirebaseUser = jest.fn().mockResolvedValue(undefined);
     analytics = { capture: jest.fn() };
+    posthogPersonDeletion = {
+      enqueueDeletion: jest.fn().mockResolvedValue({ status: 'pending' }),
+    };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -67,6 +72,10 @@ describe('UserService account deletion', () => {
           useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
         },
         { provide: AnalyticsService, useValue: analytics },
+        {
+          provide: PosthogPersonDeletionService,
+          useValue: posthogPersonDeletion,
+        },
       ],
     }).compile();
 
@@ -179,6 +188,51 @@ describe('UserService account deletion', () => {
         }),
       }),
     );
+    expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given a successful anonymize > then enqueues a PostHog person-deletion job for that user (PH-1.3)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-posthog',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    const userIdHex = dueUser._id.toHexString();
+
+    await service.purgeDueAccountDeletions(new Date());
+
+    expect(posthogPersonDeletion.enqueueDeletion).toHaveBeenCalledWith({
+      distinctId: userIdHex,
+      userId: userIdHex,
+    });
+  });
+
+  it('purgeDueAccountDeletions > given a Firebase delete failure > then never enqueues a PostHog person-deletion job (anonymize never ran)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-posthog-skip',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    deleteFirebaseUser.mockRejectedValueOnce(new Error('firebase down'));
+
+    await service.purgeDueAccountDeletions(new Date());
+
+    expect(posthogPersonDeletion.enqueueDeletion).not.toHaveBeenCalled();
+  });
+
+  it('purgeDueAccountDeletions > given the PostHog enqueue throws > then still counts the anonymize as purged (already committed)', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-posthog-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    posthogPersonDeletion.enqueueDeletion.mockRejectedValueOnce(
+      new Error('mongo down'),
+    );
+
+    const purged = await service.purgeDueAccountDeletions(new Date());
+
+    expect(updateOne).toHaveBeenCalled();
     expect(purged).toBe(1);
   });
 

@@ -71,6 +71,7 @@ export function CustomerSearchScreen() {
   const hasQuery = trimmedQuery.length > 0;
   const { matches, status } = useOfferSearch(trimmedQuery);
   const previewCount = columnCount * SUGGESTION_PREVIEW_ROWS;
+  const searchSubmitTrackedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!homeLayout.isDesktop) {
@@ -106,6 +107,24 @@ export function CustomerSearchScreen() {
     trackSearchOpen(null, { source: "mobile_search" });
   }, [homeLayout.isDesktop]);
 
+  // search_submit after results resolve — bounded metadata only (no raw term).
+  useEffect(() => {
+    if (homeLayout.isDesktop || !hasQuery || status === "loading") {
+      return;
+    }
+    const key = `${trimmedQuery}|${status}|${matches.length}`;
+    if (searchSubmitTrackedKeyRef.current === key) {
+      return;
+    }
+    searchSubmitTrackedKeyRef.current = key;
+    trackSearchSubmit(null, {
+      source: "mobile_search",
+      resultCount: matches.length,
+      hasResults: matches.length > 0,
+      queryLength: trimmedQuery.length,
+    });
+  }, [hasQuery, homeLayout.isDesktop, matches.length, status, trimmedQuery]);
+
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
       router.back();
@@ -125,12 +144,6 @@ export function CustomerSearchScreen() {
   }, []);
 
   const handleSubmit = useCallback(() => {
-    // Mobile parity for DesktopHeaderSearch's search_submit. search_term is the
-    // user's own query (existing property policy — unchanged here).
-    trackSearchSubmit(null, {
-      query: normalizeSearchQuery(query),
-      source: "mobile_search",
-    });
     void commitSearch(query);
   }, [commitSearch, query]);
 

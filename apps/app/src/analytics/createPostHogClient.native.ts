@@ -121,11 +121,42 @@ export function createPostHogClient(
     teardownLiveClient();
     // Session replay is web-only (D8). Constructor options stay host-only —
     // never flip the RN SDK's session-replay enable flag.
+    // PH-2.4: the SDK's automatic `Application *` lifecycle events are
+    // disabled — AppLifecycleTracker emits typed app_installed/app_opened/
+    // app_backgrounded/app_foregrounded instead, so lifecycle telemetry stays
+    // on the reviewed schema contract rather than the SDK's own event names.
     const client = new PostHog(config.posthogKey, {
       host: config.posthogHost || undefined,
+      captureAppLifecycleEvents: false,
     });
     liveClient = client;
-    const surface = client as unknown as PostHogClientSurface;
+    const ph = client as unknown as PostHogClientSurface & {
+      captureException?: PostHogClientSurface["captureException"];
+    };
+    const surface: PostHogClientSurface = {
+      capture: (event, properties) => {
+        ph.capture(event, properties);
+      },
+      captureException:
+        typeof ph.captureException === "function"
+          ? (error, additionalProperties) => {
+              ph.captureException?.(error, additionalProperties);
+            }
+          : undefined,
+      identify: (distinctId, properties) => {
+        ph.identify(distinctId, properties);
+      },
+      reset: () => {
+        ph.reset();
+      },
+      screen: ph.screen?.bind(ph),
+      debug: ph.debug?.bind(ph),
+      flush: ph.flush?.bind(ph),
+      optIn: ph.optIn?.bind(ph),
+      optOut: ph.optOut?.bind(ph),
+      shutdown: ph.shutdown?.bind(ph),
+      setPersistedProperty: ph.setPersistedProperty?.bind(ph),
+    };
     registerAnalyticsAdapter(createPostHogAdapter(surface));
     return surface;
   } catch (error) {
@@ -161,6 +192,22 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
   },
   reset(): void {
     liveClient?.reset();
+  },
+  getFeatureFlag(key: string): string | boolean | undefined {
+    if (!liveClient) return undefined;
+    try {
+      const client = liveClient as unknown as {
+        getFeatureFlag?: (flagKey: string) => string | boolean | undefined;
+      };
+      const value = client.getFeatureFlag?.(key);
+      if (typeof value === "string" || typeof value === "boolean") {
+        return value;
+      }
+      return undefined;
+    } catch (error) {
+      console.warn("[analytics] getFeatureFlag failed", error);
+      return undefined;
+    }
   },
 };
 

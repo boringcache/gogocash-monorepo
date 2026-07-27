@@ -10,6 +10,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { WithdrawService } from './withdraw.service';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 import { User } from 'src/user/schemas/user.schema';
 import { Withdraw } from './schemas/withdraw.schema';
 import { FeeRate } from './schemas/feeRate.schema';
@@ -992,9 +993,10 @@ describe('WithdrawService', () => {
         .spyOn(mocks.service, 'checkWithdrawMyCashback')
         .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
       mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      const createdWithdrawId = new Types.ObjectId();
       mocks.withdrawModel.create.mockResolvedValue([
         {
-          _id: new Types.ObjectId(),
+          _id: createdWithdrawId,
           amount_net: 500,
           withdraw_fee_final: 1,
         },
@@ -1023,6 +1025,10 @@ describe('WithdrawService', () => {
           withdraw_method: 'bank_transfer',
           amount_band: '500-1000',
           currency: 'USD',
+          withdrawal_id_hash: hashAnalyticsId(
+            'withdrawal',
+            createdWithdrawId.toString(),
+          ),
         }),
       );
       const props = mocks.analytics.capture.mock.calls[0]?.[2] ?? {};
@@ -1824,6 +1830,8 @@ describe('WithdrawService', () => {
       mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
         _id: 'w1',
         status: 'rejected',
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        amount_net: 10,
       });
       mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 1 });
 
@@ -1852,6 +1860,15 @@ describe('WithdrawService', () => {
           },
         },
         { session: expect.anything() },
+      );
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'withdraw_failed',
+        { userId: VALID_USER_ID, platform: 'api' },
+        expect.objectContaining({
+          failure_reason: 'on_chain_record_failed',
+          amount_band: expect.any(String),
+          withdrawal_id_hash: hashAnalyticsId('withdrawal', 'w1'),
+        }),
       );
     });
 
@@ -3784,6 +3801,64 @@ describe('WithdrawService notification dispatch', () => {
     );
 
     expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('approveWithdrawRequest > given the on-chain approval wins > then emits cashback_withdraw_success once', async () => {
+    jest
+      .spyOn(mocks.service, 'assertAutoPayoutEvidence')
+      .mockResolvedValue(undefined);
+    mocks.withdrawModel.findById.mockResolvedValue({
+      _id: VALID_WITHDRAW_ID,
+      status: 'pending',
+      tx_hash: VALID_TX_HASH,
+      user_id: new Types.ObjectId(VALID_USER_ID),
+    });
+    mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
+      _id: VALID_WITHDRAW_ID,
+      status: 'approved',
+      amount_net: 10,
+      currency: 'USDT',
+      method: 'minipay_auto',
+      user_id: new Types.ObjectId(VALID_USER_ID),
+      createdAt: new Date(),
+    });
+    mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 0 });
+
+    await mocks.service.approveWithdrawRequest(
+      VALID_WITHDRAW_ID,
+      adminActor('admin-7'),
+    );
+
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'cashback_withdraw_success',
+      { userId: VALID_USER_ID, platform: 'api' },
+      expect.objectContaining({
+        withdraw_method: 'minipay_auto',
+        amount_band: expect.any(String),
+        withdrawal_id_hash: hashAnalyticsId('withdrawal', VALID_WITHDRAW_ID),
+      }),
+    );
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+  });
+
+  it('approveWithdrawRequest > given an ALREADY-approved record > then does not re-emit cashback_withdraw_success (idempotent replay)', async () => {
+    mocks.withdrawModel.findById.mockResolvedValue({
+      _id: VALID_WITHDRAW_ID,
+      status: 'approved',
+      user_id: new Types.ObjectId(VALID_USER_ID),
+    });
+    mocks.withdrawModel.updateMany.mockResolvedValue({ modifiedCount: 0 });
+
+    await mocks.service.approveWithdrawRequest(
+      VALID_WITHDRAW_ID,
+      adminActor('admin-7'),
+    );
+
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'cashback_withdraw_success',
+      expect.anything(),
+      expect.anything(),
+    );
   });
 
   it('markWithdrawPaid > given the payout is recorded > then dispatches withdrawal.paid', async () => {

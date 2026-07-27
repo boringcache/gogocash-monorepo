@@ -30,11 +30,33 @@ let live = false;
 let initializedKey: string | null = null;
 let lastConfig: PostHogClientConfig | null = null;
 let currentRoute: string | null = null;
+/** Tracks whether we already opted in — opt_in only on false→true (PH-0.2). */
+let capturingOptedIn = false;
+
+function suppressVendorOptInEvent<T extends { event?: string }>(
+  event: T | null,
+): T | null {
+  if (event?.event === "$opt_in") {
+    return null;
+  }
+  return event;
+}
 
 function asSurface(): PostHogClientSurface {
   return {
     capture: (event, properties) => {
       posthog.capture(event, properties);
+    },
+    captureException: (error, additionalProperties) => {
+      const ph = posthog as typeof posthog & {
+        captureException?: (
+          err: unknown,
+          props?: Record<string, PostHogPropertyValue>,
+        ) => void;
+      };
+      if (typeof ph.captureException === "function") {
+        ph.captureException(error, additionalProperties);
+      }
     },
     identify: (distinctId, properties) => {
       posthog.identify(distinctId, properties);
@@ -63,11 +85,13 @@ function asSurface(): PostHogClientSurface {
 function teardownLiveClient(): void {
   if (!live && !initializedKey) {
     unregisterAnalyticsAdapter("PH");
+    capturingOptedIn = false;
     return;
   }
 
   unregisterAnalyticsAdapter("PH");
   live = false;
+  capturingOptedIn = false;
 
   try {
     // reset() before opt_out so identity is cleared; opt_out sticks after.
@@ -117,6 +141,8 @@ export function createPostHogClient(
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
         disable_session_recording: true,
+        // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
+        before_send: suppressVendorOptInEvent,
         session_recording: {
           maskAllInputs: true,
           maskTextSelector: "*",
@@ -129,7 +155,12 @@ export function createPostHogClient(
       initializedKey = config.posthogKey;
     }
 
-    posthog.opt_in_capturing();
+    // PH-0.2 — only opt in on the consent false→true transition. Re-init while
+    // already granted must not re-fire opt_in_capturing (and its $opt_in event).
+    if (!capturingOptedIn) {
+      posthog.opt_in_capturing();
+      capturingOptedIn = true;
+    }
     live = true;
     // Drop any prior adapter then re-register against the live surface.
     unregisterAnalyticsAdapter("PH");
@@ -171,6 +202,19 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
   reset(): void {
     if (!live) return;
     posthog.reset();
+  },
+  getFeatureFlag(key: string): string | boolean | undefined {
+    if (!live) return undefined;
+    try {
+      const value = posthog.getFeatureFlag(key);
+      if (typeof value === "string" || typeof value === "boolean") {
+        return value;
+      }
+      return undefined;
+    } catch (error) {
+      console.warn("[analytics] getFeatureFlag failed", error);
+      return undefined;
+    }
   },
 };
 

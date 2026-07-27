@@ -17,9 +17,25 @@ export {
   normalizeConsentPurpose,
   purposeCodeAliases,
 } from "./consent.ts";
-export { amountBand, ltvBand, pointsBand, referrerCohortBand } from "./bands.ts";
+export {
+  amountBand,
+  ltvBand,
+  pointsBand,
+  queryLengthBand,
+  referrerCohortBand,
+} from "./bands.ts";
+export type {
+  ProjectionSide,
+  ProjectEventPayloadOptions,
+} from "./project.ts";
+export {
+  ALLOWED_SUPER_PROP_KEYS,
+  ALWAYS_ALLOWED_EXTRA_KEYS,
+  FORBIDDEN_PII_KEYS,
+  projectEventPayload,
+} from "./project.ts";
 
-import type { ConsentPurpose } from "./consent.ts";
+import { LEGITIMATE_INTEREST_EVENTS, type ConsentPurpose } from "./consent.ts";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 
@@ -38,6 +54,13 @@ export interface GlobalSuperProperties {
   region?: string;
   login_state: "authenticated" | "guest";
   session_id: string;
+  /**
+   * Alias of `session_id` under the schema's canonical name. `session_id`
+   * stays for backward compatibility with dashboards already built on it;
+   * new work should key off `analytics_session_id`. Both always carry the
+   * same value — see `getGlobalSuperProperties` in apps/app/src/analytics/bus.ts.
+   */
+  analytics_session_id: string;
   is_telegram_miniapp?: boolean;
   network_type?: "wifi" | "cellular" | "unknown";
   consent_purposes: ConsentPurpose[];
@@ -54,9 +77,15 @@ export interface PersonProperties {
   signup_source?: string;
   signup_campaign?: string;
   membership_tier?: string;
-  lifetime_cashback_band?: string;
+  /**
+   * PH-2.3: banded, approved-only, 90-day-windowed cashback — never a precise
+   * balance. Replaces the old unwindowed `lifetime_cashback_band`, which also
+   * leaked pending/rejected amounts into what it called "lifetime".
+   */
+  approved_cashback_90d_band?: string;
   lifetime_points_band?: string;
-  total_conversions?: number;
+  approved_conversion_count_90d?: number;
+  last_approved_conversion_at?: string;
   days_since_last_conversion?: number;
   rfm_recency?: number;
   rfm_frequency?: number;
@@ -81,12 +110,46 @@ export interface PersonProperties {
 /** Group analytics targets */
 export type GroupType = "brand" | "campaign" | "merchant_category";
 
-export interface EventMetadata {
+/** Whether an event has a real producer yet, or is catalogued ahead of one landing. */
+export type EventLifecycle = "active" | "planned" | "deprecated";
+
+/** Coarse expected ingest rate — feeds cost/cardinality review, not exact SLOs. */
+export type VolumeBand = "low" | "medium" | "high";
+
+/**
+ * How long/strictly an event's data should be retained:
+ *  - `financial_audit` — money-path events; retained per finance/PDPA audit rules.
+ *  - `product`         — ordinary product-analytics signal, no PII.
+ *  - `ephemeral`        — short-lived operational/UX signal, safe to expire fastest.
+ */
+export type RetentionClass = "ephemeral" | "product" | "financial_audit";
+
+/** How a destination should dedupe repeated sends of the same logical event. */
+export type IdempotencyStrategy = "none" | "insert_id" | "dedupe_key";
+
+/**
+ * The 5 fields every event has always had. Kept as its own type so
+ * `EVENT_METADATA_RAW` — the 115 hand-authored entries — never needs to be
+ * touched when the enriched `EventMetadata` contract grows a new field;
+ * `enrichEventMetadata` fills the rest from policy, not per-event authoring.
+ */
+export interface EventMetadataRaw {
   source: EventSource;
   destinations: EventDestination[];
   pii: PiiClassification;
   owner: string;
   description: string;
+}
+
+export interface EventMetadata extends EventMetadataRaw {
+  lifecycle: EventLifecycle;
+  /** The product/business question this event answers — defaults to `description`. */
+  business_question: string;
+  /** PDPA purpose gating this event, or `"legitimate_interest"` for the consent-audit allowlist. */
+  consent_purpose: ConsentPurpose | "legitimate_interest";
+  volume_band: VolumeBand;
+  retention_class: RetentionClass;
+  idempotency: IdempotencyStrategy;
 }
 
 // -----------------------------------------------------------------------------
@@ -255,21 +318,22 @@ export interface SearchOpenProps {
 }
 
 export interface SearchSubmitProps {
-  search_term: string;
+  /** Coarse query length band — never the raw search string. */
+  query_length_band: string;
   source_section?: string;
   result_count: number;
   has_results: boolean;
 }
 
 export interface SearchResultClickedProps {
-  search_term: string;
+  query_length_band?: string;
   result_id: string;
   result_position: number;
   result_type?: string;
 }
 
 export interface SearchAbandonedProps {
-  search_term: string;
+  query_length_band?: string;
   result_count: number;
   dwell_ms?: number;
 }
@@ -306,6 +370,8 @@ export interface CashbackActivationStartedProps {
   offer_id?: string;
   cashback_rate?: string;
   source_section?: string;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface AffiliateDeeplinkGeneratedProps {
@@ -317,6 +383,8 @@ export interface AffiliateDeeplinkGeneratedProps {
   link_type?: string;
   generation_ms?: number;
   source_flow?: string;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface AffiliateLinkOpenedProps {
@@ -327,24 +395,32 @@ export interface AffiliateLinkOpenedProps {
   // the affiliate funnel is one hop, not two. Optional so pre-existing
   // non-GoGoTrack deeplink emitters stay valid.
   activation_event_id?: string;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface AffiliateLinkFailedProps {
   brand_id: string;
   failure_stage: string;
   failure_reason: string;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface CashbackActivationConfirmedProps {
   brand_id: string;
   confirmation_method?: string;
   elapsed_ms?: number;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface CashbackActivationAbandonedProps {
   brand_id: string;
   last_stage: string;
   elapsed_ms?: number;
+  /** PH-2.1: client-generated UUID correlating one shopping intent end-to-end. */
+  journey_id?: string;
 }
 
 export interface StoreReturnDetectedProps {
@@ -365,6 +441,14 @@ export interface ConversionRecordedProps {
   source?: string;
   has_user?: boolean;
   days_click_to_conversion?: number;
+  /** PH-2.2: 'live' = postback/routine pull, 'backfill' = admin/reconciliation/break-glass correction. */
+  ingest_mode?: "live" | "backfill";
+  /** PH-2.2: original (immutable) purchase/conversion time, ISO 8601 — distinct from when PostHog received the event. */
+  occurred_at?: string;
+  /** PH-2.1: HMAC-hashed conversion id — never the raw provider/order id. */
+  conversion_id_hash?: string;
+  /** PH-2.1: HMAC-hashed affiliate click id, when the originating click is known. */
+  affiliate_click_id_hash?: string;
 }
 
 export interface ConversionStatusChangedProps {
@@ -372,6 +456,13 @@ export interface ConversionStatusChangedProps {
   to_status: string;
   days_in_previous_status?: number;
   reason?: string;
+  amount_band?: string;
+  /** PH-2.2: 'live' = postback/routine pull, 'backfill' = admin/reconciliation/break-glass correction. */
+  ingest_mode?: "live" | "backfill";
+  /** PH-2.2: original (immutable) purchase/conversion time, ISO 8601. */
+  occurred_at?: string;
+  /** PH-2.1: HMAC-hashed conversion id — never the raw provider/order id. */
+  conversion_id_hash?: string;
 }
 
 export interface ConversionRejectedProps {
@@ -506,6 +597,8 @@ export interface WithdrawRequestedProps {
   withdraw_method: string;
   currency?: string;
   balance_band_after?: string;
+  /** PH-2.1: HMAC-hashed withdrawal id — never the raw withdrawal/order id. */
+  withdrawal_id_hash?: string;
 }
 
 export interface WithdrawBlockedProps {
@@ -517,12 +610,16 @@ export interface CashbackWithdrawSuccessProps {
   amount_band: string;
   withdraw_method: string;
   processing_duration_h?: number;
+  /** PH-2.1: HMAC-hashed withdrawal id — never the raw withdrawal/order id. */
+  withdrawal_id_hash?: string;
 }
 
 export interface WithdrawFailedProps {
   failure_reason: string;
   amount_band?: string;
   retry_eligible?: boolean;
+  /** PH-2.1: HMAC-hashed withdrawal id — never the raw withdrawal/order id. */
+  withdrawal_id_hash?: string;
 }
 
 export interface KycStatusProps {
@@ -632,14 +729,20 @@ export interface ExceptionProps {
 export interface ApiRequestFailedProps {
   endpoint_group: string;
   status_code: number;
+  /** Low-cardinality class derived from status (auth/server/network/…). */
+  error_class?: string;
   latency_ms?: number;
   retry_count?: number;
+  /** Count of identical failures suppressed since the previous emit for this key. */
+  suppressed_count?: number;
 }
 
 export interface ApiSlowResponseProps {
   endpoint_group: string;
   latency_ms: number;
   threshold_ms: number;
+  /** Count of identical slow emits suppressed since the previous emit for this key. */
+  suppressed_count?: number;
 }
 
 export interface ScreenLoadSlowProps {
@@ -1032,7 +1135,166 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
 // EVENT METADATA CONSTANT FOR CONTRACT VERIFICATION
 // -----------------------------------------------------------------------------
 
-export const EVENT_METADATA: Record<EventName, EventMetadata> = {
+/**
+ * Events with a real, reviewed producer today. This is the allowlist
+ * `enrichEventMetadata` uses to set `lifecycle: "active"` (everything else
+ * defaults to `"planned"`). Two sources feed it:
+ *  - Every key of `SERVER_EMITTER_COVERAGE` (schema-contract.test.ts) — the
+ *    reviewed map of server call sites.
+ *  - Every client event with a live call site under apps/app/src (event
+ *    helpers in analytics/events.ts, gototrack/telemetry.ts,
+ *    quest/questTaskTelemetry.ts), plus page_view/shop_click/search_submit/
+ *    api_request_failed/api_slow_response/$exception/app_opened/app_installed
+ *    called out explicitly (D1.1).
+ *
+ * Update this set in the same PR that adds or retires a producer — it is
+ * reviewed the same way SERVER_EMITTER_COVERAGE is, not auto-derived, so a
+ * stray emit of a "planned" event fails loudly (see project.ts) instead of
+ * silently landing in PostHog.
+ */
+const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
+  // SERVER_EMITTER_COVERAGE (packages/analytics-schema/src/__tests__/schema-contract.test.ts)
+  "user_login",
+  "complete_registration",
+  "withdraw_requested",
+  "withdraw_blocked",
+  "cashback_withdraw_success",
+  "withdraw_failed",
+  "points_granted",
+  "points_clawed_back",
+  "quest_task_completed",
+  "quest_completed",
+  "referral_signup_attributed",
+  "conversion_recorded",
+  "conversion_status_changed",
+  "conversion_rejected",
+  "conversion_orphaned",
+  "affiliate_deeplink_generated",
+  "involve_xtra_sync",
+  "gototrack_merchant_detected",
+  "gototrack_activation_completed",
+  "gototrack_agent_merchant_matched",
+  "missing_conversion_reported",
+  "consent_banner_shown",
+  "consent_granted",
+  "consent_denied",
+  "consent_revoked",
+  "data_export_requested",
+  "data_deletion_requested",
+  // Explicit client-active call-outs (D1.1)
+  "page_view",
+  "shop_click",
+  "search_submit",
+  "api_request_failed",
+  "api_slow_response",
+  "$exception",
+  "app_opened",
+  "app_installed",
+  // PH-2.4 — apps/app/src/analytics/AppLifecycleTracker.tsx (typed native
+  // lifecycle; native SDK captureAppLifecycleEvents disabled) + wallet/search
+  // producers wired directly on their screens (events.ts).
+  "app_backgrounded",
+  "app_foregrounded",
+  "wallet_viewed",
+  "search_result_clicked",
+  // apps/app/src/analytics/events.ts (ANALYTICS_EVENTS map + helpers)
+  "merchant_category_select",
+  "select_promotion",
+  "quest_started",
+  "search_open",
+  "shop_view",
+  "cashback_activation_started",
+  "cashback_activation_abandoned",
+  "affiliate_link_opened",
+  "affiliate_link_failed",
+  "withdraw_started",
+  "withdraw_method_selected",
+  "withdraw_form_error",
+  "signup_started",
+  "login_failed",
+  "logout",
+  "empty_state_shown",
+  "error_screen_shown",
+  "favorite_added",
+  "favorite_removed",
+  "referral_link_shared",
+  "coupon_viewed",
+  "coupon_copied",
+  // apps/app/src/gototrack/telemetry.ts
+  "gototrack_permission_requested",
+  "gototrack_permission_granted",
+  "gototrack_permission_denied",
+  "gototrack_prompt_shown",
+  "gototrack_prompt_accepted",
+  "gototrack_disabled",
+  // apps/app/src/quest/questTaskTelemetry.ts
+  "quest_task_viewed",
+  "leaderboard_viewed",
+  "quest_task_clicked",
+]);
+
+/** conversion_, withdraw_, points_ — the money-path events (D1.1 volume/retention/idempotency rules). */
+function isMoneyPathEvent(name: EventName): boolean {
+  return (
+    name.startsWith("conversion") ||
+    name.startsWith("withdraw") ||
+    name.startsWith("points")
+  );
+}
+
+function computeConsentPurpose(
+  name: EventName,
+  raw: EventMetadataRaw,
+): ConsentPurpose | "legitimate_interest" {
+  if (LEGITIMATE_INTEREST_EVENTS.has(name)) return "legitimate_interest";
+  const firstDestination = raw.destinations[0] ?? "PH";
+  return DESTINATION_CONSENT_PURPOSE[firstDestination];
+}
+
+function computeVolumeBand(name: EventName): VolumeBand {
+  if (name === "page_view" || name.startsWith("api_")) return "high";
+  if (isMoneyPathEvent(name)) return "low";
+  return "medium";
+}
+
+function computeRetentionClass(
+  name: EventName,
+  raw: EventMetadataRaw,
+): RetentionClass {
+  if (isMoneyPathEvent(name)) return "financial_audit";
+  return raw.pii === "none" ? "product" : "ephemeral";
+}
+
+function computeIdempotency(name: EventName): IdempotencyStrategy {
+  return isMoneyPathEvent(name) ? "insert_id" : "none";
+}
+
+/**
+ * Fills the 5-field `EVENT_METADATA_RAW` entries out to the full
+ * `EventMetadata` contract from policy (ACTIVE_EVENTS / consent / naming
+ * convention), so the 115 hand-authored entries never need per-event edits
+ * when the contract grows a field.
+ */
+export function enrichEventMetadata(
+  raw: Record<EventName, EventMetadataRaw>,
+): Record<EventName, EventMetadata> {
+  const enriched = {} as Record<EventName, EventMetadata>;
+  for (const name of Object.keys(raw) as EventName[]) {
+    const entry = raw[name];
+    enriched[name] = {
+      ...entry,
+      lifecycle: ACTIVE_EVENTS.has(name) ? "active" : "planned",
+      business_question: entry.description,
+      consent_purpose: computeConsentPurpose(name, entry),
+      volume_band: computeVolumeBand(name),
+      retention_class: computeRetentionClass(name, entry),
+      idempotency: computeIdempotency(name),
+    };
+  }
+  return enriched;
+}
+
+export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
   app_installed: {
     source: "client",
     destinations: ["PH", "GA"],
@@ -1229,7 +1491,8 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     destinations: ["PH", "GA"],
     pii: "none",
     owner: "product",
-    description: "Search query executed",
+    description:
+      "Search results resolved (bounded metadata only — no raw query string)",
   },
   search_result_clicked: {
     source: "client",
@@ -1495,28 +1758,37 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     description: "Form validation error",
   },
   withdraw_requested: {
-    source: "server",
+    // "both": server fires the authoritative record (withdraw.service.ts);
+    // trackWithdrawRequested (events.ts) also fires an optimistic client-side
+    // copy so Ads/GA conversion pixels attach to the browser session that
+    // holds the click ID — PH-1.2 runtime projection allows source:"both"
+    // from either side.
+    source: "both",
     destinations: ["PH", "GA"],
     pii: "none",
     owner: "finance",
     description: "Payout requested",
   },
   withdraw_blocked: {
-    source: "server",
+    // "both" — see withdraw_requested; trackWithdrawBlocked fires client-side.
+    source: "both",
     destinations: ["PH"],
     pii: "none",
     owner: "finance",
     description: "Payout blocked by risk/kyc/limit",
   },
   cashback_withdraw_success: {
-    source: "server",
+    // "both" — see withdraw_requested; trackCashbackWithdrawSuccess fires
+    // client-side (needed for Ads conversion attribution).
+    source: "both",
     destinations: ["PH", "GA", "Ads"],
     pii: "none",
     owner: "finance",
     description: "Payout processed successfully",
   },
   withdraw_failed: {
-    source: "server",
+    // "both" — see withdraw_requested; trackWithdrawFailed fires client-side.
+    source: "both",
     destinations: ["PH"],
     pii: "none",
     owner: "finance",
@@ -1849,3 +2121,6 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     description: "Payload CMS article published",
   },
 };
+
+export const EVENT_METADATA: Record<EventName, EventMetadata> =
+  enrichEventMetadata(EVENT_METADATA_RAW);
