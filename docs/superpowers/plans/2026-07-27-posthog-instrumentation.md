@@ -1,9 +1,12 @@
 # PostHog: fix, harden, and complete the instrumentation
 
-> **Status:** Reviewed 2026-07-27. Patched against review findings (D8 stale, event count,
-> OptionalFirebaseAuthGuard greenfield, early D4 POST, Q6 gate before B3).
-> Implementation should branch from the promote-chain tip (`main` / staging lane), not a
-> feature tip.
+> **Status:** Implementation largely landed on `feat/posthog-instrumentation` (2026-07-27).
+> Reviewed findings applied. Merged with latest `main`. **Not pushed.**
+>
+> Still open: D14 PostHog person purge (needs personal API key); flip
+> `SERVER_ANALYTICS_CONSENT_GATE` from `shadow` → `enforce` after staging shadow logs look
+> clean; optional `search_submit` metric-meaning change (product confirm); strip server
+> GA/Ads routing if marketing_analytics stays unoffered.
 
 **Goal:** Fix privacy defects, make `packages/analytics-schema` the single enforced path,
 then implement the catalog in priority order — money funnels first.
