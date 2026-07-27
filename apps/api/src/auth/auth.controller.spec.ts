@@ -161,15 +161,7 @@ describe('AuthController', () => {
   });
 
   describe('analytics person properties > PDPA-safe $set allowlist', () => {
-    const capturedSetFor = (eventName: string) => {
-      const call = analytics.capture.mock.calls.find(
-        ([event]) => event === eventName,
-      );
-      expect(call).toBeDefined();
-      return call![2].$set;
-    };
-
-    it('POST /auth/log-in > $set drops email, keeps username, adds allowlisted person props', async () => {
+    it('POST /auth/log-in > $set drops email/username/pathname, keeps allowlisted person props', async () => {
       authService.signInFirebase.mockResolvedValue({
         token: 'jwt',
         user: {
@@ -184,13 +176,20 @@ describe('AuthController', () => {
         .post('/auth/log-in')
         .set('Authorization', 'Bearer firebase-token')
         .set('x-app-locale', 'th')
-        .send({ country: 'TH' });
+        .send({ country: 'TH', pathname: '/login' });
 
-      const set = capturedSetFor('user_login');
+      const loginCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'user_login',
+      );
+      expect(loginCall).toBeDefined();
+      const props = loginCall![2];
+      const set = props.$set;
+
       expect(set).not.toHaveProperty('email');
-      expect(set).toHaveProperty('username', 'member');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        username: 'member',
         signup_method: 'google',
         locale: 'th',
         region: 'TH',
@@ -198,7 +197,7 @@ describe('AuthController', () => {
       });
     });
 
-    it('POST /auth/register > $set drops email, keeps username, adds allowlisted person props', async () => {
+    it('POST /auth/register > $set drops email/username/pathname, keeps allowlisted person props', async () => {
       authService.signInFirebase.mockResolvedValue({
         auth_flow: 'register',
         is_new_user: true,
@@ -214,13 +213,20 @@ describe('AuthController', () => {
       await request(app.getHttpServer())
         .post('/auth/register')
         .set('Authorization', 'Bearer firebase-token')
-        .send({ country: 'TH' });
+        .send({ country: 'TH', pathname: '/register' });
 
-      const set = capturedSetFor('user_registered');
+      const registerCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'user_registered',
+      );
+      expect(registerCall).toBeDefined();
+      const props = registerCall![2];
+      const set = props.$set;
+
       expect(set).not.toHaveProperty('email');
-      expect(set).toHaveProperty('username', 'newbie');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        username: 'newbie',
         signup_method: 'phone',
         locale: 'en',
         region: 'TH',
