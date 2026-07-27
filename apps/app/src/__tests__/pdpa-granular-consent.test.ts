@@ -278,13 +278,16 @@ describe("PDPA granular consent", () => {
 
 describe("PDPA consent withdrawal tears down the live PostHog client", () => {
   /**
-   * posthog-react-native keeps a background flush timer and a queue of already
-   * captured events. Dropping the reference on withdrawal is not enough — the
-   * orphaned instance keeps shipping (and leaks the timer), so withdrawal must
-   * actively opt the client out. Order: null queues → reset → optOut (reset
-   * wipes OptedOut) → shutdown. Never flush — pending events must not ship.
+   * Native: posthog-react-native keeps a background flush timer and a queue of
+   * already-captured events. Dropping the reference on withdrawal is not enough
+   * — the orphaned instance keeps shipping (and leaks the timer), so withdrawal
+   * must actively opt the client out. Order: null queues → reset → optOut
+   * (reset wipes OptedOut) → shutdown. Never flush — pending events must not ship.
+   *
+   * Tests import createPostHogClient.native explicitly — the default
+   * createPostHogClient.ts re-exports the web (posthog-js) path.
    */
-  it("createPostHogClient > given consent is withdrawn > then the previous client is opted out without flush", async () => {
+  it("createPostHogClient.native > given consent is withdrawn > then the previous client is opted out without flush", async () => {
     const callOrder: string[] = [];
     const optOut = vi.fn(() => {
       callOrder.push("optOut");
@@ -318,7 +321,7 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
     vi.resetModules();
 
     const { createPostHogClient } =
-      await import("@mobile/analytics/createPostHogClient");
+      await import("@mobile/analytics/createPostHogClient.native");
     const { getRegisteredAnalyticsAdapter } =
       await import("@mobile/analytics/adapters");
 
@@ -354,7 +357,7 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
     vi.resetModules();
   });
 
-  it("createPostHogClient > given shutdown rejects > then the rejection is swallowed (no unhandled rejection)", async () => {
+  it("createPostHogClient.native > given shutdown rejects > then the rejection is swallowed (no unhandled rejection)", async () => {
     const shutdown = vi.fn(() => Promise.reject(new Error("shutdown boom")));
 
     vi.doMock("posthog-react-native", () => ({
@@ -371,7 +374,7 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
 
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { createPostHogClient } =
-      await import("@mobile/analytics/createPostHogClient");
+      await import("@mobile/analytics/createPostHogClient.native");
 
     createPostHogClient(
       { posthogKey: "phc_test" },
@@ -397,6 +400,67 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
 
     warn.mockRestore();
     vi.doUnmock("posthog-react-native");
+    vi.resetModules();
+  });
+
+  it("createPostHogClient.web > given consent withdrawn > then opts out without flush", async () => {
+    const callOrder: string[] = [];
+    const posthogMock = {
+      init: vi.fn(() => {
+        callOrder.push("init");
+      }),
+      opt_in_capturing: vi.fn(() => {
+        callOrder.push("opt_in_capturing");
+      }),
+      opt_out_capturing: vi.fn(() => {
+        callOrder.push("opt_out_capturing");
+      }),
+      reset: vi.fn(() => {
+        callOrder.push("reset");
+      }),
+      capture: vi.fn(),
+      identify: vi.fn(),
+    };
+
+    vi.doMock("posthog-js", () => ({
+      default: posthogMock,
+    }));
+    vi.resetModules();
+
+    const { createPostHogClient } =
+      await import("@mobile/analytics/createPostHogClient.web");
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
+
+    createPostHogClient(
+      { posthogKey: "phc_web", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: true },
+    );
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
+    expect(posthogMock.init).toHaveBeenCalledWith(
+      "phc_web",
+      expect.objectContaining({
+        autocapture: false,
+        capture_pageview: false,
+        rageclick: true,
+        opt_out_capturing_by_default: true,
+        person_profiles: "identified_only",
+      }),
+    );
+
+    createPostHogClient(
+      { posthogKey: "phc_web", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: false },
+    );
+
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
+    expect(callOrder).toContain("reset");
+    expect(callOrder).toContain("opt_out_capturing");
+    expect(callOrder.indexOf("reset")).toBeLessThan(
+      callOrder.indexOf("opt_out_capturing"),
+    );
+
+    vi.doUnmock("posthog-js");
     vi.resetModules();
   });
 });

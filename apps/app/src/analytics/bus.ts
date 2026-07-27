@@ -1,3 +1,4 @@
+import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import {
@@ -33,6 +34,8 @@ import {
   unregisterAnalyticsAdapter,
   type AnalyticsDestinationAdapter,
 } from "./adapters";
+// Intentionally no posthog-js / posthog-react-native import — vendor SDKs live
+// behind createPostHogClient.{web,native}.ts and the PH adapter registry.
 
 export type { AnalyticsDestinationAdapter, AnalyticsLocale, AnalyticsLoginState };
 export {
@@ -78,8 +81,14 @@ export function getGlobalSuperProperties(
 ): GlobalSuperProperties {
   const platform: PlatformType =
     Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
-  const appVersion = Constants.expoConfig?.version || "1.0.0";
+  // expo-application feeds native $app_version / $app_build; web falls back to
+  // the Expo config (Application.native* is null in the browser).
+  const appVersion =
+    Application.nativeApplicationVersion ||
+    Constants.expoConfig?.version ||
+    "1.0.0";
   const appBuild =
+    Application.nativeBuildVersion ||
     Constants.expoConfig?.ios?.buildNumber ||
     String(Constants.expoConfig?.android?.versionCode || "1");
 

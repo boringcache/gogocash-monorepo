@@ -20,6 +20,15 @@ export default defineConfig({
         find: "@shopify/flash-list",
         replacement: path.resolve(__dirname, "./src/test-support/flashListStub.tsx"),
       },
+      // bus.ts imports expo-application for $app_version; keep node suite free
+      // of expo-modules-core.
+      {
+        find: "expo-application",
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/expoApplicationStub.ts",
+        ),
+      },
       { find: "@mobile", replacement: path.resolve(__dirname, "./src") },
     ],
   },

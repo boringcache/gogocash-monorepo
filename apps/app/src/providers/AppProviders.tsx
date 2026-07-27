@@ -1,15 +1,12 @@
 import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { PostHogProvider } from "posthog-react-native";
 import { PropsWithChildren, useEffect, useMemo } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
-import {
-  createPostHogClient,
-  noOpPostHogClient,
-} from "@mobile/analytics/createPostHogClient";
+import { createPostHogClient } from "@mobile/analytics/createPostHogClient";
+import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
@@ -113,16 +110,16 @@ export function AppProviders({ children }: PropsWithChildren) {
     </QueryClientProvider>
   );
 
-  // Keyless (local/web dev): still mount the provider with a no-op client and
-  // autocapture disabled so usePostHog() resolves a client (no warning overlay)
-  // without creating a real PostHog instance or sending any network traffic.
-  if (!posthogConfig?.posthogKey) {
-    return (
-      <PostHogProvider autocapture={false} client={noOpPostHogClient}>
-        {appTree}
-      </PostHogProvider>
-    );
-  }
-
-  return <PostHogProvider client={posthogClient}>{appTree}</PostHogProvider>;
+  // Platform-split root: native mounts PostHogProvider (autocapture off);
+  // web skips the provider entirely (lifecycle spam on tab switch — D4/D10).
+  // createPostHogClient is still called on both so the bus adapter is registered
+  // when consent + key are present (web → posthog-js, native → posthog-react-native).
+  return (
+    <PostHogRoot
+      client={posthogClient}
+      configured={Boolean(posthogConfig?.posthogKey)}
+    >
+      {appTree}
+    </PostHogRoot>
+  );
 }
