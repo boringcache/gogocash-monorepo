@@ -338,6 +338,7 @@ function DesktopProfileRail() {
         <LogOutIcon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.railLabel}>{tc("Log Out")}</Text>
       </MotionPressable>
+      {/* Portal sibling of the rail (not nested under Log Out) so web fixed overlay covers the shell. */}
       {logoutConfirmOpen ? (
         <LogoutConfirmCard
           onCancel={() => setLogoutConfirmOpen(false)}
