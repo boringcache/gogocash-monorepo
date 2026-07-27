@@ -17,6 +17,21 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// bus.ts reads expo-constants for super-properties when quest telemetry mounts.
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+vi.mock("@mobile/api/questTaskAnalytics", () => ({
+  recordQuestTaskActivity: vi.fn().mockResolvedValue(true),
+}));
+
 // Quest definitions come from the public catalog; authenticated progress is merged into those
 // definitions by quest_id + task_key rather than rendered as a second list.
 type QuestRowLike = Record<string, unknown> & { key: string };
@@ -25,6 +40,12 @@ type HookResultLike = {
   retry: () => void;
   rows: QuestRowLike[];
   status: "error" | "loading" | "ready";
+};
+
+type CatalogHookResultLike = HookResultLike & {
+  catalogSource: "canonical";
+  configRevision: number;
+  questId: string | null;
 };
 
 const PERSONAL_ROWS: QuestRowLike[] = [
@@ -167,8 +188,16 @@ const ready = (rows: QuestRowLike[]): HookResultLike => ({
   status: "ready",
 });
 
+const readyCatalog = (rows: QuestRowLike[]): CatalogHookResultLike => ({
+  ...ready(rows),
+  catalogSource: "canonical",
+  configRevision: 0,
+  questId:
+    typeof rows[0]?.questId === "string" ? String(rows[0].questId) : "quest",
+});
+
 let progressState: HookResultLike;
-let catalogState: HookResultLike;
+let catalogState: CatalogHookResultLike;
 
 vi.mock("@mobile/quest/questTaskResource", () => ({
   mergeQuestTaskCatalogProgress: (
@@ -232,7 +261,7 @@ function renderQuest(props?: { history?: boolean }) {
 }
 
 beforeEach(() => {
-  catalogState = ready(CATALOG_ROWS);
+  catalogState = readyCatalog(CATALOG_ROWS);
   progressState = ready(PERSONAL_ROWS);
 });
 
@@ -295,7 +324,8 @@ describe("CustomerQuestScreen (render)", () => {
   });
 
   it("shows an explicit empty state when the catalog has no active tasks", () => {
-    catalogState = ready([]);
+    catalogState = readyCatalog([]);
+    catalogState.questId = null;
     progressState = ready([]);
     renderQuest();
     fireEvent.click(screen.getByText("Task"));

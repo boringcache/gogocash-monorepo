@@ -35,8 +35,7 @@ import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
-import { trackQuestStarted } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import { useLoginState } from "@mobile/analytics/useLoginState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -51,6 +50,13 @@ import {
   useQuestTaskCatalog,
   useQuestTaskRows,
 } from "@mobile/quest/questTaskResource";
+import {
+  fireQuestTaskClicked,
+  useLeaderboardViewedOnce,
+  useQuestStartedOnce,
+  useQuestTaskImpressions,
+  type QuestTaskClickSurface,
+} from "@mobile/quest/questTaskTelemetry";
 import {
   QUEST_HISTORY_ROUND_PERIOD_ID,
   questHistoryPeriodOptions,
@@ -250,10 +256,19 @@ function CustomerQuestMainScreen() {
 function QuestTaskPanel() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const { width } = useWindowDimensions();
   const catalog = useQuestTaskCatalog();
   const progress = useQuestTaskRows();
   const rows = mergeQuestTaskCatalogProgress(catalog.rows, progress.rows);
   const catalogReady = catalog.status === "ready";
+  const surface: QuestTaskClickSurface =
+    width >= mobileShellLayout.desktopBreakpoint
+      ? "quest_tasks_desktop"
+      : "quest_tasks";
+
+  useQuestTaskImpressions(rows, catalogReady);
+  useQuestStartedOnce(catalog.questId, "quest_tasks");
+
   return (
     <View style={styles.taskPanel}>
       <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
@@ -263,8 +278,13 @@ function QuestTaskPanel() {
         onRetry={catalog.retry}
         status={catalog.status}
       />
-      {rows.map((task) => (
-        <QuestTaskListRow key={task.key} task={task} />
+      {rows.map((task, index) => (
+        <QuestTaskListRow
+          key={task.key}
+          index={index}
+          surface={surface}
+          task={task}
+        />
       ))}
       {catalogReady && rows.length === 0 ? (
         <Text style={styles.taskResourceMessage}>
@@ -328,10 +348,18 @@ function QuestTaskResourceState({
   return null;
 }
 
-function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
+function QuestTaskListRow({
+  task,
+  index,
+  surface,
+}: {
+  task: QuestTaskRow;
+  index: number;
+  surface: QuestTaskClickSurface;
+}) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const analytics = useAnalytics();
+  const loginState = useLoginState();
   const content = (
     <>
       <TaskLogo task={task} />
@@ -368,12 +396,13 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
 
   if (task.href) {
     return (
-      // Starting a quest task = tapping through to its merchant; fire quest_started
-      // on the Link (composed before navigation, mirroring the promotion wiring).
       <Link
         asChild
         href={task.href as never}
-        onPress={() => trackQuestStarted(analytics, { source: "quest_tasks" })}
+        onPress={() => {
+          // Fire-and-forget: never await before navigation; never throw.
+          void fireQuestTaskClicked(task, index, surface, loginState);
+        }}
       >
         <MotionPressable
           accessibilityRole="link"
@@ -553,6 +582,20 @@ function QuestLeaderboardPanel({
   const { window: questWindow } = useQuestWindow();
   const leaderboard = useQuestLeaderboard(questWindow);
   const myRank = useMyQuestRank(questWindow);
+  const leaderboardPeriod =
+    questWindow != null
+      ? `${questWindow.startPath}/${questWindow.endPath}`
+      : null;
+  // Wait until My Rank has settled so user_rank_band is not stuck on the loading "-".
+  const rankSettled =
+    myRank.status === "ready" ||
+    myRank.status === "signed-out" ||
+    myRank.status === "fixtures" ||
+    myRank.status === "error";
+  useLeaderboardViewedOnce(
+    rankSettled ? leaderboardPeriod : null,
+    myRank.data.rankValue ?? "-",
+  );
   const rows = leaderboard.rows;
   const rankList = <QuestRankRows rows={rows} />;
   const promoHeight = mediaColumnWidth / (484 / 320);
