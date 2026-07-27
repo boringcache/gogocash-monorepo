@@ -287,9 +287,8 @@ export class PointService {
         },
         {
           points,
-          conversion_id,
-          action: resolvedAction,
-          source_flow: 'conversion_approval',
+          reason: resolvedAction,
+          source: 'conversion_approval',
         },
       );
     };

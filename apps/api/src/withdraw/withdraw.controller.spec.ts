@@ -187,14 +187,14 @@ describe('WithdrawController', () => {
         bank_name: 'KBANK',
       });
 
-    it('captures withdraw_requested with method + amount band after a successful create', async () => {
+    it('captures withdraw_requested with withdraw_method + amount band after a successful create', async () => {
       await controller.create(reqWithUser('user-self'), withdrawDto());
 
       expect(analytics.capture).toHaveBeenCalledWith(
         'withdraw_requested',
         expect.objectContaining({ userId: 'user-self' }),
         expect.objectContaining({
-          method: 'bank',
+          withdraw_method: 'bank',
           amount_band: '500-1000',
           currency: 'THB',
         }),
@@ -225,7 +225,7 @@ describe('WithdrawController', () => {
       expect(analytics.capture).not.toHaveBeenCalled();
     });
 
-    it('captures withdraw_requested (method bank_transfer) after a successful bank transfer', async () => {
+    it('captures withdraw_requested (withdraw_method bank_transfer) after a successful bank transfer', async () => {
       const dto = plainToInstance(CreateWithdrawDto, {
         amount_total: 250,
         currency: 'THB',
@@ -244,7 +244,7 @@ describe('WithdrawController', () => {
         'withdraw_requested',
         expect.objectContaining({ userId: 'user-self' }),
         expect.objectContaining({
-          method: 'bank_transfer',
+          withdraw_method: 'bank_transfer',
           amount_band: '100-500',
           currency: 'THB',
         }),

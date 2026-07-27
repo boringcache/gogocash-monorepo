@@ -252,6 +252,7 @@ export interface ShopClickProps {
   cashback?: string;
   shop_position?: number;
   source_section?: string;
+  is_xtra?: boolean;
 }
 
 export interface SearchOpenProps {
@@ -313,11 +314,14 @@ export interface CashbackActivationStartedProps {
 }
 
 export interface AffiliateDeeplinkGeneratedProps {
-  brand_id: string;
+  brand_id?: string;
+  offer_id?: string | number;
+  merchant_id?: string | number;
   network?: string;
   aff_sub?: string;
   link_type?: string;
   generation_ms?: number;
+  source_flow?: string;
 }
 
 export interface AffiliateLinkOpenedProps {
@@ -352,12 +356,15 @@ export interface StoreReturnDetectedProps {
 
 // Attribution & Earning
 export interface ConversionRecordedProps {
-  brand_id: string;
+  brand_id?: string;
+  offer_id?: string | number;
   network?: string;
   amount_band: string;
   commission_band?: string;
   currency?: string;
   status: string;
+  source?: string;
+  has_user?: boolean;
   days_click_to_conversion?: number;
 }
 
@@ -394,9 +401,12 @@ export interface PointsGrantedProps {
 }
 
 export interface InvolveXtraSyncProps {
-  shops_synced: number;
-  duration_ms: number;
-  error_count: number;
+  source: string;
+  pages: number;
+  fetched: number;
+  upserted: number;
+  skipped: number;
+  soft_deleted: number;
 }
 
 // Quests
@@ -531,11 +541,18 @@ export interface GoGoTrackMerchantDetectedProps {
 export interface GoGoTrackActivationCompletedProps {
   merchant_id: string;
   elapsed_ms?: number;
+  offer_id?: string | number;
+  network_merchant_id?: string | number;
+  source?: string;
+  activation_event_id?: string;
+  conversation_id?: string;
 }
 
 export interface GoGoTrackAgentMerchantMatchedProps {
-  merchant_id: string;
+  merchant_id?: string;
   match_confidence?: number;
+  matched?: boolean;
+  conversation_id?: string;
 }
 
 export interface GoGoTrackDisabledProps {
@@ -649,7 +666,7 @@ export interface ErrorScreenShownProps {
 export interface RetryAttemptedProps {
   action_type: string;
   attempt_number: number;
-  succeeded: boolean;
+  succeeded?: boolean;
 }
 
 export interface StuckStateDetectedProps {

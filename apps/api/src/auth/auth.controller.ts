@@ -193,9 +193,7 @@ export class AuthController {
       // pathname is also omitted from event props (navigation PII). Only
       // non-PII profile attributes are $set.
       void this.analytics.capture('user_login', analyticsCtx, {
-        method: 'firebase',
-        provider: user.user.provider || 'unknown',
-        is_new_user: user.is_new_user || false,
+        auth_provider: user.user.provider || 'unknown',
         $set: {
           signup_method: user.user.provider || 'unknown',
           locale: analyticsCtx.locale,
@@ -244,23 +242,28 @@ export class AuthController {
         region: body.country,
       });
 
-      const eventName =
-        user.auth_flow === 'register' ? 'user_registered' : 'user_login';
       // PDPA: person-property allowlist — email and username are dropped
       // entirely (the Mongo user id is already the distinct_id / join key).
       // pathname is also omitted from event props (navigation PII). Only
       // non-PII profile attributes are $set.
-      void this.analytics.capture(eventName, analyticsCtx, {
-        method: 'firebase',
-        provider: user.user.provider || 'unknown',
-        referral_id: body.referral_id,
-        $set: {
-          signup_method: user.user.provider || 'unknown',
-          locale: analyticsCtx.locale,
-          region: analyticsCtx.region,
-          platform: 'api',
-        },
-      });
+      const personSet = {
+        signup_method: user.user.provider || 'unknown',
+        locale: analyticsCtx.locale,
+        region: analyticsCtx.region,
+        platform: 'api',
+      };
+      if (user.auth_flow === 'register') {
+        void this.analytics.capture('complete_registration', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          referrer_code: body.referral_id,
+          $set: personSet,
+        });
+      } else {
+        void this.analytics.capture('user_login', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          $set: personSet,
+        });
+      }
     }
 
     return { message: 'Registration successful!', ...user };

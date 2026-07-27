@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import {
   normalizeConsentPurpose,
   purposeCodeAliases,
+  type ConsentPurpose,
 } from '@gogocash/analytics-schema';
 import { Model, Types } from 'mongoose';
 
@@ -104,7 +105,7 @@ export class PdpaConsentService {
       purposeCode: string;
       userId?: string;
     },
-    canonical: string,
+    canonical: ConsentPurpose,
   ): Promise<boolean> {
     const aliases = purposeCodeAliases(canonical);
     const consentId = input.consentId?.trim();

@@ -95,7 +95,10 @@ describe('AnalyticsService', () => {
       delete process.env.POSTHOG_KEY;
       const service = createService();
 
-      await service.capture('some_event', baseContext);
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
 
       expect(PostHog).not.toHaveBeenCalled();
       expect(mockCapture).not.toHaveBeenCalled();
@@ -107,13 +110,17 @@ describe('AnalyticsService', () => {
       process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
       const service = createService();
 
-      await service.capture('some_event', baseContext, { foo: 'bar' });
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
 
       expect(mockCapture).toHaveBeenCalledWith({
         distinctId: 'user-1',
-        event: 'some_event',
+        event: 'page_view',
         properties: expect.objectContaining({
-          foo: 'bar',
+          page_type: 'home',
+          page_path: '/',
           env: 'production',
           locale: 'th',
           platform: 'api',
@@ -127,7 +134,10 @@ describe('AnalyticsService', () => {
       process.env.NODE_ENV = 'test';
       const service = createService();
 
-      await service.capture('some_event', baseContext);
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
 
       expect(mockCapture).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -141,7 +151,10 @@ describe('AnalyticsService', () => {
       delete process.env.NODE_ENV;
       const service = createService();
 
-      await service.capture('some_event', baseContext);
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+      });
 
       expect(mockCapture).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -155,7 +168,8 @@ describe('AnalyticsService', () => {
     it('given $set person properties > then they reach the client unchanged', async () => {
       const service = createService();
 
-      await service.capture('some_event', baseContext, {
+      await service.capture('user_login', baseContext, {
+        auth_provider: 'google',
         $set: { locale: 'th', provider: 'google', platform: 'api' },
       });
 
@@ -173,7 +187,11 @@ describe('AnalyticsService', () => {
     it('then it does not send the event', async () => {
       const service = createService();
 
-      await service.capture('some_event', { platform: 'api' });
+      await service.capture(
+        'page_view',
+        { platform: 'api' },
+        { page_type: 'home', page_path: '/' },
+      );
 
       expect(mockCapture).not.toHaveBeenCalled();
     });
@@ -183,13 +201,22 @@ describe('AnalyticsService', () => {
     const flushBackgroundSend = () =>
       new Promise<void>((resolve) => setImmediate(resolve));
 
+    const withdrawProps = {
+      amount_band: '0-100',
+      withdraw_method: 'bank_transfer',
+    } as const;
+
     it('given no durable marketing grant > then GA4 receives nothing', async () => {
       const service = createService();
 
-      await service.capture('withdraw_requested', {
-        ...baseContext,
-        consentId: 'install-denied',
-      });
+      await service.capture(
+        'withdraw_requested',
+        {
+          ...baseContext,
+          consentId: 'install-denied',
+        },
+        withdrawProps,
+      );
       await flushBackgroundSend();
 
       expect(mockHasGrantedPurpose).toHaveBeenCalledWith({
@@ -204,10 +231,14 @@ describe('AnalyticsService', () => {
       mockHasGrantedPurpose.mockResolvedValue(true);
       const service = createService();
 
-      await service.capture('withdraw_requested', {
-        ...baseContext,
-        consentId: 'install-granted',
-      });
+      await service.capture(
+        'withdraw_requested',
+        {
+          ...baseContext,
+          consentId: 'install-granted',
+        },
+        withdrawProps,
+      );
       await flushBackgroundSend();
 
       expect(mockGa4Send).toHaveBeenCalledWith(
@@ -221,10 +252,14 @@ describe('AnalyticsService', () => {
       mockHasGrantedPurpose.mockRejectedValue(new Error('mongo unavailable'));
       const service = createService();
 
-      await service.capture('withdraw_requested', {
-        ...baseContext,
-        consentId: 'install-unknown',
-      });
+      await service.capture(
+        'withdraw_requested',
+        {
+          ...baseContext,
+          consentId: 'install-unknown',
+        },
+        withdrawProps,
+      );
       await flushBackgroundSend();
 
       expect(mockGa4Send).not.toHaveBeenCalled();

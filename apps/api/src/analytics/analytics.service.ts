@@ -2,7 +2,9 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PostHog } from 'posthog-node';
 import {
   EVENT_ROUTING_POLICY,
+  type EventDestination,
   type EventName,
+  type EventPayloadMap,
 } from '@gogocash/analytics-schema';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
@@ -11,6 +13,12 @@ import { GA4MeasurementProtocolDestination } from './destinations/ga4-measuremen
 
 type AnalyticsProperties = Record<string, unknown>;
 type AnalyticsFlagProperties = Record<string, string>;
+
+/** PostHog specials allowed alongside a typed event payload — not a free bag. */
+export type AnalyticsExtras = {
+  $set?: Record<string, unknown>;
+  $set_once?: Record<string, unknown>;
+};
 
 /** Until C3 ships the gate, default the boot log to off. */
 function resolveConsentGateMode(): string {
@@ -102,17 +110,17 @@ export class AnalyticsService implements OnModuleDestroy {
     });
   }
 
-  async capture(
-    event: string,
+  async capture<TName extends EventName>(
+    event: TName,
     context: AnalyticsContext,
-    properties: AnalyticsProperties = {},
+    properties?: EventPayloadMap[TName] & AnalyticsExtras,
   ) {
     const distinctId = getAnalyticsDistinctId(context);
 
     if (!distinctId) return;
 
     const payload = compactValue({
-      ...properties,
+      ...(properties as AnalyticsProperties | undefined),
       env:
         process.env.RAILWAY_ENVIRONMENT_NAME ||
         process.env.NODE_ENV ||
@@ -125,8 +133,10 @@ export class AnalyticsService implements OnModuleDestroy {
       anonymous_id: context.anonymousId,
     }) as AnalyticsProperties;
 
-    // Check destinations from routing policy
-    const destinations = EVENT_ROUTING_POLICY[event as EventName] || ['PH'];
+    // Widen away from the per-event tuple so `.includes('GA'|'Ads')` typechecks
+    // under a generic EventName index.
+    const destinations: EventDestination[] =
+      EVENT_ROUTING_POLICY[event] ?? ['PH'];
 
     // 1. PostHog — capture() returns void in posthog-node v5 (D13); do not await.
     if (this.client && destinations.includes('PH')) {

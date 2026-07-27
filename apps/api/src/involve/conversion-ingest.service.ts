@@ -223,9 +223,13 @@ export class ConversionIngestService {
       { userId: userId ?? undefined, platform: 'api' },
       {
         source: 'involve',
-        status: payload.conversion_status,
-        offer_id: payload.offer_id,
-        payout_band: amountBand(
+        status: String(payload.conversion_status ?? 'unknown'),
+        offer_id:
+          typeof payload.offer_id === 'string' ||
+          typeof payload.offer_id === 'number'
+            ? payload.offer_id
+            : undefined,
+        amount_band: amountBand(
           typeof payload.payout === 'number' ? payload.payout : undefined,
         ),
         has_user: userId !== null,

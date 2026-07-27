@@ -76,7 +76,7 @@ describe('ConversionIngestService', () => {
       ...overrides,
     });
 
-    it('captures conversion_recorded with source/status/offer/payout_band/has_user on a new postback', async () => {
+    it('captures conversion_recorded with source/status/offer/amount_band/has_user on a new postback', async () => {
       await service.upsertFromPostback(postback());
 
       expect(analytics.capture).toHaveBeenCalledWith(
@@ -86,7 +86,7 @@ describe('ConversionIngestService', () => {
           source: 'involve',
           status: 'pending',
           offer_id: 100,
-          payout_band: '0-100',
+          amount_band: '0-100',
           has_user: true,
         }),
       );

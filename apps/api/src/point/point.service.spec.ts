@@ -277,7 +277,12 @@ describe('PointService', () => {
       expect(analytics.capture).toHaveBeenCalledTimes(1);
       const [event, , props] = analytics.capture.mock.calls[0];
       expect(event).toBe('points_granted');
-      expect(props).toMatchObject({ points: 250, conversion_id: 777 });
+      expect(props).toMatchObject({
+        points: 250,
+        reason: 'purchase',
+        source: 'conversion_approval',
+      });
+      expect(props).not.toHaveProperty('conversion_id');
     });
 
     // The dedup lookup and the stored doc must default the action to 'purchase'
@@ -311,8 +316,8 @@ describe('PointService', () => {
         expect.objectContaining({ userId, distinctId: userId }),
         expect.objectContaining({
           points: 50,
-          conversion_id: 2,
-          action: 'referral',
+          reason: 'referral',
+          source: 'conversion_approval',
         }),
       );
     });
@@ -372,9 +377,8 @@ describe('PointService', () => {
         expect.objectContaining({ userId, distinctId: userId, platform: 'api' }),
         expect.objectContaining({
           points: 75,
-          conversion_id: 991,
-          action: 'quest_task_v2',
-          source_flow: 'conversion_approval',
+          reason: 'quest_task_v2',
+          source: 'conversion_approval',
         }),
       );
     });

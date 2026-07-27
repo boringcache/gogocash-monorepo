@@ -13,6 +13,8 @@
 // unit-testable without a real PostHog instance, and they NEVER throw — analytics
 // must not break a user flow (mirrors the web dispatcher's try/catch).
 
+import type { EventName } from "@gogocash/analytics-schema";
+
 export const ANALYTICS_EVENTS = {
   pageView: "page_view",
   categorySelect: "merchant_category_select",
@@ -26,7 +28,7 @@ export const ANALYTICS_EVENTS = {
   // Coarse, PDPA-safe props only (numeric shop id / rate, no PII).
   xtraShopView: "shop_view",
   xtraShopClick: "shop_click",
-} as const;
+} as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
   (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];

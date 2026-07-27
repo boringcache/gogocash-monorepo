@@ -100,6 +100,32 @@ describe("Analytics Event Bus (bus.ts)", () => {
     expect(capturedPH.length).toBe(0);
   });
 
+  it("trackClientEvent > given NO product_analytics > still routes legitimate-interest consent events (D15)", async () => {
+    await writeGranularConsent({ product_analytics: false });
+
+    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capturedPH.push({ event, props });
+      },
+    });
+
+    trackClientEvent("consent_banner_shown", { platform: "web" });
+    trackClientEvent("consent_granted", {
+      purposes: ["essential"],
+      method: "banner_accept",
+      consent_id: "install-1",
+      cross_border_ack: true,
+    });
+
+    expect(capturedPH.map((c) => c.event)).toEqual([
+      "consent_banner_shown",
+      "consent_granted",
+    ]);
+  });
+
   it("trackClientEvent > given adapter throws > isolates error and continues other adapters", async () => {
     await writeGranularConsent({
       product_analytics: true,

@@ -186,7 +186,7 @@ export class WithdrawController {
     const result = await work;
     const ctx = extractAnalyticsContext(req, { userId });
     void this.analytics.capture('withdraw_requested', ctx, {
-      method: dto.method ?? methodFallback,
+      withdraw_method: dto.method ?? methodFallback ?? 'unknown',
       amount_band: amountBand(dto.amount_total ?? dto.amount_net),
       currency: dto.currency,
     });

@@ -155,10 +155,10 @@ describe('AuthController', () => {
       expect(analytics.capture).toHaveBeenCalledWith(
         'user_login',
         expect.any(Object),
-        expect.objectContaining({ provider: 'phone' }),
+        expect.objectContaining({ auth_provider: 'phone' }),
       );
       expect(analytics.capture).not.toHaveBeenCalledWith(
-        'user_registered',
+        'complete_registration',
         expect.anything(),
         expect.anything(),
       );
@@ -275,7 +275,7 @@ describe('AuthController', () => {
         .send({ country: 'TH', pathname: '/register' });
 
       const registerCall = analytics.capture.mock.calls.find(
-        ([event]) => event === 'user_registered',
+        ([event]) => event === 'complete_registration',
       );
       expect(registerCall).toBeDefined();
       const props = registerCall![2];

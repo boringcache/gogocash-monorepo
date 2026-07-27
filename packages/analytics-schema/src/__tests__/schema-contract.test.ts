@@ -2,8 +2,31 @@ import { describe, expect, it } from "vitest";
 import {
   EVENT_METADATA,
   EVENT_ROUTING_POLICY,
+  LEGITIMATE_INTEREST_EVENTS,
   type EventName,
 } from "../index";
+
+/**
+ * Reviewed map of events that currently have a server producer. Drift scanners
+ * and coverage audits treat this as the allowlist — add an entry when a new
+ * server emit lands, remove when one is retired.
+ */
+export const SERVER_EMITTER_COVERAGE: Readonly<
+  Partial<Record<EventName, string>>
+> = {
+  user_login: "apps/api/src/auth/auth.controller.ts",
+  complete_registration: "apps/api/src/auth/auth.controller.ts",
+  withdraw_requested: "apps/api/src/withdraw/withdraw.controller.ts",
+  points_granted: "apps/api/src/point/point.service.ts",
+  conversion_recorded: "apps/api/src/involve/conversion-ingest.service.ts",
+  affiliate_deeplink_generated: "apps/api/src/involve/involve.controller.ts",
+  involve_xtra_sync: "apps/api/src/involve-xtra/commissions-xtra-sync.service.ts",
+  gototrack_merchant_detected: "apps/api/src/gototrack/gototrack.service.ts",
+  gototrack_activation_completed:
+    "apps/api/src/gototrack/gototrack.service.ts",
+  gototrack_agent_merchant_matched:
+    "apps/api/src/gototrack/gototrack-agent.service.ts",
+};
 
 describe("@gogocash/analytics-schema contract rules", () => {
   it("every catalogued event has metadata with owner, PII classification, and source", () => {
@@ -38,5 +61,21 @@ describe("@gogocash/analytics-schema contract rules", () => {
     const metadataKeys = Object.keys(EVENT_METADATA).sort();
 
     expect(routingKeys).toEqual(metadataKeys);
+  });
+
+  it("LEGITIMATE_INTEREST_EVENTS are PH-only with pii: none", () => {
+    for (const name of LEGITIMATE_INTEREST_EVENTS) {
+      expect(EVENT_ROUTING_POLICY[name as EventName]).toBeDefined();
+      const dests = EVENT_ROUTING_POLICY[name as EventName];
+      expect(dests).toEqual(["PH"]);
+      expect(EVENT_METADATA[name as EventName].pii).toBe("none");
+    }
+  });
+
+  it("SERVER_EMITTER_COVERAGE only lists catalogued events", () => {
+    for (const name of Object.keys(SERVER_EMITTER_COVERAGE) as EventName[]) {
+      expect(EVENT_ROUTING_POLICY[name]).toBeDefined();
+      expect(SERVER_EMITTER_COVERAGE[name]).toMatch(/^apps\/api\//);
+    }
   });
 });

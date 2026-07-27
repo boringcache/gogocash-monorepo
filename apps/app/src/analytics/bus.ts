@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import {
   DESTINATION_CONSENT_PURPOSE,
   EVENT_ROUTING_POLICY,
+  LEGITIMATE_INTEREST_EVENTS,
   type EventDestination,
   type EventName,
   type EventPayloadMap,
@@ -77,10 +78,17 @@ export function getGlobalSuperProperties(
  * actually permit. The banner offers per-purpose toggles, so routing alone is not
  * authority to send: denying `marketing_analytics` has to stop marketing destinations
  * even while `product_analytics` is granted.
+ *
+ * Legitimate-interest events skip the purpose intersection so consent audit events
+ * still reach PostHog when product_analytics is denied (D15).
  */
 function consentedDestinations(
   destinations: readonly EventDestination[],
+  event: EventName,
 ): EventDestination[] {
+  if (LEGITIMATE_INTEREST_EVENTS.has(event)) {
+    return [...destinations];
+  }
   const granted = new Set(getActiveConsentPurposes());
   return destinations.filter((name) =>
     granted.has(DESTINATION_CONSENT_PURPOSE[name]),
@@ -98,12 +106,9 @@ export function trackClientEvent<TName extends EventName>(
   loginState: "authenticated" | "guest" = "guest",
 ): void {
   try {
-    // PDPA Gate: product_analytics consent required for non-essential telemetry
-    if (
-      !readAnalyticsConsentGrantedSync() &&
-      event !== "consent_banner_shown" &&
-      event !== "consent_granted"
-    ) {
+    // PDPA Gate: product_analytics consent required unless legitimate interest.
+    const consentExempt = LEGITIMATE_INTEREST_EVENTS.has(event);
+    if (!readAnalyticsConsentGrantedSync() && !consentExempt) {
       return;
     }
 
@@ -113,9 +118,8 @@ export function trackClientEvent<TName extends EventName>(
       ...(payload as Record<string, unknown>),
     };
 
-    const targetDestinations = consentedDestinations(
-      EVENT_ROUTING_POLICY[event] || ["PH"],
-    );
+    const routed = EVENT_ROUTING_POLICY[event] || ["PH"];
+    const targetDestinations = consentedDestinations(routed, event);
 
     for (const destName of targetDestinations) {
       const adapter = getRegisteredAnalyticsAdapter(destName);
