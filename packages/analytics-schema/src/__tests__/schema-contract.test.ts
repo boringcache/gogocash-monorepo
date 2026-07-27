@@ -16,9 +16,17 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
 > = {
   user_login: "apps/api/src/auth/auth.controller.ts",
   complete_registration: "apps/api/src/auth/auth.controller.ts",
-  withdraw_requested: "apps/api/src/withdraw/withdraw.controller.ts",
+  withdraw_requested: "apps/api/src/withdraw/withdraw.service.ts",
+  withdraw_blocked: "apps/api/src/withdraw/withdraw.service.ts",
+  cashback_withdraw_success: "apps/api/src/withdraw/withdraw.service.ts",
+  withdraw_failed: "apps/api/src/withdraw/withdraw.service.ts",
   points_granted: "apps/api/src/point/point.service.ts",
   conversion_recorded: "apps/api/src/involve/conversion-ingest.service.ts",
+  conversion_status_changed:
+    "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+  conversion_rejected:
+    "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",
+  conversion_orphaned: "apps/api/src/involve/conversion-ingest.service.ts",
   affiliate_deeplink_generated: "apps/api/src/involve/involve.controller.ts",
   involve_xtra_sync: "apps/api/src/involve-xtra/commissions-xtra-sync.service.ts",
   gototrack_merchant_detected: "apps/api/src/gototrack/gototrack.service.ts",

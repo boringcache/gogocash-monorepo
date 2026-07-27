@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import { amountBand } from '@gogocash/analytics-schema';
 import {
   buildMyCashbackLinkOwnerFilter,
   resolveLinkedMyCashbackIds,
@@ -97,6 +99,14 @@ import {
   requireSuccessfulExactChainReceipt,
   resolveWithdrawChainConfig,
 } from './withdraw-chain';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  mapWithdrawBlockReason,
+  WITHDRAW_FAILURE_REASON,
+  WithdrawBlockedError,
+  type WithdrawBlockReason,
+  type WithdrawFailureReason,
+} from './withdraw-analytics';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
 const CHAIN_RECORD_LEASE_MS = 10 * 60 * 1000;
@@ -158,7 +168,91 @@ export class WithdrawService {
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
     private readonly notifications: NotificationService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
+
+  /**
+   * PDPA-safe withdraw funnel emit. Always called AFTER the durable write that
+   * justifies the event — never inside `session.withTransaction` (Mongo may
+   * retry the callback). Fire-and-forget: analytics must not fail a payout.
+   */
+  private captureWithdrawRequested(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    currency?: string;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_requested',
+      { userId: input.userId, platform: 'api' },
+      {
+        withdraw_method: input.withdrawMethod,
+        amount_band: amountBand(input.amount),
+        currency: input.currency,
+      },
+    );
+  }
+
+  private captureWithdrawBlocked(input: {
+    userId: string;
+    blockReason: WithdrawBlockReason;
+    amount?: number;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_blocked',
+      { userId: input.userId, platform: 'api' },
+      {
+        block_reason: input.blockReason,
+        amount_band: amountBand(input.amount),
+      },
+    );
+  }
+
+  private captureCashbackWithdrawSuccess(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    createdAt?: Date | string | null;
+  }): void {
+    if (!this.analytics) return;
+    let processing_duration_h: number | undefined;
+    if (input.createdAt) {
+      const createdMs = new Date(input.createdAt).getTime();
+      if (Number.isFinite(createdMs)) {
+        processing_duration_h =
+          Math.round(((Date.now() - createdMs) / 3_600_000) * 100) / 100;
+      }
+    }
+    void this.analytics.capture(
+      'cashback_withdraw_success',
+      { userId: input.userId, platform: 'api' },
+      {
+        withdraw_method: input.withdrawMethod,
+        amount_band: amountBand(input.amount),
+        ...(processing_duration_h !== undefined
+          ? { processing_duration_h }
+          : {}),
+      },
+    );
+  }
+
+  private captureWithdrawFailed(input: {
+    userId: string;
+    failureReason: WithdrawFailureReason;
+    amount?: number;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_failed',
+      { userId: input.userId, platform: 'api' },
+      {
+        failure_reason: input.failureReason,
+        amount_band: amountBand(input.amount),
+      },
+    );
+  }
 
   /**
    * Fire-and-forget notification for a withdrawal lifecycle transition.
@@ -2600,14 +2694,28 @@ export class WithdrawService {
       requested <= 0 ||
       requested > available + 1e-6
     ) {
-      throw new HttpException(
-        {
-          message: `Requested amount exceeds available balance (${available.toFixed(2)} ${currency === 'THB' ? 'THB' : 'USD'})`,
-        },
-        400,
+      throw new WithdrawBlockedError(
+        'insufficient_balance',
+        requested,
+        `Requested amount exceeds available balance (${available.toFixed(2)} ${currency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
+  }
+
+  /** Re-emit `withdraw_blocked` only after a transaction has aborted. */
+  private rethrowAfterWithdrawBlock(
+    userId: string,
+    err: unknown,
+  ): never {
+    if (err instanceof WithdrawBlockedError) {
+      this.captureWithdrawBlocked({
+        userId,
+        blockReason: mapWithdrawBlockReason(err.blockCause),
+        amount: err.amount,
+      });
+    }
+    throw err;
   }
 
   async create(
@@ -2689,30 +2797,36 @@ export class WithdrawService {
     // withdraw_lock_seq; the loser retries and re-evaluates balance against the
     // now-committed pending record from the winner — closing the TOCTOU where
     // both pass assertWithinBalance then both call createRecordOnChain.
-    const reservation = await this.runSerializedWithdraw(
-      id,
-      async (session) => {
-        const existingCommand = await this.withdrawModel
-          .findOne({
-            user_id: new Types.ObjectId(user._id),
-            idempotency_key: idempotencyKey,
-          })
-          .session(session)
-          .exec();
-        if (existingCommand) {
-          if (
-            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-          ) {
-            throw new ConflictException(
-              'This Idempotency-Key is already bound to a different withdrawal.',
-            );
+    let reservation: {
+      record: WithdrawDocument;
+      autoRecordId: Types.ObjectId | undefined;
+      replayed: boolean;
+    };
+    try {
+      reservation = await this.runSerializedWithdraw(
+        id,
+        async (session) => {
+          const existingCommand = await this.withdrawModel
+            .findOne({
+              user_id: new Types.ObjectId(user._id),
+              idempotency_key: idempotencyKey,
+            })
+            .session(session)
+            .exec();
+          if (existingCommand) {
+            if (
+              existingCommand.idempotency_effect_hash !== idempotencyEffectHash
+            ) {
+              throw new ConflictException(
+                'This Idempotency-Key is already bound to a different withdrawal.',
+              );
+            }
+            return {
+              record: existingCommand,
+              autoRecordId: undefined,
+              replayed: true,
+            };
           }
-          return {
-            record: existingCommand,
-            autoRecordId: undefined,
-            replayed: true,
-          };
-        }
 
         const activeAuthorization = await this.withdrawModel
           .findOne({
@@ -2950,8 +3064,21 @@ export class WithdrawService {
           ? await this.withdrawModel.create([autoFields], { session })
           : [undefined];
         return { record, autoRecordId: autoRecord?._id, replayed: false };
-      },
-    );
+        },
+      );
+    } catch (err: unknown) {
+      this.rethrowAfterWithdrawBlock(id, err);
+    }
+    // Emit only after the reservation transaction committed, and never on
+    // idempotent replay — a lost-response retry must not double-count funnel.
+    if (!reservation.replayed) {
+      this.captureWithdrawRequested({
+        userId: id,
+        withdrawMethod: method,
+        amount: amountNet,
+        currency: createWithdrawDto.currency,
+      });
+    }
     const dt = reservation.record;
 
     const completedResponse = (record: WithdrawDocument, reused: boolean) => ({
@@ -3099,6 +3226,11 @@ export class WithdrawService {
       // transaction but deliberately do NOT get their own email — one request,
       // one notification.
       if (rejectedRecord) {
+        this.captureWithdrawFailed({
+          userId: String(rejectedRecord.user_id),
+          failureReason: WITHDRAW_FAILURE_REASON.ON_CHAIN_RECORD_FAILED,
+          amount: Number(rejectedRecord.amount_net ?? 0),
+        });
         await this.notifyWithdrawTransition(
           'withdrawal.rejected',
           rejectedRecord,
@@ -3369,11 +3501,10 @@ export class WithdrawService {
             !Number.isFinite(availableUsd) ||
             dto.amount > availableUsd + 1e-6
           ) {
-            throw new HttpException(
-              {
-                message: `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
-              },
-              400,
+            throw new WithdrawBlockedError(
+              'insufficient_balance',
+              dto.amount,
+              `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
             );
           }
 
@@ -3405,6 +3536,14 @@ export class WithdrawService {
           return created;
         },
       );
+      // After commit — unique index makes a second pending insert impossible,
+      // so this path is never an idempotent replay of the same request.
+      this.captureWithdrawRequested({
+        userId,
+        withdrawMethod: 'minipay_manual',
+        amount: dto.amount,
+        currency: dto.currency,
+      });
       await this.notifyWithdrawTransition('withdrawal.requested', {
         _id: record._id,
         user_id: user._id,
@@ -3414,6 +3553,14 @@ export class WithdrawService {
       });
       return { success: true, data: record };
     } catch (err: unknown) {
+      if (err instanceof WithdrawBlockedError) {
+        this.captureWithdrawBlocked({
+          userId,
+          blockReason: mapWithdrawBlockReason(err.blockCause),
+          amount: err.amount,
+        });
+        throw err;
+      }
       // Duplicate-key error from the partial unique index on
       // (user_id, withdraw_mode: "manual", status: "pending") means another
       // request for this user slipped through concurrently.
@@ -3678,8 +3825,14 @@ export class WithdrawService {
     }
 
     if (updated) {
-      // Only the CAS winner notifies; the already-paid early return above does
-      // not, so a replayed mark-paid sends one email.
+      // Only the CAS winner notifies / emits; the already-paid early return
+      // above does not, so a replayed mark-paid sends one email and one event.
+      this.captureCashbackWithdrawSuccess({
+        userId: String(updated.user_id),
+        withdrawMethod: String(updated.method || 'minipay_manual'),
+        amount: Number(updated.amount_net ?? 0),
+        createdAt: (updated as { createdAt?: Date }).createdAt,
+      });
       await this.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
         user_id: updated.user_id,
@@ -3876,10 +4029,12 @@ export class WithdrawService {
             { session },
           );
           if (existing) {
-            throw new ForbiddenException({
-              message:
-                'Your wallet is frozen. Contact support before withdrawing.',
-            });
+            throw new WithdrawBlockedError(
+              'wallet_frozen',
+              undefined,
+              'Your wallet is frozen. Contact support before withdrawing.',
+              403,
+            );
           }
           throw new UnauthorizedException({ message: 'User not found' });
         }
@@ -3959,7 +4114,9 @@ export class WithdrawService {
     // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
     // run inside the per-user serialized transaction so concurrent redeems cannot
     // bypass usage_per_user / quantity checks with a stale pre-txn count.
-    const command = await this.runSerializedWithdraw(id, async (session) => {
+    let command: { record: WithdrawDocument; replayed: boolean };
+    try {
+      command = await this.runSerializedWithdraw(id, async (session) => {
       const existingCommand = await this.withdrawModel
         .findOne(
           suppliedIdempotencyKey
@@ -4039,6 +4196,17 @@ export class WithdrawService {
         userRedemptionCount,
       });
       if (preview.ok === false) {
+        if (
+          preview.reason === 'below_minimum' ||
+          preview.reason === 'insufficient_balance' ||
+          preview.reason === 'negative_receive'
+        ) {
+          throw new WithdrawBlockedError(
+            preview.reason,
+            amountNet,
+            this.previewFailureMessage(preview.reason),
+          );
+        }
         throw new HttpException(
           { message: this.previewFailureMessage(preview.reason) },
           400,
@@ -4190,6 +4358,17 @@ export class WithdrawService {
 
       return { record, replayed: false };
     });
+    } catch (err: unknown) {
+      this.rethrowAfterWithdrawBlock(id, err);
+    }
+    if (!command.replayed) {
+      this.captureWithdrawRequested({
+        userId: id,
+        withdrawMethod: 'bank_transfer',
+        amount: amountNet,
+        currency,
+      });
+    }
     const dt = command.record;
 
     return {

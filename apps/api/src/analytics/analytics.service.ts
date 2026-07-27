@@ -218,12 +218,12 @@ export class AnalyticsService implements OnModuleDestroy {
       userId: context.userId,
     });
 
-    const granted: ReadonlySet<ConsentPurpose> = resolution.ok
-      ? resolution.purposes
-      : new Set();
-    const resolutionDenyReason: DestinationDenyReason | null = resolution.ok
-      ? null
-      : resolution.deny_reason;
+    // TS 7: narrow via `ok === false` / `in` — boolean property checks on
+    // discriminated unions do not always eliminate the opposite arm.
+    const granted: ReadonlySet<ConsentPurpose> =
+      'purposes' in resolution ? resolution.purposes : new Set();
+    const resolutionDenyReason: DestinationDenyReason | null =
+      'deny_reason' in resolution ? resolution.deny_reason : null;
 
     const allowed: EventDestination[] = [];
 
