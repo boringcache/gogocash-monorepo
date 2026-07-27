@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaConsentService } from './pdpa-consent.service';
 import type { RecordConsentDto } from './dto/record-consent.dto';
 
@@ -25,12 +26,24 @@ describe('PdpaConsentService.recordConsent', () => {
       create: jest.fn().mockResolvedValue(created),
       findOne: jest.fn(() => ({ sort })),
     };
-    const service = new PdpaConsentService(consentModel as never);
-    return { service, consentModel, created, exec, sort };
+    const decisionCache = {
+      getOrCompute: jest.fn(
+        async (
+          _key: unknown,
+          compute: () => Promise<boolean>,
+        ): Promise<boolean> => compute(),
+      ),
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+    );
+    return { service, consentModel, created, exec, sort, decisionCache };
   };
 
   it('persists an anonymous consent record keyed by consentId', async () => {
-    const { service, consentModel, created } = build();
+    const { service, consentModel, created, decisionCache } = build();
 
     const result = await service.recordConsent(dto);
 
@@ -43,6 +56,10 @@ describe('PdpaConsentService.recordConsent', () => {
         userId: undefined,
       }),
     );
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      consentId: 'install-abc',
+      userId: undefined,
+    });
     expect(result).toEqual({ recorded: true, id: created._id.toString() });
   });
 
@@ -194,12 +211,24 @@ describe('PdpaConsentService.linkConsentToUser', () => {
     const consentModel = {
       create: jest.fn().mockResolvedValue(created),
     };
-    const service = new PdpaConsentService(consentModel as never);
-    return { service, consentModel, created };
+    const decisionCache = {
+      getOrCompute: jest.fn(
+        async (
+          _key: unknown,
+          compute: () => Promise<boolean>,
+        ): Promise<boolean> => compute(),
+      ),
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+    );
+    return { service, consentModel, created, decisionCache };
   };
 
   it('appends an ACCOUNT_LINK row with consentId and userId (never mutates history)', async () => {
-    const { service, consentModel, created } = build();
+    const { service, consentModel, created, decisionCache } = build();
     const userId = new Types.ObjectId().toHexString();
 
     const result = await service.linkConsentToUser('install-abc', userId);
@@ -212,6 +241,10 @@ describe('PdpaConsentService.linkConsentToUser', () => {
       }),
     );
     expect(String(consentModel.create.mock.calls[0][0].userId)).toBe(userId);
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      consentId: 'install-abc',
+      userId,
+    });
     expect(result).toEqual({ linked: true, id: created._id.toString() });
   });
 

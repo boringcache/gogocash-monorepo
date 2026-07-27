@@ -33,6 +33,7 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaController } from './pdpa.controller';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
@@ -75,6 +76,7 @@ import {
   providers: [
     PdpaGatherService,
     PdpaExportService,
+    ConsentDecisionCacheService,
     PdpaConsentService,
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,

@@ -6,6 +6,7 @@ import {
 } from '@gogocash/analytics-schema';
 import { Model, Types } from 'mongoose';
 
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { PdpaConsent } from './schemas/pdpa-consent.schema';
 
@@ -14,6 +15,7 @@ export class PdpaConsentService {
   constructor(
     @InjectModel(PdpaConsent.name)
     private readonly consentModel: Model<PdpaConsent>,
+    private readonly decisionCache: ConsentDecisionCacheService,
   ) {}
 
   // prod-readiness F13: persist the consent audit record. Append-only (each
@@ -29,6 +31,11 @@ export class PdpaConsentService {
       method: dto.method,
       purposes: dto.purposes,
       locale: dto.locale,
+    });
+    this.decisionCache.invalidate({
+      consentId: dto.consentId,
+      userId:
+        userId && Types.ObjectId.isValid(userId) ? userId : undefined,
     });
     return { recorded: true, id: created._id.toString() };
   }
@@ -53,6 +60,7 @@ export class PdpaConsentService {
       method: 'ACCOUNT_LINK',
       purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
     });
+    this.decisionCache.invalidate({ consentId: trimmed, userId });
     return { linked: true, id: created._id.toString() };
   }
 
@@ -64,6 +72,9 @@ export class PdpaConsentService {
    * Normalizes at read time only: legacy codes (e.g. ANALYTICS_TRACKING) and
    * canonical codes (product_analytics) match the same grant. Stored
    * purposeCode rows are never rewritten.
+   *
+   * Results are cached in-process (60s TTL, negative caching, single-flight).
+   * Mutations via recordConsent / linkConsentToUser invalidate matching keys.
    */
   async hasGrantedPurpose(input: {
     consentId?: string;
@@ -75,6 +86,26 @@ export class PdpaConsentService {
       return false;
     }
 
+    const consentId = input.consentId?.trim() ?? '';
+    const userId =
+      input.userId && Types.ObjectId.isValid(input.userId)
+        ? input.userId
+        : '';
+
+    return this.decisionCache.getOrCompute(
+      { consentId, userId, purposeCode: canonical },
+      () => this.lookupGrantedPurpose(input, canonical),
+    );
+  }
+
+  private async lookupGrantedPurpose(
+    input: {
+      consentId?: string;
+      purposeCode: string;
+      userId?: string;
+    },
+    canonical: string,
+  ): Promise<boolean> {
     const aliases = purposeCodeAliases(canonical);
     const consentId = input.consentId?.trim();
     let record: Pick<PdpaConsent, 'purposes'> | null = null;
