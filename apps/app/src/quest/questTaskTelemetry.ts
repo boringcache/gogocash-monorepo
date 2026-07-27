@@ -6,18 +6,13 @@ import type {
   QuestTaskViewedProps,
 } from "@gogocash/analytics-schema";
 
-import {
-  getOrCreateSessionId,
-  trackClientEvent,
-} from "@mobile/analytics/bus";
+import { getOrCreateSessionId, trackClientEvent } from "@mobile/analytics/bus";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import { recordQuestTaskActivity } from "@mobile/api/questTaskAnalytics";
 import { getMobileEnv } from "@mobile/config/env";
 import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 
-export type QuestTaskClickSurface =
-  | "quest_tasks"
-  | "quest_tasks_desktop";
+export type QuestTaskClickSurface = "quest_tasks" | "quest_tasks_desktop";
 
 /** Module-level session dedupe: value is the session_id that last fired the key. */
 const impressionDedupe = new Map<string, string>();
@@ -30,10 +25,7 @@ export function resetQuestTelemetryDedupeForTests(): void {
   leaderboardDedupe.clear();
 }
 
-function isNewForSession(
-  map: Map<string, string>,
-  dedupeKey: string,
-): boolean {
+function isNewForSession(map: Map<string, string>, dedupeKey: string): boolean {
   const sessionId = getOrCreateSessionId();
   if (map.get(dedupeKey) === sessionId) return false;
   map.set(dedupeKey, sessionId);

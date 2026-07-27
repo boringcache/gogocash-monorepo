@@ -34,9 +34,7 @@ export function QuestTaskInsightsStrip({
       data-testid="quest-task-insights-strip"
       title="Clicks are day-bucketed per person (actor-days), not raw taps. People are distinct actors."
     >
-      <div>
-        Clicks (per person/day): {clicks.toLocaleString()}
-      </div>
+      <div>Clicks (per person/day): {clicks.toLocaleString()}</div>
       <div>People: {people.toLocaleString()}</div>
     </div>
   );

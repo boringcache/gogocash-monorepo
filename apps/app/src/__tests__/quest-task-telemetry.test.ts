@@ -201,9 +201,13 @@ describe("quest task telemetry session dedupe", () => {
       },
     });
 
-    expect(takeQuestStartedOnce("quest-a", "quest_tasks", "guest")).not.toBeNull();
+    expect(
+      takeQuestStartedOnce("quest-a", "quest_tasks", "guest"),
+    ).not.toBeNull();
     expect(takeQuestStartedOnce("quest-a", "quest_tasks", "guest")).toBeNull();
-    expect(takeQuestStartedOnce("quest-b", "quest_tasks", "guest")).not.toBeNull();
+    expect(
+      takeQuestStartedOnce("quest-b", "quest_tasks", "guest"),
+    ).not.toBeNull();
     expect(captured).toHaveLength(2);
     expect(captured[0]?.quest_id).toBe("quest-a");
   });
