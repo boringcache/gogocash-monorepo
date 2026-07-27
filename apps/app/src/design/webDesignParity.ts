@@ -3783,10 +3783,10 @@ export const webPrivacyCenterPage = {
     "We collect this information for the stated purpose under PDPA. See Privacy Policy for details.",
   hero: {
     title: "Get the full GoGoCash experience",
-    body: "Optional consents let us personalize offers, measure what works, share aggregated insights with partners, and run eligibility checks—so cashback and rewards work smoothly for you.",
+    body: "Optional consents let us personalize offers, measure what works, and improve session quality—so cashback and rewards work smoothly for you.",
     actionLabel: "Accept all optional consents",
     allEnabledLabel: "All optional consents are already on.",
-    hint: "One tap enables marketing, analytics, B2B aggregated insights, and AI credit scoring where applicable. You can turn any item off below.",
+    hint: "One tap enables marketing, analytics, and session replay. You can turn any item off below.",
   },
   optionalTitle: "Optional data uses",
   offLabel: "Off",
@@ -3797,24 +3797,38 @@ export const webPrivacyCenterPage = {
       title: "Marketing communications",
       description:
         "Email, SMS, LINE, or push about offers and updates you may like.",
+      purposeCode: "marketing_analytics",
     },
     {
       id: "analytics",
       title: "Analytics",
       description:
         "Helps us fix bugs, improve flows, and understand feature usage in aggregate.",
+      purposeCode: "product_analytics",
     },
+    {
+      id: "session_replay",
+      title: "Session replay",
+      description:
+        "Masked recordings of web sessions help us diagnose friction. Never enabled on money or KYC screens.",
+      purposeCode: "session_replay",
+    },
+  ],
+  /** Shown read-only — no ConsentPurpose codes exist yet; do not ship fake switches. */
+  unavailablePurposes: [
     {
       id: "b2b",
       title: "B2B aggregated insights",
       description:
         "Anonymous or aggregated trends shared with merchants and partners to improve programs.",
+      note: "Not offered yet — we do not record a consent decision for this use.",
     },
     {
       id: "ai",
       title: "AI credit scoring",
       description:
         "Automated checks for offers or limits where you choose products that use scoring.",
+      note: "Not offered yet — we do not record a consent decision for this use.",
     },
   ],
   required: {

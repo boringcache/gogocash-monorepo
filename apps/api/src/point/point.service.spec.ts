@@ -278,7 +278,12 @@ describe('PointService', () => {
       expect(analytics.capture).toHaveBeenCalledTimes(1);
       const [event, , props] = analytics.capture.mock.calls[0];
       expect(event).toBe('points_granted');
-      expect(props).toMatchObject({ points: 250, conversion_id: 777 });
+      expect(props).toMatchObject({
+        points: 250,
+        reason: 'purchase',
+        source: 'conversion_approval',
+      });
+      expect(props).not.toHaveProperty('conversion_id');
     });
 
     // The dedup lookup and the stored doc must default the action to 'purchase'
@@ -307,9 +312,18 @@ describe('PointService', () => {
       expect(constructedPointDocs[0].data).toMatchObject({
         action: 'referral',
       });
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'points_granted',
+        expect.objectContaining({ userId, distinctId: userId }),
+        expect.objectContaining({
+          points: 50,
+          reason: 'referral',
+          source: 'conversion_approval',
+        }),
+      );
     });
 
-    it('addPointsToUser > given an idempotency key > then it atomically creates or returns one durable grant by key', async () => {
+    it('addPointsToUser > given an idempotency key on a fresh insert > then it emits points_granted with the real action', async () => {
       const durable = {
         _id: 'task-point',
         idempotency_key: 'quest:q1:task:t1:user:u1:epoch:0',
@@ -319,8 +333,18 @@ describe('PointService', () => {
         type: 'add',
         action: 'quest_task_v2',
       };
-      pointModel.findOneAndUpdate.mockReturnValue(makeQuery(durable));
-      pointModel.findOne.mockReturnValue(makeQuery(null));
+      pointModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          value: durable,
+          ok: 1,
+          lastErrorObject: {
+            n: 1,
+            updatedExisting: false,
+            upserted: durable._id,
+          },
+          upsertedId: durable._id,
+        }),
+      );
 
       await expect(
         service.addPointsToUser(
@@ -344,10 +368,59 @@ describe('PointService', () => {
             idempotency_key: durable.idempotency_key,
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        {
+          upsert: true,
+          new: true,
+          setDefaultsOnInsert: true,
+          includeResultMetadata: true,
+        },
       );
       expect(constructedPointDocs).toHaveLength(0);
-      expect(pointModel.findOne).not.toHaveBeenCalled();
+      expect(analytics.capture).toHaveBeenCalledTimes(1);
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'points_granted',
+        expect.objectContaining({
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          points: 75,
+          reason: 'quest_task_v2',
+          source: 'conversion_approval',
+        }),
+      );
+    });
+
+    it('addPointsToUser > given an idempotency key replay > then it returns the durable grant without emitting points_granted', async () => {
+      const durable = {
+        _id: 'task-point',
+        idempotency_key: 'quest:q1:task:t1:user:u1:epoch:0',
+        point: 75,
+        user_id: new Types.ObjectId(userId),
+        conversion_id: 991,
+        type: 'add',
+        action: 'quest_task_v2',
+      };
+      pointModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          value: durable,
+          ok: 1,
+          lastErrorObject: { n: 1, updatedExisting: true },
+        }),
+      );
+
+      await expect(
+        service.addPointsToUser(
+          userId,
+          75,
+          991,
+          'quest_task_v2',
+          durable.idempotency_key,
+        ),
+      ).resolves.toBe(durable);
+
+      expect(analytics.capture).not.toHaveBeenCalled();
     });
 
     it('addPointsToUser > given a blank idempotency key > then it rejects before writing', async () => {
@@ -400,7 +473,13 @@ describe('PointService', () => {
           action: 'quest_task_v2',
           ...conflictingFields,
         };
-        pointModel.findOneAndUpdate.mockReturnValue(makeQuery(existing));
+        pointModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            value: existing,
+            ok: 1,
+            lastErrorObject: { n: 1, updatedExisting: true },
+          }),
+        );
 
         await expect(
           service.addPointsToUser(userId, 75, 991, 'quest_task_v2', key),
@@ -410,6 +489,7 @@ describe('PointService', () => {
             code: 'POINT_IDEMPOTENCY_KEY_CONFLICT',
           }),
         });
+        expect(analytics.capture).not.toHaveBeenCalled();
       },
     );
 
@@ -451,7 +531,14 @@ describe('PointService', () => {
           const doc = (update as { $setOnInsert: Record<string, unknown> })
             .$setOnInsert;
           captured.push(doc);
-          return { exec: () => Promise.resolve(doc) };
+          return {
+            exec: () =>
+              Promise.resolve({
+                value: doc,
+                upsertedId: 'new-remove',
+                lastErrorObject: { upserted: 'new-remove' },
+              }),
+          };
         },
       });
       await service.removePointsFromUser(
@@ -466,6 +553,105 @@ describe('PointService', () => {
       expect(captured[0].idempotency_key).toBe('k1');
     });
 
+    it('given a fresh insert > emits points_clawed_back with the real action', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              upsertedId: durable._id,
+              lastErrorObject: { upserted: durable._id },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+
+      expect(analyticsStub.capture).toHaveBeenCalledTimes(1);
+      expect(analyticsStub.capture).toHaveBeenCalledWith(
+        'points_clawed_back',
+        expect.objectContaining({
+          userId: USER,
+          distinctId: USER,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          points: 250,
+          reason: 'purchase_reversal',
+          source: 'conversion_reversal',
+        }),
+      );
+    });
+
+    it('given an idempotency key replay > returns the durable row without emitting points_clawed_back', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              lastErrorObject: { n: 1, updatedExisting: true },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await expect(
+        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
+      ).resolves.toBe(durable);
+      expect(analyticsStub.capture).not.toHaveBeenCalled();
+    });
+
     it('given a repeated key > writes via $setOnInsert so an existing row is never overwritten', async () => {
       const updates: Record<string, unknown>[] = [];
       const service = buildPointService({
@@ -473,10 +659,11 @@ describe('PointService', () => {
           updates.push(update);
           return {
             exec: () =>
-              Promise.resolve(
-                (update as { $setOnInsert: Record<string, unknown> })
+              Promise.resolve({
+                value: (update as { $setOnInsert: Record<string, unknown> })
                   .$setOnInsert,
-              ),
+                upsertedId: 'new-remove',
+              }),
           };
         },
       });
@@ -495,7 +682,7 @@ describe('PointService', () => {
 
     it('given a concurrent duplicate-key race > returns the winning row instead of throwing', async () => {
       const winner = {
-        user_id: USER,
+        user_id: new Types.ObjectId(USER),
         point: 250,
         conversion_id: 999,
         type: 'remove',
@@ -2779,15 +2966,25 @@ describe('PointService', () => {
       questModel.findOne.mockReturnValue(
         makeQuery(reconciledLegacySocialQuest(reward.quest_id)),
       );
+      const durablePoint = {
+        _id: 'point',
+        user_id: new Types.ObjectId(userId),
+        point: 50,
+        conversion_id: 0,
+        type: 'add',
+        action: `reward_quest_social:facebook:follow:${reward._id}`,
+        idempotency_key: `legacy:quest:${reward.quest_id}:social:facebook:follow:user:${userId}`,
+      };
       pointModel.findOneAndUpdate.mockReturnValue(
         makeQuery({
-          _id: 'point',
-          user_id: new Types.ObjectId(userId),
-          point: 50,
-          conversion_id: 0,
-          type: 'add',
-          action: `reward_quest_social:facebook:follow:${reward._id}`,
-          idempotency_key: `legacy:quest:${reward.quest_id}:social:facebook:follow:user:${userId}`,
+          value: durablePoint,
+          ok: 1,
+          lastErrorObject: {
+            n: 1,
+            updatedExisting: false,
+            upserted: durablePoint._id,
+          },
+          upsertedId: durablePoint._id,
         }),
       );
       socialRewardModel.findOneAndUpdate.mockResolvedValue(saved);

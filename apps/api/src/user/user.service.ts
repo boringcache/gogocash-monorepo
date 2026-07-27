@@ -3,12 +3,14 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -95,6 +97,7 @@ export class UserService {
     @InjectModel(UserMyCashback.name)
     private userMyCashbacksModel: Model<UserMyCashback>,
     private readonly storedMediaService: StoredMediaService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async createFromFirebase(createUserDto: CreateUserDto) {
@@ -330,6 +333,16 @@ export class UserService {
       { new: true },
     );
     if (updated) {
+      if (this.analytics) {
+        void this.analytics.capture(
+          'data_deletion_requested',
+          { userId: id, distinctId: id, platform: 'api' },
+          {
+            request_id: String(updated._id ?? id),
+            scope: 'account',
+          },
+        );
+      }
       return {
         deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
       };

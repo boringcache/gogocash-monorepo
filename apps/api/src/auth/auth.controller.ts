@@ -49,6 +49,7 @@ import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
 
@@ -73,7 +74,60 @@ export class AuthController {
     private readonly emailService: EmailService,
     private readonly analytics: AnalyticsService,
     private readonly notifications: NotificationService,
+    private readonly consentService: PdpaConsentService,
   ) {}
+
+  /**
+   * After login/register, append an ACCOUNT_LINK consent row when the client
+   * sent X-PDPA-Consent-ID. Never throws — a link failure must not block auth.
+   */
+  private linkPdpaConsentIfPresent(req: Request, userId?: string): void {
+    if (!userId) return;
+    const consentId = extractAnalyticsContext(req).consentId;
+    if (!consentId) return;
+    void this.consentService
+      .linkConsentToUser(consentId, userId)
+      .catch(() => undefined);
+  }
+
+  /**
+   * PDPA-safe person properties for auth identify/$set.
+   * Never includes email, phone_e164, full_name, or username.
+   * signup_date is $set_once so re-login cannot overwrite first-seen.
+   */
+  private buildAuthPersonProperties(input: {
+    analyticsCtx: ReturnType<typeof extractAnalyticsContext>;
+    authFlow: 'login' | 'register';
+    signupSource: string;
+    createdAt?: Date | string;
+  }): {
+    $set: Record<string, unknown>;
+    $set_once: Record<string, unknown>;
+  } {
+    const created =
+      input.createdAt instanceof Date
+        ? input.createdAt
+        : typeof input.createdAt === 'string' && input.createdAt
+          ? new Date(input.createdAt)
+          : new Date();
+    const signupDate = Number.isNaN(created.getTime())
+      ? new Date().toISOString().slice(0, 10)
+      : created.toISOString().slice(0, 10);
+
+    return {
+      $set: {
+        locale: input.analyticsCtx.locale,
+        region: input.analyticsCtx.region,
+        platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: input.authFlow,
+        signup_source: input.signupSource,
+      },
+      $set_once: {
+        signup_date: signupDate,
+      },
+    };
+  }
 
   /**
    * Sign-in alert. `security.new_sign_in` is `alwaysSend: true`, so unlike every
@@ -166,26 +220,24 @@ export class AuthController {
 
     // Track login event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 
-      // PDPA: person-property allowlist — email is dropped entirely (the Mongo
-      // user id is already the distinct_id / join key, so email is analytically
-      // redundant). Only non-PII profile attributes are $set.
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const person = this.buildAuthPersonProperties({
+        analyticsCtx,
+        authFlow: 'login',
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
+      });
       void this.analytics.capture('user_login', analyticsCtx, {
-        method: 'firebase',
-        provider: user.user.provider || 'unknown',
-        is_new_user: user.is_new_user || false,
-        pathname: body.pathname,
-        $set: {
-          username: user.user.username,
-          signup_method: user.user.provider || 'unknown',
-          locale: analyticsCtx.locale,
-          region: analyticsCtx.region,
-          platform: 'api',
-        },
+        auth_provider: user.user.provider || 'unknown',
+        ...person,
       });
     }
 
@@ -221,29 +273,34 @@ export class AuthController {
 
     // Track registration event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 
-      const eventName =
-        user.auth_flow === 'register' ? 'user_registered' : 'user_login';
-      // PDPA: person-property allowlist — email is dropped entirely (the Mongo
-      // user id is already the distinct_id / join key, so email is analytically
-      // redundant). Only non-PII profile attributes are $set.
-      void this.analytics.capture(eventName, analyticsCtx, {
-        method: 'firebase',
-        provider: user.user.provider || 'unknown',
-        pathname: body.pathname,
-        referral_id: body.referral_id,
-        $set: {
-          username: user.user.username,
-          signup_method: user.user.provider || 'unknown',
-          locale: analyticsCtx.locale,
-          region: analyticsCtx.region,
-          platform: 'api',
-        },
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const authFlow = user.auth_flow === 'register' ? 'register' : 'login';
+      const person = this.buildAuthPersonProperties({
+        analyticsCtx,
+        authFlow,
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
       });
+      if (authFlow === 'register') {
+        void this.analytics.capture('complete_registration', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          referrer_code: body.referral_id,
+          ...person,
+        });
+      } else {
+        void this.analytics.capture('user_login', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          ...person,
+        });
+      }
     }
 
     return { message: 'Registration successful!', ...user };

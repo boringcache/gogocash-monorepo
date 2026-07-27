@@ -24,6 +24,7 @@ vi.mock("@mobile/config/env", () => ({
     accountDataSource: "backend",
     appEnv: "development",
   }),
+  isProductionMobileEnv: () => false,
 }));
 
 import {
@@ -137,7 +138,10 @@ describe("quest task telemetry session dedupe", () => {
     resetQuestTelemetryDedupeForTests();
     _resetConsentCacheForTesting();
     unregisterAnalyticsAdapter("PH");
-    await writeGranularConsent({ product_analytics: true });
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true },
+    );
     resetAnalyticsSessionId();
   });
 

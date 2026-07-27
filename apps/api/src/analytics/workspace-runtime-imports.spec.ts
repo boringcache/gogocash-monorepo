@@ -15,8 +15,9 @@ describe('API runtime workspace packaging', () => {
     const stages = readFileSync(DOCKERFILE, 'utf8').split(/^FROM /m);
     const runtimeStage = stages[stages.length - 1];
 
-    expect(analyticsSource).toContain(
-      "EVENT_ROUTING_POLICY,\n  type EventName,\n} from '@gogocash/analytics-schema'",
+    // Prove the runtime workspace import exists without pinning exact whitespace/order.
+    expect(analyticsSource).toMatch(
+      /import\s*\{(?:[^}]*\bEVENT_ROUTING_POLICY\b[^}]*\bEventName\b|[^}]*\bEventName\b[^}]*\bEVENT_ROUTING_POLICY\b)[^}]*\}\s*from\s*['"]@gogocash\/analytics-schema['"]/s,
     );
     expect(runtimeStage).toMatch(
       /COPY --from=build \/app\/packages \.\/packages/,

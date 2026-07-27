@@ -6,8 +6,11 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
-import { trackCompleteRegistration } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import {
+  trackCompleteRegistration,
+  trackLoginFailed,
+  trackSignupStarted,
+} from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -179,7 +182,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const analytics = useAnalytics();
+  const signupStartedAtRef = useRef<number | null>(null);
+  const signupStartedKeyRef = useRef<string | null>(null);
+  const loginAttemptRef = useRef(0);
   const { callbackUrl: callbackUrlParam } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
   const postLoginPath = useMemo(() => resolvePostLoginPath(callbackUrlParam), [callbackUrlParam]);
   const toastCtx = useContext(ToastContext);
@@ -218,12 +223,43 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const activePhoneOtpAttemptRef = useRef<PhoneOtpAttempt | null>(null);
   const authOperationInFlightRef = useRef(false);
   const otpSendInFlightRef = useRef(false);
+
   const otpSubmitInFlightRef = useRef(false);
   // Once Firebase accepts the OTP, downstream retries must resume at the
   // exchange/persist step instead of consuming another SMS + reCAPTCHA check.
   // These credentials stay in memory only and are cleared for every fresh SMS.
   const verifiedIdTokenRef = useRef<string | null>(null);
   const pendingSessionRef = useRef<MobileSession | null>(null);
+
+  const emitSignupStarted = (authProvider: string, source: string) => {
+    const key = `${authProvider}:${source}`;
+    if (signupStartedKeyRef.current === key) {
+      return;
+    }
+    signupStartedKeyRef.current = key;
+    if (signupStartedAtRef.current === null) {
+      signupStartedAtRef.current = Date.now();
+    }
+    trackSignupStarted(null, { authProvider, source });
+  };
+
+  const emitLoginFailed = (authProvider: string, failureReason: string) => {
+    loginAttemptRef.current += 1;
+    trackLoginFailed(null, {
+      authProvider,
+      failureReason,
+      attemptNumber: loginAttemptRef.current,
+    });
+  };
+
+  // Register route entry — phone is the default start provider.
+  useEffect(() => {
+    if (mode === "register") {
+      emitSignupStarted("phone", "register");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per register mount
+  }, [mode]);
+
   const consentCheckProgress = useMemo(() => new Animated.Value(0), []);
   useEffect(() => {
     Animated.timing(consentCheckProgress, {
@@ -384,6 +420,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
     setEmailError(null);
     setAuthPhase("email");
+    if (mode === "register" || emailMode === "signup") {
+      emitSignupStarted("email", "email_phase");
+    }
   };
 
   const handleOpenPhoneAuth = () => {
@@ -412,7 +451,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     if (isAuthOperationInFlight()) {
       return;
     }
-    setEmailMode((current) => (current === "signin" ? "signup" : "signin"));
+    setEmailMode((current) => {
+      const next = current === "signin" ? "signup" : "signin";
+      if (next === "signup") {
+        emitSignupStarted("email", "email_toggle");
+      }
+      return next;
+    });
     setEmailError(null);
   };
 
@@ -448,6 +493,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             });
             if (!eligible) {
               setSendError("unlinked-phone");
+              emitLoginFailed("phone", "unlinked-phone");
               haptics.error();
               return;
             }
@@ -469,6 +515,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           // Never include the phone number or provider internals in the notice.
           const kind = toSendErrorKind(error);
           setSendError(kind);
+          emitLoginFailed("phone", kind);
           setSendCooldownSeconds((current) => nextOtpSendCooldownSeconds(kind, current));
           const { captureHandledException } = await import("@mobile/observability/client");
           captureHandledException(error, { feature: "phone-otp-login", step });
@@ -629,6 +676,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                 : (exchangeFailure ?? "system");
           }
           setOtpFailure(failure);
+          emitLoginFailed("phone", failure);
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -720,13 +768,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // new account (is_new_user), so ordinary sign-ins never inflate the registration
   // conversion. Provider/flow only — never email/phone/name. Fires at the auth
   // moment (fresh response), not from persisted state, so a cold start can't re-fire.
+  // Do NOT emit client user_login — EVENT_METADATA.user_login.source === "server".
   const trackRegistrationIfNewUser = (session: MobileSession) => {
     if (session.is_new_user !== true) {
       return;
     }
-    trackCompleteRegistration(analytics, {
-      authProvider: typeof session.provider === "string" ? session.provider : undefined,
-      source: typeof session.auth_flow === "string" ? session.auth_flow : undefined,
+    const startedAt = signupStartedAtRef.current;
+    trackCompleteRegistration(null, {
+      authProvider:
+        typeof session.provider === "string" ? session.provider : "unknown",
+      source:
+        typeof session.auth_flow === "string" ? session.auth_flow : undefined,
+      timeToSignupS:
+        startedAt === null
+          ? undefined
+          : Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
     });
   };
 
@@ -777,7 +833,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       } catch (error) {
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
-        setEmailError(toEmailAuthErrorKind(error));
+        const kind = toEmailAuthErrorKind(error);
+        setEmailError(kind);
+        emitLoginFailed("email", kind);
         haptics.error();
       } finally {
         authOperationInFlightRef.current = false;
@@ -858,6 +916,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                 sendErrorCopy[toSendErrorKind(error)],
             ),
           );
+          emitLoginFailed("line", toSendErrorKind(error));
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -897,7 +956,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // User closed the Telegram widget — silent cancel, same as LINE.
             return;
           }
-          toastCtx?.show(tc(sendErrorCopy[toSendErrorKind(error)]));
+          const kind = toSendErrorKind(error);
+          toastCtx?.show(tc(sendErrorCopy[kind]));
+          emitLoginFailed("telegram", kind);
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -987,7 +1048,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         ) {
           return;
         }
-        toastCtx?.show(tc(sendErrorCopy[toSendErrorKind(error)]));
+        const kind = toSendErrorKind(error);
+        toastCtx?.show(tc(sendErrorCopy[kind]));
+        emitLoginFailed(provider.id, kind);
         haptics.error();
       } finally {
         authOperationInFlightRef.current = false;
