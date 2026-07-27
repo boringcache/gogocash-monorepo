@@ -41,8 +41,8 @@ export function LogoutConfirmCard({
           style={styles.backdrop}
         />
         <View
+          {...({ role: "dialog" } as const)}
           accessibilityLabel={tc("Log out of GoGoCash?")}
-          accessibilityRole="dialog"
           style={styles.card}
         >
           <Text style={styles.title}>{tc("Log out of GoGoCash?")}</Text>
