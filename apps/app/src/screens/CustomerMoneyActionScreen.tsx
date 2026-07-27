@@ -801,15 +801,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
 
     // Success haptic on a confirmed withdrawal, then commit the deduction + receipt.
+    // Fixtures mode must NOT emit cashback_withdraw_success — only the
+    // backend-confirmed path above may fire Ads conversion events.
     haptics.success();
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
-    trackCashbackWithdrawSuccess(analytics, {
-      amount: decision.amount,
-      currency: "THB",
-      method: withdrawMethod,
-      source: "withdraw",
-    });
     setSuccessMsg(
       `Cashback withdrawal of ${decision.amount.toFixed(2)} THB to ${selectedMethod.bankName} submitted successfully!`,
     );

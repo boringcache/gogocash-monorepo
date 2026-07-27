@@ -67,12 +67,20 @@ describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
     expect(source).toContain("amount: decision.amount");
     expect(source).toContain('currency: "THB"');
     expect(source).toContain("method: withdrawMethod");
+    // Backend-confirmed path only — fixtures fallthrough must not poison Ads.
+    expect(source).toMatch(
+      /isConfirmedWithdrawSubmission[\s\S]*?trackCashbackWithdrawSuccess\(\s*analytics/,
+    );
+    expect(source).not.toMatch(
+      /setFixturesWithdrawn\(\(current\)[\s\S]*?trackCashbackWithdrawSuccess\(/,
+    );
   });
 
   it("does NOT pass any account number into the analytics payload", () => {
     // The call must never carry accountNo/accountNumber (PII).
     const callBlocks = source.match(/trackCashbackWithdrawSuccess\(analytics,\s*\{[^}]*\}/g) ?? [];
-    expect(callBlocks.length).toBeGreaterThan(0);
+    // Exactly one call site: the backend-confirmed withdrawal path.
+    expect(callBlocks.length).toBe(1);
     for (const block of callBlocks) {
       expect(block).not.toMatch(/account/i);
     }
