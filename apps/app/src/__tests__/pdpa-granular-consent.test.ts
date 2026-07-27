@@ -52,10 +52,16 @@ describe("PDPA granular consent", () => {
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
     unregisterAnalyticsAdapter("Ads");
+    // writeGranularConsent POSTs to /pdpa/consent — keep unit tests offline.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
   });
 
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "localStorage");
+    vi.unstubAllGlobals();
   });
 
   /**
@@ -220,6 +226,53 @@ describe("PDPA granular consent", () => {
     expect(parsed.policy_version).toBeGreaterThanOrEqual(1);
     expect(typeof parsed.decided_at).toBe("string");
     expect(Number.isNaN(Date.parse(parsed.decided_at))).toBe(false);
+  });
+
+  it("writeGranularConsent > given a purpose update > then POSTs the decision to /pdpa/consent", async () => {
+    installFakeLocalStorage();
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: false,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/pdpa\/consent$/),
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const body = JSON.parse(String((init as RequestInit | undefined)?.body));
+    expect(body.method).toBe("PRIVACY_CENTER");
+    expect(body.consentId).toEqual(expect.any(String));
+    expect(body.purposes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          purposeCode: "product_analytics",
+          granted: true,
+        }),
+        expect.objectContaining({
+          purposeCode: "marketing_analytics",
+          granted: false,
+        }),
+      ]),
+    );
+  });
+
+  it("writeGranularConsent > given skipRemote > then persists locally without POSTing", async () => {
+    installFakeLocalStorage();
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true },
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readGranularConsentSync().product_analytics).toBe(true);
   });
 });
 

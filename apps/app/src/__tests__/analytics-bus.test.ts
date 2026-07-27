@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-constants", () => ({
   default: {
@@ -26,6 +26,14 @@ describe("Analytics Event Bus (bus.ts)", () => {
     _resetConsentCacheForTesting();
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("getGlobalSuperProperties > includes essential super properties", () => {

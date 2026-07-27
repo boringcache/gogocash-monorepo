@@ -2,6 +2,12 @@ import { Platform } from "react-native";
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import type { ConsentPurpose } from "@gogocash/analytics-schema";
 
+import { getMobileEnv } from "@mobile/config/env";
+import {
+  recordCookieConsent,
+  type CookieConsentPurpose,
+} from "@mobile/pdpa/api";
+
 const STORAGE_KEY = webCookieConsentBanner.dismissedStorageKey;
 const DISMISSED_VALUE = "1";
 const CONSENT_ID_KEY = "pdpa_consent_id_v1";
@@ -302,8 +308,71 @@ async function persistGranularConsent(
   }
 }
 
+export type WriteGranularConsentOptions = {
+  /** Defaults to PRIVACY_CENTER for settings saves; banner uses IN_APP_ONBOARDING. */
+  method?: string;
+  /**
+   * When the caller already POSTed via {@link recordConsentDecision} (banner
+   * accept/deny), skip the second remote write — local persist only.
+   */
+  skipRemote?: boolean;
+};
+
+/**
+ * Shared consent audit writer for banner accept/deny and Privacy Center /
+ * granular writes. Resolves the stable per-install consent id, then POSTs to
+ * the real API base via {@link recordCookieConsent}.
+ */
+export async function recordConsentDecision(input: {
+  method: string;
+  purposes: CookieConsentPurpose[];
+  locale?: "en" | "th";
+}): Promise<boolean> {
+  try {
+    const consentId = await getOrCreateConsentId();
+    return await recordCookieConsent(getMobileEnv().apiUrl, {
+      consentId,
+      method: input.method,
+      purposes: input.purposes,
+      locale: input.locale,
+    });
+  } catch {
+    return false;
+  }
+}
+
+/** Map a local granular decision into the POST /pdpa/consent purpose rows. */
+export function purposesFromGranularConsent(
+  consent: GranularConsent,
+  consentText: string,
+): CookieConsentPurpose[] {
+  return [
+    {
+      purposeCode: "essential",
+      granted: true,
+      consentText: `${consentText} — essential`,
+    },
+    {
+      purposeCode: "product_analytics",
+      granted: consent.product_analytics,
+      consentText: `${consentText} — product_analytics`,
+    },
+    {
+      purposeCode: "session_replay",
+      granted: consent.session_replay,
+      consentText: `${consentText} — session_replay`,
+    },
+    {
+      purposeCode: "marketing_analytics",
+      granted: consent.marketing_analytics,
+      consentText: `${consentText} — marketing_analytics`,
+    },
+  ];
+}
+
 export async function writeGranularConsent(
   updates: Partial<Omit<GranularConsent, "essential">>,
+  options: WriteGranularConsentOptions = {},
 ): Promise<GranularConsent> {
   // A partial update merges onto the current decision, so the current decision has to
   // be real. On native `readGranularConsentSync` returns the deny-all default until
@@ -326,12 +395,25 @@ export async function writeGranularConsent(
 
   await persistGranularConsent(next, { decided_at: new Date().toISOString() });
 
+  if (!options.skipRemote) {
+    // Best-effort audit write — local fail-closed gating must not wait on the
+    // network. Banner accept/deny POST first via recordConsentDecision and pass
+    // skipRemote so dismissal stays server-gated without a double write.
+    await recordConsentDecision({
+      method: options.method ?? "PRIVACY_CENTER",
+      purposes: purposesFromGranularConsent(next, "granular consent update"),
+    });
+  }
+
   notifyConsentListeners(next);
   return next;
 }
 
 /** Product-analytics-only compatibility wrapper used by the cookie banner. */
-export async function writeAnalyticsConsent(granted: boolean): Promise<void> {
+export async function writeAnalyticsConsent(
+  granted: boolean,
+  options: WriteGranularConsentOptions = {},
+): Promise<void> {
   await writeGranularConsent(
     granted
       ? { product_analytics: true }
@@ -340,6 +422,7 @@ export async function writeAnalyticsConsent(granted: boolean): Promise<void> {
           session_replay: false,
           marketing_analytics: false,
         },
+    options,
   );
 }
 

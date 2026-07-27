@@ -8,6 +8,7 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webPrivacyCenterPage } from "@mobile/design/webDesignParity";
+import { writeGranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
   premiumOutlineButtonDisabledStyle,
@@ -38,8 +39,26 @@ export function CustomerPrivacyCenterScreen() {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const [optionalConsents, setOptionalConsents] = useState(initialOptionalConsentState);
 
+  // Minimal D4: persist the schema-backed purposes (analytics / marketing) via
+  // writeGranularConsent → POST /pdpa/consent. ai/b2b stay local UI-only until
+  // D7 (no ConsentPurpose codes exist for them yet).
+  const persistSchemaBackedConsents = (
+    next: Record<OptionalPurposeId, boolean>,
+  ) => {
+    void writeGranularConsent({
+      product_analytics: next.analytics,
+      marketing_analytics: next.marketing,
+    });
+  };
+
   const setOptionalConsent = (id: OptionalPurposeId, enabled: boolean) => {
-    setOptionalConsents((current) => ({ ...current, [id]: enabled }));
+    setOptionalConsents((current) => {
+      const next = { ...current, [id]: enabled };
+      if (id === "analytics" || id === "marketing") {
+        persistSchemaBackedConsents(next);
+      }
+      return next;
+    });
   };
 
   const allOptionalEnabled = webPrivacyCenterPage.optionalPurposes.every(
@@ -65,6 +84,7 @@ export function CustomerPrivacyCenterScreen() {
                 {} as Record<OptionalPurposeId, boolean>
               );
               setOptionalConsents(nextState);
+              persistSchemaBackedConsents(nextState);
             }}
           />
           <View style={styles.optionalSection}>
