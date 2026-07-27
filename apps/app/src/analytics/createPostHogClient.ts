@@ -36,19 +36,59 @@ export type PostHogClientConfig = {
  */
 let liveClient: PostHog | null = null;
 
+/** SDK persisted-property keys (string form of PostHogPersistedProperty). */
+const PERSISTED_QUEUE = "queue";
+const PERSISTED_AI_QUEUE = "ai_queue";
+const PERSISTED_LOGS_QUEUE = "logs_queue";
+
+type TeardownSurface = {
+  reset?: () => void;
+  optOut?: () => void | Promise<void>;
+  shutdown?: (ms?: number) => void | Promise<void>;
+  setPersistedProperty?: (key: string, value: unknown) => void;
+};
+
+function settlePromise(
+  result: void | Promise<void> | undefined,
+  label: string,
+): void {
+  void Promise.resolve(result).catch((error: unknown) => {
+    console.warn(`[analytics] PostHog ${label} failed`, error);
+  });
+}
+
 /**
- * Stop the previously constructed client from sending anything else. `optOut()` is
- * what actually silences the queue; `flush` is deliberately NOT called — the point of
- * withdrawal is that pending events do not go out.
+ * Stop the previously constructed client from sending anything else.
+ *
+ * Order matters:
+ * 1. Unregister the bus adapter so new trackClientEvent calls cannot reach PH.
+ * 2. Null persisted queues so `shutdown`'s internal drain has nothing to send.
+ * 3. `reset()` clears identity — and also wipes `OptedOut`.
+ * 4. `optOut()` **after** `reset()` so OptedOut sticks.
+ * 5. `shutdown` is awaited via Promise.resolve(...).catch — never left unhandled.
+ *
+ * `flush` is deliberately NOT called — the point of withdrawal is that pending
+ * events do not go out. Queues are nulled before shutdown for the same reason.
  */
 function teardownLiveClient(): void {
   const client = liveClient;
   liveClient = null;
   if (!client) return;
+
+  // Consent-withdraw wiring: drop the adapter before any SDK side effects so
+  // events captured in the same tick as withdrawal cannot ride the bus out.
+  unregisterAnalyticsAdapter("PH");
+
   try {
-    (client as unknown as { optOut?: () => void }).optOut?.();
-    (client as unknown as { reset?: () => void }).reset?.();
-    (client as unknown as { shutdown?: (ms?: number) => void }).shutdown?.(0);
+    const ph = client as unknown as TeardownSurface;
+
+    ph.setPersistedProperty?.(PERSISTED_QUEUE, null);
+    ph.setPersistedProperty?.(PERSISTED_AI_QUEUE, null);
+    ph.setPersistedProperty?.(PERSISTED_LOGS_QUEUE, null);
+
+    ph.reset?.();
+    settlePromise(ph.optOut?.(), "optOut");
+    settlePromise(ph.shutdown?.(30_000), "shutdown");
   } catch (error) {
     console.warn("[analytics] PostHog teardown failed", error);
   }
@@ -66,7 +106,6 @@ export function createPostHogClient(
   options?: { analyticsConsentGranted?: boolean },
 ): PostHog {
   if (!config?.posthogKey) {
-    unregisterAnalyticsAdapter("PH");
     teardownLiveClient();
     return noOpPostHogClient;
   }
@@ -75,7 +114,6 @@ export function createPostHogClient(
   // key alone can never start tracking (previously it did). On withdrawal this is
   // the path taken, so the previously live client is torn down here.
   if (options?.analyticsConsentGranted !== true) {
-    unregisterAnalyticsAdapter("PH");
     teardownLiveClient();
     return noOpPostHogClient;
   }
@@ -92,7 +130,6 @@ export function createPostHogClient(
       "[analytics] PostHog init failed — analytics disabled for this session",
       error,
     );
-    unregisterAnalyticsAdapter("PH");
     teardownLiveClient();
     return noOpPostHogClient;
   }

@@ -228,18 +228,36 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
    * posthog-react-native keeps a background flush timer and a queue of already
    * captured events. Dropping the reference on withdrawal is not enough — the
    * orphaned instance keeps shipping (and leaks the timer), so withdrawal must
-   * actively opt the client out.
+   * actively opt the client out. Order: null queues → reset → optOut (reset
+   * wipes OptedOut) → shutdown. Never flush — pending events must not ship.
    */
-  it("createPostHogClient > given consent is withdrawn > then the previous client is opted out", async () => {
-    const optOut = vi.fn();
-    const reset = vi.fn();
-    const shutdown = vi.fn();
+  it("createPostHogClient > given consent is withdrawn > then the previous client is opted out without flush", async () => {
+    const callOrder: string[] = [];
+    const optOut = vi.fn(() => {
+      callOrder.push("optOut");
+      return Promise.resolve();
+    });
+    const reset = vi.fn(() => {
+      callOrder.push("reset");
+    });
+    const shutdown = vi.fn(() => {
+      callOrder.push("shutdown");
+      return Promise.resolve();
+    });
+    const flush = vi.fn(() => {
+      callOrder.push("flush");
+    });
+    const setPersistedProperty = vi.fn((key: string, value: unknown) => {
+      callOrder.push(`setPersistedProperty:${key}:${String(value)}`);
+    });
 
     vi.doMock("posthog-react-native", () => ({
       PostHog: class {
         optOut = optOut;
         reset = reset;
         shutdown = shutdown;
+        flush = flush;
+        setPersistedProperty = setPersistedProperty;
         capture = vi.fn();
         identify = vi.fn();
       },
@@ -248,13 +266,16 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
 
     const { createPostHogClient } =
       await import("@mobile/analytics/createPostHogClient");
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
 
-    // Consent granted → a real client is constructed.
+    // Consent granted → a real client is constructed and the PH adapter is live.
     createPostHogClient(
       { posthogKey: "phc_test", posthogHost: "https://ph.example" },
       { analyticsConsentGranted: true },
     );
     expect(optOut).not.toHaveBeenCalled();
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
 
     // Consent withdrawn → the live client must be silenced, not just dropped.
     createPostHogClient(
@@ -262,9 +283,66 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
       { analyticsConsentGranted: false },
     );
 
+    expect(flush).not.toHaveBeenCalled();
     expect(optOut).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
     expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(shutdown).toHaveBeenCalledWith(30_000);
+    expect(setPersistedProperty).toHaveBeenCalledWith("queue", null);
+    // reset() wipes OptedOut — optOut must land after reset so it sticks.
+    expect(callOrder.indexOf("reset")).toBeLessThan(callOrder.indexOf("optOut"));
+    expect(callOrder.indexOf("optOut")).toBeLessThan(
+      callOrder.indexOf("shutdown"),
+    );
+    // Adapter unregistered before/during teardown so withdrawn events cannot ship.
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
 
+    vi.doUnmock("posthog-react-native");
+    vi.resetModules();
+  });
+
+  it("createPostHogClient > given shutdown rejects > then the rejection is swallowed (no unhandled rejection)", async () => {
+    const shutdown = vi.fn(() => Promise.reject(new Error("shutdown boom")));
+
+    vi.doMock("posthog-react-native", () => ({
+      PostHog: class {
+        optOut = vi.fn(() => Promise.resolve());
+        reset = vi.fn();
+        shutdown = shutdown;
+        setPersistedProperty = vi.fn();
+        capture = vi.fn();
+        identify = vi.fn();
+      },
+    }));
+    vi.resetModules();
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { createPostHogClient } =
+      await import("@mobile/analytics/createPostHogClient");
+
+    createPostHogClient(
+      { posthogKey: "phc_test" },
+      { analyticsConsentGranted: true },
+    );
+
+    expect(() =>
+      createPostHogClient(
+        { posthogKey: "phc_test" },
+        { analyticsConsentGranted: false },
+      ),
+    ).not.toThrow();
+
+    // Let the microtask from Promise.resolve(shutdown).catch run.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("shutdown"),
+      expect.anything(),
+    );
+
+    warn.mockRestore();
     vi.doUnmock("posthog-react-native");
     vi.resetModules();
   });
