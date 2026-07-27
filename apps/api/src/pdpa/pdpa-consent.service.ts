@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import {
   normalizeConsentPurpose,
@@ -7,9 +7,22 @@ import {
 } from '@gogocash/analytics-schema';
 import { Model, Types } from 'mongoose';
 
+import {
+  emitConsentAnalyticsAfterCommit,
+  type ConsentAnalyticsCapture,
+} from 'src/analytics/pdpa-consent-analytics.hooks';
 import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { PdpaConsent } from './schemas/pdpa-consent.schema';
+
+/**
+ * Lazy token: AnalyticsService already depends on PdpaConsentService for the
+ * consent gate. A static import here would create a TDZ cycle under Jest.
+ */
+const ANALYTICS_SERVICE = forwardRef(() =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('src/analytics/analytics.service').AnalyticsService,
+);
 
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
@@ -27,6 +40,12 @@ export class PdpaConsentService {
     @InjectModel(PdpaConsent.name)
     private readonly consentModel: Model<PdpaConsent>,
     private readonly decisionCache: ConsentDecisionCacheService,
+    // Optional: AnalyticsService already depends on PdpaConsentService (consent
+    // gate). Lazy token + @Optional avoids the static import cycle; unit tests
+    // pass an analytics mock explicitly as the third ctor arg.
+    @Optional()
+    @Inject(ANALYTICS_SERVICE)
+    private readonly analytics?: ConsentAnalyticsCapture,
   ) {}
 
   // prod-readiness F13: persist the consent audit record. Append-only (each
@@ -48,6 +67,8 @@ export class PdpaConsentService {
       userId:
         userId && Types.ObjectId.isValid(userId) ? userId : undefined,
     });
+    // After durable write + cache invalidate — never before commit.
+    emitConsentAnalyticsAfterCommit(this.analytics, dto, userId);
     return { recorded: true, id: created._id.toString() };
   }
 

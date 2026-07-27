@@ -17,7 +17,7 @@ describe('PdpaConsentService.recordConsent', () => {
     locale: 'en',
   };
 
-  const build = () => {
+  const build = (analytics?: { capture: jest.Mock }) => {
     const created = { _id: new Types.ObjectId() };
     const exec = jest.fn();
     const lean = jest.fn(() => ({ exec }));
@@ -38,6 +38,7 @@ describe('PdpaConsentService.recordConsent', () => {
     const service = new PdpaConsentService(
       consentModel as never,
       decisionCache as unknown as ConsentDecisionCacheService,
+      analytics as never,
     );
     return { service, consentModel, created, exec, sort, decisionCache };
   };
@@ -91,6 +92,36 @@ describe('PdpaConsentService.recordConsent', () => {
     await service.recordConsent(dto, 'not-an-objectid');
 
     expect(consentModel.create.mock.calls[0][0].userId).toBeUndefined();
+  });
+
+  it('recordConsent > given deny-ish IN_APP_ONBOARDING dto > then emits banner_shown + consent_denied after commit', async () => {
+    const analytics = { capture: jest.fn() };
+    const { service, consentModel } = build(analytics);
+
+    await service.recordConsent(dto);
+
+    expect(consentModel.create).toHaveBeenCalled();
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'consent_banner_shown',
+      expect.objectContaining({
+        distinctId: 'install-abc',
+        anonymousId: 'install-abc',
+        platform: 'api',
+      }),
+      { platform: 'api' },
+    );
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'consent_denied',
+      expect.objectContaining({
+        distinctId: 'install-abc',
+        anonymousId: 'install-abc',
+        platform: 'api',
+      }),
+      {
+        purposes_denied: ['product_analytics'],
+        method: 'IN_APP_ONBOARDING',
+      },
+    );
   });
 
   it('returns true when the latest install record grants the canonical purpose', async () => {
@@ -226,6 +257,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
     const service = new PdpaConsentService(
       consentModel as never,
       decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
     );
     return { service, consentModel, exec, sort };
   };
@@ -337,6 +369,7 @@ describe('PdpaConsentService.linkConsentToUser', () => {
     const service = new PdpaConsentService(
       consentModel as never,
       decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
     );
     return { service, consentModel, created, decisionCache };
   };

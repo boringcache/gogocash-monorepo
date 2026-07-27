@@ -41,6 +41,13 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
     "apps/api/src/gototrack/gototrack.service.ts",
   gototrack_agent_merchant_matched:
     "apps/api/src/gototrack/gototrack-agent.service.ts",
+  missing_conversion_reported: "apps/api/src/offer/offer.service.ts",
+  consent_banner_shown: "apps/api/src/pdpa/pdpa-consent.service.ts",
+  consent_granted: "apps/api/src/pdpa/pdpa-consent.service.ts",
+  consent_denied: "apps/api/src/pdpa/pdpa-consent.service.ts",
+  consent_revoked: "apps/api/src/pdpa/pdpa-consent.service.ts",
+  data_export_requested: "apps/api/src/pdpa/pdpa-export.service.ts",
+  data_deletion_requested: "apps/api/src/user/user.service.ts",
 };
 
 describe("@gogocash/analytics-schema contract rules", () => {

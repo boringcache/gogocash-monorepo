@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
@@ -29,6 +30,7 @@ describe('UserService account deletion', () => {
   let find: jest.Mock;
   let updateOne: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
+  let analytics: { capture: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -37,6 +39,7 @@ describe('UserService account deletion', () => {
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     find = jest.fn();
     deleteFirebaseUser = jest.fn().mockResolvedValue(undefined);
+    analytics = { capture: jest.fn() };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -53,6 +56,7 @@ describe('UserService account deletion', () => {
           provide: StoredMediaService,
           useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
         },
+        { provide: AnalyticsService, useValue: analytics },
       ],
     }).compile();
 
@@ -62,6 +66,7 @@ describe('UserService account deletion', () => {
   it('requestAccountDeletion > given a first request > then schedules the anonymizing purge 30 days out', async () => {
     const now = new Date('2026-07-11T00:00:00Z');
     findOneAndUpdate.mockResolvedValue({
+      _id: new Types.ObjectId(userId),
       deletion_requested_at: now,
       deletion_scheduled_for: new Date(now.getTime() + 30 * DAY_MS),
     });
@@ -79,6 +84,18 @@ describe('UserService account deletion', () => {
     );
     expect(result.deletionScheduledFor).toEqual(
       new Date('2026-08-10T00:00:00Z'),
+    );
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'data_deletion_requested',
+      expect.objectContaining({
+        userId,
+        distinctId: userId,
+        platform: 'api',
+      }),
+      expect.objectContaining({
+        request_id: userId,
+        scope: 'account',
+      }),
     );
   });
 
@@ -102,6 +119,7 @@ describe('UserService account deletion', () => {
     );
 
     expect(result.deletionScheduledFor).toEqual(originalSchedule);
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it('cancelAccountDeletion > given the grace window > then clears the scheduled purge', async () => {
