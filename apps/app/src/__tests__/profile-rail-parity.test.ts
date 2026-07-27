@@ -40,9 +40,11 @@ describe("desktop profile rail parity", () => {
     expect(shell).toContain("isProfileSubNavItemActive");
     expect(shell).not.toContain("isGoGoTrackSubNavItemActive");
     expect(shell).toContain("isProfileMenuItemActive");
-    // Log Out reuses the shared hook + confirm card.
+    // Log Out reuses the shared hook + modal confirm (not an inline rail card).
     expect(shell).toContain("useMobileLogout");
     expect(shell).toContain("LogoutConfirmCard");
+    const confirmCard = readMobileFile("src/components/LogoutConfirmCard.tsx");
+    expect(confirmCard).toContain("<Modal");
     // External rows open in a new tab.
     expect(shell).toContain('target="_blank"');
   });
