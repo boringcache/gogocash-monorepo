@@ -104,7 +104,10 @@ export function createPostHogClient(
       // capture_pageview off — we emit typed page_view via the bus.
       // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
       posthog.init(config.posthogKey, {
-        api_host: config.posthogHost || undefined,
+        // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
+        // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
+        api_host: "/ingest",
+        ui_host: "https://us.posthog.com",
         autocapture: false,
         capture_pageview: false,
         rageclick: true,

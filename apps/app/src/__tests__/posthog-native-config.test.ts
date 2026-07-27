@@ -105,4 +105,18 @@ describe("posthog native config > env and dependencies", () => {
       packageJson.dependencies?.["@react-native-async-storage/async-storage"],
     ).toBeTruthy();
   });
+
+  it("proxies first-party /ingest through app-web nginx (not the Nest API)", () => {
+    const nginx = readMobileFile("nginx.conf.template");
+    const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
+
+    expect(nginx).toMatch(/location\s+\^~\s+\/ingest\/static\//);
+    expect(nginx).toContain("us-assets.i.posthog.com");
+    expect(nginx).toMatch(/location\s+\^~\s+\/ingest\//);
+    expect(nginx).toContain("us.i.posthog.com");
+    expect(nginx).toContain("proxy_ssl_server_name on");
+    expect(nginx).toMatch(/proxy_set_header\s+Host\s+us(-assets)?\.i\.posthog\.com/);
+
+    expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
+  });
 });

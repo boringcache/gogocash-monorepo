@@ -218,7 +218,8 @@ describe("createPostHogClient (web / posthog-js)", () => {
     expect(state.initialized).toBe(true);
     expect(state.options).toEqual(
       expect.objectContaining({
-        api_host: "https://us.i.posthog.com",
+        api_host: "/ingest",
+        ui_host: "https://us.posthog.com",
         autocapture: false,
         capture_pageview: false,
         rageclick: true,
