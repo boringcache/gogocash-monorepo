@@ -158,17 +158,17 @@ export function CustomerProfileScreen() {
               />
               <Text style={styles.profileRowText}>{tc("Log Out")}</Text>
             </MotionPressable>
-            {logoutConfirmOpen ? (
-              <LogoutConfirmCard
-                onCancel={() => setLogoutConfirmOpen(false)}
-                onConfirm={handleLogout}
-                pending={logoutPending}
-              />
-            ) : null}
           </View>
         </View>
       </View>
       )}
+      {logoutConfirmOpen ? (
+        <LogoutConfirmCard
+          onCancel={() => setLogoutConfirmOpen(false)}
+          onConfirm={handleLogout}
+          pending={logoutPending}
+        />
+      ) : null}
     </AccountPageShell>
   );
 }

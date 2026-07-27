@@ -1,4 +1,12 @@
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -10,8 +18,9 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
  * Confirm prompt shown before tearing down the session. Shared by the mobile
  * profile hub and the desktop profile sidebar so the copy + styling stay aligned.
  *
- * Presented as a centered modal overlay (founder Seeker, 2026-07-27) — never an
- * inline card under the Log Out row, which scrolled with the profile list.
+ * Expo web: nested RN `<Modal>` still painted inline under Log Out on Seeker
+ * (2026-07-27). Use a viewport-fixed overlay (same trick as bottom nav). Native
+ * keeps `<Modal>` so it covers the full screen above the navigator.
  */
 export function LogoutConfirmCard({
   onCancel,
@@ -24,6 +33,52 @@ export function LogoutConfirmCard({
 }) {
   const tc = useCopy();
   const styles = useThemedStyles(createLogoutConfirmCardStyles);
+
+  const dialog = (
+    <>
+      <Pressable
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        onPress={pending ? undefined : onCancel}
+        style={styles.backdrop}
+      />
+      <View
+        {...({ role: "dialog" } as const)}
+        accessibilityLabel={tc("Log out of GoGoCash?")}
+        style={styles.card}
+      >
+        <Text style={styles.title}>{tc("Log out of GoGoCash?")}</Text>
+        <Text style={styles.body}>
+          {tc("This clears your saved session on this device before returning to sign in.")}
+        </Text>
+        <View style={styles.actions}>
+          <MotionPressable
+            accessibilityRole="button"
+            disabled={pending}
+            onPress={onCancel}
+            pressScale={0.98}
+            style={styles.cancelButton}
+          >
+            <Text style={styles.cancelText}>{tc("Cancel")}</Text>
+          </MotionPressable>
+          <MotionPressable
+            accessibilityRole="button"
+            disabled={pending}
+            onPress={onConfirm}
+            pressScale={0.98}
+            style={styles.confirmButton}
+          >
+            <Text style={styles.confirmText}>{pending ? tc("Logging out") : tc("Log out")}</Text>
+          </MotionPressable>
+        </View>
+      </View>
+    </>
+  );
+
+  if (Platform.OS === "web") {
+    return <View style={[styles.overlay, webFixedOverlayStyle]}>{dialog}</View>;
+  }
+
   return (
     // onRequestClose: Android hardware/gesture back while Modal is visible.
     <Modal
@@ -33,55 +88,29 @@ export function LogoutConfirmCard({
       transparent
       visible
     >
-      <View style={styles.overlay}>
-        <Pressable
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          onPress={pending ? undefined : onCancel}
-          style={styles.backdrop}
-        />
-        <View
-          {...({ role: "dialog" } as const)}
-          accessibilityLabel={tc("Log out of GoGoCash?")}
-          style={styles.card}
-        >
-          <Text style={styles.title}>{tc("Log out of GoGoCash?")}</Text>
-          <Text style={styles.body}>
-            {tc("This clears your saved session on this device before returning to sign in.")}
-          </Text>
-          <View style={styles.actions}>
-            <MotionPressable
-              accessibilityRole="button"
-              disabled={pending}
-              onPress={onCancel}
-              pressScale={0.98}
-              style={styles.cancelButton}
-            >
-              <Text style={styles.cancelText}>{tc("Cancel")}</Text>
-            </MotionPressable>
-            <MotionPressable
-              accessibilityRole="button"
-              disabled={pending}
-              onPress={onConfirm}
-              pressScale={0.98}
-              style={styles.confirmButton}
-            >
-              <Text style={styles.confirmText}>{pending ? tc("Logging out") : tc("Log out")}</Text>
-            </MotionPressable>
-          </View>
-        </View>
-      </View>
+      <View style={styles.overlay}>{dialog}</View>
     </Modal>
   );
 }
+
+/** RN web accepts `fixed`; escape scroll parents the way bottom nav does. */
+const webFixedOverlayStyle = {
+  position: "fixed",
+  zIndex: 1000,
+} as unknown as ViewStyle;
 
 function createLogoutConfirmCardStyles(colors: ThemeColors) {
   return StyleSheet.create({
     overlay: {
       alignItems: "center",
-      flex: 1,
+      bottom: 0,
       justifyContent: "center",
+      left: 0,
       paddingHorizontal: spacing.lg,
+      position: "absolute",
+      right: 0,
+      top: 0,
+      zIndex: 1000,
     },
     backdrop: {
       backgroundColor: "rgba(0, 0, 0, 0.5)",
