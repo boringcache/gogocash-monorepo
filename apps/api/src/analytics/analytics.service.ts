@@ -6,10 +6,16 @@ import {
 } from '@gogocash/analytics-schema';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
+import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 
 type AnalyticsProperties = Record<string, unknown>;
 type AnalyticsFlagProperties = Record<string, string>;
+
+/** Until C3 ships the gate, default the boot log to off. */
+function resolveConsentGateMode(): string {
+  return process.env.SERVER_ANALYTICS_CONSENT_GATE?.trim() || 'off';
+}
 
 const compactValue = (value: unknown): unknown => {
   if (Array.isArray(value)) {
@@ -70,20 +76,31 @@ const compactFlagProperties = (
 @Injectable()
 export class AnalyticsService implements OnModuleDestroy {
   private readonly logger = new Logger(AnalyticsService.name);
-  private readonly enabled =
-    process.env.POSTHOG_ENABLED !== 'false' && Boolean(process.env.POSTHOG_KEY);
   private readonly debug = process.env.POSTHOG_DEBUG === 'true';
-  private readonly client = this.enabled
-    ? new PostHog(process.env.POSTHOG_KEY!, {
-        host: process.env.POSTHOG_HOST || 'https://us.i.posthog.com',
-        flushAt: 1,
-        flushInterval: 0,
-      })
-    : null;
-
+  private readonly client: PostHog | null;
   private readonly ga4Destination = new GA4MeasurementProtocolDestination();
 
-  constructor(private readonly consentService: PdpaConsentService) {}
+  constructor(private readonly consentService: PdpaConsentService) {
+    if (!process.env.POSTHOG_KEY) {
+      this.logger.warn(
+        'POSTHOG_KEY is missing; PostHog server capture is disabled',
+      );
+    }
+
+    this.logger.log(
+      `PostHog analytics consent-gate mode=${resolveConsentGateMode()}`,
+    );
+
+    this.client = createPostHogClient({
+      onError: (error) => {
+        this.logger.warn(
+          `PostHog SDK error: ${
+            error instanceof Error ? error.message : 'Unknown error'
+          }`,
+        );
+      },
+    });
+  }
 
   async capture(
     event: string,
@@ -111,14 +128,14 @@ export class AnalyticsService implements OnModuleDestroy {
     // Check destinations from routing policy
     const destinations = EVENT_ROUTING_POLICY[event as EventName] || ['PH'];
 
-    // 1. PostHog
+    // 1. PostHog — capture() returns void in posthog-node v5 (D13); do not await.
     if (this.client && destinations.includes('PH')) {
       try {
         if (this.debug) {
           this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
         }
 
-        await this.client.capture({
+        this.client.capture({
           distinctId,
           event,
           properties: payload,
@@ -197,7 +214,8 @@ export class AnalyticsService implements OnModuleDestroy {
         this.logger.debug(`identify:${distinctId}`);
       }
 
-      await this.client.identify({
+      // identify() returns void in posthog-node v5 — do not await.
+      this.client.identify({
         distinctId,
         properties: compactValue({
           ...properties,
@@ -279,8 +297,19 @@ export class AnalyticsService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    if (this.client) {
-      await this.client.shutdown();
+    if (!this.client) {
+      return;
+    }
+
+    // Default shutdown waits 30s and can eat Railway's whole SIGTERM window.
+    try {
+      await this.client.shutdown(3_000);
+    } catch (error) {
+      this.logger.warn(
+        `PostHog shutdown failed: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
     }
   }
 }

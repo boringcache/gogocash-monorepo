@@ -1,9 +1,11 @@
+import { Logger } from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsContext } from './analytics-context';
 import { PostHog } from 'posthog-node';
 
 const mockCapture = jest.fn();
 const mockShutdown = jest.fn();
+const mockOn = jest.fn();
 const mockGa4Send = jest.fn();
 const mockHasGrantedPurpose = jest.fn();
 
@@ -11,6 +13,7 @@ jest.mock('posthog-node', () => ({
   PostHog: jest.fn().mockImplementation(() => ({
     capture: mockCapture,
     shutdown: mockShutdown,
+    on: mockOn,
   })),
 }));
 
@@ -39,12 +42,52 @@ describe('AnalyticsService', () => {
     process.env = { ...ORIGINAL_ENV };
     process.env.POSTHOG_KEY = 'test-key';
     delete process.env.POSTHOG_ENABLED;
+    delete process.env.SERVER_ANALYTICS_CONSENT_GATE;
     mockHasGrantedPurpose.mockResolvedValue(false);
     mockGa4Send.mockResolvedValue(undefined);
+    mockShutdown.mockResolvedValue(undefined);
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
   });
 
   afterAll(() => {
     process.env = ORIGINAL_ENV;
+  });
+
+  describe('boot > transport hygiene', () => {
+    it('given no POSTHOG_KEY > then warns and logs consent-gate mode=off', () => {
+      delete process.env.POSTHOG_KEY;
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('POSTHOG_KEY is missing'),
+      );
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=off',
+      );
+      expect(PostHog).not.toHaveBeenCalled();
+    });
+
+    it('given SERVER_ANALYTICS_CONSENT_GATE > then boot log reflects the env value', () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=shadow',
+      );
+    });
+
+    it('given a configured key > then wires the SDK error handler', () => {
+      createService();
+
+      expect(mockOn).toHaveBeenCalledWith('error', expect.any(Function));
+    });
   });
 
   describe('capture > given no POSTHOG_KEY', () => {
@@ -185,6 +228,27 @@ describe('AnalyticsService', () => {
       await flushBackgroundSend();
 
       expect(mockGa4Send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('onModuleDestroy > shutdown hygiene', () => {
+    it('given a live client > then shuts down with a 3s timeout', async () => {
+      const service = createService();
+
+      await service.onModuleDestroy();
+
+      expect(mockShutdown).toHaveBeenCalledWith(3_000);
+    });
+
+    it('given shutdown rejects > then logs a warning and does not throw', async () => {
+      mockShutdown.mockRejectedValue(new Error('flush timed out'));
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const service = createService();
+
+      await expect(service.onModuleDestroy()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('PostHog shutdown failed'),
+      );
     });
   });
 });
