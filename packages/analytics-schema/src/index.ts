@@ -2,11 +2,24 @@
  * Customer Intelligence Platform — Unified Event Schema & Taxonomy Definitions
  *
  * Source-consumed (JIT) package shared by apps/app, apps/api, and apps/admin.
- * Erasable TypeScript types and pure constants only (no enums/classes).
+ * Prefer erasable TypeScript types and pure constants (no enums/classes).
+ * Runtime helpers are intentional exceptions: consent purpose normalize and
+ * PDPA-safe amount bands (`consent.ts`, `bands.ts`).
  */
 
-export type ConsentPurpose =
-  "essential" | "product_analytics" | "session_replay" | "marketing_analytics";
+export type {
+  ConsentPurpose,
+} from "./consent";
+export {
+  CONSENT_PURPOSES,
+  LEGACY_PURPOSE_CODE_MAP,
+  LEGITIMATE_INTEREST_EVENTS,
+  normalizeConsentPurpose,
+  purposeCodeAliases,
+} from "./consent";
+export { amountBand } from "./bands";
+
+import type { ConsentPurpose } from "./consent";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 

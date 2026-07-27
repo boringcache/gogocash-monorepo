@@ -9,7 +9,7 @@ import {
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { amountBand } from 'src/analytics/amount-band';
+import { amountBand } from '@gogocash/analytics-schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
   firstQueryValue,

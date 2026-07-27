@@ -159,7 +159,7 @@ export class AnalyticsService implements OnModuleDestroy {
     try {
       const granted = await this.consentService.hasGrantedPurpose({
         consentId: context.consentId,
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
         userId: context.userId,
       });
 

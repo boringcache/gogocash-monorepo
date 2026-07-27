@@ -46,6 +46,17 @@ describe('PdpaConsentService.recordConsent', () => {
     expect(result).toEqual({ recorded: true, id: created._id.toString() });
   });
 
+  it('stores legacy purposeCode strings verbatim (never rewrites append-only rows)', async () => {
+    const { service, consentModel } = build();
+
+    await service.recordConsent(dto);
+
+    expect(consentModel.create.mock.calls[0][0].purposes).toEqual([
+      { purposeCode: 'CASHBACK_TRACKING', granted: true, consentText: 'x' },
+      { purposeCode: 'ANALYTICS_TRACKING', granted: false, consentText: 'y' },
+    ]);
+  });
+
   it('links a userId when a valid one is supplied', async () => {
     const { service, consentModel } = build();
     const userId = new Types.ObjectId().toHexString();
@@ -65,7 +76,7 @@ describe('PdpaConsentService.recordConsent', () => {
     expect(consentModel.create.mock.calls[0][0].userId).toBeUndefined();
   });
 
-  it('returns true only when the latest install record grants the requested purpose', async () => {
+  it('returns true when the latest install record grants the canonical purpose', async () => {
     const { service, consentModel, exec, sort } = build();
     exec.mockResolvedValue({
       purposes: [
@@ -77,18 +88,48 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'install-abc',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
       }),
     ).resolves.toBe(true);
 
     expect(consentModel.findOne).toHaveBeenCalledWith(
       {
         consentId: 'install-abc',
-        'purposes.purposeCode': 'MARKETING_ANALYTICS',
+        'purposes.purposeCode': {
+          $in: ['marketing_analytics', 'MARKETING_ANALYTICS'],
+        },
       },
       { purposes: 1 },
     );
     expect(sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+  });
+
+  it('matches legacy ANALYTICS_TRACKING when asked for product_analytics', async () => {
+    const { service, exec } = build();
+    exec.mockResolvedValue({
+      purposes: [{ purposeCode: 'ANALYTICS_TRACKING', granted: true }],
+    });
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'product_analytics',
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it('matches legacy CASHBACK_TRACKING when asked for essential', async () => {
+    const { service, exec } = build();
+    exec.mockResolvedValue({
+      purposes: [{ purposeCode: 'CASHBACK_TRACKING', granted: true }],
+    });
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'essential',
+      }),
+    ).resolves.toBe(true);
   });
 
   it('returns false when the purpose is absent or denied', async () => {
@@ -100,9 +141,22 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'install-abc',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
       }),
     ).resolves.toBe(false);
+  });
+
+  it('returns false for an unknown purpose code', async () => {
+    const { service, consentModel } = build();
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'TRACKING_EVERYTHING',
+      }),
+    ).resolves.toBe(false);
+
+    expect(consentModel.findOne).not.toHaveBeenCalled();
   });
 
   it('falls back to a valid user id when no install record exists', async () => {
@@ -115,7 +169,7 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'unknown-install',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
         userId,
       }),
     ).resolves.toBe(true);
@@ -124,7 +178,9 @@ describe('PdpaConsentService.recordConsent', () => {
     expect(consentModel.findOne).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        'purposes.purposeCode': 'MARKETING_ANALYTICS',
+        'purposes.purposeCode': {
+          $in: ['marketing_analytics', 'MARKETING_ANALYTICS'],
+        },
         userId: expect.any(Types.ObjectId),
       }),
       { purposes: 1 },

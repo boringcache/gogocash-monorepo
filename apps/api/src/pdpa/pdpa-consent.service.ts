@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import {
+  normalizeConsentPurpose,
+  purposeCodeAliases,
+} from '@gogocash/analytics-schema';
 import { Model, Types } from 'mongoose';
 
 import { RecordConsentDto } from './dto/record-consent.dto';
@@ -14,6 +18,7 @@ export class PdpaConsentService {
 
   // prod-readiness F13: persist the consent audit record. Append-only (each
   // accept/decline is a new dated event; the latest by consentId is current).
+  // purposeCode is stored exactly as submitted — never rewrite to canonical.
   async recordConsent(dto: RecordConsentDto, userId?: string) {
     const created = await this.consentModel.create({
       consentId: dto.consentId,
@@ -32,25 +37,35 @@ export class PdpaConsentService {
    * Resolve the latest durable decision for one purpose. The per-install
    * consent id is the authoritative anonymous key; userId is a fallback for
    * records captured after authentication.
+   *
+   * Normalizes at read time only: legacy codes (e.g. ANALYTICS_TRACKING) and
+   * canonical codes (product_analytics) match the same grant. Stored
+   * purposeCode rows are never rewritten.
    */
   async hasGrantedPurpose(input: {
     consentId?: string;
     purposeCode: string;
     userId?: string;
   }): Promise<boolean> {
+    const canonical = normalizeConsentPurpose(input.purposeCode);
+    if (!canonical) {
+      return false;
+    }
+
+    const aliases = purposeCodeAliases(canonical);
     const consentId = input.consentId?.trim();
     let record: Pick<PdpaConsent, 'purposes'> | null = null;
 
     if (consentId) {
       record = await this.findLatest({
         consentId,
-        'purposes.purposeCode': input.purposeCode,
+        'purposes.purposeCode': { $in: aliases },
       });
     }
 
     if (!record && input.userId && Types.ObjectId.isValid(input.userId)) {
       record = await this.findLatest({
-        'purposes.purposeCode': input.purposeCode,
+        'purposes.purposeCode': { $in: aliases },
         userId: new Types.ObjectId(input.userId),
       });
     }
@@ -58,7 +73,8 @@ export class PdpaConsentService {
     return Boolean(
       record?.purposes?.some(
         (purpose) =>
-          purpose.purposeCode === input.purposeCode && purpose.granted === true,
+          normalizeConsentPurpose(purpose.purposeCode) === canonical &&
+          purpose.granted === true,
       ),
     );
   }

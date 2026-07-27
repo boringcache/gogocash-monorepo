@@ -151,7 +151,7 @@ describe('AnalyticsService', () => {
 
       expect(mockHasGrantedPurpose).toHaveBeenCalledWith({
         consentId: 'install-denied',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
         userId: 'user-1',
       });
       expect(mockGa4Send).not.toHaveBeenCalled();

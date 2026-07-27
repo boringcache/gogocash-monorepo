@@ -35,7 +35,7 @@ import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { amountBand } from 'src/analytics/amount-band';
+import { amountBand } from '@gogocash/analytics-schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
