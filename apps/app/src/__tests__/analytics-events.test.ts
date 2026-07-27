@@ -9,7 +9,6 @@ import {
   trackCompleteRegistration,
   trackPageView,
   trackPromotionSelect,
-  trackQuestStarted,
   trackSearchOpen,
   trackSearchSubmit,
   type MobileAnalyticsClient,
@@ -34,12 +33,12 @@ describe("analytics event names mirror the web taxonomy", () => {
       pageView: "page_view",
       categorySelect: "merchant_category_select",
       selectPromotion: "select_promotion",
-      questStarted: "quest_started",
       cashbackWithdrawSuccess: "cashback_withdraw_success",
       completeRegistration: "complete_registration",
       searchOpen: "search_open",
       searchSubmit: "search_submit",
     });
+    expect(ANALYTICS_EVENTS).not.toHaveProperty("questStarted");
   });
 });
 
@@ -78,12 +77,6 @@ describe("analytics event helpers", () => {
       creative_slot: "home_hero",
       destination: "/shop/grocery-galaxy",
     });
-  });
-
-  it("trackQuestStarted > captures quest_started with source_section", () => {
-    const { client, capture } = makeClient();
-    trackQuestStarted(client, { source: "mission_list" });
-    expect(capture).toHaveBeenCalledWith("quest_started", { source_section: "mission_list" });
   });
 
   it("trackCashbackWithdrawSuccess > mirrors web payload (value/currency/withdraw_method/cashback_type)", () => {
@@ -128,8 +121,10 @@ describe("analytics event helpers", () => {
 
   it("omits undefined optional properties (compact payload, like web compactObject)", () => {
     const { client, capture } = makeClient();
-    trackQuestStarted(client, {});
-    expect(capture).toHaveBeenCalledWith("quest_started", {});
+    trackCompleteRegistration(client, {});
+    expect(capture).toHaveBeenCalledWith("complete_registration", {
+      login_state: "authenticated",
+    });
   });
 });
 
@@ -171,7 +166,13 @@ describe("analytics never breaks a user flow", () => {
         throw new Error("network down");
       },
     };
-    expect(() => trackQuestStarted(throwing, { source: "x" })).not.toThrow();
+    expect(() =>
+      trackCashbackWithdrawSuccess(throwing, {
+        amount: 1,
+        currency: "THB",
+        method: "promptpay",
+      }),
+    ).not.toThrow();
     expect(() => identifyUser(throwing, "u", { region: "TH", locale: "en" })).not.toThrow();
     expect(() => resetIdentity(throwing)).not.toThrow();
   });

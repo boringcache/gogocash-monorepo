@@ -17,7 +17,6 @@ export const ANALYTICS_EVENTS = {
   pageView: "page_view",
   categorySelect: "merchant_category_select",
   selectPromotion: "select_promotion",
-  questStarted: "quest_started",
   cashbackWithdrawSuccess: "cashback_withdraw_success",
   completeRegistration: "complete_registration",
   searchOpen: "search_open",
@@ -134,15 +133,6 @@ export function trackPromotionSelect(
     promotion_name: args.promotionName,
     creative_slot: args.creativeSlot,
     destination: args.destination,
-  });
-}
-
-export function trackQuestStarted(
-  client: MobileAnalyticsClient | null | undefined,
-  args: { source?: string },
-): void {
-  capture(client, ANALYTICS_EVENTS.questStarted, {
-    source_section: args.source,
   });
 }
 
