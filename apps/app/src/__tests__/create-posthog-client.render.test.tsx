@@ -225,6 +225,15 @@ describe("createPostHogClient (web / posthog-js)", () => {
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
+        disable_session_recording: true,
+        session_recording: expect.objectContaining({
+          maskAllInputs: true,
+          maskTextSelector: "*",
+          blockSelector: '[data-ph-block="true"]',
+          collectFonts: false,
+          recordHeaders: false,
+          recordBody: false,
+        }),
       }),
     );
     expect(state.calls.map((c) => c.method)).toContain("opt_in_capturing");

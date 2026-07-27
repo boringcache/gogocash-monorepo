@@ -103,6 +103,9 @@ export function createPostHogClient(
       // autocapture off — rnw renders every Pressable as a class-less div.
       // capture_pageview off — we emit typed page_view via the bus.
       // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
+      // Session recording keys verified against posthog-js@1.407.x
+      // (@posthog/types SessionRecordingOptions + disable_session_recording).
+      // Recording stays off until SessionReplayGate calls startSessionRecording.
       posthog.init(config.posthogKey, {
         // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
         // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
@@ -113,6 +116,15 @@ export function createPostHogClient(
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
+        disable_session_recording: true,
+        session_recording: {
+          maskAllInputs: true,
+          maskTextSelector: "*",
+          blockSelector: '[data-ph-block="true"]',
+          collectFonts: false,
+          recordHeaders: false,
+          recordBody: false,
+        },
       });
       initializedKey = config.posthogKey;
     }

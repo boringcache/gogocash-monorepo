@@ -8,6 +8,7 @@ import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBrid
 import { createPostHogClient } from "@mobile/analytics/createPostHogClient";
 import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
+import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
@@ -80,6 +81,7 @@ export function AppProviders({ children }: PropsWithChildren) {
       <DeepLinkReplay />
       <RouteAnalyticsTracker />
       <AnalyticsIdentityBridge />
+      <SessionReplayGate />
       <AccountResourceWarmup />
       <PublicCatalogRefetchOnFocus />
       <ToastProvider>

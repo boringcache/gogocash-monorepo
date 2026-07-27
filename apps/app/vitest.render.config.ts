@@ -77,6 +77,13 @@ export default defineConfig({
           "./src/analytics/useAnalytics.web.ts",
         ),
       },
+      {
+        find: "@mobile/analytics/SessionReplayGate",
+        replacement: path.resolve(
+          __dirname,
+          "./src/analytics/SessionReplayGate.web.tsx",
+        ),
+      },
       // @sentry/react-native statically imports the real Flow-typed react-native.
       // As an externalized dep it is resolved by Node, NOT Vite, so the
       // react-native -> react-native-web alias below never applies to it; the real

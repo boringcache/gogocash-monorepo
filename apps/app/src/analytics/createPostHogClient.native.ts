@@ -119,6 +119,8 @@ export function createPostHogClient(
   }
   try {
     teardownLiveClient();
+    // Session replay is web-only (D8). Constructor options stay host-only —
+    // never flip the RN SDK's session-replay enable flag.
     const client = new PostHog(config.posthogKey, {
       host: config.posthogHost || undefined,
     });

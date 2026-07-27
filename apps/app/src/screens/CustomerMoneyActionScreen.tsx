@@ -914,6 +914,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </Text>
                 <View style={styles.amountInputWrap}>
                   <TextInput
+                    // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                    dataSet={{ phBlock: "true" }}
                     inputMode="decimal"
                     keyboardType="decimal-pad"
                     onChangeText={setWithdrawAmount}
@@ -1368,6 +1370,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     ]}
                   >
                     <TextInput
+                      // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                      dataSet={{ phBlock: "true" }}
                       keyboardType="numeric"
                       onBlur={() => setFocusedField(null)}
                       onChangeText={setBankAccountNo}
@@ -1392,6 +1396,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     ]}
                   >
                     <TextInput
+                      // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                      dataSet={{ phBlock: "true" }}
                       onBlur={() => setFocusedField(null)}
                       onChangeText={setBankAccountName}
                       onFocus={() => setFocusedField("bankAccountName")}

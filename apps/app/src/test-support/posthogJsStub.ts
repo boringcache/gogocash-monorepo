@@ -6,6 +6,7 @@ type StubCall = { method: string; args: unknown[] };
 const state = {
   initialized: false,
   optedOut: true,
+  recording: false,
   calls: [] as StubCall[],
   apiKey: "" as string,
   options: null as unknown,
@@ -46,10 +47,22 @@ const posthog = {
     record("opt_out_capturing", args);
     state.optedOut = true;
   },
+  startSessionRecording(...args: unknown[]): void {
+    record("startSessionRecording", args);
+    state.recording = true;
+  },
+  stopSessionRecording(...args: unknown[]): void {
+    record("stopSessionRecording", args);
+    state.recording = false;
+  },
+  sessionRecordingStarted(): boolean {
+    return state.recording;
+  },
   /** Test helpers */
   __reset(): void {
     state.initialized = false;
     state.optedOut = true;
+    state.recording = false;
     state.calls = [];
     state.apiKey = "";
     state.options = null;

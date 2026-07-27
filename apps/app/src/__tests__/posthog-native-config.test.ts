@@ -36,6 +36,17 @@ describe("posthog native config > env and dependencies", () => {
     expect(version).toMatch(/^4\.60(\.|$)/);
   });
 
+  // D8: pin posthog-js so session_recording config keys stay verifiable against a major.
+  it("pins posthog-js to an exact 1.407.x release (no caret)", () => {
+    const packageJson = JSON.parse(readMobileFile("package.json")) as {
+      dependencies?: Record<string, string>;
+    };
+    const version = packageJson.dependencies?.["posthog-js"] ?? "";
+    expect(version).toMatch(/^1\.407\.\d+$/);
+    expect(version.startsWith("^")).toBe(false);
+    expect(version.startsWith("~")).toBe(false);
+  });
+
   it("includes expo-application so native SDK can populate $app_version", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
@@ -57,13 +68,39 @@ describe("posthog native config > env and dependencies", () => {
 
     expect(webClient).toMatch(/from ["']posthog-js["']/);
     expect(webClient).not.toMatch(/from ["']posthog-react-native["']/);
+    expect(webClient).toContain("disable_session_recording: true");
+    expect(webClient).toContain("maskAllInputs: true");
+    expect(webClient).toContain('blockSelector: \'[data-ph-block="true"]\'');
     expect(nativeClient).toMatch(/from ["']posthog-react-native["']/);
     expect(nativeClient).not.toMatch(/from ["']posthog-js["']/);
+    // D8: native must never enable session replay.
+    expect(nativeClient).not.toMatch(/enableSessionReplay/);
     expect(contract).toContain("PostHogAnalyticsContract");
     expect(contract).toContain("setRoute");
     expect(contract).toContain("setConsent");
     // bus must stay vendor-free (contract claim + blanked-beta guard).
     expect(bus).not.toMatch(/from ["']posthog-(js|react-native)["']/);
+  });
+
+  it("wires SessionReplayGate and DOM ph-block backstops for money fields", () => {
+    const appProviders = readMobileFile("src/providers/AppProviders.tsx");
+    const gateWeb = readMobileFile("src/analytics/SessionReplayGate.web.tsx");
+    const gateNative = readMobileFile(
+      "src/analytics/SessionReplayGate.native.tsx",
+    );
+    const moneyScreen = readMobileFile(
+      "src/screens/CustomerMoneyActionScreen.tsx",
+    );
+
+    expect(appProviders).toContain("SessionReplayGate");
+    expect(gateWeb).toContain("usePathname");
+    expect(gateWeb).toContain("startSessionRecording");
+    expect(gateWeb).toContain("stopSessionRecording");
+    expect(gateWeb).toContain("consent.session_replay");
+    expect(gateWeb).not.toMatch(/location\.pathname/);
+    expect(gateNative).not.toMatch(/startSessionRecording/);
+    expect(gateNative).not.toMatch(/from ["']posthog-/);
+    expect(moneyScreen).toContain('dataSet={{ phBlock: "true" }}');
   });
 
   it("wires PostHogRoot through the crash-fenced client factory (no provider on web)", () => {
