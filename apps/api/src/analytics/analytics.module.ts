@@ -6,7 +6,6 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { AnalyticsService } from './analytics.service';
-import { FeatureFlagsService } from './feature-flags.service';
 import { PersonProfileSyncService } from './person-profile-sync.service';
 
 @Global()
@@ -17,11 +16,7 @@ import { PersonProfileSyncService } from './person-profile-sync.service';
       { name: Conversion.name, schema: ConversionSchema },
     ]),
   ],
-  providers: [
-    AnalyticsService,
-    FeatureFlagsService,
-    PersonProfileSyncService,
-  ],
-  exports: [AnalyticsService, FeatureFlagsService],
+  providers: [AnalyticsService, PersonProfileSyncService],
+  exports: [AnalyticsService],
 })
 export class AnalyticsModule {}

@@ -18,7 +18,6 @@ import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 
 type AnalyticsProperties = Record<string, unknown>;
-type AnalyticsFlagProperties = Record<string, string>;
 
 /** PostHog specials allowed alongside a typed event payload — not a free bag. */
 export type AnalyticsExtras = {
@@ -62,40 +61,6 @@ const compactValue = (value: unknown): unknown => {
   }
 
   return value;
-};
-
-const compactFlagProperties = (
-  properties: AnalyticsProperties,
-): AnalyticsFlagProperties => {
-  const entries = Object.entries(properties)
-    .map(([key, value]) => {
-      const compacted = compactValue(value);
-
-      if (compacted === undefined) {
-        return undefined;
-      }
-
-      if (typeof compacted === 'string') {
-        return [key, compacted] as const;
-      }
-
-      if (
-        typeof compacted === 'number' ||
-        typeof compacted === 'boolean' ||
-        typeof compacted === 'bigint'
-      ) {
-        return [key, String(compacted)] as const;
-      }
-
-      try {
-        return [key, JSON.stringify(compacted)] as const;
-      } catch {
-        return [key, String(compacted)] as const;
-      }
-    })
-    .filter((entry): entry is readonly [string, string] => Boolean(entry));
-
-  return Object.fromEntries(entries);
 };
 
 @Injectable()
@@ -307,69 +272,6 @@ export class AnalyticsService implements OnModuleDestroy {
           error instanceof Error ? error.message : 'Unknown error'
         }`,
       );
-    }
-  }
-
-  async isFeatureEnabled(
-    flagKey: string,
-    context: AnalyticsContext,
-    personProperties: AnalyticsProperties = {},
-  ) {
-    const distinctId = getAnalyticsDistinctId(context);
-
-    if (!this.client || !distinctId) return false;
-
-    try {
-      return Boolean(
-        await this.client.isFeatureEnabled(flagKey, distinctId, {
-          personProperties: compactFlagProperties({
-            ...personProperties,
-            locale: context.locale,
-            region: context.region,
-            platform: context.platform,
-          }),
-        }),
-      );
-    } catch (error) {
-      this.logger.warn(
-        `Failed to resolve flag ${flagKey}: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-      );
-      return false;
-    }
-  }
-
-  async getFeatureFlagPayload<T = unknown>(
-    flagKey: string,
-    context: AnalyticsContext,
-    personProperties: AnalyticsProperties = {},
-  ) {
-    const distinctId = getAnalyticsDistinctId(context);
-
-    if (!this.client || !distinctId) return undefined;
-
-    try {
-      return (await this.client.getFeatureFlagPayload(
-        flagKey,
-        distinctId,
-        undefined,
-        {
-          personProperties: compactFlagProperties({
-            ...personProperties,
-            locale: context.locale,
-            region: context.region,
-            platform: context.platform,
-          }),
-        },
-      )) as T | undefined;
-    } catch (error) {
-      this.logger.warn(
-        `Failed to read flag payload ${flagKey}: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-      );
-      return undefined;
     }
   }
 
