@@ -2715,7 +2715,8 @@ function createAuthScreenStyles(colors: ThemeColors) {
     lineHeight: 20,
   },
   primaryActionTextMobile: {
-    color: "#053B30",
+    // Teal CTA — white label (founder Seeker, 2026-07-27). Ink #053B30 failed contrast.
+    color: colors.white,
     fontWeight: "600",
   },
   primaryActionTextDisabled: {
