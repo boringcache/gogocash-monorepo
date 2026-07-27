@@ -118,8 +118,9 @@ export class AnalyticsService implements OnModuleDestroy {
 
     // Widen away from the per-event tuple so `.includes('GA'|'Ads')` typechecks
     // under a generic EventName index.
-    const destinations: EventDestination[] =
-      EVENT_ROUTING_POLICY[event] ?? ['PH'];
+    const destinations: EventDestination[] = EVENT_ROUTING_POLICY[event] ?? [
+      'PH',
+    ];
 
     const allowedDestinations = await this.resolveAllowedDestinations(
       event,

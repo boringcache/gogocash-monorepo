@@ -86,10 +86,7 @@ export function buildPersonProfileProperties(
     : null;
   const daysSinceLast =
     lastAt && !Number.isNaN(lastAt.getTime())
-      ? Math.max(
-          0,
-          Math.floor((now.getTime() - lastAt.getTime()) / 86_400_000),
-        )
+      ? Math.max(0, Math.floor((now.getTime() - lastAt.getTime()) / 86_400_000))
       : ACTIVE_WINDOW_DAYS + 1;
 
   const r = rfmRecencyScore(daysSinceLast);

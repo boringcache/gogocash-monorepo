@@ -312,9 +312,7 @@ describe('AnalyticsService', () => {
 
       expect(mockCapture).toHaveBeenCalled();
       expect(log).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /would_deny.*deny_reason=lookup_error/,
-        ),
+        expect.stringMatching(/would_deny.*deny_reason=lookup_error/),
       );
     });
 

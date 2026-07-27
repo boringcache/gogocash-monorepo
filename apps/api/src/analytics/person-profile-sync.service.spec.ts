@@ -108,9 +108,9 @@ describe('person-profile RFM helpers', () => {
 describe('isPersonProfileSyncEnabled', () => {
   it('is fail-closed: only literal true enables the job', () => {
     expect(isPersonProfileSyncEnabled({})).toBe(false);
-    expect(isPersonProfileSyncEnabled({ PERSON_PROFILE_SYNC_ENABLED: '' })).toBe(
-      false,
-    );
+    expect(
+      isPersonProfileSyncEnabled({ PERSON_PROFILE_SYNC_ENABLED: '' }),
+    ).toBe(false);
     expect(
       isPersonProfileSyncEnabled({ PERSON_PROFILE_SYNC_ENABLED: 'false' }),
     ).toBe(false);

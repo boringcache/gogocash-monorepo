@@ -180,7 +180,11 @@ describe('WithdrawController', () => {
       currency: 'THB',
     });
     await controller.create(reqWithUser('user-self'), dto, 'idem-1');
-    await controller.createBankTransfer(reqWithUser('user-self'), dto, 'idem-1');
+    await controller.createBankTransfer(
+      reqWithUser('user-self'),
+      dto,
+      'idem-1',
+    );
     await controller.createManualRequest(reqWithUser('user-self'), {
       amount: 10,
       currency: 'USDT',

@@ -430,10 +430,7 @@ export class PointService {
         upsertedId?: unknown;
         lastErrorObject?: { upserted?: unknown };
       };
-      const durable = assertSamePointLedgerEffect(
-        rawResult.value,
-        pointEntry,
-      );
+      const durable = assertSamePointLedgerEffect(rawResult.value, pointEntry);
       const upsertedId =
         rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
       if (upsertedId != null) {

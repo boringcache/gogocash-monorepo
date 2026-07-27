@@ -337,7 +337,11 @@ describe('PointService', () => {
         makeQuery({
           value: durable,
           ok: 1,
-          lastErrorObject: { n: 1, updatedExisting: false, upserted: durable._id },
+          lastErrorObject: {
+            n: 1,
+            updatedExisting: false,
+            upserted: durable._id,
+          },
           upsertedId: durable._id,
         }),
       );
@@ -375,7 +379,11 @@ describe('PointService', () => {
       expect(analytics.capture).toHaveBeenCalledTimes(1);
       expect(analytics.capture).toHaveBeenCalledWith(
         'points_granted',
-        expect.objectContaining({ userId, distinctId: userId, platform: 'api' }),
+        expect.objectContaining({
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        }),
         expect.objectContaining({
           points: 75,
           reason: 'quest_task_v2',
@@ -639,13 +647,7 @@ describe('PointService', () => {
       );
 
       await expect(
-        service.removePointsFromUser(
-          USER,
-          250,
-          999,
-          'purchase_reversal',
-          'k1',
-        ),
+        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
       ).resolves.toBe(durable);
       expect(analyticsStub.capture).not.toHaveBeenCalled();
     });

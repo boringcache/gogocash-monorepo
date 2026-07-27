@@ -1076,10 +1076,7 @@ export class QuestTaskProgressService {
     if (!quest) return null;
     const enabledTasks = ((quest as Quest).tasks ?? [])
       .map((raw) =>
-        canonicalTaskForQuest(
-          quest as Quest & { _id: Types.ObjectId },
-          raw,
-        ),
+        canonicalTaskForQuest(quest as Quest & { _id: Types.ObjectId }, raw),
       )
       .filter((task) => task.enabled);
     if (enabledTasks.length === 0) {

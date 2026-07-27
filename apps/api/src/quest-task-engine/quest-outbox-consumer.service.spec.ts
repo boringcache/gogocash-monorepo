@@ -284,13 +284,11 @@ describe('QuestOutboxConsumerService', () => {
         effect_count: 1,
         effects: [awardedEffect()],
       });
-      mocks.progress.questCompletionSnapshot = jest
-        .fn()
-        .mockResolvedValue({
-          complete: false,
-          tasks_completed: 1,
-          points_awarded: 500,
-        });
+      mocks.progress.questCompletionSnapshot = jest.fn().mockResolvedValue({
+        complete: false,
+        tasks_completed: 1,
+        points_awarded: 500,
+      });
 
       await expect(mocks.consumer.drainOne()).resolves.toBe(true);
 

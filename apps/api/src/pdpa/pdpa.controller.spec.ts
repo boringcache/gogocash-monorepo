@@ -49,9 +49,7 @@ describe('PdpaController', () => {
       .send({
         consentId: 'install-abc',
         method: 'IN_APP_ONBOARDING',
-        purposes: [
-          { purposeCode: 'product_analytics', granted: true },
-        ],
+        purposes: [{ purposeCode: 'product_analytics', granted: true }],
         locale: 'en',
       });
 

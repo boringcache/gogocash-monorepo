@@ -19,16 +19,15 @@ import { PdpaConsent } from './schemas/pdpa-consent.schema';
  * Lazy token: AnalyticsService already depends on PdpaConsentService for the
  * consent gate. A static import here would create a TDZ cycle under Jest.
  */
-const ANALYTICS_SERVICE = forwardRef(() =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('src/analytics/analytics.service').AnalyticsService,
+const ANALYTICS_SERVICE = forwardRef(
+  () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('src/analytics/analytics.service').AnalyticsService,
 );
 
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
-  | 'missing_consent_id'
-  | 'missing_row'
-  | 'lookup_error';
+  'missing_consent_id' | 'missing_row' | 'lookup_error';
 
 export type GrantedPurposesResult =
   | { ok: true; purposes: ReadonlySet<ConsentPurpose> }
@@ -64,8 +63,7 @@ export class PdpaConsentService {
     });
     this.decisionCache.invalidate({
       consentId: dto.consentId,
-      userId:
-        userId && Types.ObjectId.isValid(userId) ? userId : undefined,
+      userId: userId && Types.ObjectId.isValid(userId) ? userId : undefined,
     });
     // After durable write + cache invalidate — never before commit.
     emitConsentAnalyticsAfterCommit(this.analytics, dto, userId);
@@ -120,9 +118,7 @@ export class PdpaConsentService {
 
     const consentId = input.consentId?.trim() ?? '';
     const userId =
-      input.userId && Types.ObjectId.isValid(input.userId)
-        ? input.userId
-        : '';
+      input.userId && Types.ObjectId.isValid(input.userId) ? input.userId : '';
 
     return this.decisionCache.getOrCompute(
       { consentId, userId, purposeCode: canonical },

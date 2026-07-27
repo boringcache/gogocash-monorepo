@@ -38,7 +38,9 @@ const notifications = {
   dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
 };
 const consentService = {
-  linkConsentToUser: jest.fn().mockResolvedValue({ linked: true, id: 'link-1' }),
+  linkConsentToUser: jest
+    .fn()
+    .mockResolvedValue({ linked: true, id: 'link-1' }),
 };
 const allow = { canActivate: () => true };
 

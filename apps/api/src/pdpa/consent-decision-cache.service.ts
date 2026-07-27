@@ -74,13 +74,13 @@ export class ConsentDecisionCacheService {
       return;
     }
 
-    for (const key of [...this.entries.keys()]) {
+    for (const key of this.entries.keys()) {
       if (this.matches(key, consentId, userId)) {
         this.entries.delete(key);
       }
     }
 
-    for (const key of [...this.inflight.keys()]) {
+    for (const key of this.inflight.keys()) {
       if (this.matches(key, consentId, userId)) {
         this.inflight.delete(key);
       }

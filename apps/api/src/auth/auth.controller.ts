@@ -282,8 +282,7 @@ export class AuthController {
 
       // PDPA: person-property allowlist — never email/phone/name/username.
       // signup_date is $set_once so first-seen is not overwritten on re-login.
-      const authFlow =
-        user.auth_flow === 'register' ? 'register' : 'login';
+      const authFlow = user.auth_flow === 'register' ? 'register' : 'login';
       const person = this.buildAuthPersonProperties({
         analyticsCtx,
         authFlow,

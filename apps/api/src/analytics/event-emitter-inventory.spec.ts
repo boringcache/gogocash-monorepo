@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { EVENT_ROUTING_POLICY, type EventName } from '@gogocash/analytics-schema';
+import {
+  EVENT_ROUTING_POLICY,
+  type EventName,
+} from '@gogocash/analytics-schema';
 
 const API_SRC = resolve(__dirname, '..');
 
@@ -32,8 +35,7 @@ function listTsFiles(dir: string): string[] {
  * Match `.capture(` / `analytics.capture(` call sites and capture the first
  * argument. Non-literal first args fail the inventory (no silent skips).
  */
-const CAPTURE_CALL_RE =
-  /(?:this\.)?analytics\.capture\s*\(\s*([\s\S]*?)\s*,/g;
+const CAPTURE_CALL_RE = /(?:this\.)?analytics\.capture\s*\(\s*([\s\S]*?)\s*,/g;
 
 function firstArgIsStringLiteral(arg: string): string | null {
   const trimmed = arg.trim();
