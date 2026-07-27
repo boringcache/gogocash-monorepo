@@ -49,7 +49,10 @@ function bangkokDayBucket(at: Date): string {
   }).format(at);
 }
 
-function parseRangeBound(value: string | undefined, endOfDay: boolean): Date | null {
+function parseRangeBound(
+  value: string | undefined,
+  endOfDay: boolean,
+): Date | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {

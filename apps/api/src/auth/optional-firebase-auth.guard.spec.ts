@@ -38,7 +38,10 @@ describe('OptionalFirebaseAuthGuard', () => {
   });
 
   it('given a valid backend JWT > then sets request.user.sub from userId', async () => {
-    jwtVerify.mockReturnValue({ userId: '68bf99fed9667685c1637607', role: 'user' });
+    jwtVerify.mockReturnValue({
+      userId: '68bf99fed9667685c1637607',
+      role: 'user',
+    });
     const { context, request } = contextFor('Bearer valid.backend.jwt');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);

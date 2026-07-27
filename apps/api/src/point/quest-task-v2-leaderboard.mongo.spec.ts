@@ -39,10 +39,7 @@ suite('quest-task-v2-leaderboard — real Mongo netting', () => {
   });
 
   beforeEach(async () => {
-    await Promise.all([
-      pointModel.deleteMany({}),
-      userModel.deleteMany({}),
-    ]);
+    await Promise.all([pointModel.deleteMany({}), userModel.deleteMany({})]);
   });
 
   it('award moves rank and remove nets the same award back down', async () => {

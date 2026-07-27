@@ -39,7 +39,10 @@ describe('QuestTaskInsightsService', () => {
     catalogService.getAdminCatalog.mockResolvedValue({
       tasks: [
         { task_key: 'task_brand_1', task_kind: 'brand_purchase' },
-        { task_key: 'legacy:points-threshold:300', task_kind: 'points_threshold_bonus' },
+        {
+          task_key: 'legacy:points-threshold:300',
+          task_kind: 'points_threshold_bonus',
+        },
       ],
     });
   });
@@ -239,9 +242,9 @@ describe('QuestTaskInsightsService', () => {
     const pipeline = activityModel.aggregate.mock.calls[0][0] as unknown[];
     const serialized = JSON.stringify(pipeline);
     expect(serialized).not.toContain('$addToSet');
-    expect(pipeline.filter((stage) => '$group' in (stage as object))).toHaveLength(
-      2,
-    );
+    expect(
+      pipeline.filter((stage) => '$group' in (stage as object)),
+    ).toHaveLength(2);
   });
 
   it('returns empty tasks and zeroed totals when there is no activity', async () => {

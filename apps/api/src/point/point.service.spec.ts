@@ -2390,7 +2390,6 @@ describe('PointService', () => {
     });
   });
 
-
   describe('getQuestRankListOfPoint reward-model L1', () => {
     const questId = new Types.ObjectId().toHexString();
     const startDate = '2026-07-01';

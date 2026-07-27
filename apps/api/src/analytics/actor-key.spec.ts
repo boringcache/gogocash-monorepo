@@ -107,7 +107,9 @@ describe('resolveAnalyticsActor', () => {
     delete process.env.ANALYTICS_ACTOR_HMAC_SECRET;
     process.env.NODE_ENV = 'production';
     __resetAnalyticsActorSecretCacheForTests();
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
 
     const expectedDigest = createHmac('sha256', 'test-jwt-secret')
       .update('analytics-actor-v1')

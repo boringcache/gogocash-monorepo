@@ -35,11 +35,7 @@ export function questTaskV2NetPointExpression() {
       { $eq: ['$type', 'add'] },
       '$point',
       {
-        $cond: [
-          { $eq: ['$type', 'remove'] },
-          { $multiply: ['$point', -1] },
-          0,
-        ],
+        $cond: [{ $eq: ['$type', 'remove'] }, { $multiply: ['$point', -1] }, 0],
       },
     ],
   };

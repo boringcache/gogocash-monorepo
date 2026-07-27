@@ -52,7 +52,8 @@ function resolveHmacSecret(): string {
     return cachedSecret;
   }
 
-  const jwtSecret = process.env.JWT_SECRET?.trim() || 'analytics-actor-missing-secret';
+  const jwtSecret =
+    process.env.JWT_SECRET?.trim() || 'analytics-actor-missing-secret';
   if (process.env.NODE_ENV === 'production' && !derivedWarned) {
     derivedWarned = true;
     // Prefer console.warn so unit tests can assert without Nest Logger plumbing.
@@ -86,8 +87,7 @@ export function __resetAnalyticsActorSecretCacheForTests(): void {
 export function resolveAnalyticsActor(
   req: ActorRequest,
 ): AnalyticsActor | null {
-  const userSub =
-    typeof req.user?.sub === 'string' ? req.user.sub.trim() : '';
+  const userSub = typeof req.user?.sub === 'string' ? req.user.sub.trim() : '';
   if (userSub) {
     return {
       actorKey: `u:${hmacActorSlice(`user:${userSub}`)}`,

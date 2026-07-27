@@ -10,9 +10,7 @@ describe('quest-task-v2-leaderboard', () => {
   const questId = '6942b79d7b9f8214ada6eed5';
 
   it('questTaskV2LedgerKeyPrefix > given quest id > then anchors quest:task prefix', () => {
-    expect(questTaskV2LedgerKeyPrefix(questId)).toBe(
-      `quest:${questId}:task:`,
-    );
+    expect(questTaskV2LedgerKeyPrefix(questId)).toBe(`quest:${questId}:task:`);
   });
 
   it('questTaskV2LedgerKeyPrefixRange > given quest id > then emits index-usable gte/lt bounds', () => {
