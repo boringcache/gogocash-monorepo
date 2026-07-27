@@ -278,8 +278,9 @@ describe("Expo auth design parity", () => {
       "paddingHorizontal: 12",
       "paddingVertical: 12",
     ]);
+    // Founder 2026-07-27 (Seeker): teal CTA needs white label, not ink #053B30.
     expectStyleBlock(authFile, "primaryActionTextMobile", [
-      'color: "#053B30"',
+      "color: colors.white",
       'fontWeight: "600"',
     ]);
     expectStyleBlock(authFile, "socialBlockMobile", ["marginTop: 20"]);
