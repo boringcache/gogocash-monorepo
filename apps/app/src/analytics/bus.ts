@@ -11,12 +11,21 @@ import {
   type PlatformType,
 } from "@gogocash/analytics-schema";
 
-import { getMobileEnv } from "@mobile/config/env";
+import { getMobileEnv, isProductionMobileEnv } from "@mobile/config/env";
 import {
   getActiveConsentPurposes,
   readAnalyticsConsentGrantedSync,
 } from "@mobile/pdpa/cookieConsentStorage";
 
+import {
+  getAnalyticsLocale,
+  getAnalyticsLoginState,
+  type AnalyticsLocale,
+  type AnalyticsLoginState,
+  _resetAnalyticsAmbientForTesting,
+  setAnalyticsLocale,
+  setAnalyticsLoginState,
+} from "./analyticsAmbient";
 import {
   getRegisteredAnalyticsAdapter,
   getRegisteredAnalyticsAdapters,
@@ -25,10 +34,19 @@ import {
   type AnalyticsDestinationAdapter,
 } from "./adapters";
 
-export type { AnalyticsDestinationAdapter };
-export { registerAnalyticsAdapter, unregisterAnalyticsAdapter };
+export type { AnalyticsDestinationAdapter, AnalyticsLocale, AnalyticsLoginState };
+export {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+  setAnalyticsLocale,
+  setAnalyticsLoginState,
+  getAnalyticsLocale,
+  getAnalyticsLoginState,
+  _resetAnalyticsAmbientForTesting,
+};
 
 let activeSessionId: string | null = null;
+
 export function getOrCreateSessionId(): string {
   if (!activeSessionId) {
     const rand = () => Math.random().toString(36).slice(2);
@@ -42,17 +60,22 @@ export function resetAnalyticsSessionId(): void {
   activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
 }
 
-export function getGlobalSuperProperties(
-  loginState: "authenticated" | "guest" = "guest",
-): GlobalSuperProperties {
-  const envRaw = getMobileEnv().appEnv || "development";
-  const env: "production" | "staging" | "development" =
-    envRaw === "production"
-      ? "production"
-      : envRaw === "staging"
-        ? "staging"
-        : "development";
+function resolveAnalyticsEnv(): GlobalSuperProperties["env"] {
+  const mobileEnv = getMobileEnv();
+  // Beta production hosts often ship with EXPO_PUBLIC_APP_ENV=staging — host
+  // evidence must win so live beta is not reported as staging (D1).
+  if (isProductionMobileEnv(mobileEnv)) {
+    return "production";
+  }
+  if (mobileEnv.appEnv === "staging") {
+    return "staging";
+  }
+  return "development";
+}
 
+export function getGlobalSuperProperties(
+  loginState: AnalyticsLoginState = getAnalyticsLoginState(),
+): GlobalSuperProperties {
   const platform: PlatformType =
     Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
   const appVersion = Constants.expoConfig?.version || "1.0.0";
@@ -64,8 +87,8 @@ export function getGlobalSuperProperties(
     platform,
     app_version: appVersion,
     app_build: appBuild,
-    env,
-    locale: "en",
+    env: resolveAnalyticsEnv(),
+    locale: getAnalyticsLocale(),
     login_state: loginState,
     session_id: getOrCreateSessionId(),
     consent_purposes: getActiveConsentPurposes(),
@@ -103,7 +126,7 @@ function consentedDestinations(
 export function trackClientEvent<TName extends EventName>(
   event: TName,
   payload: EventPayloadMap[TName],
-  loginState: "authenticated" | "guest" = "guest",
+  loginState: AnalyticsLoginState = getAnalyticsLoginState(),
 ): void {
   try {
     // PDPA Gate: product_analytics consent required unless legitimate interest.

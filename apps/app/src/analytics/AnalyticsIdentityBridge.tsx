@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 
 import { identifyUser, resetIdentity, type AppLocale } from "@mobile/analytics/events";
 import { resolveIdentityDecision } from "@mobile/analytics/identitySync";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
@@ -17,10 +16,9 @@ import { useConsentStore } from "@mobile/pdpa/consentStore";
 //
 // Person props are PDPA-safe only (region/locale/login_state/platform/auth_flow) —
 // no email/phone/name — matching the web PostHogAuthSync payload but platform:
-// "mobile". Goes through useAnalytics() + the event helpers, which no-op on a null
-// or no-op client (keyless dev), so nothing fires without a real PostHog key.
+// "mobile". Goes through the bus identifyClientUser path (D2); adapters no-op
+// when none are registered (keyless dev).
 export function AnalyticsIdentityBridge() {
-  const analytics = useAnalytics();
   const session = useMobileSessionSnapshot();
   const { locale } = useLocale();
   const { consent } = useConsentStore();
@@ -46,7 +44,7 @@ export function AnalyticsIdentityBridge() {
 
     if (decision.kind === "identify") {
       lastIdentifiedUserIdRef.current = decision.userId;
-      identifyUser(analytics, decision.userId, {
+      identifyUser(null, decision.userId, {
         region: typeof session?.region === "string" ? session.region : undefined,
         locale: locale as AppLocale,
         authFlow: decision.authFlow,
@@ -56,9 +54,9 @@ export function AnalyticsIdentityBridge() {
 
     if (decision.kind === "reset") {
       lastIdentifiedUserIdRef.current = null;
-      resetIdentity(analytics);
+      resetIdentity(null);
     }
-  }, [analytics, session, locale, consent.product_analytics]);
+  }, [session, locale, consent.product_analytics]);
 
   return null;
 }

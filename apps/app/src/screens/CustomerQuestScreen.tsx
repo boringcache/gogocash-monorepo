@@ -373,7 +373,12 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
       <Link
         asChild
         href={task.href as never}
-        onPress={() => trackQuestStarted(analytics, { source: "quest_tasks" })}
+        onPress={() =>
+          trackQuestStarted(analytics, {
+            questId: task.questId ?? task.key,
+            source: "quest_tasks",
+          })
+        }
       >
         <MotionPressable
           accessibilityRole="link"

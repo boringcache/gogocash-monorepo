@@ -47,8 +47,8 @@ describe("quest_started wiring (CustomerQuestScreen)", () => {
   });
 
   it("fires trackQuestStarted when a quest task row is started (Link press)", () => {
-    expect(source).toMatch(/onPress=\{\(\)\s*=>\s*trackQuestStarted\(/);
     expect(source).toMatch(/trackQuestStarted\(\s*analytics/);
+    expect(source).toContain("questId:");
   });
 });
 

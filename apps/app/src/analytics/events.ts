@@ -9,11 +9,18 @@
 // ported here. view_item / select_item / view_item_list stay parked until the
 // live-data layer lands, so we never fabricate item shapes.
 //
-// Helpers are pure and client-agnostic (take a MobileAnalyticsClient) so they are
-// unit-testable without a real PostHog instance, and they NEVER throw — analytics
-// must not break a user flow (mirrors the web dispatcher's try/catch).
+// Stage-1 migration (D2): helpers keep the MobileAnalyticsClient argument for
+// call-site compatibility but IGNORE it and delegate to trackClientEvent so
+// production traffic hits the bus/schema path. Stage-3 deletes this file.
 
-import type { EventName } from "@gogocash/analytics-schema";
+import { amountBand, type EventName } from "@gogocash/analytics-schema";
+
+import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
+import {
+  identifyClientUser,
+  resetClientUser,
+  trackClientEvent,
+} from "@mobile/analytics/bus";
 
 export const ANALYTICS_EVENTS = {
   pageView: "page_view",
@@ -33,8 +40,6 @@ export const ANALYTICS_EVENTS = {
 export type AnalyticsEventName =
   (typeof ANALYTICS_EVENTS)[keyof typeof ANALYTICS_EVENTS];
 
-const SITE_NAME = "GoGoCash";
-
 export type LoginState = "authenticated" | "guest";
 export type AppLocale = "en" | "th";
 
@@ -46,67 +51,63 @@ export interface MobileAnalyticsClient {
 
 type AnalyticsProps = Record<string, unknown>;
 
-/** Drop undefined/null/"" keys so payloads match the web compactObject() output. */
-function compact(props: AnalyticsProps): AnalyticsProps {
+/** Drop undefined/null/"" keys so optional schema fields stay compact. */
+function compact<T extends AnalyticsProps>(props: T): T {
   return Object.fromEntries(
     Object.entries(props).filter(
       ([, v]) => v !== undefined && v !== null && v !== "",
     ),
-  );
-}
-
-/** Capture an event, swallowing client errors so analytics never breaks a flow. */
-function capture(
-  client: MobileAnalyticsClient | null | undefined,
-  event: AnalyticsEventName,
-  props: AnalyticsProps,
-): void {
-  if (!client) {
-    return;
-  }
-
-  try {
-    client.capture(event, compact(props));
-  } catch {
-    // Intentionally swallowed: a telemetry failure must never surface to the user.
-  }
+  ) as T;
 }
 
 export function trackPageView(
-  client: MobileAnalyticsClient | null | undefined,
-  args: { pageType: string; pagePath: string; loginState?: LoginState },
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    pageType: string;
+    pagePath: string;
+    loginState?: LoginState;
+    referrerPageType?: string;
+  },
 ): void {
-  capture(client, ANALYTICS_EVENTS.pageView, {
-    page_type: args.pageType,
-    page_path: args.pagePath,
-    login_state: args.loginState,
-    site_name: SITE_NAME,
-  });
+  if (args.loginState) {
+    setAnalyticsLoginState(args.loginState);
+  }
+  trackClientEvent(
+    ANALYTICS_EVENTS.pageView,
+    compact({
+      page_type: args.pageType,
+      page_path: args.pagePath,
+      referrer_page_type: args.referrerPageType,
+    }),
+  );
 }
 
 export function trackCategorySelect(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: { categoryName: string; source: string },
 ): void {
-  capture(client, ANALYTICS_EVENTS.categorySelect, {
+  trackClientEvent(ANALYTICS_EVENTS.categorySelect, {
     merchant_category: args.categoryName,
     source_section: args.source,
   });
 }
 
 export function trackXtraShopView(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: { count: number; source: string; country?: string },
 ): void {
-  capture(client, ANALYTICS_EVENTS.xtraShopView, {
-    shop_count: args.count,
-    source_section: args.source,
-    country: args.country,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.xtraShopView,
+    compact({
+      shop_count: args.count,
+      source_section: args.source,
+      country: args.country,
+    }),
+  );
 }
 
 export function trackXtraShopClick(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: {
     shopId: string;
     cashback?: string;
@@ -114,16 +115,19 @@ export function trackXtraShopClick(
     source: string;
   },
 ): void {
-  capture(client, ANALYTICS_EVENTS.xtraShopClick, {
-    shop_id: args.shopId,
-    cashback: args.cashback,
-    shop_position: args.position,
-    source_section: args.source,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.xtraShopClick,
+    compact({
+      shop_id: args.shopId,
+      cashback: args.cashback,
+      shop_position: args.position,
+      source_section: args.source,
+    }),
+  );
 }
 
 export function trackPromotionSelect(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: {
     promotionId: string;
     promotionName: string;
@@ -131,82 +135,97 @@ export function trackPromotionSelect(
     destination?: string;
   },
 ): void {
-  capture(client, ANALYTICS_EVENTS.selectPromotion, {
-    promotion_id: args.promotionId,
-    promotion_name: args.promotionName,
-    creative_slot: args.creativeSlot,
-    destination: args.destination,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.selectPromotion,
+    compact({
+      promotion_id: args.promotionId,
+      promotion_name: args.promotionName,
+      creative_slot: args.creativeSlot,
+      destination: args.destination,
+    }),
+  );
 }
 
 export function trackQuestStarted(
-  client: MobileAnalyticsClient | null | undefined,
-  args: { source?: string },
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { questId: string; source?: string },
 ): void {
-  capture(client, ANALYTICS_EVENTS.questStarted, {
-    source_section: args.source,
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.questStarted,
+    compact({
+      quest_id: args.questId,
+      source_section: args.source,
+    }),
+  );
 }
 
 export function trackCashbackWithdrawSuccess(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: { amount: number; currency: string; method: string; source?: string },
 ): void {
-  capture(client, ANALYTICS_EVENTS.cashbackWithdrawSuccess, {
-    value: args.amount,
-    currency: args.currency,
+  // Call sites still pass amount/currency for wiring-test parity; the schema
+  // path only ships amount_band + withdraw_method (PDPA-safe).
+  void args.currency;
+  void args.source;
+  trackClientEvent(ANALYTICS_EVENTS.cashbackWithdrawSuccess, {
+    amount_band: amountBand(args.amount),
     withdraw_method: args.method,
-    source_section: args.source,
-    cashback_type: "mycashback",
-    login_state: "authenticated",
   });
 }
 
 export function trackCompleteRegistration(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: { authProvider?: string; source?: string } = {},
 ): void {
-  capture(client, ANALYTICS_EVENTS.completeRegistration, {
-    auth_provider: args.authProvider,
-    source_section: args.source,
-    login_state: "authenticated",
-  });
+  trackClientEvent(
+    ANALYTICS_EVENTS.completeRegistration,
+    compact({
+      auth_provider: args.authProvider ?? "unknown",
+      source_section: args.source,
+    }),
+  );
 }
 
 export function trackSearchOpen(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   args: { source: string },
 ): void {
-  capture(client, ANALYTICS_EVENTS.searchOpen, {
+  trackClientEvent(ANALYTICS_EVENTS.searchOpen, {
     source_section: args.source,
   });
 }
 
 export function trackSearchSubmit(
-  client: MobileAnalyticsClient | null | undefined,
-  args: { query: string; source: string },
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    query: string;
+    source: string;
+    resultCount?: number;
+    hasResults?: boolean;
+  },
 ): void {
-  capture(client, ANALYTICS_EVENTS.searchSubmit, {
+  // Interim defaults until search_submit moves to results-resolved (schema
+  // requires result_count/has_results; keypress call sites cannot supply them).
+  trackClientEvent(ANALYTICS_EVENTS.searchSubmit, {
     search_term: args.query,
     source_section: args.source,
+    result_count: args.resultCount ?? 0,
+    has_results: args.hasResults ?? false,
   });
 }
 
 /**
  * Identify the signed-in user — mirrors web PostHogAuthSync's identify payload
  * (region/locale/login_state/auth_flow) but sends platform: "mobile".
+ * Delegates to the bus; the client argument is ignored (D2 stage 1).
  */
 export function identifyUser(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
   userId: string,
   args: { region?: string; locale: AppLocale; authFlow?: string },
 ): void {
-  if (!client?.identify) {
-    return;
-  }
-
   try {
-    client.identify(
+    identifyClientUser(
       userId,
       compact({
         region: args.region,
@@ -223,14 +242,10 @@ export function identifyUser(
 
 /** Clear PostHog identity on logout (mirrors web reset()). */
 export function resetIdentity(
-  client: MobileAnalyticsClient | null | undefined,
+  _client: MobileAnalyticsClient | null | undefined,
 ): void {
-  if (!client?.reset) {
-    return;
-  }
-
   try {
-    client.reset();
+    resetClientUser();
   } catch {
     // Swallowed.
   }

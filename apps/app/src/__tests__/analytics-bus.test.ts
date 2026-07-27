@@ -11,8 +11,11 @@ vi.mock("expo-constants", () => ({
 }));
 
 import {
+  _resetAnalyticsAmbientForTesting,
   getGlobalSuperProperties,
   registerAnalyticsAdapter,
+  setAnalyticsLocale,
+  setAnalyticsLoginState,
   trackClientEvent,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
@@ -24,6 +27,7 @@ import {
 describe("Analytics Event Bus (bus.ts)", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
     vi.stubGlobal(
@@ -34,6 +38,7 @@ describe("Analytics Event Bus (bus.ts)", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it("getGlobalSuperProperties > includes essential super properties", () => {
@@ -43,6 +48,24 @@ describe("Analytics Event Bus (bus.ts)", () => {
     expect(superProps.session_id).toMatch(/^s_/);
     expect(superProps.login_state).toBe("authenticated");
     expect(superProps.schema_version).toBe(1);
+  });
+
+  it("getGlobalSuperProperties > uses ambient locale (not hardcoded en)", () => {
+    setAnalyticsLocale("th");
+    expect(getGlobalSuperProperties().locale).toBe("th");
+  });
+
+  it("getGlobalSuperProperties > uses ambient login_state by default", () => {
+    setAnalyticsLoginState("authenticated");
+    expect(getGlobalSuperProperties().login_state).toBe("authenticated");
+  });
+
+  it("getGlobalSuperProperties > given beta hosts > reports env production (not staging)", () => {
+    vi.stubEnv("EXPO_PUBLIC_APP_ENV", "staging");
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-beta.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://beta.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    expect(getGlobalSuperProperties().env).toBe("production");
   });
 
   it("trackClientEvent > given consent granted > routes event to registered adapters based on policy", async () => {

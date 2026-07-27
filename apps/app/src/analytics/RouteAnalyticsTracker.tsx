@@ -1,23 +1,26 @@
 import { usePathname } from "expo-router";
 import { useEffect, useRef } from "react";
 
+import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
 import { trackPageView } from "@mobile/analytics/events";
-import { buildPageViewArgs, shouldTrackPageView } from "@mobile/analytics/pageTracking";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import {
+  buildPageViewArgs,
+  getMobilePageType,
+  shouldTrackPageView,
+} from "@mobile/analytics/pageTracking";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useConsentStore } from "@mobile/pdpa/consentStore";
 
 // Render-null route tracker — mirrors the web RouteAnalyticsTracker: fire one
-// page_view per distinct pathname (deduped), with login_state derived from the
-// auth guard session (synchronous-correct + hasUsableMobileSessionToken). Mounted
-// once inside AppProviders so it has PostHog + the router in scope and covers
-// every screen without per-screen edits.
+// page_view per distinct pathname (deduped), with login_state written into bus
+// ambient context from the auth guard session. Mounted once inside AppProviders
+// so it covers every screen without per-screen edits.
 export function RouteAnalyticsTracker() {
   const pathname = usePathname();
-  const analytics = useAnalytics();
   const { isAuthed, ready } = useAuthGuardSession();
   const { consent } = useConsentStore();
   const lastTrackedRef = useRef("");
+  const lastPageTypeRef = useRef<string | undefined>(undefined);
   // Watch product_analytics false→true so granting consent while the user sits
   // still can re-fire the landing page_view (the path latch would otherwise hold).
   const prevProductAnalyticsRef = useRef(consent.product_analytics);
@@ -43,10 +46,18 @@ export function RouteAnalyticsTracker() {
       return;
     }
 
+    const loginState = isAuthed ? "authenticated" : "guest";
+    setAnalyticsLoginState(loginState);
+
+    const referrerPageType = lastPageTypeRef.current;
     lastTrackedRef.current = pathname;
 
-    trackPageView(analytics, buildPageViewArgs(pathname, isAuthed));
-  }, [analytics, pathname, isAuthed, ready, consent.product_analytics]);
+    trackPageView(
+      null,
+      buildPageViewArgs(pathname, isAuthed, referrerPageType),
+    );
+    lastPageTypeRef.current = getMobilePageType(pathname);
+  }, [pathname, isAuthed, ready, consent.product_analytics]);
 
   return null;
 }

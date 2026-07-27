@@ -11,6 +11,7 @@ vi.mock("expo-constants", () => ({
 }));
 
 import {
+  _resetAnalyticsAmbientForTesting,
   getGlobalSuperProperties,
   registerAnalyticsAdapter,
   trackClientEvent,
@@ -24,6 +25,7 @@ import {
 describe("Analytics Event Bus (bus.ts)", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
     // writeGranularConsent POSTs; render harness already stubs fetch, but keep

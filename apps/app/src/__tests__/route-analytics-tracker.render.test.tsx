@@ -2,15 +2,32 @@ import { createElement } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 
 // Behavioral render coverage for RouteAnalyticsTracker (A2 consent latch + A3
-// login_state via useAuthGuardSession). Controllable pathname / session / consent
-// so we can assert page_view cadence and props without a real PostHog provider.
+// login_state via useAuthGuardSession + D1 ambient + D2 bus path). Controllable
+// pathname / session / consent; captures observed via a registered adapter.
 
 const capture = vi.fn();
-const identify = vi.fn();
-const reset = vi.fn();
 
 let mockPathname = "/";
 let mockReady = true;
@@ -21,10 +38,6 @@ let mockConsent: GranularConsent = {
   session_replay: false,
   marketing_analytics: false,
 };
-
-vi.mock("@mobile/analytics/useAnalytics", () => ({
-  useAnalytics: () => ({ capture, identify, reset }),
-}));
 
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => ({ ready: mockReady, isAuthed: mockIsAuthed }),
@@ -47,10 +60,17 @@ async function loadTracker() {
 }
 
 describe("RouteAnalyticsTracker (render)", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     capture.mockClear();
-    identify.mockClear();
-    reset.mockClear();
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
     mockPathname = "/";
     mockReady = true;
     mockIsAuthed = false;
@@ -60,9 +80,11 @@ describe("RouteAnalyticsTracker (render)", () => {
       session_replay: false,
       marketing_analytics: false,
     };
+    await writeGranularConsent({ product_analytics: true });
   });
 
   afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
     mockPathname = "/";
     mockReady = true;
     mockIsAuthed = false;
@@ -105,11 +127,15 @@ describe("RouteAnalyticsTracker (render)", () => {
     rerender(createElement(RouteAnalyticsTracker));
 
     expect(capture).toHaveBeenCalledTimes(1);
-    expect(capture).toHaveBeenCalledWith("page_view", expect.objectContaining({
-      page_path: "/",
-      page_type: "home",
-      login_state: "authenticated",
-    }));
+    expect(capture).toHaveBeenCalledWith(
+      "page_view",
+      expect.objectContaining({
+        page_path: "/",
+        page_type: "home",
+        login_state: "authenticated",
+      }),
+    );
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("site_name");
     unmount();
   });
 
@@ -124,14 +150,19 @@ describe("RouteAnalyticsTracker (render)", () => {
     mockPathname = "/wallet";
     rerender(createElement(RouteAnalyticsTracker));
     expect(capture).toHaveBeenCalledTimes(2);
-    expect(capture).toHaveBeenLastCalledWith("page_view", expect.objectContaining({
-      page_path: "/wallet",
-      login_state: "guest",
-    }));
+    expect(capture).toHaveBeenLastCalledWith(
+      "page_view",
+      expect.objectContaining({
+        page_path: "/wallet",
+        login_state: "guest",
+        referrer_page_type: "home",
+      }),
+    );
     unmount();
   });
 
   it("clears the path latch on product_analytics false→true and re-fires landing page_view", async () => {
+    await writeGranularConsent({ product_analytics: false });
     mockConsent = {
       essential: true,
       product_analytics: false,
@@ -140,13 +171,15 @@ describe("RouteAnalyticsTracker (render)", () => {
     };
     const RouteAnalyticsTracker = await loadTracker();
     const { rerender, unmount } = render(createElement(RouteAnalyticsTracker));
-    expect(capture).toHaveBeenCalledTimes(1);
+    // Bus drops page_view without product_analytics consent.
+    expect(capture).toHaveBeenCalledTimes(0);
 
-    // Same pathname, still no consent — latch holds; no second fire.
+    // Same pathname, still no consent — latch holds; no fire after grant storage alone.
     rerender(createElement(RouteAnalyticsTracker));
-    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(0);
 
     // Granting consent while the user sits still must re-fire (A2 / D3).
+    await writeGranularConsent({ product_analytics: true });
     mockConsent = {
       essential: true,
       product_analytics: true,
@@ -154,11 +187,14 @@ describe("RouteAnalyticsTracker (render)", () => {
       marketing_analytics: false,
     };
     rerender(createElement(RouteAnalyticsTracker));
-    expect(capture).toHaveBeenCalledTimes(2);
-    expect(capture).toHaveBeenLastCalledWith("page_view", expect.objectContaining({
-      page_path: "/",
-      page_type: "home",
-    }));
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenLastCalledWith(
+      "page_view",
+      expect.objectContaining({
+        page_path: "/",
+        page_type: "home",
+      }),
+    );
     unmount();
   });
 });
