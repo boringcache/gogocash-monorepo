@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +13,11 @@ import {
   shouldRenderMyCashbackFixtureSummary,
 } from "@mobile/account/myCashbackSurfaces";
 import { webWalletAccessibleSummary } from "@mobile/design/webDesignParity";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+const readMobileFile = (relativePath: string) =>
+  fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -120,5 +128,30 @@ describe("resolveWalletSummaryAccessibilityLabel (#810)", () => {
   // Guards the reason this resolver exists: the parity string states a balance.
   it("the design-parity label really does read a fixture balance aloud", () => {
     expect(webWalletAccessibleSummary).toContain("3,180.24");
+  });
+});
+
+// Railway only injects service variables as Docker build-args when the
+// Dockerfile declares a matching ARG. Missing ARG → Metro inlines undefined →
+// claim stays dark even when EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true on the
+// Railway service (exactly how the first #957 production web deploy shipped).
+describe("MyCashback claim flag wiring (#957)", () => {
+  it("the web Dockerfile declares the build arg (default false / fail-closed)", () => {
+    const dockerfile = readMobileFile("Dockerfile.web.railway");
+    expect(dockerfile).toMatch(
+      /^ARG EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=false$/m,
+    );
+    expect(dockerfile).toContain(
+      "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=$EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED",
+    );
+  });
+
+  it('eas.json production profile pins the claim flag to "true"', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<string, { env?: Record<string, string> }>;
+    };
+    expect(eas.build.production.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
+      "true",
+    );
   });
 });
