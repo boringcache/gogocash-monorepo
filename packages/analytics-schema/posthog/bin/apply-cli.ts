@@ -25,7 +25,7 @@ function formatEntitySection(title: string, entries: EntityApplyResult[]): strin
 }
 
 /** Field/id-only by construction — never has raw entity payloads or credentials to print. */
-export function formatApplyReport(result: ApplyResult): string {
+function formatApplyReport(result: ApplyResult): string {
   return [
     formatEntitySection("Actions", result.actions),
     formatEntitySection("Cohorts", result.cohorts),

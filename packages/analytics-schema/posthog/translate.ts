@@ -16,7 +16,7 @@ import type {
   InsightSeriesDef,
 } from "./types.ts";
 
-export const MANIFEST_TAGS = ["posthog-max-value", "phase-3"] as const;
+const MANIFEST_TAGS = ["posthog-max-value", "phase-3"] as const;
 
 // ---------------------------------------------------------------------------
 // Actions

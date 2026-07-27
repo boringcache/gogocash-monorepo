@@ -7,7 +7,7 @@ import {
 } from './schemas/analytics-outbox.schema';
 
 /** All money-authoritative outbox rows share this source_type; `source_event_id` (the caller's deterministic `insertId`) is what makes the pair unique. */
-export const ANALYTICS_MONEY_EVENT_SOURCE_TYPE = 'analytics_money_event';
+const ANALYTICS_MONEY_EVENT_SOURCE_TYPE = 'analytics_money_event';
 
 export type EnqueueMoneyEventInput = {
   /** Deterministic idempotency key from the caller (e.g. `conversion:<id>:<status>`, `withdraw:<id>:requested`, `points:<ledgerKey>`). */
