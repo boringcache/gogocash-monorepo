@@ -71,13 +71,6 @@ export default defineConfig({
         ),
       },
       {
-        find: "@mobile/analytics/useAnalytics",
-        replacement: path.resolve(
-          __dirname,
-          "./src/analytics/useAnalytics.web.ts",
-        ),
-      },
-      {
         find: "@mobile/analytics/SessionReplayGate",
         replacement: path.resolve(
           __dirname,

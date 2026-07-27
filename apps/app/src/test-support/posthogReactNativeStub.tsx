@@ -7,12 +7,12 @@ import { createElement, Fragment, type ReactNode } from "react";
 // phosphor-react-native and CustomerDesktopFooterSlot.
 //
 // usePostHog() returns undefined here (no client), which exercises the production
-// "no PostHog key configured" branch: useAnalytics() then returns null and the
-// event helpers no-op. PostHogProvider is a passthrough (AppProviders imports it).
+// "no PostHog key configured" branch. Event helpers ignore their client arg and
+// go through the bus. PostHogProvider is a passthrough (AppProviders imports it).
 //
 // PostHog is a spy-able constructor for native-client factory tests
 // (create-posthog-client.render.test.tsx). Render suites that need a controllable
-// capture path should mock useAnalytics / doMock the class — do NOT wire
+// capture path should mock trackClientEvent / doMock the class — do NOT wire
 // usePostHog() to return instances here, or every screen mount starts "tracking".
 // Never bundled into the app.
 

@@ -7,9 +7,8 @@ import { describe, expect, it } from "vitest";
 // Phase D — wire the previously-dead client intent helpers onto their user-action
 // call sites, plus mobile search parity. Source-scan wiring tests (same style as
 // analytics-promotion-wiring.test.ts): the helper BEHAVIOR is proven in
-// analytics-events.test.ts; here we prove each call site imports the analytics
-// hook + helper and invokes it with the web-parity property names. RED first,
-// because none of these calls exist today.
+// analytics-events.test.ts; here we prove each call site imports the helper and
+// invokes it on the bus path (null client — D2 stage 3).
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -21,16 +20,15 @@ function readSource(relativePath: string): string {
 describe("category_select wiring (CategoryDirectoryCard)", () => {
   const source = readSource("src/screens/discovery/CategoryDirectoryCard.tsx");
 
-  it("imports the analytics hook and the category helper", () => {
+  it("imports the category helper (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackCategorySelect");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).toContain("useAnalytics");
-    expect(source).toContain('from "@mobile/analytics/useAnalytics"');
+    expect(source).not.toContain("useAnalytics");
   });
 
   it("fires trackCategorySelect on the category Link press with web-parity props", () => {
     expect(source).toMatch(/onPress=\{\(\)\s*=>\s*trackCategorySelect\(/);
-    expect(source).toMatch(/trackCategorySelect\(\s*analytics/);
+    expect(source).toMatch(/trackCategorySelect\(\s*null/);
     expect(source).toContain("categoryName: category.title");
     expect(source).toContain("source:");
   });
@@ -39,15 +37,14 @@ describe("category_select wiring (CategoryDirectoryCard)", () => {
 describe("quest_started wiring (CustomerQuestScreen)", () => {
   const source = readSource("src/screens/CustomerQuestScreen.tsx");
 
-  it("imports the analytics hook and the quest helper", () => {
+  it("imports the quest helper (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackQuestStarted");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).toContain("useAnalytics");
-    expect(source).toContain('from "@mobile/analytics/useAnalytics"');
+    expect(source).not.toContain("useAnalytics");
   });
 
   it("fires trackQuestStarted when a quest task row is started (Link press)", () => {
-    expect(source).toMatch(/trackQuestStarted\(\s*analytics/);
+    expect(source).toMatch(/trackQuestStarted\(\s*null/);
     expect(source).toContain("questId:");
   });
 });
@@ -156,20 +153,19 @@ describe("logout wiring (useMobileLogout)", () => {
 describe("mobile search_open/search_submit wiring (CustomerSearchScreen)", () => {
   const source = readSource("src/screens/CustomerSearchScreen.tsx");
 
-  it("imports the analytics hook and both search helpers", () => {
+  it("imports both search helpers (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackSearchOpen");
     expect(source).toContain("trackSearchSubmit");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).toContain("useAnalytics");
-    expect(source).toContain('from "@mobile/analytics/useAnalytics"');
+    expect(source).not.toContain("useAnalytics");
   });
 
   it("fires search_open and search_submit from the mobile search surface", () => {
-    expect(source).toMatch(/trackSearchOpen\(\s*analytics/);
-    expect(source).toMatch(/trackSearchSubmit\(\s*analytics/);
+    expect(source).toMatch(/trackSearchOpen\(\s*null/);
+    expect(source).toMatch(/trackSearchSubmit\(\s*null/);
   });
 
   it("keeps search_submit sending the user's query term (existing property policy)", () => {
-    expect(source).toMatch(/trackSearchSubmit\(analytics,\s*\{[^}]*query:/);
+    expect(source).toMatch(/trackSearchSubmit\(null,\s*\{[^}]*query:/);
   });
 });

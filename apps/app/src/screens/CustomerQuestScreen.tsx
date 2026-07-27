@@ -36,7 +36,6 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { trackQuestStarted } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { getMobileEnv } from "@mobile/config/env";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -331,7 +330,6 @@ function QuestTaskResourceState({
 function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const analytics = useAnalytics();
   const content = (
     <>
       <TaskLogo task={task} />
@@ -374,7 +372,7 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
         asChild
         href={task.href as never}
         onPress={() =>
-          trackQuestStarted(analytics, {
+          trackQuestStarted(null, {
             questId: task.questId ?? task.key,
             source: "quest_tasks",
           })
