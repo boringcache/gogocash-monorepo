@@ -41,6 +41,17 @@ export const ANALYTICS_EVENTS = {
   affiliateDeeplinkGenerated: "affiliate_deeplink_generated",
   affiliateLinkOpened: "affiliate_link_opened",
   affiliateLinkFailed: "affiliate_link_failed",
+  // D9 — withdraw funnel (customer money action).
+  withdrawStarted: "withdraw_started",
+  withdrawMethodSelected: "withdraw_method_selected",
+  withdrawFormError: "withdraw_form_error",
+  withdrawRequested: "withdraw_requested",
+  withdrawBlocked: "withdraw_blocked",
+  withdrawFailed: "withdraw_failed",
+  // D9 — auth funnel.
+  signupStarted: "signup_started",
+  loginFailed: "login_failed",
+  logout: "logout",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
@@ -283,15 +294,171 @@ export function trackCashbackWithdrawSuccess(
   });
 }
 
+export function trackWithdrawStarted(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { balance?: number; entryPoint?: string } = {},
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawStarted,
+    compact({
+      balance_band:
+        args.balance === undefined ? undefined : amountBand(args.balance),
+      entry_point: args.entryPoint,
+    }),
+  );
+}
+
+export function trackWithdrawMethodSelected(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { method: string; isFirstTime?: boolean },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawMethodSelected,
+    compact({
+      withdraw_method: args.method,
+      is_first_time: args.isFirstTime,
+    }),
+  );
+}
+
+export function trackWithdrawFormError(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    fieldName: string;
+    errorType: string;
+    attemptNumber?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawFormError,
+    compact({
+      field_name: args.fieldName,
+      error_type: args.errorType,
+      attempt_number: args.attemptNumber,
+    }),
+  );
+}
+
+export function trackWithdrawRequested(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    amount: number;
+    method: string;
+    currency?: string;
+    balanceAfter?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawRequested,
+    compact({
+      amount_band: amountBand(args.amount),
+      withdraw_method: args.method,
+      currency: args.currency,
+      balance_band_after:
+        args.balanceAfter === undefined
+          ? undefined
+          : amountBand(args.balanceAfter),
+    }),
+  );
+}
+
+export function trackWithdrawBlocked(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    blockReason: "kyc" | "min_amount" | "cooldown" | "risk";
+    amount?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawBlocked,
+    compact({
+      block_reason: args.blockReason,
+      amount_band:
+        args.amount === undefined ? undefined : amountBand(args.amount),
+    }),
+  );
+}
+
+export function trackWithdrawFailed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    failureReason: string;
+    amount?: number;
+    retryEligible?: boolean;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.withdrawFailed,
+    compact({
+      failure_reason: args.failureReason,
+      amount_band:
+        args.amount === undefined ? undefined : amountBand(args.amount),
+      retry_eligible: args.retryEligible,
+    }),
+  );
+}
+
 export function trackCompleteRegistration(
   _client: MobileAnalyticsClient | null | undefined,
-  args: { authProvider?: string; source?: string } = {},
+  args: {
+    authProvider?: string;
+    source?: string;
+    referrerCode?: string;
+    timeToSignupS?: number;
+  } = {},
 ): void {
   trackClientEvent(
     ANALYTICS_EVENTS.completeRegistration,
     compact({
       auth_provider: args.authProvider ?? "unknown",
       source_section: args.source,
+      referrer_code: args.referrerCode,
+      time_to_signup_s: args.timeToSignupS,
+    }),
+  );
+}
+
+export function trackSignupStarted(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { authProvider: string; source?: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.signupStarted,
+    compact({
+      auth_provider: args.authProvider,
+      source_section: args.source,
+    }),
+  );
+}
+
+export function trackLoginFailed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    authProvider: string;
+    failureReason: string;
+    attemptNumber?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.loginFailed,
+    compact({
+      auth_provider: args.authProvider,
+      failure_reason: args.failureReason,
+      attempt_number: args.attemptNumber,
+    }),
+  );
+}
+
+/** Client logout. Do NOT emit client `user_login` — schema marks it server-sourced. */
+export function trackLogout(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { trigger: "user" | "expiry" | "forced"; sessionDurationS?: number },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.logout,
+    compact({
+      trigger: args.trigger,
+      session_duration_s: args.sessionDurationS,
     }),
   );
 }

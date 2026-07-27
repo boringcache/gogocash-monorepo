@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const clearMobileAppSession = vi.hoisted(() => vi.fn(async () => {}));
 const syncBackgroundPromptMonitorConfig = vi.hoisted(() => vi.fn(async () => {}));
+const trackLogout = vi.hoisted(() => vi.fn());
 
 vi.mock("expo-router", () => ({
   useRouter: () => ({ replace: vi.fn() }),
@@ -12,6 +13,9 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@mobile/auth/session", () => ({
   clearMobileAppSession,
+}));
+vi.mock("@mobile/analytics/events", () => ({
+  trackLogout,
 }));
 vi.mock("@mobile/lib/haptics", () => ({
   haptics: { success: vi.fn(async () => {}) },
@@ -36,7 +40,11 @@ describe("useMobileLogout (render)", () => {
       await result.current.logout();
     });
 
+    expect(trackLogout).toHaveBeenCalledWith(null, { trigger: "user" });
     expect(clearMobileAppSession).toHaveBeenCalledTimes(1);
+    expect(trackLogout.mock.invocationCallOrder[0]).toBeLessThan(
+      clearMobileAppSession.mock.invocationCallOrder[0],
+    );
     await waitFor(() =>
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
         { kind: "test-detector" },

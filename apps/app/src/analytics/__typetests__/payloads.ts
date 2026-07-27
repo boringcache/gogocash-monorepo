@@ -59,7 +59,55 @@ const cashback_withdraw_success = {
 const complete_registration = {
   auth_provider: "phone",
   source_section: "login",
+  time_to_signup_s: 42,
 } satisfies EventPayloadMap["complete_registration"];
+
+const withdraw_started = {
+  balance_band: "1000-5000",
+  entry_point: "wallet",
+} satisfies EventPayloadMap["withdraw_started"];
+
+const withdraw_method_selected = {
+  withdraw_method: "bank_transfer",
+  is_first_time: true,
+} satisfies EventPayloadMap["withdraw_method_selected"];
+
+const withdraw_form_error = {
+  field_name: "amount",
+  error_type: "min_amount",
+} satisfies EventPayloadMap["withdraw_form_error"];
+
+const withdraw_requested = {
+  amount_band: "500-1000",
+  withdraw_method: "bank_transfer",
+  currency: "THB",
+} satisfies EventPayloadMap["withdraw_requested"];
+
+const withdraw_blocked = {
+  block_reason: "min_amount",
+  amount_band: "0-100",
+} satisfies EventPayloadMap["withdraw_blocked"];
+
+const withdraw_failed = {
+  failure_reason: "network",
+  amount_band: "500-1000",
+  retry_eligible: true,
+} satisfies EventPayloadMap["withdraw_failed"];
+
+const signup_started = {
+  auth_provider: "phone",
+  source_section: "register",
+} satisfies EventPayloadMap["signup_started"];
+
+const login_failed = {
+  auth_provider: "email",
+  failure_reason: "wrong-password",
+} satisfies EventPayloadMap["login_failed"];
+
+const logout = {
+  trigger: "user" as const,
+  session_duration_s: 60,
+} satisfies EventPayloadMap["logout"];
 
 const cashback_activation_started = {
   brand_id: "shop-1",
@@ -106,6 +154,15 @@ void [
   quest_started,
   cashback_withdraw_success,
   complete_registration,
+  withdraw_started,
+  withdraw_method_selected,
+  withdraw_form_error,
+  withdraw_requested,
+  withdraw_blocked,
+  withdraw_failed,
+  signup_started,
+  login_failed,
+  logout,
   cashback_activation_started,
   cashback_activation_abandoned,
   affiliate_deeplink_generated,

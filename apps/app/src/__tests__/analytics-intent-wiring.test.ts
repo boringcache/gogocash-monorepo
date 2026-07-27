@@ -55,53 +55,101 @@ describe("quest_started wiring (CustomerQuestScreen)", () => {
 describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
   const source = readSource("src/screens/CustomerMoneyActionScreen.tsx");
 
-  it("imports the analytics hook and the withdraw helper", () => {
+  it("imports withdraw funnel helpers (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackCashbackWithdrawSuccess");
+    expect(source).toContain("trackWithdrawStarted");
+    expect(source).toContain("trackWithdrawMethodSelected");
+    expect(source).toContain("trackWithdrawFormError");
+    expect(source).toContain("trackWithdrawRequested");
+    expect(source).toContain("trackWithdrawBlocked");
+    expect(source).toContain("trackWithdrawFailed");
+    expect(source).toContain("mapWithdrawFormError");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).toContain("useAnalytics");
-    expect(source).toContain('from "@mobile/analytics/useAnalytics"');
+    expect(source).toContain('from "@mobile/analytics/withdrawTelemetry"');
+    expect(source).not.toContain("useAnalytics");
   });
 
-  it("fires trackCashbackWithdrawSuccess with value/currency/method from the confirmed withdrawal", () => {
-    expect(source).toMatch(/trackCashbackWithdrawSuccess\(\s*analytics/);
+  it("fires trackCashbackWithdrawSuccess + trackWithdrawRequested on backend confirm", () => {
+    expect(source).toMatch(/trackCashbackWithdrawSuccess\(\s*null/);
+    expect(source).toMatch(/trackWithdrawRequested\(\s*null/);
     expect(source).toContain("amount: decision.amount");
     expect(source).toContain('currency: "THB"');
     expect(source).toContain("method: withdrawMethod");
     // Backend-confirmed path only — fixtures fallthrough must not poison Ads.
     expect(source).toMatch(
-      /isConfirmedWithdrawSubmission[\s\S]*?trackCashbackWithdrawSuccess\(\s*analytics/,
+      /isConfirmedWithdrawSubmission[\s\S]*?trackWithdrawRequested\(\s*null/,
+    );
+    expect(source).toMatch(
+      /isConfirmedWithdrawSubmission[\s\S]*?trackCashbackWithdrawSuccess\(\s*null/,
     );
     expect(source).not.toMatch(
       /setFixturesWithdrawn\(\(current\)[\s\S]*?trackCashbackWithdrawSuccess\(/,
     );
+    expect(source).not.toMatch(
+      /setFixturesWithdrawn\(\(current\)[\s\S]*?trackWithdrawRequested\(/,
+    );
   });
 
-  it("does NOT pass any account number into the analytics payload", () => {
-    // The call must never carry accountNo/accountNumber (PII).
-    const callBlocks = source.match(/trackCashbackWithdrawSuccess\(analytics,\s*\{[^}]*\}/g) ?? [];
-    // Exactly one call site: the backend-confirmed withdrawal path.
-    expect(callBlocks.length).toBe(1);
+  it("does NOT pass any account number into withdraw analytics payloads", () => {
+    const callBlocks =
+      source.match(
+        /track(?:CashbackWithdrawSuccess|WithdrawRequested|WithdrawFailed|WithdrawBlocked|WithdrawFormError|WithdrawStarted)\(\s*null,\s*\{[\s\S]*?\}/g,
+      ) ?? [];
+    expect(callBlocks.length).toBeGreaterThanOrEqual(2);
     for (const block of callBlocks) {
-      expect(block).not.toMatch(/account/i);
+      expect(block).not.toMatch(/accountNo|accountNumber|account_number/i);
     }
+  });
+
+  it("wires form errors through mapWithdrawFormError (+ blocked for min/insufficient)", () => {
+    expect(source).toMatch(/mapWithdrawFormError\(decision\.error\)/);
+    expect(source).toMatch(/trackWithdrawFormError\(\s*null/);
+    expect(source).toMatch(/trackWithdrawBlocked\(\s*null/);
+    expect(source).toMatch(/trackWithdrawFailed\(\s*null/);
+    expect(source).toMatch(/mapWithdrawClientFailure\(error\)/);
   });
 });
 
 describe("complete_registration wiring (CustomerAuthScreen)", () => {
   const source = readSource("src/screens/CustomerAuthScreen.tsx");
 
-  it("imports the analytics hook and the registration helper", () => {
+  it("imports auth funnel helpers (bus path, no client user_login)", () => {
     expect(source).toContain("trackCompleteRegistration");
+    expect(source).toContain("trackSignupStarted");
+    expect(source).toContain("trackLoginFailed");
     expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).toContain("useAnalytics");
-    expect(source).toContain('from "@mobile/analytics/useAnalytics"');
+    expect(source).not.toContain("useAnalytics");
+    // Schema marks user_login server-sourced — no client emit helper/call.
+    expect(source).not.toMatch(/trackUserLogin|trackClientEvent\(\s*["']user_login["']/);
+    expect(source).not.toContain('ANALYTICS_EVENTS.userLogin');
   });
 
   it("fires trackCompleteRegistration only for a newly-created account (is_new_user)", () => {
-    expect(source).toMatch(/trackCompleteRegistration\(\s*analytics/);
+    expect(source).toMatch(/trackCompleteRegistration\(\s*null/);
     // The registration event must be gated on the backend's is_new_user flag so it
     // fires on account creation, not on every sign-in.
     expect(source).toContain("is_new_user");
+    expect(source).toContain("timeToSignupS");
+  });
+
+  it("fires signup_started / login_failed at start and failure points", () => {
+    expect(source).toMatch(/trackSignupStarted\(\s*null/);
+    expect(source).toMatch(/trackLoginFailed\(\s*null/);
+    expect(source).toContain('emitSignupStarted("phone", "register")');
+  });
+});
+
+describe("logout wiring (useMobileLogout)", () => {
+  const source = readSource("src/auth/useMobileLogout.ts");
+
+  it("emits logout with trigger user before session teardown", () => {
+    expect(source).toContain("trackLogout");
+    expect(source).toContain('from "@mobile/analytics/events"');
+    expect(source).toMatch(/trackLogout\(\s*null,\s*\{\s*trigger:\s*"user"/);
+    const logoutIdx = source.indexOf("trackLogout");
+    const clearIdx = source.indexOf("clearMobileAppSession");
+    expect(logoutIdx).toBeGreaterThan(-1);
+    expect(clearIdx).toBeGreaterThan(logoutIdx);
   });
 });
 
