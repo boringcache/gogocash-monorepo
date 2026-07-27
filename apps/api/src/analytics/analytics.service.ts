@@ -160,16 +160,14 @@ export class AnalyticsService implements OnModuleDestroy {
 
     // Never forward the outbox routing key to a destination as an event
     // property — it exists only to dedupe the outbox row.
-    const { insertId, ...eventProperties } = (properties ?? {}) as
-      AnalyticsProperties & { insertId?: string };
+    const { insertId, ...eventProperties } = (properties ??
+      {}) as AnalyticsProperties & { insertId?: string };
 
     // Deployment environment — mirrors the client `env` super property.
     // Kept alongside `env` (rather than replacing it) since existing
     // dashboards/destinations already key off `env`.
     const environmentValue =
-      process.env.RAILWAY_ENVIRONMENT_NAME ||
-      process.env.NODE_ENV ||
-      'unknown';
+      process.env.RAILWAY_ENVIRONMENT_NAME || process.env.NODE_ENV || 'unknown';
 
     const rawPayload = compactValue({
       ...eventProperties,

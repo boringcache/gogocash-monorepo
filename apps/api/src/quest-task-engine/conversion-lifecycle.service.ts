@@ -76,7 +76,9 @@ export type ConversionLifecycleOutcome = {
  * emergency break-glass write) — worth separating so a dashboard doesn't
  * conflate a backlog replay with real-time funnel activity.
  */
-function ingestMode(adapter: ConversionLifecycleAdapter | undefined): 'live' | 'backfill' {
+function ingestMode(
+  adapter: ConversionLifecycleAdapter | undefined,
+): 'live' | 'backfill' {
   return adapter === 'admin' ||
     adapter === 'break_glass' ||
     adapter === 'reconciliation'

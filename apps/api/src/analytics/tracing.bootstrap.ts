@@ -3,10 +3,7 @@
  * Loads before Nest so HTTP auto-instrumentation patches correctly.
  * Uses console (not Nest Logger) so preload does not import Nest early.
  */
-import {
-  shutdownPostHogTracing,
-  startPostHogTracing,
-} from './tracing';
+import { shutdownPostHogTracing, startPostHogTracing } from './tracing';
 
 const enabled = startPostHogTracing();
 if (enabled) {

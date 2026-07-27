@@ -33,7 +33,9 @@ type StartedTracing = {
 
 let started: StartedTracing | null = null;
 
-function buildSpanProcessor(config: Extract<TracingConfig, { enabled: true }>): SpanProcessor {
+function buildSpanProcessor(
+  config: Extract<TracingConfig, { enabled: true }>,
+): SpanProcessor {
   const exporter = new OTLPTraceExporter({
     url: config.tracesEndpoint,
     headers: {

@@ -197,7 +197,12 @@ export class WithdrawService {
         amount_band: amountBand(input.amount),
         currency: input.currency,
         ...(input.withdrawalId
-          ? { withdrawal_id_hash: hashAnalyticsId('withdrawal', input.withdrawalId) }
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
           : {}),
       },
     );
@@ -245,7 +250,12 @@ export class WithdrawService {
           ? { processing_duration_h }
           : {}),
         ...(input.withdrawalId
-          ? { withdrawal_id_hash: hashAnalyticsId('withdrawal', input.withdrawalId) }
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
           : {}),
       },
     );
@@ -265,7 +275,12 @@ export class WithdrawService {
         failure_reason: input.failureReason,
         amount_band: amountBand(input.amount),
         ...(input.withdrawalId
-          ? { withdrawal_id_hash: hashAnalyticsId('withdrawal', input.withdrawalId) }
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
           : {}),
       },
     );

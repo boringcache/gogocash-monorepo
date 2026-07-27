@@ -73,9 +73,7 @@ export function resolveTracingConfig(
     enabled: true,
     serviceName: env.OTEL_SERVICE_NAME?.trim() || 'gogocash-api',
     environment:
-      env.RAILWAY_ENVIRONMENT_NAME?.trim() ||
-      env.NODE_ENV?.trim() ||
-      'unknown',
+      env.RAILWAY_ENVIRONMENT_NAME?.trim() || env.NODE_ENV?.trim() || 'unknown',
     sampleRate,
     tracesEndpoint: resolvePostHogTracesEndpoint(host),
     authorizationHeader: `Bearer ${apiKey}`,

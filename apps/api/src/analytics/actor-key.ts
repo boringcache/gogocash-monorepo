@@ -102,10 +102,7 @@ export function actorKeyForUserId(userId: string): string {
  * `conversion_id_hash` can never be confused for a `withdrawal_id_hash`.
  */
 export type AnalyticsIdKind =
-  | 'activation'
-  | 'affiliate_click'
-  | 'conversion'
-  | 'withdrawal';
+  'activation' | 'affiliate_click' | 'conversion' | 'withdrawal';
 
 /**
  * Pseudonymize a network/order-adjacent id (affiliate click id, conversion

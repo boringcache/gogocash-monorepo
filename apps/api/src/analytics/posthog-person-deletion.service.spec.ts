@@ -62,7 +62,8 @@ describe('PosthogPersonDeletionService', () => {
     service = new PosthogPersonDeletionService(model as never);
     fetchMock = jest.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
-    jest.spyOn(require('@nestjs/common').Logger.prototype, 'error')
+    jest
+      .spyOn(require('@nestjs/common').Logger.prototype, 'error')
       .mockImplementation(() => undefined);
   });
 
@@ -317,9 +318,7 @@ describe('PosthogPersonDeletionService', () => {
     });
 
     it('given the vendor call fails at max attempts > then marks failed instead of retrying forever', async () => {
-      model.findOneAndUpdate.mockResolvedValue(
-        leasedRow({ attempts: 8 }),
-      );
+      model.findOneAndUpdate.mockResolvedValue(leasedRow({ attempts: 8 }));
       fetchMock.mockResolvedValue({ ok: false, status: 500 });
 
       await expect(service.processDue()).resolves.toBe(true);

@@ -2,11 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 
 export type PosthogPersonDeletionStatus =
-  | 'pending'
-  | 'leased'
-  | 'completed'
-  | 'failed'
-  | 'suppressed';
+  'pending' | 'leased' | 'completed' | 'failed' | 'suppressed';
 
 export type PosthogPersonDeletionDocument =
   HydratedDocument<PosthogPersonDeletion>;
@@ -74,7 +70,12 @@ export class PosthogPersonDeletion {
    * every status transition, distinct from the mutable `updatedAt` timestamp
    * schema-level `timestamps: true` already provides.
    */
-  @Prop({ type: Date, required: true, immutable: true, default: () => new Date() })
+  @Prop({
+    type: Date,
+    required: true,
+    immutable: true,
+    default: () => new Date(),
+  })
   requested_at: Date;
 }
 

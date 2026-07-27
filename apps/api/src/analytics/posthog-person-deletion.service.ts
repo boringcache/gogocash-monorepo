@@ -146,7 +146,11 @@ export class PosthogPersonDeletionService {
     if (this.draining) return;
     this.draining = true;
     try {
-      for (let processed = 0; processed < BATCH_LIMIT_PER_TICK; processed += 1) {
+      for (
+        let processed = 0;
+        processed < BATCH_LIMIT_PER_TICK;
+        processed += 1
+      ) {
         if (!(await this.processDue())) break;
       }
     } finally {
@@ -206,9 +210,7 @@ export class PosthogPersonDeletionService {
       return true;
     } catch (error) {
       const message =
-        error instanceof Error
-          ? error.message.slice(0, 1_000)
-          : String(error);
+        error instanceof Error ? error.message.slice(0, 1_000) : String(error);
       const attempts = Math.max(1, Number(leased.attempts ?? 1));
       if (attempts >= MAX_ATTEMPTS) {
         this.logger.error(
@@ -227,9 +229,7 @@ export class PosthogPersonDeletionService {
           {
             $set: {
               status: 'pending',
-              available_at: new Date(
-                now.getTime() + this.backoffMs(attempts),
-              ),
+              available_at: new Date(now.getTime() + this.backoffMs(attempts)),
               last_error: message,
             },
             $unset: { lease_token: 1, lease_expires_at: 1 },
@@ -270,7 +270,12 @@ export class PosthogPersonDeletionService {
       return false;
     }
 
-    return this.isDeletionConfirmed(apiBase, projectId, apiKey, row.distinct_id);
+    return this.isDeletionConfirmed(
+      apiBase,
+      projectId,
+      apiKey,
+      row.distinct_id,
+    );
   }
 
   private async requestBulkDelete(

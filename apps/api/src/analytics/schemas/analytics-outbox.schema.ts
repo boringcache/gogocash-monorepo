@@ -2,11 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Schema as MongooseSchema } from 'mongoose';
 
 export type AnalyticsOutboxStatus =
-  | 'pending'
-  | 'leased'
-  | 'retryable'
-  | 'completed'
-  | 'quarantined';
+  'pending' | 'leased' | 'retryable' | 'completed' | 'quarantined';
 
 export type AnalyticsOutboxDocument = HydratedDocument<AnalyticsOutbox>;
 
@@ -81,9 +77,8 @@ export class AnalyticsOutbox {
   error_class?: string;
 }
 
-export const AnalyticsOutboxSchema = SchemaFactory.createForClass(
-  AnalyticsOutbox,
-);
+export const AnalyticsOutboxSchema =
+  SchemaFactory.createForClass(AnalyticsOutbox);
 AnalyticsOutboxSchema.index(
   { source_type: 1, source_event_id: 1 },
   { name: 'uniq_analytics_outbox_source_event', unique: true },

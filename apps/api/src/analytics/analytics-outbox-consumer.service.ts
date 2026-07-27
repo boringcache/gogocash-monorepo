@@ -19,14 +19,13 @@ const BATCH_LIMIT_PER_TICK = 20;
 const RETENTION_MS = 30 * 24 * 60 * 60_000; // 30 days
 
 type CaptureErrorClass =
-  | 'rate_limited'
-  | 'server_error'
-  | 'timeout'
-  | 'client_error'
-  | 'unknown';
+  'rate_limited' | 'server_error' | 'timeout' | 'client_error' | 'unknown';
 
 /** 429/5xx/timeout are transient — retry. Any other 4xx means the request itself is wrong and will never succeed on replay. */
-function classifyDeliveryError(status: number | undefined, timedOut: boolean): {
+function classifyDeliveryError(
+  status: number | undefined,
+  timedOut: boolean,
+): {
   errorClass: CaptureErrorClass;
   retryable: boolean;
 } {
@@ -58,7 +57,11 @@ export class AnalyticsOutboxConsumerService {
     if (this.draining) return;
     this.draining = true;
     try {
-      for (let processed = 0; processed < BATCH_LIMIT_PER_TICK; processed += 1) {
+      for (
+        let processed = 0;
+        processed < BATCH_LIMIT_PER_TICK;
+        processed += 1
+      ) {
         if (!(await this.drainOne())) break;
       }
       await this.outbox.pruneDelivered(new Date(Date.now() - RETENTION_MS));
@@ -128,7 +131,11 @@ export class AnalyticsOutboxConsumerService {
         await this.model.updateOne(
           { _id: leased._id, lease_token: leaseToken },
           {
-            $set: { status: 'quarantined', last_error: message, error_class: errorClass },
+            $set: {
+              status: 'quarantined',
+              last_error: message,
+              error_class: errorClass,
+            },
             $unset: { lease_token: 1, lease_expires_at: 1 },
           },
         );
@@ -160,10 +167,9 @@ export class AnalyticsOutboxConsumerService {
 
   private async deliver(row: AnalyticsOutboxDocument): Promise<void> {
     const apiKey = process.env.POSTHOG_KEY as string;
-    const host = (process.env.POSTHOG_HOST || 'https://us.i.posthog.com').replace(
-      /\/$/,
-      '',
-    );
+    const host = (
+      process.env.POSTHOG_HOST || 'https://us.i.posthog.com'
+    ).replace(/\/$/, '');
 
     let response: Response;
     try {
