@@ -34,18 +34,21 @@ describe("category_select wiring (CategoryDirectoryCard)", () => {
   });
 });
 
-describe("quest_started wiring (CustomerQuestScreen)", () => {
+describe("quest task telemetry wiring (CustomerQuestScreen)", () => {
   const source = readSource("src/screens/CustomerQuestScreen.tsx");
 
-  it("imports the quest helper (bus path, no useAnalytics)", () => {
-    expect(source).toContain("trackQuestStarted");
-    expect(source).toContain('from "@mobile/analytics/events"');
-    expect(source).not.toContain("useAnalytics");
+  it("routes quest events through questTaskTelemetry (bus), not useAnalytics", () => {
+    expect(source).toContain("fireQuestTaskClicked");
+    expect(source).toContain("useQuestTaskImpressions");
+    expect(source).toContain("useQuestStartedOnce");
+    expect(source).toContain("useLeaderboardViewedOnce");
+    expect(source).toContain('from "@mobile/quest/questTaskTelemetry"');
+    expect(source).not.toContain("trackQuestStarted");
+    expect(source).not.toContain('from "@mobile/analytics/useAnalytics"');
   });
 
-  it("fires trackQuestStarted when a quest task row is started (Link press)", () => {
-    expect(source).toMatch(/trackQuestStarted\(\s*null/);
-    expect(source).toContain("questId:");
+  it("fires fireQuestTaskClicked on Link press without awaiting", () => {
+    expect(source).toMatch(/void fireQuestTaskClicked\(/);
   });
 });
 

@@ -1,15 +1,25 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 
 /**
- * Optional auth for public routes that can enrich the request when a session
- * is present (e.g. PDPA consent). No Bearer token → allow anonymous.
- * Present but invalid Bearer → 401 (same as FirebaseAuthGuard; do not silently
- * treat a bad token as anonymous).
+ * Never-rejects auth for public telemetry routes.
+ *
+ * Composes {@link FirebaseAuthGuard} (injected for DI parity with protected
+ * routes) but uses **backend-JWT-only** verification on this path: a present
+ * Authorization bearer is checked with `jwtService.verify` against
+ * `JWT_SECRET`. Garbage / Firebase ID tokens are treated as anonymous — we do
+ * **not** call Firebase JWKS verification on a high-frequency public route.
  */
 @Injectable()
 export class OptionalFirebaseAuthGuard implements CanActivate {
-  constructor(private readonly firebaseAuthGuard: FirebaseAuthGuard) {}
+  constructor(
+    /** Kept for composition / module wiring; intentionally unused on the hardened path. */
+    private readonly _firebaseAuthGuard: FirebaseAuthGuard,
+    private readonly jwtService: JwtService,
+  ) {
+    void this._firebaseAuthGuard;
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -19,6 +29,15 @@ export class OptionalFirebaseAuthGuard implements CanActivate {
       return true;
     }
 
-    return this.firebaseAuthGuard.canActivate(context);
+    try {
+      const decoded = this.jwtService.verify(token, {
+        secret: process.env.JWT_SECRET,
+      });
+      request['user'] = { ...decoded, sub: decoded.userId };
+      return true;
+    } catch {
+      // Backend-JWT-only: do not invoke FirebaseAuthGuard / JWKS for garbage.
+      return true;
+    }
   }
 }

@@ -1,8 +1,13 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { OptionalFirebaseAuthGuard } from './optional-firebase-auth.guard';
 
 describe('OptionalFirebaseAuthGuard', () => {
+  let jwtVerify: jest.Mock;
+  let firebaseCanActivate: jest.Mock;
+  let guard: OptionalFirebaseAuthGuard;
+
   const contextFor = (authorization?: string) => {
     const request: Record<string, unknown> = {
       headers: authorization ? { authorization } : {},
@@ -13,58 +18,49 @@ describe('OptionalFirebaseAuthGuard', () => {
     return { context, request };
   };
 
-  it('given no Authorization header > then allows the request through without a user', async () => {
+  beforeEach(() => {
+    jwtVerify = jest.fn();
+    firebaseCanActivate = jest.fn();
+    const jwtService = { verify: jwtVerify } as unknown as JwtService;
     const firebaseAuthGuard = {
-      canActivate: jest.fn(),
+      canActivate: firebaseCanActivate,
     } as unknown as FirebaseAuthGuard;
-    const guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard);
+    guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard, jwtService);
+  });
+
+  it('given no Authorization > then returns true without setting user or calling Firebase', async () => {
     const { context, request } = contextFor();
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(firebaseAuthGuard.canActivate).not.toHaveBeenCalled();
     expect(request.user).toBeUndefined();
+    expect(jwtVerify).not.toHaveBeenCalled();
+    expect(firebaseCanActivate).not.toHaveBeenCalled();
   });
 
-  it('given a non-Bearer Authorization scheme > then allows through without verifying', async () => {
-    const firebaseAuthGuard = {
-      canActivate: jest.fn(),
-    } as unknown as FirebaseAuthGuard;
-    const guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard);
-    const { context } = contextFor('Basic abc');
+  it('given a valid backend JWT > then sets request.user.sub from userId', async () => {
+    jwtVerify.mockReturnValue({
+      userId: '68bf99fed9667685c1637607',
+      role: 'user',
+    });
+    const { context, request } = contextFor('Bearer valid.backend.jwt');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(firebaseAuthGuard.canActivate).not.toHaveBeenCalled();
+    expect(request.user).toEqual({
+      userId: '68bf99fed9667685c1637607',
+      role: 'user',
+      sub: '68bf99fed9667685c1637607',
+    });
+    expect(firebaseCanActivate).not.toHaveBeenCalled();
   });
 
-  it('given a valid Bearer token > then attaches the user via FirebaseAuthGuard', async () => {
-    const firebaseAuthGuard = {
-      canActivate: jest.fn(async (ctx: ExecutionContext) => {
-        const req = ctx.switchToHttp().getRequest();
-        req.user = { sub: 'user-1', userId: 'user-1' };
-        return true;
-      }),
-    } as unknown as FirebaseAuthGuard;
-    const guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard);
-    const { context, request } = contextFor('Bearer good-token');
+  it('given a garbage bearer > then returns true with no user and never calls Firebase JWKS', async () => {
+    jwtVerify.mockImplementation(() => {
+      throw new Error('invalid token');
+    });
+    const { context, request } = contextFor('Bearer totally-garbage-token');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(firebaseAuthGuard.canActivate).toHaveBeenCalledWith(context);
-    expect((request.user as { sub: string }).sub).toBe('user-1');
-  });
-
-  it('given a present but invalid Bearer token > then rejects with 401', async () => {
-    const firebaseAuthGuard = {
-      canActivate: jest.fn(async () => {
-        throw new UnauthorizedException(
-          'Your session has expired. Please sign in again.',
-        );
-      }),
-    } as unknown as FirebaseAuthGuard;
-    const guard = new OptionalFirebaseAuthGuard(firebaseAuthGuard);
-    const { context } = contextFor('Bearer bad-token');
-
-    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    expect(request.user).toBeUndefined();
+    expect(firebaseCanActivate).not.toHaveBeenCalled();
   });
 });

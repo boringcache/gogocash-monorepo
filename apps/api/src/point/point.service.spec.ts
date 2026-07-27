@@ -155,7 +155,8 @@ describe('PointService', () => {
       bulkWrite: jest.fn(),
     };
     questModel = {
-      findOne: jest.fn(),
+      // Default: no covering quest → leaderboard stays on the legacy path.
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
       find: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
@@ -2571,6 +2572,198 @@ describe('PointService', () => {
       expect(convertToTHB).not.toHaveBeenCalled();
       expect(result[0].point).toBe(900); // sorted desc: highest first
       expect(result[1].point).toBe(100);
+    });
+  });
+
+  describe('getQuestRankListOfPoint reward-model L1', () => {
+    const questId = new Types.ObjectId().toHexString();
+    const startDate = '2026-07-01';
+    const endDate = '2026-07-31';
+
+    it('task_v2 > given covering quest > then ranks from ledger prefix pipeline (not conversion lookup)', async () => {
+      const winnerId = new Types.ObjectId();
+      const runnerId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: winnerId,
+          user_id: winnerId,
+          username: 'winner',
+          email: 'winner@example.com',
+          point: 150,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+        {
+          _id: runnerId,
+          user_id: runnerId,
+          username: 'runner',
+          email: 'runner@example.com',
+          point: 75,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+      ]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+      const [pipeline] = pointModel.aggregate.mock.calls[0];
+      expect(JSON.stringify(pipeline[0])).toContain(`quest:${questId}:task:`);
+      expect(JSON.stringify(pipeline)).toContain('$multiply');
+      expect(JSON.stringify(pipeline)).not.toContain('conversions');
+      expect(rows.map((row: { point: number }) => row.point)).toEqual([
+        150, 75,
+      ]);
+    });
+
+    it('task_v2 > given remove nets award to zero > then pipeline drops non-positive nets', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(rows).toEqual([]);
+      const [pipeline] = pointModel.aggregate.mock.calls[0];
+      expect(pipeline).toEqual(
+        expect.arrayContaining([{ $match: { point: { $gt: 0 } } }]),
+      );
+    });
+
+    it('legacy_v1 > given covering quest > then keeps conversion aggregation path byte-compatible', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      const userObjectId = new Types.ObjectId();
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // referral sidecar
+        .mockResolvedValueOnce([
+          {
+            _id: userObjectId,
+            user_id: userObjectId,
+            username: 'legacy-leader',
+            email: 'legacy@example.com',
+            point: 200,
+            unique_merchants: [],
+            conversion: [],
+            extra_point_received: 0,
+            bonus_over_300_received: 0,
+          },
+        ])
+        .mockResolvedValueOnce([]); // social sidecar
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(3);
+      const pointsListPipeline = pointModel.aggregate.mock.calls[1][0];
+      expect(JSON.stringify(pointsListPipeline)).toContain('conversions');
+      expect(JSON.stringify(pointsListPipeline)).not.toContain(
+        `quest:${questId}:task:`,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].point).toBe(200);
+    });
+
+    it('getPublicQuestLeaderboard > given task_v2 covering quest > then strips PII from ledger ranks', async () => {
+      const userObjectId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: userObjectId,
+          user_id: userObjectId,
+          username: 'v2-leader',
+          email: 'secret@example.com',
+          point: 90,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+      ]);
+
+      const result = (await service.getPublicQuestLeaderboard(
+        startDate,
+        endDate,
+      )) as Array<Record<string, unknown>>;
+
+      expect(result).toEqual([
+        expect.objectContaining({
+          username: 'v2-leader',
+          point: 90,
+        }),
+      ]);
+      expect(result[0]).not.toHaveProperty('email');
+    });
+
+    it('getQuestAdminLeaderboard > given task_v2 quest > then uses quest ledger and skips latest_available fallback', async () => {
+      const previousEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          status: 'open',
+          reward_status: false,
+          rewards: [{ rank: 1, reward: 500, currency: 'THB' }],
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      try {
+        const result = await service.getQuestAdminLeaderboard(questId);
+        expect(result.data_source).toBe('quest_range');
+        expect(result.data).toEqual([]);
+        // One ledger aggregate only — no conversion "latest available" probe.
+        expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(pointModel.aggregate.mock.calls[0][0])).toContain(
+          `quest:${questId}:task:`,
+        );
+      } finally {
+        process.env.NODE_ENV = previousEnv;
+      }
     });
   });
 

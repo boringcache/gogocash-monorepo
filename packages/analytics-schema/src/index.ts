@@ -425,6 +425,17 @@ export interface QuestTaskViewedProps {
   task_type?: string;
 }
 
+export interface QuestTaskClickedProps {
+  quest_id: string;
+  task_id: string;
+  task_index: number;
+  task_type?: string;
+  task_state?: "not_started" | "in_progress" | "completed" | "compensated";
+  has_destination?: boolean;
+  source_section?: string;
+  config_revision?: number;
+}
+
 export interface QuestTaskCompletedProps {
   quest_id: string;
   task_id: string;
@@ -787,6 +798,7 @@ export interface EventPayloadMap {
   // Quests
   quest_started: QuestStartedProps;
   quest_task_viewed: QuestTaskViewedProps;
+  quest_task_clicked: QuestTaskClickedProps;
   quest_task_completed: QuestTaskCompletedProps;
   quest_task_failed: QuestTaskFailedProps;
   quest_completed: QuestCompletedProps;
@@ -950,6 +962,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
 
   quest_started: ["PH", "GA"],
   quest_task_viewed: ["PH"],
+  quest_task_clicked: ["PH"],
   quest_task_completed: ["PH"],
   quest_task_failed: ["PH"],
   quest_completed: ["PH", "GA"],
@@ -1399,6 +1412,13 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     pii: "none",
     owner: "gamification",
     description: "Quest step details opened",
+  },
+  quest_task_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Quest task row tapped",
   },
   quest_task_completed: {
     source: "server",

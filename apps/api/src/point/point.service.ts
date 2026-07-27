@@ -68,6 +68,7 @@ import {
   QuestTaskStateInspector,
 } from './quest-task.contract';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
+import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
   legacyQuestPayoutConfigChecksum,
   legacySocialRewardAllowlist,
@@ -690,6 +691,24 @@ export class PointService {
     endDate: string,
     userId?: string,
   ) {
+    // Reward-model branch (L1): task_v2 awards use conversion_id: 0 and are
+    // dropped by the legacy $lookup/$unwind. Route them through the ledger
+    // prefix path. legacy_v1 stays on the APPEND-ONLY aggregation below —
+    // do not refactor that body; it feeds frozen payout manifests.
+    const coveringQuest = (await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    )) as { _id?: unknown; reward_model?: string } | null;
+    if (
+      coveringQuest &&
+      effectiveQuestRewardModel(coveringQuest.reward_model) === 'task_v2'
+    ) {
+      return this.getTaskV2QuestRankListOfPoint(
+        String(coveringQuest._id),
+        userId,
+      );
+    }
+
     let filter = {};
     if (userId) {
       filter = {
@@ -952,6 +971,7 @@ export class PointService {
   // returned — the exact set the customer quest mappers read. Admin analytics
   // (getSpacialPointNextRound, get-quest-all) keep the full shape via
   // getQuestRankListOfPoint directly.
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
     const rows = await this.getQuestRankListOfPoint(startDate, endDate);
     return rows.map((row) => ({
@@ -966,6 +986,7 @@ export class PointService {
     }));
   }
 
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getMyQuestRankListOfPoint(
     userId: string,
     startDate: string,
@@ -991,6 +1012,31 @@ export class PointService {
       ...myConversion,
       rank,
     };
+  }
+
+  private async findPublishedQuestCoveringRange(
+    startDate: string,
+    endDate: string,
+  ) {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    return this.questModel
+      .findOne({
+        publication_status: { $ne: 'draft' },
+        start_date: { $lte: start },
+        end_date: { $gte: end },
+      })
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+  }
+
+  private async getTaskV2QuestRankListOfPoint(
+    questId: string,
+    userId?: string,
+  ) {
+    return this.pointModel.aggregate(
+      buildTaskV2QuestRankPipeline(questId, userId) as any[],
+    );
   }
 
   private questTaskOfferObjectId(
@@ -1653,16 +1699,10 @@ export class PointService {
     startDate: string,
     endDate: string,
   ): Promise<Array<{ merchant_id: number; extra_point: number }>> {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const quest = await this.questModel
-      .findOne({
-        publication_status: { $ne: 'draft' },
-        start_date: { $lte: start },
-        end_date: { $gte: end },
-      })
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    const quest = await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    );
 
     const questTasks = ((quest as any)?.tasks ?? [])
       .filter(
@@ -2043,9 +2083,16 @@ export class PointService {
     let sourceStartDate = startDate;
     let sourceEndDate = endDate;
     let dataSource: 'quest_range' | 'latest_available' = 'quest_range';
-    let leaderboard = await this.getQuestRankListOfPoint(startDate, endDate);
+    const rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
+    // task_v2: rank from this quest's ledger prefix only. Never fall back to
+    // a conversion-month range from another (likely legacy) quest.
+    let leaderboard =
+      rewardModel === 'task_v2'
+        ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
+        : await this.getQuestRankListOfPoint(startDate, endDate);
 
     if (
+      rewardModel !== 'task_v2' &&
       leaderboard.length === 0 &&
       this.shouldUseLatestAvailableLeaderboardFallback()
     ) {

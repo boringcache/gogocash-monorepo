@@ -12,6 +12,21 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// bus.ts reads expo-constants for super-properties when quest telemetry mounts.
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0-test",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+vi.mock("@mobile/api/questTaskAnalytics", () => ({
+  recordQuestTaskActivity: vi.fn(async () => false),
+}));
+
 type WindowLike = { startPath: string; endPath: string } | null;
 
 const captured = vi.hoisted(() => ({
