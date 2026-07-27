@@ -17,7 +17,7 @@
 | Firebase project setup | ✅ Web app "GoGoCash Mobile" registered in `gogocash-staging`; client config in `apps/app/.env` (untracked) |
 | Firebase auth plumbing (SDK, phone OTP, `/auth/log-in` exchange, session mapping) | ✅ Built + wired in `CustomerAuthScreen` when `accountDataSource=backend` |
 | Auth-gated resources live (profile/wallet/referral/offers/merchant) | ✅ Wired where mappers exist; demo session kept for `fixtures` tests |
-| **Out of scope (backend)** | ⛔ Crossmint (`/auth/sign-in`), Web3/ethers (MiniPay SIWE, Connect Wallet, on-chain withdraw, crypto payout) — see `src/api/backendIntegrationScope.ts` |
+| **Out of scope (backend)** | ⛔ Crossmint (`/auth/sign-in`), on-chain Web3 withdraw. MiniPay SIWE + manual Celo payout are **in scope on MiniPay web only** (`isMiniPayRuntime`) — see `src/auth/minipaySiwe.ts` |
 
 ## 0b. Backend integration exclusions
 
@@ -26,9 +26,9 @@ Mobile **`backend`** mode uses **Firebase phone OTP → `POST /auth/log-in` only
 | Area | Why excluded |
 | --- | --- |
 | **Crossmint** | Legacy `/auth/sign-in` + `CrossmintAuthGuard`; deprecated on API — use Firebase |
-| **Web3 / ethers** | On-chain withdraw (`ethers` in API withdraw service), MiniPay SIWE (`/auth/minipay-siwe`, `/auth/siwe-nonce`), auth **Connect Wallet** button, payout-method **Crypto** tab |
+| **Web3 / ethers** | On-chain withdraw stays out of mobile scope. MiniPay web: SIWE (`/auth/minipay-siwe`, `/auth/siwe-nonce`) + Connect Wallet + Crypto tab when `isMiniPayRuntime()` |
 
-Helpers: `resolveAuthSocialProviders()` hides Connect Wallet on login; `resolvePayoutMethodTabs()` hides Crypto under backend. Fixtures mode keeps parity UI for offline dev.
+Helpers: `resolveAuthSocialProviders()` / `resolvePayoutMethodTabs()` hide Connect Wallet + Crypto under backend **unless** `minipayRuntime: true`. Fixtures mode keeps parity UI for offline dev.
 
 ## 1. Architecture (how data flows)
 

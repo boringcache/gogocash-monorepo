@@ -32,6 +32,22 @@ export type WithdrawBankTransferRequest = {
   couponCode?: string;
 };
 
+/** MiniPay manual Celo payout currencies (#951). */
+export const MANUAL_WITHDRAW_CURRENCIES = ["USDT", "USDC", "cUSD"] as const;
+export type ManualWithdrawCurrency = (typeof MANUAL_WITHDRAW_CURRENCIES)[number];
+
+export type ManualWithdrawRequest = {
+  address: string;
+  amount: number;
+  currency: ManualWithdrawCurrency;
+};
+
+export function isManualWithdrawCurrency(
+  value: string,
+): value is ManualWithdrawCurrency {
+  return (MANUAL_WITHDRAW_CURRENCIES as readonly string[]).includes(value);
+}
+
 export type WithdrawFeePreviewResponse = {
   available_balance: number;
   min_withdraw: number;
@@ -148,6 +164,48 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
           "Idempotency-Key": idempotencyKey,
         },
       );
+    },
+    /**
+     * MiniPay manual withdraw — admin sends USDT/USDC/cUSD on Celo, then
+     * marks paid with the TXID. No Idempotency-Key on this Nest route today.
+     */
+    async requestManual(request: ManualWithdrawRequest) {
+      const address = request.address.trim();
+      if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+        throw new Error("requestManual requires a valid EVM address");
+      }
+      if (!isManualWithdrawCurrency(request.currency)) {
+        throw new Error("requestManual requires USDT, USDC, or cUSD");
+      }
+      if (!(request.amount > 0)) {
+        throw new Error("requestManual requires a positive amount");
+      }
+
+      const response = await client.post<{
+        success?: boolean;
+        data?: WithdrawBankTransferRecord;
+      } & WithdrawBankTransferRecord>("/withdraw/request-manual", {
+        address,
+        amount: request.amount,
+        currency: request.currency,
+      });
+
+      // Nest returns `{ success: true, data: record }`. Normalize to the same
+      // confirmation envelope bank-transfer callers already understand.
+      if (
+        response &&
+        typeof response === "object" &&
+        response.data &&
+        typeof response.data === "object"
+      ) {
+        return {
+          status: "success" as const,
+          data: response.data,
+          reused: false as const,
+        };
+      }
+
+      return response as WithdrawBankTransferResponse;
     },
   };
 }

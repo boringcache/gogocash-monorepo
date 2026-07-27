@@ -295,6 +295,22 @@ describe('WithdrawService', () => {
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
+    it('createManualWithdrawRequest > given WITHDRAWALS_ENABLED=false > then 503s before any user or insert work', async () => {
+      // MiniPay manual payouts must share the same emergency brake as on-chain
+      // withdraw — otherwise WITHDRAWALS_ENABLED=false leaves a money path open.
+      process.env.WITHDRAWALS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 },
+          VALID_USER_ID,
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it('getSign > given the flag is unset > then proceeds past the gate (default enabled)', async () => {
       delete process.env.WITHDRAWALS_ENABLED;
 
@@ -784,50 +800,54 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
-    it('createManualWithdrawRequest > given amount within balance > then persists a CELO manual-mode pending record and returns it', async () => {
-      // Happy path: chain is locked to CELO and mode to manual server-side; the
-      // persisted amount_total/amount_net must equal the requested amount.
-      mocks.userModel.findOne.mockResolvedValue({
-        _id: new Types.ObjectId(VALID_USER_ID),
-        email: 'member@gogocash.co',
-        username: 'alice',
-      });
-      mocks.userModel.findOneAndUpdate.mockResolvedValue({
-        _id: new Types.ObjectId(VALID_USER_ID),
-      });
-      jest
-        .spyOn(mocks.service, 'checkWithdraw')
-        .mockResolvedValue({ netAmount: 100 } as never);
-      const created = { _id: 'w1', amount_net: 50 };
-      mocks.withdrawModel.create.mockResolvedValue([created]);
-
-      const result = await mocks.service.createManualWithdrawRequest(
-        { ...dto, amount: 50 },
-        VALID_USER_ID,
-      );
-
-      expect(result).toEqual({ success: true, data: created });
-      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
-      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
-      expect(persisted).toMatchObject({
-        status: 'pending',
-        method: 'minipay_manual',
-        chain: 'CELO',
-        withdraw_mode: 'manual',
-        amount_total: 50,
-        amount_net: 50,
-        currency: 'USDT',
-        address: VALID_ADDRESS,
-      });
-      expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
-        {
+    it.each(['USDT', 'USDC', 'cUSD'] as const)(
+      'createManualWithdrawRequest > given %s within balance > then persists a CELO manual-mode pending record',
+      async (currency) => {
+        // Happy path: chain is locked to CELO and mode to manual server-side; the
+        // persisted amount_total/amount_net must equal the requested amount.
+        // cUSD is MiniPay-native and treated as $1-pegged like USDT/USDC.
+        mocks.userModel.findOne.mockResolvedValue({
           _id: new Types.ObjectId(VALID_USER_ID),
-          wallet_frozen: { $ne: true },
-        },
-        { $inc: { withdraw_lock_seq: 1 } },
-        { session: expect.anything() },
-      );
-    });
+          email: 'member@gogocash.co',
+          username: 'alice',
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+        });
+        jest
+          .spyOn(mocks.service, 'checkWithdraw')
+          .mockResolvedValue({ netAmount: 100 } as never);
+        const created = { _id: 'w1', amount_net: 50 };
+        mocks.withdrawModel.create.mockResolvedValue([created]);
+
+        const result = await mocks.service.createManualWithdrawRequest(
+          { ...dto, currency, amount: 50 },
+          VALID_USER_ID,
+        );
+
+        expect(result).toEqual({ success: true, data: created });
+        expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+        const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+        expect(persisted).toMatchObject({
+          status: 'pending',
+          method: 'minipay_manual',
+          chain: 'CELO',
+          withdraw_mode: 'manual',
+          amount_total: 50,
+          amount_net: 50,
+          currency,
+          address: VALID_ADDRESS,
+        });
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {
+            _id: new Types.ObjectId(VALID_USER_ID),
+            wallet_frozen: { $ne: true },
+          },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session: expect.anything() },
+        );
+      },
+    );
 
     it('createManualWithdrawRequest > given a concurrent duplicate (Mongo 11000) > then surfaces HTTP 409 one-at-a-time error', async () => {
       // The partial unique index rejects a second pending manual request; the
@@ -2362,37 +2382,53 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('markWithdrawPaid > given a successful Celo receipt but no authoritative stablecoin contract semantics > then keeps the balance reserved for manual review', async () => {
-      const receipt = jest
-        .spyOn(mocks.service, 'requireSuccessfulPayoutReceipt')
-        .mockResolvedValue({
-          hash: VALID_TX_HASH,
-          status: 1,
-          to: `0x${'5'.repeat(40)}`,
+    it.each(['USDT', 'USDC', 'cUSD'] as const)(
+      'markWithdrawPaid > given a successful Celo receipt for %s > then settles (admin TXID + receipt is the trust model)',
+      async (currency) => {
+        // Manual MiniPay payouts are admin-sent treasury transfers. After a
+        // successful Celo receipt for a complete record, settle — do not 503
+        // on missing ERC-20 contract binding (that gate blocked mark-paid forever).
+        const userId = new Types.ObjectId(VALID_USER_ID);
+        const receipt = jest
+          .spyOn(mocks.service, 'requireSuccessfulPayoutReceipt')
+          .mockResolvedValue({
+            hash: VALID_TX_HASH,
+            status: 1,
+            to: `0x${'5'.repeat(40)}`,
+          });
+        mocks.withdrawModel.findById.mockResolvedValue({
+          _id: VALID_WITHDRAW_ID,
+          address: VALID_ADDRESS,
+          amount_net: 50,
+          chain: 'CELO',
+          currency,
+          status: 'pending',
+          user_id: userId,
+          withdraw_mode: 'manual',
         });
-      mocks.withdrawModel.findById.mockResolvedValue({
-        _id: VALID_WITHDRAW_ID,
-        address: VALID_ADDRESS,
-        amount_net: 50,
-        chain: 'CELO',
-        currency: 'USDT',
-        status: 'pending',
-        user_id: new Types.ObjectId(VALID_USER_ID),
-        withdraw_mode: 'manual',
-      });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+        const updated = {
+          _id: VALID_WITHDRAW_ID,
+          user_id: userId,
+          amount_net: 50,
+          currency,
+          status: 'paid',
+          tx_hash: VALID_TX_HASH,
+        };
+        mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+        mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(updated);
 
-      await expect(
-        mocks.service.markWithdrawPaid(
+        const result = await mocks.service.markWithdrawPaid(
           VALID_WITHDRAW_ID,
           paidDto,
           adminActor('admin-99'),
-        ),
-      ).rejects.toMatchObject({ status: 503 });
+        );
 
-      expect(receipt).toHaveBeenCalledWith(42220, VALID_TX_HASH);
-      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
-    });
+        expect(receipt).toHaveBeenCalledWith(42220, VALID_TX_HASH);
+        expect(result).toEqual({ success: true, data: updated });
+        expect(mocks.adminActivity.appendRequired).toHaveBeenCalled();
+      },
+    );
 
     it('markWithdrawPaid > given semantically verified payout evidence > then sets status paid and writes the audit in the same transaction', async () => {
       const userId = new Types.ObjectId();

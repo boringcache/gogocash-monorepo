@@ -1399,7 +1399,12 @@ export class WithdrawService {
     });
     const adjustmentInUSD = await Promise.all(
       adjustmentAmounts.map(async ({ amount, currency }) => {
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           return amount;
         }
         return (await this.convertCurrencyUsd(currency, amount)).usdAmount || 0;
@@ -1658,7 +1663,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -1678,7 +1684,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -1706,7 +1717,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -1726,7 +1738,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2186,7 +2203,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -2206,7 +2224,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2234,7 +2257,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -2254,7 +2278,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2975,7 +3004,7 @@ export class WithdrawService {
           const submittedCurrency = String(
             createWithdrawDto.currency || 'USD',
           ).toUpperCase();
-          if (!['USD', 'USDT', 'USDC'].includes(submittedCurrency)) {
+          if (!['USD', 'USDT', 'USDC', 'CUSD'].includes(submittedCurrency)) {
             throw new ConflictException(
               'The submitted currency does not match the signed USD authorization.',
             );
@@ -3549,6 +3578,7 @@ export class WithdrawService {
     dto: CreateManualWithdrawRequestDto,
     userId: string,
   ) {
+    assertWithdrawalsEnabled();
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
@@ -3750,17 +3780,19 @@ export class WithdrawService {
   }
 
   /**
-   * MiniPay payouts are external USDT/USDC transfers. The repository has the
-   * expected Celo recipient and amount but no authoritative stablecoin contract
-   * addresses or sender identity, so a successful receipt alone is ambiguous.
+   * MiniPay payouts are admin-sent USDT/USDC/cUSD treasury transfers on Celo.
+   * Trust model: complete request fields + a successful on-chain receipt for the
+   * attached TXID. We do not bind ERC-20 Transfer logs (no authoritative
+   * contract addresses in-repo); admin review + TXID is the settlement gate.
    */
   async assertManualPayoutEvidence(
     record: WithdrawDocument,
     transactionHash: string,
   ): Promise<void> {
+    const currency = String(record.currency ?? '').toUpperCase();
     if (
       String(record.chain ?? '').toUpperCase() !== 'CELO' ||
-      !['USDT', 'USDC'].includes(String(record.currency ?? '').toUpperCase()) ||
+      !['USDT', 'USDC', 'CUSD'].includes(currency) ||
       !record.address ||
       !ethers.isAddress(record.address) ||
       !Number.isFinite(Number(record.amount_net)) ||
@@ -3776,13 +3808,6 @@ export class WithdrawService {
     }
     const celoChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
     await this.requireSuccessfulPayoutReceipt(celoChainId, transactionHash);
-    throw new HttpException(
-      {
-        message:
-          'The Celo receipt is successful, but this service cannot safely bind it to the expected stablecoin contract, recipient, and amount because authoritative USDT/USDC contract configuration is not present in this repository. The withdrawal remains pending for manual review.',
-      },
-      503,
-    );
   }
 
   /**

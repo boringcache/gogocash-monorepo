@@ -173,10 +173,10 @@ export class CreateManualWithdrawRequestDto {
   })
   address: string;
 
-  @ApiProperty({ enum: ['USDT', 'USDC'] })
+  @ApiProperty({ enum: ['USDT', 'USDC', 'cUSD'] })
   @IsString()
-  @IsIn(['USDT', 'USDC'])
-  currency: 'USDT' | 'USDC';
+  @IsIn(['USDT', 'USDC', 'cUSD'])
+  currency: 'USDT' | 'USDC' | 'cUSD';
 
   /**
    * Cap at 1_000_000 USD-equiv to avoid obviously nonsensical requests. The

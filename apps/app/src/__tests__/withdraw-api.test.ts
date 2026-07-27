@@ -4,6 +4,7 @@ import { createWithdrawApi, type WithdrawBaseClient } from "@mobile/withdraw/api
 import {
   mapWithdrawMethodRecordToPayoutMethod,
   parseAccountNumberForApi,
+  parsePayoutAccountForApi,
 } from "@mobile/withdraw/payoutMethodModel";
 
 function createBaseClient() {
@@ -81,6 +82,15 @@ describe("createWithdrawApi", () => {
     " 1234",
   ])("account-number boundary > rejects invalid input %p", (input) => {
     expect(() => parseAccountNumberForApi(input as never)).toThrow(/account number/i);
+  });
+
+  it("parsePayoutAccountForApi > crypto > accepts a checksummed EVM address", () => {
+    const address = `0x${"Ab".repeat(20)}`;
+    expect(parsePayoutAccountForApi(address, "crypto")).toBe(address);
+  });
+
+  it("parsePayoutAccountForApi > crypto > rejects a non-EVM value", () => {
+    expect(() => parsePayoutAccountForApi("0012345678", "crypto")).toThrow(/EVM/i);
   });
 
   it("legacy response boundary > normalizes a safe numeric account number", () => {
@@ -197,6 +207,64 @@ describe("createWithdrawApi", () => {
         "idem-123",
       ),
     ).rejects.toThrow(/account name, number, and bank/);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it.each(["USDT", "USDC", "cUSD"] as const)(
+    "requestManual > given %s > posts /withdraw/request-manual and normalizes confirmation",
+    async (currency) => {
+      const client = createBaseClient();
+      client.post.mockResolvedValueOnce({
+        success: true,
+        data: { _id: "manual-1", status: "pending", currency },
+      });
+      const api = createWithdrawApi(client);
+      const address = `0x${"a".repeat(40)}`;
+
+      const confirmation = await api.requestManual({
+        address,
+        amount: 25.5,
+        currency,
+      });
+
+      expect(client.post).toHaveBeenCalledWith("/withdraw/request-manual", {
+        address,
+        amount: 25.5,
+        currency,
+      });
+      expect(confirmation).toEqual({
+        status: "success",
+        data: { _id: "manual-1", status: "pending", currency },
+        reused: false,
+      });
+    },
+  );
+
+  it("requestManual > given an invalid address > throws before post", async () => {
+    const client = createBaseClient();
+    const api = createWithdrawApi(client);
+
+    await expect(
+      api.requestManual({
+        address: "not-an-address",
+        amount: 10,
+        currency: "cUSD",
+      }),
+    ).rejects.toThrow(/address/i);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it("requestManual > given a non-positive amount > throws before post", async () => {
+    const client = createBaseClient();
+    const api = createWithdrawApi(client);
+
+    await expect(
+      api.requestManual({
+        address: `0x${"b".repeat(40)}`,
+        amount: 0,
+        currency: "USDT",
+      }),
+    ).rejects.toThrow(/positive amount/);
     expect(client.post).not.toHaveBeenCalled();
   });
 });

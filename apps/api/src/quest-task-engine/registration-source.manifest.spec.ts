@@ -22,6 +22,7 @@ describe('registration source manifest', () => {
     // the Telegram Mini App launch.
     ['telegram', 'telegram'],
     ['telegram_bot', 'telegram_bot'],
+    ['minipay_siwe', 'minipay_siwe'],
   ] as const)('enables verified source %s through %s', (input, expected) => {
     expect(registrationSourceDecision(input)).toMatchObject({
       source: expected,
@@ -34,7 +35,6 @@ describe('registration source manifest', () => {
   it.each([
     'firebase:oidc.unknown',
     'email_otp',
-    'minipay_siwe',
     'crossmint',
     'direct_user_create',
   ])('fails closed for disabled backend source %s', (input) => {

@@ -10,7 +10,7 @@
  *
  * Confirm flow retyping the token ticker is handled server-side — this UI
  * asks for the tx hash + click-to-confirm; visual highlight on token choice
- * is the deterrent against USDT/USDC mix-ups.
+ * is the deterrent against USDT/USDC/cUSD mix-ups.
  */
 
 import { apiClient } from "@/lib/api";

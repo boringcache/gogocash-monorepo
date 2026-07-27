@@ -166,7 +166,7 @@ export class WithdrawController {
   /**
    * MiniPay manual withdraw request. Stores a `withdraw_mode: "manual"`
    * record in `pending`; admin fulfils externally and flips to `paid` via
-   * `PATCH /withdraw/:id/mark-paid`. USDT or USDC on Celo only.
+   * `PATCH /withdraw/:id/mark-paid`. USDT, USDC, or cUSD on Celo.
    */
   @UseGuards(FirebaseAuthGuard)
   @ApiBody({ type: CreateManualWithdrawRequestDto })

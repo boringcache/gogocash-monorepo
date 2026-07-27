@@ -1327,8 +1327,8 @@ export class AuthService {
     // EIP-4361 domain binding: a SIWE signature is only valid for the domain it
     // was issued for. Without this, a message the wallet signed for ANOTHER
     // site could be replayed here to authenticate that wallet. Enforced when
-    // SIWE_EXPECTED_DOMAIN is configured (e.g. 'api.gogocash.co') so the control
-    // ships without breaking the current MiniPay flow until the value is set.
+    // SIWE_EXPECTED_DOMAIN is configured (customer web origin host, e.g.
+    // 'app.gogocash.co') so the control ships without breaking MiniPay until set.
     const expectedDomain = process.env.SIWE_EXPECTED_DOMAIN;
     if (expectedDomain) {
       const domainMatch = /^(\S+) wants you to sign in/m.exec(message);

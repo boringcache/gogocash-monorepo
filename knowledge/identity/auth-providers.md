@@ -73,6 +73,13 @@ present but **dormant**: empty
 a coming-soon toast. The API's `signInFirebase` already accepts `google.com`
 tokens, so no API change is needed — only founder OAuth setup and a rebuild.
 
+## MiniPay (web only)
+
+When `window.ethereum.isMiniPay` is true, the customer web app offers **Connect
+Wallet** SIWE (`POST /auth/minipay-siwe`) and can show the crypto payout tab.
+SIWE domain binding uses `SIWE_EXPECTED_DOMAIN` = customer web origin
+(`app.gogocash.co` in production). Native mobile stays Firebase/social only.
+
 ## Related
 
 [token-precedence](./token-precedence.md),

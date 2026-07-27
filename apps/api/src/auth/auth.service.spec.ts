@@ -2134,10 +2134,17 @@ describe('AuthService', () => {
       expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
     });
 
-    it('signInMiniPaySiwe > given a valid new wallet > then disabled MiniPay registration fails before user mutation', async () => {
-      const { service, userService, siweNonceModel } = makeService({
+    it('signInMiniPaySiwe > given a valid new wallet > then it registers and returns the register envelope', async () => {
+      // #951: minipay_siwe registration is enabled; a fresh wallet must provision.
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const { service, userService, siweNonceModel, jwtService } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
         },
       });
       verifyMessageMock.mockReturnValue(ADDRESS);
@@ -2145,14 +2152,26 @@ describe('AuthService', () => {
         nonce: 'abc123nonce',
       });
 
-      await expect(
-        service.signInMiniPaySiwe({
-          address: ADDRESS,
-          message: freshSiweMessage(),
-          signature: '0x' + '1'.repeat(130),
-        } as any),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      const result = await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(result).toMatchObject({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'signed.jwt.token',
+        user: created,
+      });
+      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: ADDRESS.toLowerCase(),
+          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          provider: 'minipay',
+        }),
+      );
+      expect(jwtService.sign).toHaveBeenCalled();
     });
   });
 

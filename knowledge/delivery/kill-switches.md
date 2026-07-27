@@ -12,7 +12,7 @@ Environment variables on `gogocash-api`. **Reach for these before debugging.**
 
 | Variable | Effect |
 | --- | --- |
-| `WITHDRAWALS_ENABLED=false` | Emergency brake. `getSign` and chain broadcast return 503; everything else keeps working. |
+| `WITHDRAWALS_ENABLED=false` | Emergency brake. `getSign`, chain broadcast, and MiniPay `createManualWithdrawRequest` return 503; everything else keeps working. |
 | `CRON_ENABLED=false` | Disables legacy crons. |
 | `QUEST_TASK_V2_ENABLED=false` | Disables the quest-v2 engine. |
 | `GOGOTRACK_ENABLED=false` | Pauses GoGoTrack. `detect`, `activate`, `updateSettings`, and every agent controller route return 503 with code `GOTOTRACK_DISABLED`. `GOTOTRACK_ENABLED` (legacy typo) is honoured as an alias; primary wins. |

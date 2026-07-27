@@ -81,6 +81,10 @@ import {
   mintMobileAuthHandoff,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
+import {
+  isMiniPayRuntime,
+  signInWithMiniPaySiwe,
+} from "@mobile/auth/minipaySiwe";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
@@ -453,9 +457,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // that falls back to the webDesignParity English when no catalog key matches the string.
   const tc = useCopy();
   const env = useMemo(() => getMobileEnv(), []);
+  const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
   const authSocialProviders = useMemo(
-    () => resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource),
-    [env.accountDataSource],
+    () =>
+      resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource, {
+        minipayRuntime,
+      }),
+    [env.accountDataSource, minipayRuntime],
   );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
@@ -1182,6 +1190,38 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           const kind = toSendErrorKind(error);
           toastCtx?.show(tc(sendErrorCopy[kind]));
           emitLoginFailed("telegram", kind);
+          haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+        }
+      })();
+      return;
+    }
+
+
+    if (provider.id === "wallet") {
+      // MiniPay SIWE — web + MiniPay runtime only (#951).
+      if (Platform.OS !== "web" || !isMiniPayRuntime()) {
+        toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+        return;
+      }
+      authOperationInFlightRef.current = true;
+      setSocialBusyProviderId(provider.id);
+      void (async () => {
+        try {
+          const session = await signInWithMiniPaySiwe({ apiUrl: env.apiUrl });
+          await completeSocialSession(session);
+        } catch (error) {
+          const kind = toSendErrorKind(error);
+          toastCtx?.show(
+            tc(
+              error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind],
+            ),
+          );
+          emitLoginFailed("wallet", kind);
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;

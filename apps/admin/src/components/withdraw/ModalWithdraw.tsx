@@ -174,12 +174,12 @@ const ModalWithdraw = ({
                         </td>
 
                         <td className="border px-4 py-2">
-                          {item.currency !== "USDC" && item.currency !== "USDT"
+                          {item.currency !== "USDC" && item.currency !== "USDT" && item.currency !== "cUSD" && item.currency !== "CUSD"
                             ? formatPrice(Number(item.sale_amount))
                             : item.payout + " " + item.currency}
                         </td>
                         <td className="border px-4 py-2">
-                          {item.currency !== "USDC" && item.currency !== "USDT"
+                          {item.currency !== "USDC" && item.currency !== "USDT" && item.currency !== "cUSD" && item.currency !== "CUSD"
                             ? formatPrice(Number(item.payout))
                             : item.payout + " " + item.currency}
                         </td>
@@ -202,7 +202,9 @@ const ModalWithdraw = ({
             </p>
             <p className="text-lg font-semibold text-gray-800 dark:text-white/90">
               {(openModal as DataWithdrawsList).currency !== "USDC" &&
-              (openModal as DataWithdrawsList).currency !== "USDT"
+              (openModal as DataWithdrawsList).currency !== "USDT" &&
+              (openModal as DataWithdrawsList).currency !== "cUSD" &&
+              (openModal as DataWithdrawsList).currency !== "CUSD"
                 ? formatPrice((openModal as DataWithdrawsList)?.amount_net)
                 : (openModal as DataWithdrawsList)?.amount_net +
                   " " +
@@ -235,7 +237,9 @@ const ModalWithdraw = ({
                 <p className="text-base font-semibold text-gray-800 dark:text-white/90">
                   Bank payout:{" "}
                   {(openModal as DataWithdrawsList).currency !== "USDC" &&
-                  (openModal as DataWithdrawsList).currency !== "USDT"
+                  (openModal as DataWithdrawsList).currency !== "USDT" &&
+                  (openModal as DataWithdrawsList).currency !== "cUSD" &&
+                  (openModal as DataWithdrawsList).currency !== "CUSD"
                     ? formatPrice(
                         resolveBankPayoutAmount(
                           openModal as DataWithdrawsList,
