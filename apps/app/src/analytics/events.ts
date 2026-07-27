@@ -52,6 +52,12 @@ export const ANALYTICS_EVENTS = {
   signupStarted: "signup_started",
   loginFailed: "login_failed",
   logout: "logout",
+  // D9 — friction / errors.
+  exception: "$exception",
+  apiRequestFailed: "api_request_failed",
+  apiSlowResponse: "api_slow_response",
+  emptyStateShown: "empty_state_shown",
+  errorScreenShown: "error_screen_shown",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
@@ -526,4 +532,79 @@ export function resetIdentity(
   } catch {
     // Swallowed.
   }
+}
+
+/** Handled / unhandled exception at the observability choke point. */
+export function trackException(args: {
+  exceptionType: string;
+  sentryEventId?: string;
+  pageType?: string;
+  isFatal?: boolean;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.exception,
+    compact({
+      exception_type: args.exceptionType,
+      sentry_event_id: args.sentryEventId,
+      page_type: args.pageType,
+      is_fatal: args.isFatal,
+    }),
+  );
+}
+
+export function trackApiRequestFailed(args: {
+  endpointGroup: string;
+  statusCode: number;
+  latencyMs?: number;
+  retryCount?: number;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.apiRequestFailed,
+    compact({
+      endpoint_group: args.endpointGroup,
+      status_code: args.statusCode,
+      latency_ms: args.latencyMs,
+      retry_count: args.retryCount,
+    }),
+  );
+}
+
+export function trackApiSlowResponse(args: {
+  endpointGroup: string;
+  latencyMs: number;
+  thresholdMs: number;
+}): void {
+  trackClientEvent(ANALYTICS_EVENTS.apiSlowResponse, {
+    endpoint_group: args.endpointGroup,
+    latency_ms: args.latencyMs,
+    threshold_ms: args.thresholdMs,
+  });
+}
+
+export function trackEmptyStateShown(args: {
+  pageType: string;
+  emptyReason?: string;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.emptyStateShown,
+    compact({
+      page_type: args.pageType,
+      empty_reason: args.emptyReason,
+    }),
+  );
+}
+
+export function trackErrorScreenShown(args: {
+  pageType: string;
+  errorType: string;
+  isRetryable?: boolean;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.errorScreenShown,
+    compact({
+      page_type: args.pageType,
+      error_type: args.errorType,
+      is_retryable: args.isRetryable,
+    }),
+  );
 }

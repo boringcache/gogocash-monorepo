@@ -143,6 +143,37 @@ const affiliate_link_failed = {
   failure_reason: "timeout",
 } satisfies EventPayloadMap["affiliate_link_failed"];
 
+const exception = {
+  exception_type: "TypeError",
+  sentry_event_id: "abc",
+  page_type: "wallet",
+  is_fatal: false,
+} satisfies EventPayloadMap["$exception"];
+
+const api_request_failed = {
+  endpoint_group: "withdraw/check",
+  status_code: 502,
+  latency_ms: 120,
+  retry_count: 0,
+} satisfies EventPayloadMap["api_request_failed"];
+
+const api_slow_response = {
+  endpoint_group: "offer",
+  latency_ms: 3200,
+  threshold_ms: 3000,
+} satisfies EventPayloadMap["api_slow_response"];
+
+const empty_state_shown = {
+  page_type: "favorite",
+  empty_reason: "no_favorites",
+} satisfies EventPayloadMap["empty_state_shown"];
+
+const error_screen_shown = {
+  page_type: "wallet",
+  error_type: "error",
+  is_retryable: true,
+} satisfies EventPayloadMap["error_screen_shown"];
+
 void [
   page_view,
   merchant_category_select,
@@ -168,4 +199,9 @@ void [
   affiliate_deeplink_generated,
   affiliate_link_opened,
   affiliate_link_failed,
+  exception,
+  api_request_failed,
+  api_slow_response,
+  empty_state_shown,
+  error_screen_shown,
 ];
