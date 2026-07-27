@@ -5,6 +5,7 @@ import { resolveIdentityDecision } from "@mobile/analytics/identitySync";
 import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useConsentStore } from "@mobile/pdpa/consentStore";
 
 // Render-null session->identity bridge. The server sets PostHog distinct_id =
 // Mongo user._id, but the client (anonymous device) never called identify, so
@@ -22,11 +23,22 @@ export function AnalyticsIdentityBridge() {
   const analytics = useAnalytics();
   const session = useMobileSessionSnapshot();
   const { locale } = useLocale();
+  const { consent } = useConsentStore();
   // The last id we identified; lets us identify once per authenticated session
   // (not on every session-object edit like an avatar merge) and reset on logout.
   const lastIdentifiedUserIdRef = useRef<string | null>(null);
+  // Watch product_analytics false→true so granting consent while the user sits
+  // still can re-identify (the id latch would otherwise hold against the no-op
+  // client that swallowed the first attempt).
+  const prevProductAnalyticsRef = useRef(consent.product_analytics);
 
   useEffect(() => {
+    const prevGranted = prevProductAnalyticsRef.current;
+    prevProductAnalyticsRef.current = consent.product_analytics;
+    if (!prevGranted && consent.product_analytics) {
+      lastIdentifiedUserIdRef.current = null;
+    }
+
     const decision = resolveIdentityDecision({
       lastIdentifiedUserId: lastIdentifiedUserIdRef.current,
       session,
@@ -46,7 +58,7 @@ export function AnalyticsIdentityBridge() {
       lastIdentifiedUserIdRef.current = null;
       resetIdentity(analytics);
     }
-  }, [analytics, session, locale]);
+  }, [analytics, session, locale, consent.product_analytics]);
 
   return null;
 }
