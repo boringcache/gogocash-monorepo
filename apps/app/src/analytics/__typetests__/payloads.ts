@@ -61,6 +61,40 @@ const complete_registration = {
   source_section: "login",
 } satisfies EventPayloadMap["complete_registration"];
 
+const cashback_activation_started = {
+  brand_id: "shop-1",
+  offer_id: "42",
+  cashback_rate: "5%",
+  source_section: "shop_detail",
+} satisfies EventPayloadMap["cashback_activation_started"];
+
+const cashback_activation_abandoned = {
+  brand_id: "shop-1",
+  last_stage: "login_required",
+  elapsed_ms: 10,
+} satisfies EventPayloadMap["cashback_activation_abandoned"];
+
+const affiliate_deeplink_generated = {
+  brand_id: "shop-1",
+  offer_id: 42,
+  merchant_id: 7,
+  generation_ms: 120,
+  source_flow: "shop_detail",
+  link_type: "minted",
+} satisfies EventPayloadMap["affiliate_deeplink_generated"];
+
+const affiliate_link_opened = {
+  brand_id: "shop-1",
+  open_method: "external",
+  time_to_open_ms: 200,
+} satisfies EventPayloadMap["affiliate_link_opened"];
+
+const affiliate_link_failed = {
+  brand_id: "shop-1",
+  failure_stage: "mint",
+  failure_reason: "timeout",
+} satisfies EventPayloadMap["affiliate_link_failed"];
+
 void [
   page_view,
   merchant_category_select,
@@ -72,4 +106,9 @@ void [
   quest_started,
   cashback_withdraw_success,
   complete_registration,
+  cashback_activation_started,
+  cashback_activation_abandoned,
+  affiliate_deeplink_generated,
+  affiliate_link_opened,
+  affiliate_link_failed,
 ];

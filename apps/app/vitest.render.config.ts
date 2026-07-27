@@ -45,6 +45,9 @@ export default defineConfig({
       // rolldown/oxc transform rejects ("Unexpected token 'typeof'"); stub it.
       // usePostHog()->undefined exercises the production "no key" branch.
       { find: "posthog-react-native", replacement: stub("posthogReactNativeStub.tsx") },
+      // Analytics bus (D2 stage 1) imports expo-constants for app_version; the
+      // real package pulls expo-modules-core EventEmitter which needs ExpoGlobal.
+      { find: "expo-constants", replacement: stub("expoConstantsStub.ts") },
       // @sentry/react-native statically imports the real Flow-typed react-native.
       // As an externalized dep it is resolved by Node, NOT Vite, so the
       // react-native -> react-native-web alias below never applies to it; the real

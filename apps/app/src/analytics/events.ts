@@ -35,6 +35,12 @@ export const ANALYTICS_EVENTS = {
   // Coarse, PDPA-safe props only (numeric shop id / rate, no PII).
   xtraShopView: "shop_view",
   xtraShopClick: "shop_click",
+  // D9 — affiliate click-out (shop detail / GoLink).
+  cashbackActivationStarted: "cashback_activation_started",
+  cashbackActivationAbandoned: "cashback_activation_abandoned",
+  affiliateDeeplinkGenerated: "affiliate_deeplink_generated",
+  affiliateLinkOpened: "affiliate_link_opened",
+  affiliateLinkFailed: "affiliate_link_failed",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
@@ -113,6 +119,7 @@ export function trackXtraShopClick(
     cashback?: string;
     position?: number;
     source: string;
+    isXtra?: boolean;
   },
 ): void {
   trackClientEvent(
@@ -122,8 +129,111 @@ export function trackXtraShopClick(
       cashback: args.cashback,
       shop_position: args.position,
       source_section: args.source,
+      is_xtra: args.isXtra,
     }),
   );
+}
+
+export function trackCashbackActivationStarted(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    brandId: string;
+    offerId?: string | number;
+    cashbackRate?: string;
+    source?: string;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.cashbackActivationStarted,
+    compact({
+      brand_id: args.brandId,
+      offer_id:
+        args.offerId === undefined || args.offerId === null
+          ? undefined
+          : String(args.offerId),
+      cashback_rate: args.cashbackRate,
+      source_section: args.source,
+    }),
+  );
+}
+
+export function trackCashbackActivationAbandoned(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    brandId: string;
+    lastStage: string;
+    elapsedMs?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.cashbackActivationAbandoned,
+    compact({
+      brand_id: args.brandId,
+      last_stage: args.lastStage,
+      elapsed_ms: args.elapsedMs,
+    }),
+  );
+}
+
+export function trackAffiliateDeeplinkGenerated(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    brandId?: string;
+    offerId?: string | number;
+    merchantId?: string | number;
+    network?: string;
+    affSub?: string;
+    linkType?: string;
+    generationMs?: number;
+    sourceFlow?: string;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.affiliateDeeplinkGenerated,
+    compact({
+      brand_id: args.brandId,
+      offer_id: args.offerId,
+      merchant_id: args.merchantId,
+      network: args.network,
+      aff_sub: args.affSub,
+      link_type: args.linkType,
+      generation_ms: args.generationMs,
+      source_flow: args.sourceFlow,
+    }),
+  );
+}
+
+export function trackAffiliateLinkOpened(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    brandId: string;
+    openMethod: "inapp_browser" | "external" | "app_deeplink";
+    timeToOpenMs?: number;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.affiliateLinkOpened,
+    compact({
+      brand_id: args.brandId,
+      open_method: args.openMethod,
+      time_to_open_ms: args.timeToOpenMs,
+    }),
+  );
+}
+
+export function trackAffiliateLinkFailed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    brandId: string;
+    failureStage: string;
+    failureReason: string;
+  },
+): void {
+  trackClientEvent(ANALYTICS_EVENTS.affiliateLinkFailed, {
+    brand_id: args.brandId,
+    failure_stage: args.failureStage,
+    failure_reason: args.failureReason,
+  });
 }
 
 export function trackPromotionSelect(

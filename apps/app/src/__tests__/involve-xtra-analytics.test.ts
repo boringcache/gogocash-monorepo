@@ -78,6 +78,7 @@ describe("Involve Xtra analytics events", () => {
       cashback: "1.5%",
       position: 3,
       source: "shop_directory",
+      isXtra: true,
     });
     expect(capture.mock.calls[0][0]).toBe("shop_click");
     expect(capture.mock.calls[0][1]).toMatchObject({
@@ -85,6 +86,7 @@ describe("Involve Xtra analytics events", () => {
       cashback: "1.5%",
       shop_position: 3,
       source_section: "shop_directory",
+      is_xtra: true,
     });
   });
 

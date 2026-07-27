@@ -265,6 +265,7 @@ export function CustomerShopDirectoryScreen() {
                     cashback: store.cashback,
                     position: store.position,
                     source: "shop_directory",
+                    isXtra: true,
                   })
               : undefined
           }
