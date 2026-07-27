@@ -275,6 +275,7 @@ describe('AnalyticsService', () => {
         purposes: ['product_analytics'],
         method: 'IN_APP_ONBOARDING',
         consent_id: 'install-abc',
+        cross_border_ack: true,
       });
 
       expect(mockCapture).toHaveBeenCalled();
