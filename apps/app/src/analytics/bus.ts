@@ -17,6 +17,7 @@ import {
   getActiveConsentPurposes,
   readAnalyticsConsentGrantedSync,
 } from "@mobile/pdpa/cookieConsentStorage";
+import { setConsentAnalyticsSink } from "@mobile/pdpa/consentAnalytics";
 
 import {
   getAnalyticsLocale,
@@ -209,3 +210,22 @@ export function resetClientUser(): void {
     console.warn("[analytics-bus] Reset failed", err);
   }
 }
+
+/** Wire consent audit emits without an import cycle (storage → sink → bus). */
+export function wireConsentAnalyticsSink(): void {
+  setConsentAnalyticsSink((event, properties) => {
+    if (event === "consent_granted") {
+      trackClientEvent(
+        "consent_granted",
+        properties as unknown as EventPayloadMap["consent_granted"],
+      );
+      return;
+    }
+    trackClientEvent(
+      "consent_revoked",
+      properties as unknown as EventPayloadMap["consent_revoked"],
+    );
+  });
+}
+
+wireConsentAnalyticsSink();

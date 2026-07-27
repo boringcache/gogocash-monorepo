@@ -7,6 +7,10 @@ import {
   recordCookieConsent,
   type CookieConsentPurpose,
 } from "@mobile/pdpa/api";
+import {
+  emitConsentGranted,
+  emitConsentRevoked,
+} from "@mobile/pdpa/consentAnalytics";
 
 const STORAGE_KEY = webCookieConsentBanner.dismissedStorageKey;
 const DISMISSED_VALUE = "1";
@@ -62,9 +66,17 @@ function migrateLegacyConsent(legacyGranted: boolean): GranularConsent {
   };
 }
 
+function isPolicyStale(policyVersion: unknown): boolean {
+  return (
+    typeof policyVersion !== "number" ||
+    policyVersion < CONSENT_POLICY_VERSION
+  );
+}
+
 function parseStoredConsent(raw: string): {
   consent: GranularConsent;
   needsRewrite: boolean;
+  policyStale: boolean;
 } {
   const parsed = JSON.parse(raw) as Partial<StoredConsentRecord>;
   const productAnalytics = Boolean(parsed.product_analytics);
@@ -76,6 +88,8 @@ function parseStoredConsent(raw: string): {
     return {
       consent: migrateLegacyConsent(productAnalytics),
       needsRewrite: true,
+      // Legacy / unversioned rows predate policy stamping — re-prompt.
+      policyStale: true,
     };
   }
 
@@ -87,6 +101,7 @@ function parseStoredConsent(raw: string): {
       marketing_analytics: Boolean(parsed.marketing_analytics),
     },
     needsRewrite: false,
+    policyStale: isPolicyStale(parsed.policy_version),
   };
 }
 
@@ -128,12 +143,27 @@ function generateConsentId(): string {
   return `c_${Date.now().toString(36)}_${rand()}${rand()}`;
 }
 
+async function clearCookieConsentDismissed(): Promise<void> {
+  cachedDismissed = false;
+  try {
+    if (Platform.OS === "web") {
+      globalThis.localStorage?.removeItem(STORAGE_KEY);
+      return;
+    }
+    const secureStore = await import("expo-secure-store");
+    await secureStore.deleteItemAsync?.(STORAGE_KEY);
+  } catch {
+    // Non-fatal — in-memory dismissed flag already cleared.
+  }
+}
+
 /** Pre-hydrate consent state asynchronously from native SecureStore or Web localStorage. */
 export async function initConsentStoreAsync(): Promise<GranularConsent> {
   if (isHydrated && cachedGranularConsent) {
     return cachedGranularConsent;
   }
   let needsRewrite = false;
+  let policyStale = false;
   try {
     if (Platform.OS === "web") {
       const rawDismissed = globalThis.localStorage?.getItem(STORAGE_KEY);
@@ -145,11 +175,14 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
         const stored = parseStoredConsent(rawGranular);
         cachedGranularConsent = stored.consent;
         needsRewrite = stored.needsRewrite;
+        policyStale = stored.policyStale;
       } else {
         const legacyGranted =
           globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) ===
           ANALYTICS_CONSENT_GRANTED;
         cachedGranularConsent = migrateLegacyConsent(legacyGranted);
+        // Legacy boolean alone has no policy stamp — re-prompt if they had decided.
+        policyStale = cachedDismissed === true || legacyGranted;
       }
     } else {
       const secureStore = await import("expo-secure-store");
@@ -163,18 +196,25 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
         const stored = parseStoredConsent(rawGranular);
         cachedGranularConsent = stored.consent;
         needsRewrite = stored.needsRewrite;
+        policyStale = stored.policyStale;
       } else {
         const rawLegacy =
           (await secureStore.getItemAsync?.(ANALYTICS_CONSENT_KEY)) ?? null;
         const legacyGranted = rawLegacy === ANALYTICS_CONSENT_GRANTED;
         cachedGranularConsent = migrateLegacyConsent(legacyGranted);
+        policyStale = cachedDismissed === true || legacyGranted;
       }
     }
   } catch {
     cachedGranularConsent = { ...DEFAULT_GRANULAR_CONSENT };
     needsRewrite = false;
+    policyStale = false;
   }
   isHydrated = true;
+
+  if (policyStale) {
+    await clearCookieConsentDismissed();
+  }
 
   if (needsRewrite) {
     await persistGranularConsent(cachedGranularConsent, {
@@ -185,7 +225,26 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
   return cachedGranularConsent;
 }
 
+function readStoredPolicyStaleSync(): boolean {
+  try {
+    if (Platform.OS !== "web") {
+      return false;
+    }
+    const rawGranular =
+      globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY) ?? null;
+    if (!rawGranular) {
+      return false;
+    }
+    return parseStoredConsent(rawGranular).policyStale;
+  } catch {
+    return false;
+  }
+}
+
 export function readCookieConsentDismissedSync(): boolean {
+  if (readStoredPolicyStaleSync()) {
+    return false;
+  }
   if (cachedDismissed !== null) {
     return cachedDismissed;
   }
@@ -370,6 +429,28 @@ export function purposesFromGranularConsent(
   ];
 }
 
+const OPTIONAL_CONSENT_PURPOSES = [
+  "product_analytics",
+  "session_replay",
+  "marketing_analytics",
+] as const satisfies readonly ConsentPurpose[];
+
+function diffOptionalPurposes(
+  previous: GranularConsent,
+  next: GranularConsent,
+): { granted: ConsentPurpose[]; revoked: ConsentPurpose[] } {
+  const granted: ConsentPurpose[] = [];
+  const revoked: ConsentPurpose[] = [];
+  for (const purpose of OPTIONAL_CONSENT_PURPOSES) {
+    if (next[purpose] && !previous[purpose]) {
+      granted.push(purpose);
+    } else if (!next[purpose] && previous[purpose]) {
+      revoked.push(purpose);
+    }
+  }
+  return { granted, revoked };
+}
+
 export async function writeGranularConsent(
   updates: Partial<Omit<GranularConsent, "essential">>,
   options: WriteGranularConsentOptions = {},
@@ -395,14 +476,35 @@ export async function writeGranularConsent(
 
   await persistGranularConsent(next, { decided_at: new Date().toISOString() });
 
+  const method = options.method ?? "PRIVACY_CENTER";
+
   if (!options.skipRemote) {
     // Best-effort audit write — local fail-closed gating must not wait on the
     // network. Banner accept/deny POST first via recordConsentDecision and pass
     // skipRemote so dismissal stays server-gated without a double write.
     await recordConsentDecision({
-      method: options.method ?? "PRIVACY_CENTER",
+      method,
       purposes: purposesFromGranularConsent(next, "granular consent update"),
     });
+  }
+
+  // Client consent_granted / consent_revoked must fire BEFORE listeners tear
+  // down PostHog. Banner skipRemote path already POSTed — server owns those
+  // events (and banner_shown / consent_denied); do not double-emit here.
+  if (!options.skipRemote) {
+    const { granted, revoked } = diffOptionalPurposes(current, next);
+    if (granted.length > 0) {
+      const consentId = await getOrCreateConsentId();
+      emitConsentGranted({
+        purposes: granted,
+        method,
+        consent_id: consentId,
+        cross_border_ack: method === "IN_APP_ONBOARDING",
+      });
+    }
+    if (revoked.length > 0) {
+      emitConsentRevoked({ purposes_revoked: revoked });
+    }
   }
 
   notifyConsentListeners(next);

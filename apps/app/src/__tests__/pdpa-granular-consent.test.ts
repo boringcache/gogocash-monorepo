@@ -12,8 +12,10 @@ vi.mock("expo-constants", () => ({
 
 import {
   _resetConsentCacheForTesting,
+  CONSENT_POLICY_VERSION,
   getOrCreateConsentId,
   initConsentStoreAsync,
+  readCookieConsentDismissedSync,
   readGranularConsentSync,
   writeGranularConsent,
 } from "@mobile/pdpa/cookieConsentStorage";
@@ -21,6 +23,7 @@ import {
   registerAnalyticsAdapter,
   trackClientEvent,
   unregisterAnalyticsAdapter,
+  wireConsentAnalyticsSink,
 } from "@mobile/analytics/bus";
 
 const LEGACY_KEY = "pdpa_analytics_consent_v1";
@@ -62,6 +65,7 @@ describe("PDPA granular consent", () => {
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "localStorage");
     vi.unstubAllGlobals();
+    wireConsentAnalyticsSink();
   });
 
   /**
@@ -273,6 +277,146 @@ describe("PDPA granular consent", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(readGranularConsentSync().product_analytics).toBe(true);
+  });
+
+  it("policy version re-prompt > given stored policy below CONSENT_POLICY_VERSION > then clears banner dismissal", async () => {
+    const DISMISSED_KEY = "pdpa_consent_banner_dismissed_v1";
+    const store = installFakeLocalStorage({
+      [DISMISSED_KEY]: "1",
+      [GRANULAR_KEY]: JSON.stringify({
+        storage_version: 2,
+        policy_version: 0,
+        product_analytics: true,
+        session_replay: false,
+        marketing_analytics: false,
+      }),
+    });
+
+    expect(CONSENT_POLICY_VERSION).toBeGreaterThan(0);
+    await initConsentStoreAsync();
+
+    expect(readCookieConsentDismissedSync()).toBe(false);
+    expect(store.get(DISMISSED_KEY)).toBeUndefined();
+  });
+
+  it("policy version re-prompt > given current policy_version > then keeps banner dismissal", async () => {
+    const DISMISSED_KEY = "pdpa_consent_banner_dismissed_v1";
+    installFakeLocalStorage({
+      [DISMISSED_KEY]: "1",
+      [GRANULAR_KEY]: JSON.stringify({
+        storage_version: 2,
+        policy_version: CONSENT_POLICY_VERSION,
+        product_analytics: true,
+        session_replay: false,
+        marketing_analytics: false,
+      }),
+    });
+
+    await initConsentStoreAsync();
+    expect(readCookieConsentDismissedSync()).toBe(true);
+  });
+
+  it("consent events > given purpose grant > then emits consent_granted via sink before listeners", async () => {
+    installFakeLocalStorage();
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: Array<{ name: string; props: Record<string, unknown> }> = [];
+    let listenersNotified = false;
+    setConsentAnalyticsSink((name, props) => {
+      expect(listenersNotified).toBe(false);
+      events.push({ name, props });
+    });
+
+    const { subscribeConsentChange, writeGranularConsent, getOrCreateConsentId } =
+      await import("@mobile/pdpa/cookieConsentStorage");
+    const unsub = subscribeConsentChange(() => {
+      listenersNotified = true;
+    });
+
+    await writeGranularConsent({ product_analytics: true });
+    const consentId = await getOrCreateConsentId();
+
+    expect(events).toEqual([
+      {
+        name: "consent_granted",
+        props: {
+          purposes: ["product_analytics"],
+          method: "PRIVACY_CENTER",
+          consent_id: consentId,
+          cross_border_ack: false,
+        },
+      },
+    ]);
+    expect(listenersNotified).toBe(true);
+
+    unsub();
+    _resetConsentAnalyticsSinkForTesting();
+  });
+
+  it("consent events > given purpose revoke > then emits consent_revoked via sink before listeners", async () => {
+    installFakeLocalStorage();
+    await writeGranularConsent(
+      { product_analytics: true, session_replay: true },
+      { skipRemote: true },
+    );
+
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: Array<{ name: string; props: Record<string, unknown> }> = [];
+    let listenersNotified = false;
+    setConsentAnalyticsSink((name, props) => {
+      expect(listenersNotified).toBe(false);
+      events.push({ name, props });
+    });
+
+    const { subscribeConsentChange } = await import(
+      "@mobile/pdpa/cookieConsentStorage"
+    );
+    const unsub = subscribeConsentChange(() => {
+      listenersNotified = true;
+    });
+
+    await writeGranularConsent({ session_replay: false });
+
+    expect(events).toEqual([
+      {
+        name: "consent_revoked",
+        props: { purposes_revoked: ["session_replay"] },
+      },
+    ]);
+    expect(listenersNotified).toBe(true);
+
+    unsub();
+    _resetConsentAnalyticsSinkForTesting();
+  });
+
+  it("consent events > given skipRemote banner path > then does not client-emit granted/revoked", async () => {
+    installFakeLocalStorage();
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: string[] = [];
+    setConsentAnalyticsSink((name) => {
+      events.push(name);
+    });
+
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true, method: "IN_APP_ONBOARDING" },
+    );
+
+    // Banner accept/deny already POSTed — server owns banner_shown / denied /
+    // granted for that path. Client must not double-emit.
+    expect(events).toEqual([]);
+    _resetConsentAnalyticsSinkForTesting();
   });
 });
 

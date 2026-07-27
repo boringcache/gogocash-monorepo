@@ -39,9 +39,16 @@ describe("CustomerPrivacyCenterScreen (render)", () => {
     expect(screen.getByText("Accept all optional consents")).toBeTruthy();
     expect(screen.getByText("Optional data uses")).toBeTruthy();
     expect(screen.getByText("Marketing communications")).toBeTruthy();
+    expect(screen.getByText("Session replay")).toBeTruthy();
+    expect(screen.getByText("B2B aggregated insights")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "Not offered yet — we do not record a consent decision for this use.",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 
-  it("accept all > then POSTs schema-backed consents to /pdpa/consent", async () => {
+  it("accept all > then POSTs schema-backed consents including session_replay", async () => {
     const fetchMock = vi.mocked(globalThis.fetch);
     render(createElement(CustomerPrivacyCenterScreen));
 
@@ -70,6 +77,10 @@ describe("CustomerPrivacyCenterScreen (render)", () => {
           purposeCode: "marketing_analytics",
           granted: true,
         }),
+        expect.objectContaining({
+          purposeCode: "session_replay",
+          granted: true,
+        }),
       ]),
     );
   });
@@ -79,6 +90,8 @@ describe("CustomerPrivacyCenterScreen (web parity source signals)", () => {
   it("draws its design from the shared webPrivacyCenterPage module + AccountPageShell", () => {
     expect(privacyCenterSource).toContain("webPrivacyCenterPage");
     expect(privacyCenterSource).toContain("AccountPageShell");
-    expect(privacyCenterSource).toContain("writeGranularConsent");
+    expect(privacyCenterSource).toContain("useConsentStore");
+    expect(privacyCenterSource).toContain("session_replay");
+    expect(privacyCenterSource).toContain("unavailablePurposes");
   });
 });
