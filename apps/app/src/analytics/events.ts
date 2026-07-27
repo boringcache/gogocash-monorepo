@@ -58,6 +58,12 @@ export const ANALYTICS_EVENTS = {
   apiSlowResponse: "api_slow_response",
   emptyStateShown: "empty_state_shown",
   errorScreenShown: "error_screen_shown",
+  // D9 — favorites / referral / coupons.
+  favoriteAdded: "favorite_added",
+  favoriteRemoved: "favorite_removed",
+  referralLinkShared: "referral_link_shared",
+  couponViewed: "coupon_viewed",
+  couponCopied: "coupon_copied",
 } as const satisfies Record<string, EventName>;
 
 export type AnalyticsEventName =
@@ -605,6 +611,85 @@ export function trackErrorScreenShown(args: {
       page_type: args.pageType,
       error_type: args.errorType,
       is_retryable: args.isRetryable,
+    }),
+  );
+}
+
+export function trackFavoriteAdded(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { brandId: string; sourceSection?: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.favoriteAdded,
+    compact({
+      brand_id: args.brandId,
+      source_section: args.sourceSection,
+    }),
+  );
+}
+
+export function trackFavoriteRemoved(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { brandId: string; sourceSection?: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.favoriteRemoved,
+    compact({
+      brand_id: args.brandId,
+      source_section: args.sourceSection,
+    }),
+  );
+}
+
+export function trackReferralLinkShared(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { shareChannel: string; sourceSection?: string },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.referralLinkShared,
+    compact({
+      share_channel: args.shareChannel,
+      source_section: args.sourceSection,
+    }),
+  );
+}
+
+export function trackCouponViewed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    couponId: string;
+    brandId: string;
+    discountType?: string;
+    sourceSection?: string;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.couponViewed,
+    compact({
+      coupon_id: args.couponId,
+      brand_id: args.brandId,
+      discount_type: args.discountType,
+      source_section: args.sourceSection,
+    }),
+  );
+}
+
+export function trackCouponCopied(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    couponId: string;
+    brandId: string;
+    discountType?: string;
+    sourceSection?: string;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.couponCopied,
+    compact({
+      coupon_id: args.couponId,
+      brand_id: args.brandId,
+      discount_type: args.discountType,
+      source_section: args.sourceSection,
     }),
   );
 }

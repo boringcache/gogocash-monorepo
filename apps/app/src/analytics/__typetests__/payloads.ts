@@ -174,6 +174,35 @@ const error_screen_shown = {
   is_retryable: true,
 } satisfies EventPayloadMap["error_screen_shown"];
 
+const favorite_added = {
+  brand_id: "shop-1",
+  source_section: "shop_detail",
+} satisfies EventPayloadMap["favorite_added"];
+
+const favorite_removed = {
+  brand_id: "shop-1",
+  source_section: "home",
+} satisfies EventPayloadMap["favorite_removed"];
+
+const referral_link_shared = {
+  share_channel: "copy",
+  source_section: "referral",
+} satisfies EventPayloadMap["referral_link_shared"];
+
+const coupon_viewed = {
+  coupon_id: "coupon-1",
+  brand_id: "shop-1",
+  discount_type: "percent",
+  source_section: "shop_detail",
+} satisfies EventPayloadMap["coupon_viewed"];
+
+const coupon_copied = {
+  coupon_id: "coupon-1",
+  brand_id: "shop-1",
+  discount_type: "cash",
+  source_section: "shop_detail",
+} satisfies EventPayloadMap["coupon_copied"];
+
 void [
   page_view,
   merchant_category_select,
@@ -204,4 +233,9 @@ void [
   api_slow_response,
   empty_state_shown,
   error_screen_shown,
+  favorite_added,
+  favorite_removed,
+  referral_link_shared,
+  coupon_viewed,
+  coupon_copied,
 ];

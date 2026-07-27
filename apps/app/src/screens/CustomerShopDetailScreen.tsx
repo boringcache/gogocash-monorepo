@@ -542,6 +542,7 @@ export function CustomerShopDetailScreen({
         >
           <ShopQuestBanner shop={shop} />
           <ShopCouponDeals
+            brandId={shop.id}
             coupons={coupons}
             emptySubtitle={shop.deals.emptySubtitle}
             emptyTitle={shop.deals.emptyTitle}
@@ -756,7 +757,7 @@ function ShopHeroSummaryCard({
     if (!showFavorite) {
       return;
     }
-    toggleFavorite(shop.id);
+    toggleFavorite(shop.id, { sourceSection: "shop_detail" });
   };
   // #427 — banner already represents the brand on this page; do not show the
   // 1:1 logo chip before the name (cards still use the square logo).

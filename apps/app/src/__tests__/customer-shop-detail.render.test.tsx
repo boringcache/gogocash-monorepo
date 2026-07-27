@@ -758,6 +758,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         ToastProvider,
         {},
         createElement(ShopCouponDeals, {
+          brandId: "shop-1",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -808,6 +809,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         ToastProvider,
         {},
         createElement(ShopCouponDeals, {
+          brandId: "shop-1",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
