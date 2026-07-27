@@ -1,16 +1,15 @@
 import type { AppOpenPopup, AppOpenPopupDuration } from "@gogocash/contracts";
 
-import {
-  APP_OPEN_POPUP_IMAGE_WIDTH,
-  optimizedImageUrl,
-} from "@mobile/api/optimizedImageUrl";
+import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
+import { APP_OPEN_POPUP_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 
 /**
  * Popup artwork is R2-hosted on the gogocash media zone, where admin uploads
- * are multi-megabyte originals. Routing through the Cloudflare transform is
- * mandatory here: this image loads on cold start, so an unoptimised original
- * would be the single heaviest byte cost of app launch.
+ * are multi-megabyte originals. Resolution goes through `resolveRemoteImageUri`
+ * so cold-start artwork gets the same host rewrites (and optional CF resize)
+ * as brand logos — including the media.gogocash.co → r2.dev fallback when the
+ * custom domain hangs.
  *
  * Desktop vs mobile artwork is picked by viewport against the SAME breakpoint
  * the home screen already switches its own layout on
@@ -34,7 +33,8 @@ export function resolveAppOpenPopupImageUri(
   }
 
   return (
-    optimizedImageUrl(source, { width: APP_OPEN_POPUP_IMAGE_WIDTH }) ?? source
+    resolveRemoteImageUri(source, undefined, { width: APP_OPEN_POPUP_IMAGE_WIDTH }) ??
+    source
   );
 }
 

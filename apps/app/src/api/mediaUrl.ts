@@ -7,6 +7,38 @@ const LOCAL_MEDIA_PREFIX = "local-media:";
 const REMOTE_URI_PREFIXES = ["https://", "http://", "data:", "blob:", "file:"] as const;
 
 /**
+ * Production R2 custom domain (`media.gogocash.co`) hangs on many objects —
+ * HTTP 200 + Content-Length with 0 body bytes until client timeout (verified
+ * 2026-07-27 for Agoda / Supersports / TikTok Shop and, after a host purge,
+ * most other brand logos). The same keys stream fine from the bucket's
+ * managed r2.dev host. Default ON; set `EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=0`
+ * once the custom domain is healthy again.
+ */
+const MEDIA_CUSTOM_DOMAIN_PREFIX = "https://media.gogocash.co/";
+const MEDIA_R2_DEV_FALLBACK_PREFIX =
+  "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/";
+
+function isMediaR2DevFallbackEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK !== "0";
+}
+
+function rewriteBrokenMediaCustomDomain(url: string): string {
+  if (!isMediaR2DevFallbackEnabled()) {
+    return url;
+  }
+  const configured = process.env.EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK_BASE?.trim();
+  const fallbackPrefix = configured
+    ? configured.endsWith("/")
+      ? configured
+      : `${configured}/`
+    : MEDIA_R2_DEV_FALLBACK_PREFIX;
+  if (!url.startsWith(MEDIA_CUSTOM_DOMAIN_PREFIX)) {
+    return url;
+  }
+  return `${fallbackPrefix}${url.slice(MEDIA_CUSTOM_DOMAIN_PREFIX.length)}`;
+}
+
+/**
  * Width requested from Drive's thumbnail endpoint when a surface does not declare
  * one. 640 keeps logos crisp on retina without pulling the full-resolution asset.
  */
@@ -118,10 +150,12 @@ export function resolveRemoteImageUri(
 
   if (REMOTE_URI_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
     // Legacy rows sometimes stored the full dead hotlink URL, not a bare id.
-    const rewritten = rewriteDeadGoogleDriveViewUrl(
+    const driveRewritten = rewriteDeadGoogleDriveViewUrl(
       trimmed,
       imageOptions?.width ?? DRIVE_THUMBNAIL_DEFAULT_WIDTH,
     );
+    // Emergency host rewrite for hung media.gogocash.co custom-domain objects.
+    const rewritten = rewriteBrokenMediaCustomDomain(driveRewritten);
     return optimize(rewritten);
   }
 

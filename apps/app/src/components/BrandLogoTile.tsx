@@ -11,6 +11,7 @@ import {
 } from "react-native";
 
 import {
+  LOGO_LOAD_TIMEOUT_MS,
   LOGO_RETRY_DELAY_MS,
   shouldScheduleLogoRetry,
 } from "@mobile/components/logoRetryPolicy";
@@ -83,6 +84,14 @@ export function BrandLogoTile({
   const [logoFailed, setLogoFailed] = useState(false);
   const logoAttemptsRef = useRef(0);
   const logoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logoLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLogoLoadTimer = () => {
+    if (logoLoadTimerRef.current) {
+      clearTimeout(logoLoadTimerRef.current);
+      logoLoadTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     logoAttemptsRef.current = 0;
@@ -92,10 +101,12 @@ export function BrandLogoTile({
         clearTimeout(logoRetryTimerRef.current);
         logoRetryTimerRef.current = null;
       }
+      clearLogoLoadTimer();
     };
   }, [sourceKey]);
 
   const onLogoError = () => {
+    clearLogoLoadTimer();
     logoAttemptsRef.current += 1;
     setLogoFailed(true);
     if (shouldScheduleLogoRetry(logoAttemptsRef.current)) {
@@ -105,8 +116,26 @@ export function BrandLogoTile({
       }, LOGO_RETRY_DELAY_MS);
     }
   };
+  const onLogoErrorRef = useRef(onLogoError);
+  onLogoErrorRef.current = onLogoError;
+
+  const onLogoLoad = () => {
+    clearLogoLoadTimer();
+  };
 
   const showImage = source !== null && !logoFailed;
+
+  useEffect(() => {
+    clearLogoLoadTimer();
+    if (!showImage) {
+      return;
+    }
+    logoLoadTimerRef.current = setTimeout(() => {
+      logoLoadTimerRef.current = null;
+      onLogoErrorRef.current();
+    }, LOGO_LOAD_TIMEOUT_MS);
+    return clearLogoLoadTimer;
+  }, [showImage, sourceKey]);
 
   return (
     <View
@@ -122,6 +151,7 @@ export function BrandLogoTile({
           cachePolicy="memory-disk"
           contentFit="contain"
           onError={onLogoError}
+          onLoad={onLogoLoad}
           recyclingKey={sourceKey ?? `${brand}-logo`}
           source={source}
           style={[
