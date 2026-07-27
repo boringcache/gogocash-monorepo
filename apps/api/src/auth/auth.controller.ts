@@ -49,6 +49,7 @@ import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
 
@@ -73,7 +74,21 @@ export class AuthController {
     private readonly emailService: EmailService,
     private readonly analytics: AnalyticsService,
     private readonly notifications: NotificationService,
+    private readonly consentService: PdpaConsentService,
   ) {}
+
+  /**
+   * After login/register, append an ACCOUNT_LINK consent row when the client
+   * sent X-PDPA-Consent-ID. Never throws — a link failure must not block auth.
+   */
+  private linkPdpaConsentIfPresent(req: Request, userId?: string): void {
+    if (!userId) return;
+    const consentId = extractAnalyticsContext(req).consentId;
+    if (!consentId) return;
+    void this.consentService
+      .linkConsentToUser(consentId, userId)
+      .catch(() => undefined);
+  }
 
   /**
    * Sign-in alert. `security.new_sign_in` is `alwaysSend: true`, so unlike every
@@ -166,8 +181,10 @@ export class AuthController {
 
     // Track login event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 
@@ -220,8 +237,10 @@ export class AuthController {
 
     // Track registration event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 

@@ -187,3 +187,50 @@ describe('PdpaConsentService.recordConsent', () => {
     );
   });
 });
+
+describe('PdpaConsentService.linkConsentToUser', () => {
+  const build = () => {
+    const created = { _id: new Types.ObjectId() };
+    const consentModel = {
+      create: jest.fn().mockResolvedValue(created),
+    };
+    const service = new PdpaConsentService(consentModel as never);
+    return { service, consentModel, created };
+  };
+
+  it('appends an ACCOUNT_LINK row with consentId and userId (never mutates history)', async () => {
+    const { service, consentModel, created } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    const result = await service.linkConsentToUser('install-abc', userId);
+
+    expect(consentModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        consentId: 'install-abc',
+        method: 'ACCOUNT_LINK',
+        userId: expect.any(Types.ObjectId),
+      }),
+    );
+    expect(String(consentModel.create.mock.calls[0][0].userId)).toBe(userId);
+    expect(result).toEqual({ linked: true, id: created._id.toString() });
+  });
+
+  it('skips when consentId is blank', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    await expect(service.linkConsentToUser('  ', userId)).resolves.toEqual({
+      linked: false,
+    });
+    expect(consentModel.create).not.toHaveBeenCalled();
+  });
+
+  it('skips when userId is not a valid ObjectId', async () => {
+    const { service, consentModel } = build();
+
+    await expect(
+      service.linkConsentToUser('install-abc', 'not-an-objectid'),
+    ).resolves.toEqual({ linked: false });
+    expect(consentModel.create).not.toHaveBeenCalled();
+  });
+});

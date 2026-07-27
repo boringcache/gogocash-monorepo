@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { MediaModule } from 'src/media/media.module';
@@ -76,6 +77,7 @@ import {
     PdpaExportService,
     PdpaConsentService,
     FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
   ],
   exports: [PdpaConsentService],
 })

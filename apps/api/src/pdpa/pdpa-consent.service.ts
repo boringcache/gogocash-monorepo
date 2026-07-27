@@ -34,6 +34,29 @@ export class PdpaConsentService {
   }
 
   /**
+   * Append-only account link: when an anonymous install consentId becomes
+   * associated with a signed-in user (login/register), write a new
+   * ACCOUNT_LINK row. Never mutates prior consent history.
+   */
+  async linkConsentToUser(
+    consentId: string,
+    userId: string,
+  ): Promise<{ linked: boolean; id?: string }> {
+    const trimmed = consentId?.trim();
+    if (!trimmed || !userId || !Types.ObjectId.isValid(userId)) {
+      return { linked: false };
+    }
+
+    const created = await this.consentModel.create({
+      consentId: trimmed,
+      userId: new Types.ObjectId(userId),
+      method: 'ACCOUNT_LINK',
+      purposes: [{ purposeCode: 'ACCOUNT_LINK', granted: true }],
+    });
+    return { linked: true, id: created._id.toString() };
+  }
+
+  /**
    * Resolve the latest durable decision for one purpose. The per-install
    * consent id is the authoritative anonymous key; userId is a fallback for
    * records captured after authentication.

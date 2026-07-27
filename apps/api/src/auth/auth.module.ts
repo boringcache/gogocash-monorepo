@@ -27,6 +27,7 @@ import {
   EmailOtpVerificationSchema,
 } from './schemas/email-otp.schema';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
+import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
@@ -40,6 +41,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
     }),
     EmailModule, // Provides EmailService (Resend) — used by both OTP subsystems
     AnalyticsModule, // Provides AnalyticsService
+    PdpaModule, // PdpaConsentService for ACCOUNT_LINK after login/register
     // AuthController injects NotificationService for the security.new_sign_in
     // alert. Asserted by notification.module.spec so a dropped import cannot
     // silently disable sign-in alerts.

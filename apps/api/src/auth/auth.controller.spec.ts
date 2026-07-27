@@ -7,6 +7,7 @@ import { OtpService } from './otp.service';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -36,6 +37,9 @@ const analytics = { capture: jest.fn() };
 const notifications = {
   dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
 };
+const consentService = {
+  linkConsentToUser: jest.fn().mockResolvedValue({ linked: true, id: 'link-1' }),
+};
 const allow = { canActivate: () => true };
 
 describe('AuthController', () => {
@@ -52,6 +56,7 @@ describe('AuthController', () => {
         { provide: EmailService, useValue: emailService },
         { provide: AnalyticsService, useValue: analytics },
         { provide: NotificationService, useValue: notifications },
+        { provide: PdpaConsentService, useValue: consentService },
       ],
     })
       .overrideGuard(RateLimitGuard)
@@ -157,6 +162,60 @@ describe('AuthController', () => {
         expect.anything(),
         expect.anything(),
       );
+    });
+
+    it('POST /auth/log-in > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-abc')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-abc',
+        'user-1',
+      );
+    });
+
+    it('POST /auth/register > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'jwt',
+        user: { _id: 'user-2', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-xyz')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-xyz',
+        'user-2',
+      );
+    });
+
+    it('POST /auth/log-in > given no consent header > then does not link consent', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
     });
   });
 
@@ -316,6 +375,7 @@ describe('AuthController', () => {
           { provide: EmailService, useValue: emailService },
           { provide: AnalyticsService, useValue: analytics },
           { provide: NotificationService, useValue: notifications },
+          { provide: PdpaConsentService, useValue: consentService },
         ],
       })
         .overrideGuard(RateLimitGuard)
