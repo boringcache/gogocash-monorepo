@@ -9,6 +9,13 @@
  */
 export const LOGO_RETRY_DELAY_MS = 4000;
 
+/**
+ * How long to wait for the first paint of a logo before treating the load as
+ * failed. Hung CDN responses (HTTP 200 + Content-Length, 0 body bytes) never
+ * fire `onError`, so without this the tile stays blank forever.
+ */
+export const LOGO_LOAD_TIMEOUT_MS = 5000;
+
 /** Total load attempts (initial + retries) before the placeholder sticks. */
 export const LOGO_MAX_LOAD_ATTEMPTS = 3;
 

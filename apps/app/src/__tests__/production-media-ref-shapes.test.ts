@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import {
@@ -10,6 +10,12 @@ import {
   BRAND_LOGO_IMAGE_WIDTH,
   SHOP_BANNER_IMAGE_WIDTH,
 } from "@mobile/api/optimizedImageUrl";
+
+// These fixtures pin production ref *shapes* on media.gogocash.co. Opt out of
+// the emergency r2.dev host rewrite so the assertions stay about field priority.
+beforeEach(() => {
+  vi.stubEnv("EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK", "0");
+});
 
 /**
  * Production-shaped media refs, pinned offline.

@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resolveOfferMediaUrl, resolveRemoteImageUri } from "@mobile/api/mediaUrl";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("resolveOfferMediaUrl", () => {
   it("given a local-media ref > then returns undefined (admin stream is not customer-fetchable)", () => {
@@ -13,6 +17,26 @@ describe("resolveOfferMediaUrl", () => {
     expect(
       resolveOfferMediaUrl("https://media-staging.gogocash.co/brands/logo.png"),
     ).toBe("https://media-staging.gogocash.co/brands/logo.png");
+  });
+
+  // Field bug 2026-07-27: media.gogocash.co custom-domain HITs hang (HTTP 200 +
+  // Content-Length, 0 body bytes) for many brand logos (Agoda/Supersports/TikTok).
+  // The same R2 objects stream fine via the bucket's managed r2.dev host.
+  it("given a media.gogocash.co logo > then rewrites to the production R2.dev fallback host", () => {
+    expect(
+      resolveOfferMediaUrl(
+        "https://media.gogocash.co/brands/offer-media-agoda/logo.webp",
+      ),
+    ).toBe(
+      "https://pub-c616887c1eed4e24b02759b6e995a101.r2.dev/brands/offer-media-agoda/logo.webp",
+    );
+  });
+
+  it("given EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK=0 > then leaves media.gogocash.co unchanged", () => {
+    vi.stubEnv("EXPO_PUBLIC_MEDIA_R2_DEV_FALLBACK", "0");
+    expect(
+      resolveOfferMediaUrl("https://media.gogocash.co/brands/logo.webp"),
+    ).toBe("https://media.gogocash.co/brands/logo.webp");
   });
 });
 
