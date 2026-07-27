@@ -522,7 +522,14 @@ describe('PointService', () => {
           const doc = (update as { $setOnInsert: Record<string, unknown> })
             .$setOnInsert;
           captured.push(doc);
-          return { exec: () => Promise.resolve(doc) };
+          return {
+            exec: () =>
+              Promise.resolve({
+                value: doc,
+                upsertedId: 'new-remove',
+                lastErrorObject: { upserted: 'new-remove' },
+              }),
+          };
         },
       });
       await service.removePointsFromUser(
@@ -537,6 +544,111 @@ describe('PointService', () => {
       expect(captured[0].idempotency_key).toBe('k1');
     });
 
+    it('given a fresh insert > emits points_clawed_back with the real action', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              upsertedId: durable._id,
+              lastErrorObject: { upserted: durable._id },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+
+      expect(analyticsStub.capture).toHaveBeenCalledTimes(1);
+      expect(analyticsStub.capture).toHaveBeenCalledWith(
+        'points_clawed_back',
+        expect.objectContaining({
+          userId: USER,
+          distinctId: USER,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          points: 250,
+          reason: 'purchase_reversal',
+          source: 'conversion_reversal',
+        }),
+      );
+    });
+
+    it('given an idempotency key replay > returns the durable row without emitting points_clawed_back', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              lastErrorObject: { n: 1, updatedExisting: true },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await expect(
+        service.removePointsFromUser(
+          USER,
+          250,
+          999,
+          'purchase_reversal',
+          'k1',
+        ),
+      ).resolves.toBe(durable);
+      expect(analyticsStub.capture).not.toHaveBeenCalled();
+    });
+
     it('given a repeated key > writes via $setOnInsert so an existing row is never overwritten', async () => {
       const updates: Record<string, unknown>[] = [];
       const service = buildPointService({
@@ -544,10 +656,11 @@ describe('PointService', () => {
           updates.push(update);
           return {
             exec: () =>
-              Promise.resolve(
-                (update as { $setOnInsert: Record<string, unknown> })
+              Promise.resolve({
+                value: (update as { $setOnInsert: Record<string, unknown> })
                   .$setOnInsert,
-              ),
+                upsertedId: 'new-remove',
+              }),
           };
         },
       });
@@ -566,7 +679,7 @@ describe('PointService', () => {
 
     it('given a concurrent duplicate-key race > returns the winning row instead of throwing', async () => {
       const winner = {
-        user_id: USER,
+        user_id: new Types.ObjectId(USER),
         point: 250,
         conversion_id: 999,
         type: 'remove',

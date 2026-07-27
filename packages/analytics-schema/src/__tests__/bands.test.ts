@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountBand } from "../bands";
+import { amountBand, referrerCohortBand } from "../bands";
 
 describe("amountBand", () => {
   it("buckets amounts into PDPA-safe ranges instead of exact values", () => {
@@ -18,5 +18,19 @@ describe("amountBand", () => {
     expect(amountBand(null)).toBe("unknown");
     expect(amountBand(Number.NaN)).toBe("unknown");
     expect(amountBand(-5)).toBe("unknown");
+  });
+});
+
+describe("referrerCohortBand", () => {
+  it("bands a referrer id into a 16-bucket cohort without returning the raw id", () => {
+    const id = "68bf99fed9667685c1637607";
+    expect(referrerCohortBand(id)).toBe("r7");
+    expect(referrerCohortBand(id)).not.toContain(id);
+  });
+
+  it('returns "unknown" for empty / non-hex input', () => {
+    expect(referrerCohortBand("")).toBe("unknown");
+    expect(referrerCohortBand(undefined)).toBe("unknown");
+    expect(referrerCohortBand("!!!")).toBe("unknown");
   });
 });

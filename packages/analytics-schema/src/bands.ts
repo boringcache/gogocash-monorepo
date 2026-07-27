@@ -15,3 +15,19 @@ export function amountBand(amount: number | null | undefined): string {
   if (amount < 5000) return "1000-5000";
   return "5000+";
 }
+
+/**
+ * Coarse referrer cohort for Ads/GA properties.
+ *
+ * Distinct id already identifies the referrer in PostHog; this band is a
+ * 16-bucket property so destinations that mirror event props never need a
+ * second subject's id. Never return the raw id.
+ */
+export function referrerCohortBand(
+  referrerId: string | null | undefined,
+): string {
+  if (typeof referrerId !== "string") return "unknown";
+  const hex = referrerId.trim().toLowerCase().replace(/[^0-9a-f]/g, "");
+  if (!hex) return "unknown";
+  return `r${hex.slice(-1)}`;
+}

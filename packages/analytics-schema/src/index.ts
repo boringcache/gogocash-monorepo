@@ -17,7 +17,7 @@ export {
   normalizeConsentPurpose,
   purposeCodeAliases,
 } from "./consent";
-export { amountBand } from "./bands";
+export { amountBand, referrerCohortBand } from "./bands";
 
 import type { ConsentPurpose } from "./consent";
 
@@ -400,6 +400,12 @@ export interface PointsGrantedProps {
   balance_band_after?: string;
 }
 
+export interface PointsClawedBackProps {
+  points: number;
+  reason?: string;
+  source?: string;
+}
+
 export interface InvolveXtraSyncProps {
   source: string;
   pages: number;
@@ -780,6 +786,7 @@ export interface EventPayloadMap {
   conversion_orphaned: ConversionOrphanedProps;
   missing_conversion_reported: MissingConversionReportedProps;
   points_granted: PointsGrantedProps;
+  points_clawed_back: PointsClawedBackProps;
   involve_xtra_sync: InvolveXtraSyncProps;
 
   // Quests
@@ -943,6 +950,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   conversion_orphaned: ["PH"],
   missing_conversion_reported: ["PH"],
   points_granted: ["PH"],
+  points_clawed_back: ["PH"],
   involve_xtra_sync: ["PH"],
 
   quest_started: ["PH", "GA"],
@@ -1367,6 +1375,13 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     pii: "none",
     owner: "gamification",
     description: "Points added to account",
+  },
+  points_clawed_back: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Points removed from account (compensating ledger)",
   },
   involve_xtra_sync: {
     source: "server",

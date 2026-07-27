@@ -21,6 +21,13 @@ export const SERVER_EMITTER_COVERAGE: Readonly<
   cashback_withdraw_success: "apps/api/src/withdraw/withdraw.service.ts",
   withdraw_failed: "apps/api/src/withdraw/withdraw.service.ts",
   points_granted: "apps/api/src/point/point.service.ts",
+  points_clawed_back: "apps/api/src/point/point.service.ts",
+  quest_task_completed:
+    "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
+  quest_completed:
+    "apps/api/src/quest-task-engine/quest-outbox-consumer.service.ts",
+  referral_signup_attributed:
+    "apps/api/src/analytics/referral-analytics.hooks.ts",
   conversion_recorded: "apps/api/src/involve/conversion-ingest.service.ts",
   conversion_status_changed:
     "apps/api/src/quest-task-engine/conversion-lifecycle.service.ts",

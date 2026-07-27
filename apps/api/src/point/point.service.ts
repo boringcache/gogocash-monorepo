@@ -401,25 +401,60 @@ export class PointService {
     if (!Number.isSafeInteger(points) || points < 0) {
       throw new BadRequestException('points must be a non-negative integer');
     }
+    const resolvedAction = action || 'purchase_reversal';
     const pointEntry = {
       user_id: new Types.ObjectId(userId),
       point: points,
       conversion_id,
       type: 'remove',
-      action: action || 'purchase_reversal',
+      action: resolvedAction,
       idempotency_key: key,
     };
     try {
-      const durable = await this.pointModel
+      // includeResultMetadata so we can tell a fresh upsert insert from an
+      // idempotent replay — points_clawed_back must fire only on insert.
+      const rawResult = (await this.pointModel
         .findOneAndUpdate(
           { idempotency_key: key },
           { $setOnInsert: pointEntry },
-          { upsert: true, new: true, setDefaultsOnInsert: true },
+          {
+            upsert: true,
+            new: true,
+            setDefaultsOnInsert: true,
+            includeResultMetadata: true,
+          },
         )
-        .exec();
-      return assertSamePointLedgerEffect(durable, pointEntry);
+        .exec()) as {
+        value: Point | null;
+        upsertedId?: unknown;
+        lastErrorObject?: { upserted?: unknown };
+      };
+      const durable = assertSamePointLedgerEffect(
+        rawResult.value,
+        pointEntry,
+      );
+      const upsertedId =
+        rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+      if (upsertedId != null) {
+        await this.analytics.capture(
+          'points_clawed_back',
+          {
+            userId,
+            distinctId: userId,
+            platform: 'api',
+          },
+          {
+            points,
+            reason: resolvedAction,
+            source: 'conversion_reversal',
+          },
+        );
+      }
+      return durable;
     } catch (error) {
       if ((error as { code?: number })?.code !== 11000) throw error;
+      // Unique-key race: another writer already inserted. Treat as replay —
+      // the winner emits; we must not double-fire analytics.
       const winner = await this.pointModel
         .findOne({ idempotency_key: key })
         .exec();
