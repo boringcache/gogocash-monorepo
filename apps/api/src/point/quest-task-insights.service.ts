@@ -99,12 +99,16 @@ export class QuestTaskInsightsService {
     }
 
     const questId = new Types.ObjectId(dto.questId);
-    const quest = (await this.questModel
-      .findById(questId)
-      .lean()) as Record<string, unknown> | null;
+    const quest = await this.questModel.findById(questId).lean();
     // Soft-skip missing/closed quests — telemetry must not inflate 4xx rates
     // when a screen stays open past quest expiry.
-    if (!quest || !isActiveQuestRecord(quest, occurredAt)) {
+    if (
+      !quest ||
+      !isActiveQuestRecord(
+        quest as unknown as Record<string, unknown>,
+        occurredAt,
+      )
+    ) {
       return { recorded: 0, skipped: events.length };
     }
 
