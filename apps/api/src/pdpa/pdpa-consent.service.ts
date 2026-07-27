@@ -11,6 +11,16 @@ import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { RecordConsentDto } from './dto/record-consent.dto';
 import { PdpaConsent } from './schemas/pdpa-consent.schema';
 
+/** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
+export type ConsentDenyReason =
+  | 'missing_consent_id'
+  | 'missing_row'
+  | 'lookup_error';
+
+export type GrantedPurposesResult =
+  | { ok: true; purposes: ReadonlySet<ConsentPurpose> }
+  | { ok: false; deny_reason: ConsentDenyReason };
+
 @Injectable()
 export class PdpaConsentService {
   constructor(
@@ -97,6 +107,59 @@ export class PdpaConsentService {
       { consentId, userId, purposeCode: canonical },
       () => this.lookupGrantedPurpose(input, canonical),
     );
+  }
+
+  /**
+   * One purpose-resolution call for analytics capture (C1).
+   * Shared by PostHog and GA branches — fail closed on missing id, missing
+   * row, or lookup error. Skips ACCOUNT_LINK rows so identity linking never
+   * shadows the latest banner / privacy-center decision.
+   */
+  async getGrantedPurposes(input: {
+    consentId?: string;
+    userId?: string;
+  }): Promise<GrantedPurposesResult> {
+    const consentId = input.consentId?.trim() ?? '';
+    const userId =
+      input.userId && Types.ObjectId.isValid(input.userId) ? input.userId : '';
+
+    if (!consentId && !userId) {
+      return { ok: false, deny_reason: 'missing_consent_id' };
+    }
+
+    try {
+      let record: Pick<PdpaConsent, 'purposes'> | null = null;
+
+      if (consentId) {
+        record = await this.findLatest({
+          consentId,
+          method: { $ne: 'ACCOUNT_LINK' },
+        });
+      }
+
+      if (!record && userId) {
+        record = await this.findLatest({
+          userId: new Types.ObjectId(userId),
+          method: { $ne: 'ACCOUNT_LINK' },
+        });
+      }
+
+      if (!record) {
+        return { ok: false, deny_reason: 'missing_row' };
+      }
+
+      const purposes = new Set<ConsentPurpose>();
+      for (const purpose of record.purposes ?? []) {
+        const canonical = normalizeConsentPurpose(purpose.purposeCode);
+        if (canonical && purpose.granted === true) {
+          purposes.add(canonical);
+        }
+      }
+
+      return { ok: true, purposes };
+    } catch {
+      return { ok: false, deny_reason: 'lookup_error' };
+    }
   }
 
   private async lookupGrantedPurpose(

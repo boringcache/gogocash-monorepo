@@ -7,7 +7,7 @@ const mockCapture = jest.fn();
 const mockShutdown = jest.fn();
 const mockOn = jest.fn();
 const mockGa4Send = jest.fn();
-const mockHasGrantedPurpose = jest.fn();
+const mockGetGrantedPurposes = jest.fn();
 
 jest.mock('posthog-node', () => ({
   PostHog: jest.fn().mockImplementation(() => ({
@@ -28,14 +28,26 @@ const baseContext: AnalyticsContext = {
   userId: 'user-1',
   locale: 'th',
   platform: 'api',
+  consentId: 'install-1',
 };
+
+const allPurposes = () =>
+  new Set([
+    'essential',
+    'product_analytics',
+    'session_replay',
+    'marketing_analytics',
+  ]);
 
 describe('AnalyticsService', () => {
   const ORIGINAL_ENV = process.env;
   const createService = () =>
     new AnalyticsService({
-      hasGrantedPurpose: mockHasGrantedPurpose,
+      getGrantedPurposes: mockGetGrantedPurposes,
     } as never);
+
+  const flushBackgroundSend = () =>
+    new Promise<void>((resolve) => setImmediate(resolve));
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -43,7 +55,10 @@ describe('AnalyticsService', () => {
     process.env.POSTHOG_KEY = 'test-key';
     delete process.env.POSTHOG_ENABLED;
     delete process.env.SERVER_ANALYTICS_CONSENT_GATE;
-    mockHasGrantedPurpose.mockResolvedValue(false);
+    mockGetGrantedPurposes.mockResolvedValue({
+      ok: true,
+      purposes: allPurposes(),
+    });
     mockGa4Send.mockResolvedValue(undefined);
     mockShutdown.mockResolvedValue(undefined);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -56,7 +71,7 @@ describe('AnalyticsService', () => {
   });
 
   describe('boot > transport hygiene', () => {
-    it('given no POSTHOG_KEY > then warns and logs consent-gate mode=off', () => {
+    it('given no POSTHOG_KEY > then warns and logs consent-gate mode=shadow by default', () => {
       delete process.env.POSTHOG_KEY;
       const warn = jest.spyOn(Logger.prototype, 'warn');
       const log = jest.spyOn(Logger.prototype, 'log');
@@ -67,19 +82,19 @@ describe('AnalyticsService', () => {
         expect.stringContaining('POSTHOG_KEY is missing'),
       );
       expect(log).toHaveBeenCalledWith(
-        'PostHog analytics consent-gate mode=off',
+        'PostHog analytics consent-gate mode=shadow',
       );
       expect(PostHog).not.toHaveBeenCalled();
     });
 
     it('given SERVER_ANALYTICS_CONSENT_GATE > then boot log reflects the env value', () => {
-      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
       const log = jest.spyOn(Logger.prototype, 'log');
 
       createService();
 
       expect(log).toHaveBeenCalledWith(
-        'PostHog analytics consent-gate mode=shadow',
+        'PostHog analytics consent-gate mode=enforce',
       );
     });
 
@@ -197,48 +212,166 @@ describe('AnalyticsService', () => {
     });
   });
 
-  describe('capture > server-side marketing destinations', () => {
-    const flushBackgroundSend = () =>
-      new Promise<void>((resolve) => setImmediate(resolve));
-
+  describe('capture > consent gate (C1/C3/C4)', () => {
+    const pageProps = { page_type: 'home', page_path: '/' } as const;
     const withdrawProps = {
       amount_band: '0-100',
       withdraw_method: 'bank_transfer',
     } as const;
 
-    it('given no durable marketing grant > then GA4 receives nothing', async () => {
+    it('shadow > given purpose denied > then logs would_deny and still captures PH', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const log = jest.spyOn(Logger.prototype, 'log');
+      const service = createService();
+
+      await service.capture('page_view', baseContext, pageProps);
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'page_view' }),
+      );
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /would_deny.*event=page_view.*destination=PH.*deny_reason=purpose_denied/,
+        ),
+      );
+      expect(mockGetGrantedPurposes).toHaveBeenCalledWith({
+        consentId: 'install-1',
+        userId: 'user-1',
+      });
+    });
+
+    it('enforce > given purpose denied > then drops PH capture', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const service = createService();
+
+      await service.capture('page_view', baseContext, pageProps);
+
+      expect(mockCapture).not.toHaveBeenCalled();
+    });
+
+    it('enforce > given legitimate-interest event > then captures without product_analytics', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const service = createService();
+
+      await service.capture('login_failed', baseContext, {
+        auth_provider: 'phone',
+        failure_reason: 'invalid_otp',
+      });
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'login_failed' }),
+      );
+      expect(mockGetGrantedPurposes).not.toHaveBeenCalled();
+    });
+
+    it('enforce > given missing consent id > then fails closed for PH', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: false,
+        deny_reason: 'missing_consent_id',
+      });
+      const log = jest.spyOn(Logger.prototype, 'log');
       const service = createService();
 
       await service.capture(
-        'withdraw_requested',
-        {
-          ...baseContext,
-          consentId: 'install-denied',
-        },
-        withdrawProps,
+        'page_view',
+        { userId: 'user-1', platform: 'api' },
+        pageProps,
       );
+
+      expect(mockCapture).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /deny.*event=page_view.*destination=PH.*deny_reason=missing_consent_id/,
+        ),
+      );
+    });
+
+    it('shadow > given lookup error > then logs would_deny and still captures', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: false,
+        deny_reason: 'lookup_error',
+      });
+      const log = jest.spyOn(Logger.prototype, 'log');
+      const service = createService();
+
+      await service.capture('page_view', baseContext, pageProps);
+
+      expect(mockCapture).toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /would_deny.*deny_reason=lookup_error/,
+        ),
+      );
+    });
+
+    it('enforce > given lookup error > then fails closed', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: false,
+        deny_reason: 'lookup_error',
+      });
+      const service = createService();
+
+      await service.capture('page_view', baseContext, pageProps);
+
+      expect(mockCapture).not.toHaveBeenCalled();
+    });
+
+    it('off > given no product_analytics grant > then still captures PH ungated', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'off';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const service = createService();
+
+      await service.capture('page_view', baseContext, pageProps);
+
+      expect(mockCapture).toHaveBeenCalled();
+      expect(mockGetGrantedPurposes).not.toHaveBeenCalled();
+    });
+
+    it('GA branch > uses the same purpose resolution as PH', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['product_analytics']),
+      });
+      const service = createService();
+
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
       await flushBackgroundSend();
 
-      expect(mockHasGrantedPurpose).toHaveBeenCalledWith({
-        consentId: 'install-denied',
-        purposeCode: 'marketing_analytics',
-        userId: 'user-1',
-      });
+      expect(mockGetGrantedPurposes).toHaveBeenCalledTimes(1);
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'withdraw_requested' }),
+      );
       expect(mockGa4Send).not.toHaveBeenCalled();
     });
 
-    it('given a durable marketing grant > then GA4 receives the routed event', async () => {
-      mockHasGrantedPurpose.mockResolvedValue(true);
+    it('enforce > given marketing grant > then GA receives the routed event', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: allPurposes(),
+      });
       const service = createService();
 
-      await service.capture(
-        'withdraw_requested',
-        {
-          ...baseContext,
-          consentId: 'install-granted',
-        },
-        withdrawProps,
-      );
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
       await flushBackgroundSend();
 
       expect(mockGa4Send).toHaveBeenCalledWith(
@@ -248,21 +381,24 @@ describe('AnalyticsService', () => {
       );
     });
 
-    it('given consent storage is unavailable > then delivery fails closed', async () => {
-      mockHasGrantedPurpose.mockRejectedValue(new Error('mongo unavailable'));
+    it('shadow > given no marketing grant > then logs would_deny for GA and still sends', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['product_analytics']),
+      });
+      const log = jest.spyOn(Logger.prototype, 'log');
       const service = createService();
 
-      await service.capture(
-        'withdraw_requested',
-        {
-          ...baseContext,
-          consentId: 'install-unknown',
-        },
-        withdrawProps,
-      );
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
       await flushBackgroundSend();
 
-      expect(mockGa4Send).not.toHaveBeenCalled();
+      expect(mockGa4Send).toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /would_deny.*destination=GA.*deny_reason=purpose_denied/,
+        ),
+      );
     });
   });
 
