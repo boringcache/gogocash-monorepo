@@ -1,18 +1,23 @@
 /**
- * Row height for the shared `BrandCard` at size "L".
+ * Brand-card geometry for the shared `BrandCard` (sizes L + S).
  *
- * Lives beside BrandCard because it mirrors that component's vertical box model —
- * if `brandCard` / `lShopCardTitle` / `brandCashbackRow` change in
- * BrandCard.tsx, this must change with them.
+ * Lives beside BrandCard because it mirrors that component's box model —
+ * if padding / title / cashback / heart / coupon chrome change in BrandCard.tsx,
+ * the scaled metrics here must change with them.
  *
- * The virtualized directory grids need a fixed row height up front, so the
- * measurement cannot come from layout.
+ * Canonical sizes (scale = 1):
+ *   L  176 wide — Top Brands / directory large cards
+ *   S  144 wide — compact rails / related / favorites
+ *
+ * Narrower available width ⇒ proportionally smaller height, logo, heart, tag,
+ * title, cashback type, and padding (#1052). Scale clamps to [0.85, 1] so we
+ * never invent a third illegible design under the min-width floors.
  */
 import { spacing } from "@mobile/theme/tokens";
 
 /**
  * Narrowest each brand card may render before its cashback row clips. Measured
- * with canvas `measureText` in the shipped font (DM Sans):
+ * with canvas `measureText` in the shipped font (DM Sans) at canonical type:
  *
  *   L: "Cashback upto" @11px (77) + row gap (10) + widest value "2.45%" @18px
  *      bold (54) + chrome (18) = 159   → canonical directory card 158.4
@@ -24,6 +29,12 @@ import { spacing } from "@mobile/theme/tokens";
  * into a third, illegible design ("Cash…", "C…").
  */
 export const BRAND_CARD_MIN_WIDTH = { L: 158, S: 140 } as const;
+
+/** Design-time card widths where scale = 1 (L Top Brands / S compact). */
+export const BRAND_CARD_CANONICAL_WIDTH = { L: 176, S: 144 } as const;
+
+/** Floor so tiniest phones stay readable; never invent a third clipped design. */
+export const BRAND_CARD_SCALE_MIN = 0.85;
 
 export type BrandCardSize = keyof typeof BRAND_CARD_MIN_WIDTH;
 
@@ -58,31 +69,219 @@ export function fitBrandCardColumns({
   return { cardWidth: widthAt(columns), columns };
 }
 
-/** `brandCard.padding` in BrandCard.tsx. */
-const CARD_PADDING = 8;
-/** `brandCard.borderWidth` in BrandCard.tsx. */
-const CARD_BORDER = 1;
-/** `lShopCardTitle.lineHeight` — the name is `numberOfLines={1}`. */
-const TITLE_LINE_HEIGHT = 20;
-/**
- * `brandCashbackRow` is a baseline row whose tallest child is `brandCashback`
- * (lineHeight 18); baseline alignment renders it ~18.5. Reserved at 20 so a
- * font-metric wobble cannot clip the cashback figure.
- */
-const CASHBACK_ROW_HEIGHT = 20;
+function roundPx(value: number): number {
+  return Math.round(value);
+}
+
+function roundFont(value: number): number {
+  return Number(value.toFixed(1));
+}
+
+export function getBrandCardScale(size: BrandCardSize, cardWidth: number): number {
+  if (!Number.isFinite(cardWidth) || cardWidth <= 0) {
+    return BRAND_CARD_SCALE_MIN;
+  }
+  const raw = cardWidth / BRAND_CARD_CANONICAL_WIDTH[size];
+  return Math.min(1, Math.max(BRAND_CARD_SCALE_MIN, raw));
+}
+
+/** Favorite visual may shrink; keep a ≥44pt touch target via hitSlop. */
+function heartHitSlopFor(heartSize: number): number {
+  return Math.max(8, Math.ceil((44 - heartSize) / 2));
+}
+
+export type ScaledLargeBrandCardMetrics = {
+  scale: number;
+  padding: number;
+  border: number;
+  heartSize: number;
+  heartIconSize: number;
+  heartInset: number;
+  heartHitSlop: number;
+  couponChipHeight: number;
+  couponFontSize: number;
+  couponIconSize: number;
+  couponInset: number;
+  couponGap: number;
+  couponPaddingHorizontal: number;
+  titleFontSize: number;
+  titleLineHeight: number;
+  metaSpacing: number;
+  cashbackCaptionFontSize: number;
+  cashbackValueFontSize: number;
+  cashbackValueLineHeight: number;
+  cashbackRowGap: number;
+  cashbackRowHeight: number;
+  cardHeight: number;
+};
+
+/** Canonical L chrome at scale 1 — keep in lockstep with BrandCard styles. */
+const L_CANONICAL = {
+  padding: 8,
+  border: 1,
+  heartSize: 28,
+  heartIconSize: 21,
+  heartInset: 8,
+  couponChipHeight: 20,
+  couponFontSize: 10,
+  couponIconSize: 12,
+  couponInset: 6,
+  couponGap: 4,
+  couponPaddingHorizontal: 6,
+  titleFontSize: 16,
+  titleLineHeight: 20,
+  metaSpacing: spacing.xs,
+  cashbackCaptionFontSize: 11,
+  cashbackValueFontSize: 18,
+  cashbackValueLineHeight: 18,
+  cashbackRowGap: spacing.sm,
+  cashbackRowHeight: 20,
+} as const;
+
+export function getScaledLargeBrandCardMetrics(
+  cardWidth: number,
+): ScaledLargeBrandCardMetrics {
+  const scale = getBrandCardScale("L", cardWidth);
+  const padding = roundPx(L_CANONICAL.padding * scale);
+  const border = L_CANONICAL.border;
+  const heartSize = roundPx(L_CANONICAL.heartSize * scale);
+  const titleLineHeight = roundPx(L_CANONICAL.titleLineHeight * scale);
+  const cashbackValueLineHeight = roundPx(
+    L_CANONICAL.cashbackValueLineHeight * scale,
+  );
+  const cashbackRowHeight = Math.max(
+    roundPx(L_CANONICAL.cashbackRowHeight * scale),
+    cashbackValueLineHeight + 2,
+  );
+  const metaSpacing = roundPx(L_CANONICAL.metaSpacing * scale);
+  const chrome = (padding + border) * 2;
+  const logoTileHeight = Math.max(0, cardWidth - chrome);
+
+  return {
+    scale,
+    padding,
+    border,
+    heartSize,
+    heartIconSize: roundPx(L_CANONICAL.heartIconSize * scale),
+    heartInset: roundPx(L_CANONICAL.heartInset * scale),
+    heartHitSlop: heartHitSlopFor(heartSize),
+    couponChipHeight: roundPx(L_CANONICAL.couponChipHeight * scale),
+    couponFontSize: roundFont(L_CANONICAL.couponFontSize * scale),
+    couponIconSize: roundFont(L_CANONICAL.couponIconSize * scale),
+    couponInset: roundPx(L_CANONICAL.couponInset * scale),
+    couponGap: roundPx(L_CANONICAL.couponGap * scale),
+    couponPaddingHorizontal: roundPx(L_CANONICAL.couponPaddingHorizontal * scale),
+    titleFontSize: roundFont(L_CANONICAL.titleFontSize * scale),
+    titleLineHeight,
+    metaSpacing,
+    cashbackCaptionFontSize: roundFont(L_CANONICAL.cashbackCaptionFontSize * scale),
+    cashbackValueFontSize: roundFont(L_CANONICAL.cashbackValueFontSize * scale),
+    cashbackValueLineHeight,
+    cashbackRowGap: roundPx(L_CANONICAL.cashbackRowGap * scale),
+    cashbackRowHeight,
+    cardHeight:
+      chrome +
+      logoTileHeight +
+      metaSpacing +
+      titleLineHeight +
+      metaSpacing +
+      cashbackRowHeight,
+  };
+}
 
 export function getBrandCardLargeHeight(cardWidth: number): number {
-  const chrome = (CARD_PADDING + CARD_BORDER) * 2;
-  // `brandVisual` is aspectRatio 1 at width 100%, so it is square on the inner width.
-  const logoTileHeight = cardWidth - chrome;
+  return getScaledLargeBrandCardMetrics(cardWidth).cardHeight;
+}
 
-  return (
-    chrome +
-    logoTileHeight +
-    // `lShopCardTitle.marginTop` + `brandCashbackRow.marginTop`
-    spacing.xs +
-    TITLE_LINE_HEIGHT +
-    spacing.xs +
-    CASHBACK_ROW_HEIGHT
+export type ScaledCompactBrandCardMetrics = {
+  scale: number;
+  padding: number;
+  logoVisualHeight: number;
+  titleFontSize: number;
+  titleLineHeight: number;
+  cashbackCaptionFontSize: number;
+  cashbackValueFontSize: number;
+  cashbackValueLineHeight: number;
+  metaGap: number;
+  heartSize: number;
+  heartIconSize: number;
+  heartInset: number;
+  heartHitSlop: number;
+  couponChipHeight: number;
+  couponFontSize: number;
+  couponIconSize: number;
+  couponInset: number;
+  couponGap: number;
+  couponPaddingHorizontal: number;
+  cardHeight: number;
+};
+
+const S_CANONICAL = {
+  padding: 8,
+  logoVisualHeight: 117,
+  titleFontSize: 14,
+  titleLineHeight: 17.5,
+  cashbackCaptionFontSize: 10,
+  cashbackValueFontSize: 16,
+  cashbackValueLineHeight: 16,
+  metaGap: 4,
+  /** slack so font-metric wobble cannot clip the cashback figure at scale 1 */
+  metaBuffer: 5.5,
+  heartSize: 28,
+  heartIconSize: 18,
+  heartInset: 8,
+  couponChipHeight: 20,
+  couponFontSize: 10,
+  couponIconSize: 12,
+  couponInset: 6,
+  couponGap: 4,
+  couponPaddingHorizontal: 6,
+} as const;
+
+export function getScaledCompactBrandCardMetrics(
+  cardWidth: number,
+): ScaledCompactBrandCardMetrics {
+  const scale = getBrandCardScale("S", cardWidth);
+  const padding = roundPx(S_CANONICAL.padding * scale);
+  const logoVisualHeight = roundPx(S_CANONICAL.logoVisualHeight * scale);
+  const titleLineHeight = roundFont(S_CANONICAL.titleLineHeight * scale);
+  const cashbackValueLineHeight = roundPx(
+    S_CANONICAL.cashbackValueLineHeight * scale,
   );
+  const metaGap = roundPx(S_CANONICAL.metaGap * scale);
+  const metaBuffer = roundFont(S_CANONICAL.metaBuffer * scale);
+  const heartSize = roundPx(S_CANONICAL.heartSize * scale);
+  const cardHeight = Number(
+    (
+      padding * 2 +
+      logoVisualHeight +
+      titleLineHeight +
+      metaGap +
+      cashbackValueLineHeight +
+      metaBuffer
+    ).toFixed(2),
+  );
+
+  return {
+    scale,
+    padding,
+    logoVisualHeight,
+    titleFontSize: roundFont(S_CANONICAL.titleFontSize * scale),
+    titleLineHeight,
+    cashbackCaptionFontSize: roundFont(S_CANONICAL.cashbackCaptionFontSize * scale),
+    cashbackValueFontSize: roundFont(S_CANONICAL.cashbackValueFontSize * scale),
+    cashbackValueLineHeight,
+    metaGap,
+    heartSize,
+    heartIconSize: roundPx(S_CANONICAL.heartIconSize * scale),
+    heartInset: roundPx(S_CANONICAL.heartInset * scale),
+    heartHitSlop: heartHitSlopFor(heartSize),
+    couponChipHeight: roundPx(S_CANONICAL.couponChipHeight * scale),
+    couponFontSize: roundFont(S_CANONICAL.couponFontSize * scale),
+    couponIconSize: roundFont(S_CANONICAL.couponIconSize * scale),
+    couponInset: roundPx(S_CANONICAL.couponInset * scale),
+    couponGap: roundPx(S_CANONICAL.couponGap * scale),
+    couponPaddingHorizontal: roundPx(S_CANONICAL.couponPaddingHorizontal * scale),
+    cardHeight,
+  };
 }

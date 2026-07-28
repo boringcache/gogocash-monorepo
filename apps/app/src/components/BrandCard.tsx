@@ -16,8 +16,12 @@ import sheinLogo from "../../assets/partner-shein.png";
 import shopeeLogo from "../../assets/partner-shopee.png";
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
 import { BrandLogoTile, brandInitials } from "@mobile/components/BrandLogoTile";
+import {
+  getScaledCompactBrandCardMetrics,
+  getScaledLargeBrandCardMetrics,
+} from "@mobile/components/brandCardMetrics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { getTopBrandHref, mobileShellLayout } from "@mobile/design/webDesignParity";
+import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -131,26 +135,45 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   const cashbackCaption =
     props.size === "S" ? props.cashbackCaption ?? "Cashback upto" : "Cashback upto";
 
+  const largeMetrics =
+    props.size === "L" ? getScaledLargeBrandCardMetrics(props.cardWidth) : null;
+  const compactMetrics =
+    props.size === "S" ? getScaledCompactBrandCardMetrics(props.cardWidth) : null;
+  const chrome = largeMetrics ?? compactMetrics;
+  if (!chrome) {
+    throw new Error("BrandCard chrome metrics missing");
+  }
+
   // #496 — one chip definition for both sizes: the L and S branches rendered the same
   // markup, and only L had it. Both cards pin it to the image top-left.
   const expireDays =
     typeof props.expireInDays === "number" && props.expireInDays > 0
       ? props.expireInDays
       : null;
+  const couponChipStyle = [
+    styles.couponChip,
+    {
+      gap: chrome.couponGap,
+      height: chrome.couponChipHeight,
+      left: chrome.couponInset,
+      paddingHorizontal: chrome.couponPaddingHorizontal,
+      top: chrome.couponInset,
+    },
+  ];
   const couponChip =
     props.showGrabCoupon && props.label ? (
-      <View style={styles.couponChip}>
-        <Text style={styles.couponIcon}>🧧</Text>
-        <Text numberOfLines={1} style={styles.couponText}>
+      <View style={couponChipStyle}>
+        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>🧧</Text>
+        <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
           {tc(props.label)}
         </Text>
       </View>
     ) : expireDays != null ? (
       // Grab-coupon takes the single chip slot; the expiry pill shows only when
       // no coupon chip is present (#724-adjacent expire_in_days wiring).
-      <View style={styles.couponChip}>
-        <Text style={styles.couponIcon}>⏳</Text>
-        <Text numberOfLines={1} style={styles.couponText}>
+      <View style={couponChipStyle}>
+        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>⏳</Text>
+        <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
           {`${tc("Expire in")} ${expireDays} ${tc("days")}`}
         </Text>
       </View>
@@ -163,7 +186,12 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
       onPress={props.onPress}
       style={StyleSheet.flatten([
         props.size === "L" ? styles.brandCard : styles.compactBrandCard,
-        { height: props.cardHeight, width: props.cardWidth },
+        {
+          height: props.cardHeight,
+          width: props.cardWidth,
+          padding: chrome.padding,
+          gap: props.size === "S" ? compactMetrics!.metaGap : undefined,
+        },
       ])}
       testID={props.testID}
     >
@@ -184,14 +212,22 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
               }
               accessibilityRole="button"
               accessibilityState={{ selected: isFavorite }}
-              hitSlop={8}
+              hitSlop={largeMetrics!.heartHitSlop}
               onPress={onToggleFavorite}
-              style={styles.heartCircle}
+              style={[
+                styles.heartCircle,
+                {
+                  bottom: largeMetrics!.heartInset,
+                  height: largeMetrics!.heartSize,
+                  right: largeMetrics!.heartInset,
+                  width: largeMetrics!.heartSize,
+                },
+              ]}
             >
               <HeartIcon
                 color={isFavorite ? colors.primary : colors.primaryDark}
                 fill={isFavorite ? colors.primary : undefined}
-                size={21}
+                size={largeMetrics!.heartIconSize}
                 strokeWidth={isFavorite ? 0 : 2}
               />
             </Pressable>
@@ -217,14 +253,22 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
                 }
                 accessibilityRole="button"
                 accessibilityState={{ selected: isFavorite }}
-                hitSlop={8}
+                hitSlop={compactMetrics!.heartHitSlop}
                 onPress={onToggleFavorite}
-                style={styles.heartCircle}
+                style={[
+                  styles.heartCircle,
+                  {
+                    bottom: compactMetrics!.heartInset,
+                    height: compactMetrics!.heartSize,
+                    right: compactMetrics!.heartInset,
+                    width: compactMetrics!.heartSize,
+                  },
+                ]}
               >
                 <HeartIcon
                   color={isFavorite ? colors.primary : colors.primaryDark}
                   fill={isFavorite ? colors.primary : undefined}
-                  size={18}
+                  size={compactMetrics!.heartIconSize}
                   strokeWidth={isFavorite ? 0 : 2}
                 />
               </Pressable>
@@ -233,22 +277,77 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
         )}
         <Text
           numberOfLines={1}
-          style={props.size === "L" ? styles.lShopCardTitle : styles.compactBrandName}
+          style={
+            props.size === "L"
+              ? [
+                  styles.lShopCardTitle,
+                  {
+                    fontSize: largeMetrics!.titleFontSize,
+                    lineHeight: largeMetrics!.titleLineHeight,
+                    marginTop: largeMetrics!.metaSpacing,
+                  },
+                ]
+              : [
+                  styles.compactBrandName,
+                  {
+                    fontSize: compactMetrics!.titleFontSize,
+                    lineHeight: compactMetrics!.titleLineHeight,
+                  },
+                ]
+          }
         >
           {brand}
         </Text>
-        <View style={props.size === "L" ? styles.brandCashbackRow : styles.compactCashbackRow}>
+        <View
+          style={
+            props.size === "L"
+              ? [
+                  styles.brandCashbackRow,
+                  {
+                    gap: largeMetrics!.cashbackRowGap,
+                    marginTop: largeMetrics!.metaSpacing,
+                  },
+                ]
+              : styles.compactCashbackRow
+          }
+        >
           <Text
             numberOfLines={1}
-            style={props.size === "L" ? styles.brandCashbackCaption : styles.compactCashbackCaption}
+            style={
+              props.size === "L"
+                ? [
+                    styles.brandCashbackCaption,
+                    { fontSize: largeMetrics!.cashbackCaptionFontSize },
+                  ]
+                : [
+                    styles.compactCashbackCaption,
+                    {
+                      fontSize: compactMetrics!.cashbackCaptionFontSize,
+                      lineHeight: compactMetrics!.cashbackCaptionFontSize,
+                    },
+                  ]
+            }
           >
             {tc(cashbackCaption)}
           </Text>
           <Text
             style={
               props.size === "L"
-                ? [styles.brandCashback, wide ? styles.brandCashbackLarge : null]
-                : styles.compactCashbackValue
+                ? [
+                    styles.brandCashback,
+                    {
+                      fontSize: largeMetrics!.cashbackValueFontSize,
+                      lineHeight: largeMetrics!.cashbackValueLineHeight,
+                    },
+                    wide ? styles.brandCashbackLarge : null,
+                  ]
+                : [
+                    styles.compactCashbackValue,
+                    {
+                      fontSize: compactMetrics!.cashbackValueFontSize,
+                      lineHeight: compactMetrics!.cashbackValueLineHeight,
+                    },
+                  ]
             }
           >
             {cashback}
@@ -276,7 +375,6 @@ function createBrandCardStyles(colors: ThemeColors) {
       borderRadius: radii.md,
       borderWidth: 1,
       overflow: "hidden",
-      padding: 8,
       boxShadow: shadows.cardCss,
     },
     brandVisual: {
@@ -359,14 +457,10 @@ function createBrandCardStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
-      gap: 4,
       overflow: "hidden",
-      padding: 8,
       boxShadow: shadows.cardCss,
     },
-    compactBrandVisual: {
-      height: mobileShellLayout.compactBrandLogoVisualHeight,
-    },
+    compactBrandVisual: {},
     compactBrandLogoFallback: {
       color: colors.accent,
       fontFamily: typography.family,

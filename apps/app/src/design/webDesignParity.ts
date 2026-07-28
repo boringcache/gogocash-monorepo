@@ -1,7 +1,15 @@
 import {
+  BRAND_CARD_CANONICAL_WIDTH,
   fitBrandCardColumns,
   getBrandCardLargeHeight,
   type BrandCardSize,
+} from "@mobile/components/brandCardMetrics";
+
+export {
+  getScaledCompactBrandCardMetrics,
+  getScaledLargeBrandCardMetrics,
+  getBrandCardScale,
+  BRAND_CARD_CANONICAL_WIDTH,
 } from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
@@ -184,15 +192,15 @@ export function getDesktopFooterGrid(viewportWidth: number) {
   return { columns: 1, gap: 32, columnBasis: "100%" as const };
 }
 
-// Fixed brand-card dimensions — product decision: a brand card is a constant size on
-// every display, no longer scaling with the viewport.
-//   L (Top Brands)     176 x getBrandCardLargeHeight(176) — keep in lockstep with BrandCard
-//   S (compact brand)  144 x 176, logo area 117 (117 + 43 meta + 16 padding = 176)
-const FIXED_TOP_BRAND_CARD_WIDTH = 176;
+// Canonical brand-card dimensions (scale = 1). Narrower grid columns scale
+// chrome proportionally via getScaledLarge/CompactBrandCardMetrics (#1052).
+//   L (Top Brands)     176 x getBrandCardLargeHeight(176) — lockstep with BrandCard
+//   S (compact brand)  144 x 176, logo area 117 at scale 1
+const FIXED_TOP_BRAND_CARD_WIDTH = BRAND_CARD_CANONICAL_WIDTH.L;
 const FIXED_TOP_BRAND_CARD_HEIGHT = getBrandCardLargeHeight(
   FIXED_TOP_BRAND_CARD_WIDTH,
 );
-const FIXED_COMPACT_BRAND_CARD_WIDTH = 144;
+const FIXED_COMPACT_BRAND_CARD_WIDTH = BRAND_CARD_CANONICAL_WIDTH.S;
 const FIXED_COMPACT_BRAND_CARD_HEIGHT = 176;
 const FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT = 117;
 const MOBILE_TABLET_HOME_SECTION_HORIZONTAL_PADDING = 24;
@@ -204,22 +212,6 @@ export function getDesktopBrandColumnsPerRow(
   gap: number,
 ) {
   return Math.max(1, Math.floor((frameWidth + gap) / (cardWidth + gap)));
-}
-
-export function getScaledCompactBrandCardMetrics(cardWidth: number) {
-  const scale = cardWidth / FIXED_COMPACT_BRAND_CARD_WIDTH;
-  const logoVisualHeight = Math.round(
-    FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT * scale,
-  );
-  // Logo area scales with column width, but title + cashback typography stays fixed
-  // (14px / 16px). Reserve compactBrandMetaHeight so scaled grid cards never clip text.
-  const cardHeight =
-    16 + logoVisualHeight + mobileShellLayout.compactBrandMetaHeight;
-
-  return {
-    cardHeight,
-    logoVisualHeight,
-  };
 }
 
 type HomeDesignVersion = "mobile" | "tablet" | "desktop";
