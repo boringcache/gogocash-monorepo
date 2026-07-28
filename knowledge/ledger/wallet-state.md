@@ -49,7 +49,8 @@ Shown as the **sum of pending amounts**, in the user's local currency.
 Do not invent a second formula in the client. Nets come from the API and follow
 [conversion-net](./conversion-net.md) (system fee always; Max cap only after
 customer-app disclosure). Fee knobs live in
-[fee-structure](../admin/fee-structure.md).
+[fee-structure](../admin/fee-structure.md). Payout-method uniqueness is enforced
+by [withdraw-method-identity](./withdraw-method-identity.md).
 
 ## Testing note
 

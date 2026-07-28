@@ -3,7 +3,7 @@ type: Index
 title: Platform
 description: Toolchain and datastore facts that bite regardless of which app you are in.
 tags: [audience:internal, platform]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Platform
@@ -18,3 +18,4 @@ underneath everything.
 - [typescript](./typescript.md) — TypeScript versions differ per workspace
 - [backups](./backups.md) — what each backup layer covers, and the offsite gap
 - [posthog-telemetry](./posthog-telemetry.md) — analytics-only PostHog rules, consent/replay/tracing gates, startup-grant maximize
+- [ga4-telemetry](./ga4-telemetry.md) — consent-gated GA4 gtag on customer web, initial page_view race
