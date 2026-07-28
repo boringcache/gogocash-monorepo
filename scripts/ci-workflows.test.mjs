@@ -540,6 +540,56 @@ test('devsecops scanners are pinned, executable, blocking, and do not hide findi
   );
 });
 
+test('trivy DB availability is a retried prerequisite, not a security verdict', () => {
+  // A transient registry/CDN failure while fetching trivy-db used to surface as
+  // a failed security scan, which is indistinguishable from a real
+  // HIGH/CRITICAL finding. Trivy's own multi-repository fallback does not cover
+  // a mid-download layer 404, so the fetch is warmed in its own retried step
+  // and the scan is pinned to that warmed cache.
+  for (const [label, path] of [
+    ['devsecops', DEVSECOPS],
+    ['images', IMAGES],
+  ]) {
+    const w = stripComments(read(path));
+
+    assert.match(
+      w,
+      /--download-db-only/,
+      `${label} must warm the Trivy DB in its own step`,
+    );
+    assert.match(
+      w,
+      /--db-repository\s+mirror\.gcr\.io\/aquasec\/trivy-db:2/,
+      `${label} must declare the primary Trivy DB repository rather than inherit it`,
+    );
+    assert.match(
+      w,
+      /--db-repository\s+ghcr\.io\/aquasecurity\/trivy-db:2/,
+      `${label} must declare the ghcr.io fallback Trivy DB repository`,
+    );
+    assert.match(
+      w,
+      /--cache-dir\s+\S+/,
+      `${label} must pin an explicit cache dir so warm and scan share one cache`,
+    );
+    assert.match(
+      w,
+      /--skip-db-update/,
+      `${label} scans must read the warmed cache so a non-zero exit means findings`,
+    );
+    assert.match(
+      w,
+      /::error::[^\n]*vulnerability database/i,
+      `${label} must report an exhausted DB fetch as an infrastructure error`,
+    );
+    assert.doesNotMatch(
+      w,
+      /continue-on-error:\s*true/,
+      `${label} must not downgrade any step to advisory success`,
+    );
+  }
+});
+
 test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => {
   const w = stripComments(read(DEVSECOPS));
   assert.match(w, /^\s{2}devsecops-gate:/m, 'must define a DevSecOps aggregate job');

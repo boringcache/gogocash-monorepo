@@ -47,6 +47,8 @@ jobs:
     env:
       COMMIT_SHA: ${{ github.sha }}
       GHCR_PREFIX: ghcr.io/mygogocash
+      # Pinned so the DB warm step and the candidate scans share one cache.
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
       # BuildKit secret contents do not invalidate cache. This non-secret nonce
       # forces the source-map credential state to be checked on every attempt.
       POSTHOG_SOURCEMAP_CACHE_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -138,6 +140,32 @@ jobs:
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
 
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Retrying here —
+          # before any candidate is scanned — keeps a registry outage from
+          # blocking lane-tag promotion as if it were a CRITICAL image finding.
+          for attempt in 1 2 3 4; do
+            if trivy image --download-db-only \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
+              echo "trivy-db ready (attempt ${attempt})"
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
       - name: Resolve and scan immutable candidate digests
         env:
           LANE: ${{ steps.lane.outputs.group }}
@@ -181,7 +209,11 @@ jobs:
             # Every HIGH/CRITICAL finding blocks except the one exact,
             # hash-pinned, expiring package/CVE risk acceptance shared with
             # filesystem scanning.
+            # --skip-db-update pins this to the DB warmed above, so a non-zero
+            # exit is a finding and can never be a download failure.
             trivy image --severity CRITICAL,HIGH --exit-code 1 \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --skip-db-update \
               --ignorefile .trivyignore.yaml "$exact"
             echo "::endgroup::"
           done
