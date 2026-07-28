@@ -2188,7 +2188,9 @@ describe('AuthService', () => {
           message: freshSiweMessage(),
           signature: '0x' + '1'.repeat(130),
         } as any),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toMatchObject({
+        message: 'Your wallet sign-in request expired.',
+      });
       expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
         nonce: 'abc123nonce',
         createdAt: { $gte: expect.any(Date) },

@@ -1384,9 +1384,7 @@ export class AuthService {
       createdAt: { $gte: oldestAcceptedNonce },
     });
     if (!consumed) {
-      throw new UnauthorizedException(
-        'Nonce invalid, expired, or already used',
-      );
+      throw new UnauthorizedException('Your wallet sign-in request expired.');
     }
 
     const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
