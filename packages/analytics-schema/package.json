@@ -13,7 +13,9 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "analytics:posthog:plan": "node posthog/bin/plan.ts",
+    "analytics:posthog:apply": "node posthog/bin/apply.ts"
   },
   "devDependencies": {
     "typescript": "^7.0.2",

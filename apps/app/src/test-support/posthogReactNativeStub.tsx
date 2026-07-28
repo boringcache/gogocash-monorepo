@@ -47,6 +47,10 @@ export class PostHog {
     this.record("capture", args);
   }
 
+  captureException(...args: unknown[]): void {
+    this.record("captureException", args);
+  }
+
   identify(...args: unknown[]): void {
     this.record("identify", args);
   }
@@ -87,6 +91,13 @@ export class PostHog {
 
   getPersistedProperty(key: string): unknown {
     return this.persisted[key];
+  }
+
+  readonly featureFlags: Record<string, string | boolean | undefined> = {};
+
+  getFeatureFlag(key: string): string | boolean | undefined {
+    this.record("getFeatureFlag", [key]);
+    return this.featureFlags[key];
   }
 }
 

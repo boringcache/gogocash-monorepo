@@ -13,12 +13,21 @@
 // call-site compatibility but IGNORE it and delegate to trackClientEvent so
 // production traffic hits the bus/schema path. Stage-3 deletes this file.
 
-import { amountBand, type EventName } from "@gogocash/analytics-schema";
+import {
+  amountBand,
+  queryLengthBand,
+  type EventName,
+} from "@gogocash/analytics-schema";
 
 import { setAnalyticsLoginState } from "@mobile/analytics/analyticsAmbient";
 import {
+  decideApiRequestFailedEmit,
+  decideApiSlowResponseEmit,
+} from "@mobile/analytics/apiTelemetryBudget";
+import {
   identifyClientUser,
   resetClientUser,
+  startShoppingJourney,
   trackClientEvent,
 } from "@mobile/analytics/bus";
 
@@ -31,6 +40,12 @@ export const ANALYTICS_EVENTS = {
   completeRegistration: "complete_registration",
   searchOpen: "search_open",
   searchSubmit: "search_submit",
+  searchResultClicked: "search_result_clicked",
+  walletViewed: "wallet_viewed",
+  appInstalled: "app_installed",
+  appOpened: "app_opened",
+  appBackgrounded: "app_backgrounded",
+  appForegrounded: "app_foregrounded",
   // #586 — Involve Commission Xtra shops surface (Explore Shops directory).
   // Coarse, PDPA-safe props only (numeric shop id / rate, no PII).
   xtraShopView: "shop_view",
@@ -166,6 +181,9 @@ export function trackCashbackActivationStarted(
     source?: string;
   },
 ): void {
+  // PH-2.1: mints a fresh journey_id for this shopping intent — bus.ts
+  // auto-carries it through every subsequent event until the next start.
+  startShoppingJourney();
   trackClientEvent(
     ANALYTICS_EVENTS.cashbackActivationStarted,
     compact({
@@ -487,20 +505,117 @@ export function trackSearchOpen(
 export function trackSearchSubmit(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
-    query: string;
     source: string;
-    resultCount?: number;
-    hasResults?: boolean;
+    resultCount: number;
+    hasResults: boolean;
+    queryLength: number;
   },
 ): void {
-  // Interim defaults until search_submit moves to results-resolved (schema
-  // requires result_count/has_results; keypress call sites cannot supply them).
+  // Results-resolved only — never send the raw search string (PDPA).
   trackClientEvent(ANALYTICS_EVENTS.searchSubmit, {
-    search_term: args.query,
+    query_length_band: queryLengthBand(args.queryLength),
     source_section: args.source,
-    result_count: args.resultCount ?? 0,
-    has_results: args.hasResults ?? false,
+    result_count: args.resultCount,
+    has_results: args.hasResults,
   });
+}
+
+export function trackSearchResultClicked(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: {
+    resultId: string;
+    position: number;
+    queryLength: number;
+    resultType?: string;
+  },
+): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.searchResultClicked,
+    compact({
+      result_id: args.resultId,
+      result_position: args.position,
+      query_length_band: queryLengthBand(args.queryLength),
+      result_type: args.resultType,
+    }),
+  );
+}
+
+export function trackWalletViewed(
+  _client: MobileAnalyticsClient | null | undefined,
+  args: { balanceTHB: number; pendingTHB: number },
+): void {
+  trackClientEvent(ANALYTICS_EVENTS.walletViewed, {
+    balance_band: amountBand(args.balanceTHB),
+    pending_band: amountBand(args.pendingTHB),
+    has_pending_conversions: args.pendingTHB > 0,
+  });
+}
+
+/**
+ * Typed native app lifecycle producers (PH-2.4). PostHog's automatic
+ * `Application *` capture is disabled (captureAppLifecycleEvents: false in
+ * createPostHogClient.native.ts) — AppLifecycleTracker is the ONLY caller of
+ * these four. No _client param: these have no legacy MobileAnalyticsClient
+ * call sites to stay compatible with (D2 stage-1 pattern doesn't apply).
+ */
+export function trackAppInstalled(args: {
+  installSource?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  referrerCode?: string;
+  isReinstall?: boolean;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.appInstalled,
+    compact({
+      install_source: args.installSource,
+      utm_source: args.utmSource,
+      utm_medium: args.utmMedium,
+      utm_campaign: args.utmCampaign,
+      referrer_code: args.referrerCode,
+      is_reinstall: args.isReinstall,
+    }),
+  );
+}
+
+export function trackAppOpened(args: {
+  openSource: "cold" | "warm" | "deeplink" | "push" | "telegram";
+  timeSinceLastOpenH?: number;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.appOpened,
+    compact({
+      open_source: args.openSource,
+      time_since_last_open_h: args.timeSinceLastOpenH,
+    }),
+  );
+}
+
+export function trackAppBackgrounded(args: {
+  sessionDurationS?: number;
+  screensViewed?: number;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.appBackgrounded,
+    compact({
+      session_duration_s: args.sessionDurationS,
+      screens_viewed: args.screensViewed,
+    }),
+  );
+}
+
+export function trackAppForegrounded(args: {
+  sessionDurationS?: number;
+  screensViewed?: number;
+}): void {
+  trackClientEvent(
+    ANALYTICS_EVENTS.appForegrounded,
+    compact({
+      session_duration_s: args.sessionDurationS,
+      screens_viewed: args.screensViewed,
+    }),
+  );
 }
 
 /**
@@ -564,13 +679,24 @@ export function trackApiRequestFailed(args: {
   latencyMs?: number;
   retryCount?: number;
 }): void {
+  const decision = decideApiRequestFailedEmit({
+    endpointGroup: args.endpointGroup,
+    statusCode: args.statusCode,
+  });
+  if (!decision.emit) {
+    return;
+  }
+
   trackClientEvent(
     ANALYTICS_EVENTS.apiRequestFailed,
     compact({
       endpoint_group: args.endpointGroup,
       status_code: args.statusCode,
+      error_class: decision.errorClass,
       latency_ms: args.latencyMs,
       retry_count: args.retryCount,
+      suppressed_count:
+        decision.suppressedCount > 0 ? decision.suppressedCount : undefined,
     }),
   );
 }
@@ -580,11 +706,23 @@ export function trackApiSlowResponse(args: {
   latencyMs: number;
   thresholdMs: number;
 }): void {
-  trackClientEvent(ANALYTICS_EVENTS.apiSlowResponse, {
-    endpoint_group: args.endpointGroup,
-    latency_ms: args.latencyMs,
-    threshold_ms: args.thresholdMs,
+  const decision = decideApiSlowResponseEmit({
+    endpointGroup: args.endpointGroup,
   });
+  if (!decision.emit) {
+    return;
+  }
+
+  trackClientEvent(
+    ANALYTICS_EVENTS.apiSlowResponse,
+    compact({
+      endpoint_group: args.endpointGroup,
+      latency_ms: args.latencyMs,
+      threshold_ms: args.thresholdMs,
+      suppressed_count:
+        decision.suppressedCount > 0 ? decision.suppressedCount : undefined,
+    }),
+  );
 }
 
 export function trackEmptyStateShown(args: {

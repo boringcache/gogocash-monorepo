@@ -3,6 +3,7 @@ import {
   amountBand,
   ltvBand,
   pointsBand,
+  queryLengthBand,
   referrerCohortBand,
 } from "../bands";
 
@@ -79,5 +80,24 @@ describe("referrerCohortBand", () => {
     expect(referrerCohortBand("")).toBe("unknown");
     expect(referrerCohortBand(undefined)).toBe("unknown");
     expect(referrerCohortBand("!!!")).toBe("unknown");
+  });
+});
+
+describe("queryLengthBand", () => {
+  it("buckets query lengths into PDPA-safe ranges instead of the raw term", () => {
+    expect(queryLengthBand(0)).toBe("0");
+    expect(queryLengthBand(1)).toBe("1-2");
+    expect(queryLengthBand(2)).toBe("1-2");
+    expect(queryLengthBand(3)).toBe("3-5");
+    expect(queryLengthBand(6)).toBe("6-10");
+    expect(queryLengthBand(11)).toBe("11-20");
+    expect(queryLengthBand(21)).toBe("21+");
+  });
+
+  it('returns "unknown" for non-finite / missing lengths', () => {
+    expect(queryLengthBand(undefined)).toBe("unknown");
+    expect(queryLengthBand(null)).toBe("unknown");
+    expect(queryLengthBand(Number.NaN)).toBe("unknown");
+    expect(queryLengthBand(-1)).toBe("unknown");
   });
 });

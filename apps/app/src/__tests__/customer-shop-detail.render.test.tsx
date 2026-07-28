@@ -1165,7 +1165,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     unregisterAnalyticsAdapter("PH");
   });
 
-  it("Shop Now > authed mint success > started + deeplink_generated + opened", async () => {
+  it("Shop Now > authed mint success > started + opened (server owns deeplink_generated, PH-1.2)", async () => {
     merchantResourceState.data = {
       _id: "merchant-analytics-ok",
       merchant_id: 7339,
@@ -1188,11 +1188,6 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         ),
       ).toBe(true);
       expect(
-        capture.mock.calls.some(
-          (call) => call[0] === "affiliate_deeplink_generated",
-        ),
-      ).toBe(true);
-      expect(
         capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
       ).toBe(true);
     });
@@ -1205,15 +1200,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       offer_id: "339",
       source_section: "shop_detail",
     });
-    const generated = capture.mock.calls.find(
-      (call) => call[0] === "affiliate_deeplink_generated",
-    );
-    expect(generated?.[1]).toMatchObject({
-      brand_id: "merchant-analytics-ok",
-      source_flow: "shop_detail",
-      link_type: "minted",
-    });
-    expect(typeof generated?.[1].generation_ms).toBe("number");
+    // `affiliate_deeplink_generated` is source="server" in the schema catalog
+    // (backend owns the mint) — the runtime projector (PH-1.2) rejects a
+    // client-side emit, and no client call site exists for it anyway.
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "affiliate_deeplink_generated",
+      ),
+    ).toBe(false);
   });
 
   it("Shop Now > guest login detour > started + abandoned, no open", async () => {

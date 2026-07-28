@@ -3,6 +3,11 @@ import type { EventDestination } from "@gogocash/analytics-schema";
 export interface AnalyticsDestinationAdapter {
   name: EventDestination;
   track: (event: string, properties: Record<string, unknown>) => void;
+  /** PostHog Error Tracking path — prefer SDK captureException over bus $exception. */
+  captureException?: (
+    error: unknown,
+    context?: Record<string, unknown>,
+  ) => void;
   identify?: (distinctId: string, traits?: Record<string, unknown>) => void;
   reset?: () => void;
 }

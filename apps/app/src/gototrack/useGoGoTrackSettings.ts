@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
+import { ApiError } from "@mobile/api/client";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 
@@ -131,15 +133,41 @@ export function useGoGoTrackSettings(
     );
   }, [api, apiOverride, env.apiUrl, session]);
 
+  // PH-0.2 — live path requires a usable backend JWT so the root
+  // GoGoTrackBackgroundPromptBridge cannot storm /gototrack/settings.
+  // Explicit apiOverride (unit/render tests) keeps Boolean(api) enablement.
+  const canFetchSettings =
+    apiOverride !== undefined
+      ? Boolean(api)
+      : Boolean(api) &&
+        env.accountDataSource === "backend" &&
+        hasUsableMobileSessionToken(session, "backend");
+
   const query = useQuery({
     queryKey,
-    enabled: Boolean(api),
+    enabled: canFetchSettings,
     queryFn: () => api!.getSettings().then(normalize),
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => {
+      if (
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
+      return failureCount < 2;
+    },
   });
 
-  const settings = api ? (query.data ?? DEFAULTS) : offlineSettings;
-  const isSettingsReady = api ? query.isFetched && !query.isLoading : false;
+  const settings = canFetchSettings
+    ? (query.data ?? DEFAULTS)
+    : api
+      ? DEFAULTS
+      : offlineSettings;
+  const isSettingsReady = canFetchSettings
+    ? query.isFetched && !query.isLoading
+    : false;
 
   const setFields = useCallback(
     (partial: Partial<GoGoTrackSettingsState>) => {

@@ -5,6 +5,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 import {
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
@@ -62,7 +63,28 @@ export type ConversionLifecycleOutcome = {
   transition_version?: number;
   source_event_id?: string;
   high_water_version?: number;
+  /** Immutable purchase/conversion time — the original occurrence timestamp,
+   * distinct from `occurred_at` on the transition record (when we learned of
+   * this particular status). Only set on `applied`. */
+  conversion_at?: Date;
 };
+
+/**
+ * `ingest_mode` for analytics: 'live' is the ordinary automated path (postback
+ * webhook, routine authoritative-pull cron); 'backfill' is a manual or
+ * exceptional correction path (admin override, reconciliation sweep, or an
+ * emergency break-glass write) — worth separating so a dashboard doesn't
+ * conflate a backlog replay with real-time funnel activity.
+ */
+function ingestMode(
+  adapter: ConversionLifecycleAdapter | undefined,
+): 'live' | 'backfill' {
+  return adapter === 'admin' ||
+    adapter === 'break_glass' ||
+    adapter === 'reconciliation'
+    ? 'backfill'
+    : 'live';
+}
 
 const REJECTED_STATUSES = new Set([
   'rejected',
@@ -198,13 +220,24 @@ export class QuestConversionLifecycleService {
     }
     if (!outcome) throw new Error('Conversion lifecycle produced no outcome.');
     // Emit AFTER commit — never inside withTransaction (retries double-fire).
-    this.captureLifecycleAnalytics(conversion, outcome);
+    this.captureLifecycleAnalytics(conversion, outcome, options);
     return outcome;
   }
 
+  /**
+   * PH-2.2: `outcome.outcome === 'applied'` is the only outcome that ever
+   * reaches here (duplicate/stale/quarantined/excluded_synthetic all no-op
+   * upstream), so a replayed postback naturally produces nothing — this
+   * function is never a second place idempotency has to be re-checked.
+   * `conversion_recorded` and `conversion_status_changed` are mutually
+   * exclusive: a brand-new conversion (`!fromStatus`) is "recorded"; an
+   * existing conversion changing status is "status_changed". Never both for
+   * the same transition.
+   */
   private captureLifecycleAnalytics(
     conversion: Record<string, unknown>,
     outcome: ConversionLifecycleOutcome,
+    options: ConversionLifecycleOptions,
   ): void {
     if (!this.analytics || outcome.outcome !== 'applied') return;
     const fromStatus = outcome.from_status;
@@ -223,8 +256,46 @@ export class QuestConversionLifecycleService {
       conversion.merchant_id ?? conversion.offer_id ?? 'unknown',
     );
     const network = String(conversion.source ?? 'involve');
+    const amount =
+      typeof conversion.payout === 'number' ? conversion.payout : undefined;
+    const mode = ingestMode(options.adapter);
+    const occurredAtIso = outcome.conversion_at?.toISOString();
+    // source_event_id is already unique-per-transition (never reused across
+    // replays of the same version), so HMAC-ing it gives PostHog a
+    // deterministic, non-guessable $insert_id for outbox/SDK dedup without
+    // exposing the readable provider identity string itself.
+    const insertId = outcome.source_event_id
+      ? hashAnalyticsId('conversion', outcome.source_event_id)
+      : undefined;
+    // Pseudonymizes the conversion's own identity (stable across every
+    // status transition it goes through) — distinct from `insertId`, which
+    // is keyed per-transition so replays of the same version dedupe.
+    const rawConversionId =
+      conversion.conversion_id != null
+        ? String(conversion.conversion_id)
+        : outcome.source_event_id;
+    const conversionIdHash = rawConversionId
+      ? hashAnalyticsId('conversion', rawConversionId)
+      : undefined;
 
-    if (fromStatus && fromStatus !== toStatus) {
+    if (!fromStatus) {
+      void this.analytics.capture(
+        'conversion_recorded',
+        { userId, platform: 'api' },
+        {
+          brand_id: brandId,
+          network,
+          source: network,
+          status: toStatus,
+          amount_band: amountBand(amount),
+          has_user: true,
+          ingest_mode: mode,
+          ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
+          ...(conversionIdHash ? { conversion_id_hash: conversionIdHash } : {}),
+          ...(insertId ? { insertId } : {}),
+        },
+      );
+    } else if (fromStatus !== toStatus) {
       void this.analytics.capture(
         'conversion_status_changed',
         { userId, platform: 'api' },
@@ -232,6 +303,11 @@ export class QuestConversionLifecycleService {
           from_status: fromStatus,
           to_status: toStatus,
           reason: outcome.event_type,
+          amount_band: amountBand(amount),
+          ingest_mode: mode,
+          ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
+          ...(conversionIdHash ? { conversion_id_hash: conversionIdHash } : {}),
+          ...(insertId ? { insertId } : {}),
         },
       );
     }
@@ -592,6 +668,7 @@ export class QuestConversionLifecycleService {
       transition_version: version,
       source_event_id: sourceEventId,
       high_water_version: version,
+      conversion_at: conversionAt,
     };
   }
 

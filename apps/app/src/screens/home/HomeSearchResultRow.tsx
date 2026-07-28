@@ -17,9 +17,11 @@ type SearchResultItem = HomeSearchPanelItem & {
 
 export function HomeSearchResultRow({
   item,
+  onPress,
   variant,
 }: {
   item: SearchResultItem;
+  onPress?: () => void;
   variant: "compact" | "large";
 }) {
   const styles = useHomeScreenStyles();
@@ -30,7 +32,7 @@ export function HomeSearchResultRow({
   const logoBackground = item.logoUri ? colors.card : item.logoBackground;
 
   return (
-    <Link asChild href={href as never}>
+    <Link asChild href={href as never} onPress={onPress}>
       <MotionPressable
         pressScale={motion.scale.subtlePress}
         style={StyleSheet.flatten([

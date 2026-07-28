@@ -104,6 +104,7 @@ import {
   resolveWithdrawChainConfig,
 } from './withdraw-chain';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 import {
   mapWithdrawBlockReason,
   WITHDRAW_FAILURE_REASON,
@@ -185,6 +186,7 @@ export class WithdrawService {
     withdrawMethod: string;
     amount: number | undefined;
     currency?: string;
+    withdrawalId?: string;
   }): void {
     if (!this.analytics) return;
     void this.analytics.capture(
@@ -194,6 +196,14 @@ export class WithdrawService {
         withdraw_method: input.withdrawMethod,
         amount_band: amountBand(input.amount),
         currency: input.currency,
+        ...(input.withdrawalId
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
+          : {}),
       },
     );
   }
@@ -219,6 +229,7 @@ export class WithdrawService {
     withdrawMethod: string;
     amount: number | undefined;
     createdAt?: Date | string | null;
+    withdrawalId?: string;
   }): void {
     if (!this.analytics) return;
     let processing_duration_h: number | undefined;
@@ -238,6 +249,14 @@ export class WithdrawService {
         ...(processing_duration_h !== undefined
           ? { processing_duration_h }
           : {}),
+        ...(input.withdrawalId
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
+          : {}),
       },
     );
   }
@@ -246,6 +265,7 @@ export class WithdrawService {
     userId: string;
     failureReason: WithdrawFailureReason;
     amount?: number;
+    withdrawalId?: string;
   }): void {
     if (!this.analytics) return;
     void this.analytics.capture(
@@ -254,6 +274,14 @@ export class WithdrawService {
       {
         failure_reason: input.failureReason,
         amount_band: amountBand(input.amount),
+        ...(input.withdrawalId
+          ? {
+              withdrawal_id_hash: hashAnalyticsId(
+                'withdrawal',
+                input.withdrawalId,
+              ),
+            }
+          : {}),
       },
     );
   }
@@ -3103,6 +3131,7 @@ export class WithdrawService {
         withdrawMethod: method,
         amount: amountNet,
         currency: createWithdrawDto.currency,
+        withdrawalId: String(reservation.record._id),
       });
     }
     const dt = reservation.record;
@@ -3256,6 +3285,7 @@ export class WithdrawService {
           userId: String(rejectedRecord.user_id),
           failureReason: WITHDRAW_FAILURE_REASON.ON_CHAIN_RECORD_FAILED,
           amount: Number(rejectedRecord.amount_net ?? 0),
+          withdrawalId: String(rejectedRecord._id),
         });
         await this.notifyWithdrawTransition(
           'withdrawal.rejected',
@@ -3569,6 +3599,7 @@ export class WithdrawService {
         withdrawMethod: 'minipay_manual',
         amount: dto.amount,
         currency: dto.currency,
+        withdrawalId: String(record._id),
       });
       await this.notifyWithdrawTransition('withdrawal.requested', {
         _id: record._id,
@@ -3858,6 +3889,7 @@ export class WithdrawService {
         withdrawMethod: String(updated.method || 'minipay_manual'),
         amount: Number(updated.amount_net ?? 0),
         createdAt: (updated as { createdAt?: Date }).createdAt,
+        withdrawalId: String(updated._id),
       });
       await this.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
@@ -3992,8 +4024,16 @@ export class WithdrawService {
     );
     const updated = approval.primary;
     if (updated) {
-      // Only the CAS winner notifies. The already-approved early return above
-      // deliberately does not, so an admin double-click sends one email.
+      // Only the CAS winner notifies / emits. The already-approved early
+      // return above deliberately does not, so an admin double-click sends
+      // one email and one analytics event, matching markWithdrawPaid.
+      this.captureCashbackWithdrawSuccess({
+        userId: String(updated.user_id),
+        withdrawMethod: String(updated.method || 'minipay_auto'),
+        amount: Number(updated.amount_net ?? 0),
+        createdAt: (updated as { createdAt?: Date }).createdAt,
+        withdrawalId: String(updated._id),
+      });
       await this.notifyWithdrawTransition('withdrawal.approved', {
         _id: updated._id,
         user_id: updated.user_id,
@@ -4398,6 +4438,7 @@ export class WithdrawService {
         withdrawMethod: 'bank_transfer',
         amount: amountNet,
         currency,
+        withdrawalId: String(command.record._id),
       });
     }
     const dt = command.record;

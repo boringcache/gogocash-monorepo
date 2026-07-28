@@ -129,6 +129,8 @@ COPY --from=build /app/apps/api/src ./apps/api/src
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
 
-# Run the compiled entrypoint (equivalent to start:prod = `node dist/main`).
+# Run the compiled entrypoint (equivalent to start:prod).
+# Preload PostHog OTLP tracing bootstrap before Nest so HTTP auto-instrumentation
+# patches correctly. Fail-closed unless POSTHOG_TRACING_ENABLED=true.
 WORKDIR /app/apps/api
-CMD ["node", "dist/main"]
+CMD ["node", "-r", "./dist/analytics/tracing.bootstrap.js", "dist/main"]

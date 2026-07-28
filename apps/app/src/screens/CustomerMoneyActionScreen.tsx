@@ -29,12 +29,10 @@ import {
 } from "@mobile/api/backendIntegrationScope";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 import {
-  trackCashbackWithdrawSuccess,
   trackWithdrawBlocked,
   trackWithdrawFailed,
   trackWithdrawFormError,
   trackWithdrawMethodSelected,
-  trackWithdrawRequested,
   trackWithdrawStarted,
 } from "@mobile/analytics/events";
 import {
@@ -809,20 +807,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           haptics.success();
           setErrors([]);
           await invalidateCustomerWalletQueries(queryClient);
-          // Request confirmation — amount_band only, never account number (PII).
-          trackWithdrawRequested(null, {
-            amount: decision.amount,
-            method: withdrawMethod,
-            currency: "THB",
-            balanceAfter: Math.max(0, displayBalance - decision.amount),
-          });
-          // Legacy Ads conversion path (backend-confirmed only).
-          trackCashbackWithdrawSuccess(null, {
-            amount: decision.amount,
-            currency: "THB",
-            method: withdrawMethod,
-            source: "withdraw",
-          });
+          // withdraw_requested + cashback_withdraw_success are server-owned
+          // (API withdraw.service). Do not dual-emit from the client confirm path.
           setSuccessMsg(
             `Cashback withdrawal of ${decision.amount.toFixed(2)} THB to ${selectedMethod.bankName} submitted successfully!`,
           );

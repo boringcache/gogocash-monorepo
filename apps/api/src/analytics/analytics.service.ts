@@ -1,9 +1,10 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { PostHog } from 'posthog-node';
 import {
   DESTINATION_CONSENT_PURPOSE,
   EVENT_ROUTING_POLICY,
   LEGITIMATE_INTEREST_EVENTS,
+  projectEventPayload,
   type ConsentPurpose,
   type EventDestination,
   type EventName,
@@ -16,6 +17,7 @@ import {
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
 import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
+import { AnalyticsOutboxService } from './analytics-outbox.service';
 
 type AnalyticsProperties = Record<string, unknown>;
 
@@ -23,18 +25,69 @@ type AnalyticsProperties = Record<string, unknown>;
 export type AnalyticsExtras = {
   $set?: Record<string, unknown>;
   $set_once?: Record<string, unknown>;
+  /**
+   * Deterministic idempotency key (PH-1.4). Only consulted for
+   * `MONEY_AUTHORITATIVE_EVENTS` when `ANALYTICS_OUTBOX_ENABLED=true` — every
+   * other event ignores it. Never sent on to PostHog as an event property.
+   */
+  insertId?: string;
 };
+
+/**
+ * Events whose PostHog delivery is money-authoritative enough to warrant the
+ * durable outbox instead of fire-and-forget — a dropped `capture()` here
+ * (SDK crash, process kill before flush) silently loses a funnel/finance
+ * metric with no way to reconstruct it after the fact.
+ */
+const MONEY_AUTHORITATIVE_EVENTS = new Set<EventName>([
+  'conversion_recorded',
+  'conversion_status_changed',
+  'withdraw_requested',
+  'cashback_withdraw_success',
+  'withdraw_failed',
+  'points_granted',
+]);
+
+function isAnalyticsOutboxEnabled(): boolean {
+  return process.env.ANALYTICS_OUTBOX_ENABLED === 'true';
+}
 
 export type ConsentGateMode = 'off' | 'shadow' | 'enforce';
 
 type DestinationDenyReason = ConsentDenyReason | 'purpose_denied';
 
 /**
+ * Production is Railway environment name `production` (canonical) or
+ * NODE_ENV=production when Railway name is unset. Staging/dev keep soak modes.
+ */
+function isProductionAnalyticsRuntime(): boolean {
+  const railway = process.env.RAILWAY_ENVIRONMENT_NAME?.trim().toLowerCase();
+  if (railway) {
+    return railway === 'production';
+  }
+  return process.env.NODE_ENV === 'production';
+}
+
+/**
  * SERVER_ANALYTICS_CONSENT_GATE ∈ off | shadow | enforce.
- * Default `shadow`: capture still sends; log what would be dropped.
+ * Non-prod default `shadow`: capture still sends; log what would be dropped.
+ * Production rejects missing / shadow / unknown — silent fallback is forbidden.
  */
 function resolveConsentGateMode(): ConsentGateMode {
   const raw = process.env.SERVER_ANALYTICS_CONSENT_GATE?.trim();
+  const production = isProductionAnalyticsRuntime();
+
+  if (production) {
+    if (raw !== 'enforce') {
+      throw new Error(
+        `SERVER_ANALYTICS_CONSENT_GATE must be "enforce" in production (received ${
+          raw === undefined || raw === '' ? 'missing' : JSON.stringify(raw)
+        }). Production cannot fall back to shadow.`,
+      );
+    }
+    return 'enforce';
+  }
+
   if (raw === 'off' || raw === 'shadow' || raw === 'enforce') {
     return raw;
   }
@@ -71,7 +124,10 @@ export class AnalyticsService implements OnModuleDestroy {
   private readonly ga4Destination = new GA4MeasurementProtocolDestination();
   private readonly consentGateMode = resolveConsentGateMode();
 
-  constructor(private readonly consentService: PdpaConsentService) {
+  constructor(
+    private readonly consentService: PdpaConsentService,
+    @Optional() private readonly outbox?: AnalyticsOutboxService,
+  ) {
     if (!process.env.POSTHOG_KEY) {
       this.logger.warn(
         'POSTHOG_KEY is missing; PostHog server capture is disabled',
@@ -102,12 +158,23 @@ export class AnalyticsService implements OnModuleDestroy {
 
     if (!distinctId) return;
 
-    const payload = compactValue({
-      ...(properties as AnalyticsProperties | undefined),
-      env:
-        process.env.RAILWAY_ENVIRONMENT_NAME ||
-        process.env.NODE_ENV ||
-        'unknown',
+    // Never forward the outbox routing key to a destination as an event
+    // property — it exists only to dedupe the outbox row.
+    const { insertId, ...eventProperties } = (properties ??
+      {}) as AnalyticsProperties & { insertId?: string };
+
+    // Deployment environment — mirrors the client `env` super property.
+    // Kept alongside `env` (rather than replacing it) since existing
+    // dashboards/destinations already key off `env`.
+    const environmentValue =
+      process.env.RAILWAY_ENVIRONMENT_NAME || process.env.NODE_ENV || 'unknown';
+
+    const rawPayload = compactValue({
+      ...eventProperties,
+      env: environmentValue,
+      environment: environmentValue,
+      surface: context.surface,
+      release: process.env.RAILWAY_GIT_COMMIT_SHA,
       locale: context.locale,
       region: context.region,
       platform: context.platform,
@@ -115,6 +182,16 @@ export class AnalyticsService implements OnModuleDestroy {
       request_distinct_id: context.requestDistinctId,
       anonymous_id: context.anonymousId,
     }) as AnalyticsProperties;
+
+    // Runtime payload safety (PH-1.2): reject planned-lifecycle events,
+    // strip anything outside the event's declared schema/allowlist, and
+    // scrub forbidden PII (e.g. `consent_id`) before it ever reaches a
+    // vendor SDK. Every call site above is a known-active event, so this
+    // never returns null on the server path — it only throws for a genuine
+    // catalog drift (an event fired before its lifecycle flips to "active").
+    const payload = (projectEventPayload(event, rawPayload, {
+      side: 'server',
+    }) ?? rawPayload) as AnalyticsProperties;
 
     // Widen away from the per-event tuple so `.includes('GA'|'Ads')` typechecks
     // under a generic EventName index.
@@ -130,22 +207,30 @@ export class AnalyticsService implements OnModuleDestroy {
 
     // 1. PostHog — capture() returns void in posthog-node v5 (D13); do not await.
     if (this.client && allowedDestinations.includes('PH')) {
-      try {
-        if (this.debug) {
-          this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
-        }
+      const routedThroughOutbox =
+        this.outbox &&
+        isAnalyticsOutboxEnabled() &&
+        MONEY_AUTHORITATIVE_EVENTS.has(event) &&
+        (await this.tryEnqueueOutbox(event, distinctId, insertId, payload));
 
-        this.client.capture({
-          distinctId,
-          event,
-          properties: payload,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `Failed to capture ${event} in PostHog: ${
-            error instanceof Error ? error.message : 'Unknown error'
-          }`,
-        );
+      if (!routedThroughOutbox) {
+        try {
+          if (this.debug) {
+            this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
+          }
+
+          this.client.capture({
+            distinctId,
+            event,
+            properties: payload,
+          });
+        } catch (error) {
+          this.logger.warn(
+            `Failed to capture ${event} in PostHog: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+          );
+        }
       }
     }
 
@@ -222,6 +307,47 @@ export class AnalyticsService implements OnModuleDestroy {
     this.logger.log(
       `analytics consent gate ${verb} event=${event} destination=${destination} deny_reason=${denyReason}`,
     );
+  }
+
+  /**
+   * PH-1.4: route a money-authoritative event through the durable outbox
+   * instead of the SDK's in-memory queue. Requires the caller to have passed
+   * a real `insertId` — a fabricated fallback would give the outbox's unique
+   * index false confidence about dedup, which is worse than no outbox at all.
+   * Returns false (falls through to the direct SDK path) when no `insertId`
+   * was supplied, so a not-yet-migrated call site keeps working exactly as
+   * it does today rather than silently losing the event.
+   */
+  private async tryEnqueueOutbox(
+    event: EventName,
+    distinctId: string,
+    insertId: string | undefined,
+    payload: AnalyticsProperties,
+  ): Promise<boolean> {
+    if (!insertId) {
+      this.logger.warn(
+        `${event} is money-authoritative and ANALYTICS_OUTBOX_ENABLED=true, but no insertId was supplied — falling back to direct capture for this call site.`,
+      );
+      return false;
+    }
+
+    try {
+      await this.outbox!.enqueueMoneyEvent({
+        insertId,
+        eventName: event,
+        distinctId,
+        payload,
+        occurredAt: new Date(),
+      });
+      return true;
+    } catch (error) {
+      this.logger.warn(
+        `Failed to enqueue ${event} to the analytics outbox, falling back to direct capture: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
+      return false;
+    }
   }
 
   private async sendMarketingEvent(

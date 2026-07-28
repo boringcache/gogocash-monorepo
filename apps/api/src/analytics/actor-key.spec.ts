@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import {
   __resetAnalyticsActorSecretCacheForTests,
   actorKeyForUserId,
+  hashAnalyticsId,
   resolveAnalyticsActor,
 } from './actor-key';
 
@@ -145,5 +146,59 @@ describe('resolveAnalyticsActor', () => {
     expect(fromHelper).toBe(fromResolver?.actorKey);
     expect(fromHelper.startsWith('u:')).toBe(true);
     expect(fromHelper.includes('68bf99fed9667685c1637607')).toBe(false);
+  });
+});
+
+describe('hashAnalyticsId', () => {
+  const previousHmac = process.env.ANALYTICS_ACTOR_HMAC_SECRET;
+
+  beforeEach(() => {
+    __resetAnalyticsActorSecretCacheForTests();
+    process.env.ANALYTICS_ACTOR_HMAC_SECRET = 'test-analytics-hmac-secret';
+  });
+
+  afterAll(() => {
+    __resetAnalyticsActorSecretCacheForTests();
+    if (previousHmac === undefined) {
+      delete process.env.ANALYTICS_ACTOR_HMAC_SECRET;
+    } else {
+      process.env.ANALYTICS_ACTOR_HMAC_SECRET = previousHmac;
+    }
+  });
+
+  it('given the same raw id and kind > then returns a stable, non-reversible hash', () => {
+    const first = hashAnalyticsId('conversion', 'conv-12345');
+    const second = hashAnalyticsId('conversion', 'conv-12345');
+
+    expect(first).toBe(second);
+    expect(first).not.toContain('conv-12345');
+    expect(first).toHaveLength(32);
+  });
+
+  it('given the same raw id but different kinds > then returns different hashes (domain separation)', () => {
+    const rawId = 'shared-raw-id-001';
+    const asConversion = hashAnalyticsId('conversion', rawId);
+    const asWithdrawal = hashAnalyticsId('withdrawal', rawId);
+    const asAffiliateClick = hashAnalyticsId('affiliate_click', rawId);
+    const asActivation = hashAnalyticsId('activation', rawId);
+
+    const hashes = new Set([
+      asConversion,
+      asWithdrawal,
+      asAffiliateClick,
+      asActivation,
+    ]);
+    expect(hashes.size).toBe(4);
+  });
+
+  it('given an empty id > then throws instead of hashing an empty string', () => {
+    expect(() => hashAnalyticsId('conversion', '')).toThrow();
+    expect(() => hashAnalyticsId('conversion', '   ')).toThrow();
+  });
+
+  it('given raw ids that differ only by whitespace > then trims before hashing', () => {
+    expect(hashAnalyticsId('conversion', '  conv-1  ')).toBe(
+      hashAnalyticsId('conversion', 'conv-1'),
+    );
   });
 });

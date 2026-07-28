@@ -62,7 +62,6 @@ import {
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
 import {
-  trackAffiliateDeeplinkGenerated,
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
   trackCashbackActivationAbandoned,
@@ -306,17 +305,8 @@ export function CustomerShopDetailScreen({
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
     // the mint path only when the pre-minted link is missing.
     if (isXtra && shop.trackingUrl) {
-      const mintStartedAt = Date.now();
       const userId = typeof session?._id === "string" ? session._id : undefined;
       const attributed = appendUserAffSub(shop.trackingUrl, userId);
-      trackAffiliateDeeplinkGenerated(null, {
-        brandId: shop.id,
-        offerId: shop.offerId,
-        merchantId: shop.merchantId,
-        linkType: "xtra_aff_sub",
-        generationMs: Date.now() - mintStartedAt,
-        sourceFlow: "shop_detail",
-      });
       // Because this path never mints, the API has no record of the click, and
       // its postback attribution gate quarantines the resulting conversion as
       // unattributable — the member silently loses the cashback. Register the
@@ -346,7 +336,6 @@ export function CustomerShopDetailScreen({
       return;
     }
     redirectFallbackRef.current = shop.trackingUrl;
-    const mintStartedAt = Date.now();
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -357,18 +346,6 @@ export function CustomerShopDetailScreen({
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
-    }).then((minted) => {
-      if (minted) {
-        trackAffiliateDeeplinkGenerated(null, {
-          brandId: shop.id,
-          offerId: shop.offerId,
-          merchantId: shop.merchantId,
-          linkType: "minted",
-          generationMs: Date.now() - mintStartedAt,
-          sourceFlow: "shop_detail",
-        });
-      }
-      return minted;
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -379,7 +356,6 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     redirectFallbackRef.current = coupon.destinationUrl;
     allowSearchFallbackRef.current = false;
-    const mintStartedAt = Date.now();
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -390,18 +366,6 @@ export function CustomerShopDetailScreen({
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
-    }).then((minted) => {
-      if (minted) {
-        trackAffiliateDeeplinkGenerated(null, {
-          brandId: shop.id,
-          offerId: shop.offerId,
-          merchantId: shop.merchantId,
-          linkType: "minted",
-          generationMs: Date.now() - mintStartedAt,
-          sourceFlow: "shop_detail_coupon",
-        });
-      }
-      return minted;
     });
     setRedirecting(true);
     void openMerchantUrl();

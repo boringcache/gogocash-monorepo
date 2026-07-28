@@ -14,8 +14,10 @@ import {
   _resetAnalyticsAmbientForTesting,
   getGlobalSuperProperties,
   registerAnalyticsAdapter,
+  resetAnalyticsSessionId,
   setAnalyticsLocale,
   setAnalyticsLoginState,
+  touchAnalyticsSession,
   trackClientEvent,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
@@ -48,6 +50,11 @@ describe("Analytics Event Bus (bus.ts)", () => {
     expect(superProps.session_id).toMatch(/^s_/);
     expect(superProps.login_state).toBe("authenticated");
     expect(superProps.schema_version).toBe(1);
+  });
+
+  it("getGlobalSuperProperties > analytics_session_id aliases session_id (same value)", () => {
+    const superProps = getGlobalSuperProperties("authenticated");
+    expect(superProps.analytics_session_id).toBe(superProps.session_id);
   });
 
   it("getGlobalSuperProperties > uses ambient locale (not hardcoded en)", () => {
@@ -177,5 +184,74 @@ describe("Analytics Event Bus (bus.ts)", () => {
     }).not.toThrow();
 
     expect(capturedGA.length).toBe(1);
+  });
+
+  it("trackClientEvent > given lifecycle=planned event > no-ops instead of calling adapters (PH-1.2)", async () => {
+    await writeGranularConsent({ product_analytics: true });
+
+    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capturedPH.push({ event, props });
+      },
+    });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // subscription_started has no producer wired yet — lifecycle="planned".
+    trackClientEvent("subscription_started", {
+      plan_id: "pro",
+      price_band: "100-500",
+    });
+    expect(capturedPH.length).toBe(0);
+    warn.mockRestore();
+  });
+
+  it("trackClientEvent > given a client-side emit of a source=server event > no-ops instead of calling adapters (PH-1.2)", async () => {
+    await writeGranularConsent({ product_analytics: true });
+
+    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capturedPH.push({ event, props });
+      },
+    });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // points_granted is lifecycle=active but source="server" with no client producer.
+    trackClientEvent("points_granted", { points: 10, reason: "quest" });
+    expect(capturedPH.length).toBe(0);
+    warn.mockRestore();
+  });
+
+  describe("touchAnalyticsSession (30-minute idle rotation)", () => {
+    it("does not rotate the session on the first call (no prior activity)", () => {
+      resetAnalyticsSessionId();
+      const before = getGlobalSuperProperties().session_id;
+      touchAnalyticsSession(1_000);
+      const after = getGlobalSuperProperties().session_id;
+      expect(after).toBe(before);
+    });
+
+    it("does not rotate when idle time is under 30 minutes", () => {
+      resetAnalyticsSessionId();
+      touchAnalyticsSession(0);
+      const before = getGlobalSuperProperties().session_id;
+      touchAnalyticsSession(29 * 60 * 1000);
+      const after = getGlobalSuperProperties().session_id;
+      expect(after).toBe(before);
+    });
+
+    it("rotates the session once idle exceeds 30 minutes", () => {
+      resetAnalyticsSessionId();
+      touchAnalyticsSession(0);
+      const before = getGlobalSuperProperties().session_id;
+      touchAnalyticsSession(31 * 60 * 1000);
+      const after = getGlobalSuperProperties().session_id;
+      expect(after).not.toBe(before);
+    });
   });
 });

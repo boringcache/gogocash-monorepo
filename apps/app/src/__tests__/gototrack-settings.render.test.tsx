@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useGoGoTrackSettings } from "@mobile/gototrack/useGoGoTrackSettings";
 
@@ -14,7 +14,57 @@ function createSettingsTestWrapper(queryClient = new QueryClient({ defaultOption
   };
 }
 
+let mockSession: { access_token: string } | null = null;
+const liveApiGetSettings = vi.fn(async () => ({ enabled: true }));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => mockSession,
+}));
+
+vi.mock("@mobile/config/env", () => ({
+  getMobileEnv: () => ({
+    accountDataSource: "backend",
+    apiUrl: "https://api.test",
+    appEnv: "test",
+    frontendUrl: "http://localhost:8081",
+    posthogHost: "",
+    posthogKey: "",
+    gaMeasurementId: "",
+    sentryDsn: "",
+  }),
+}));
+
+// Live API is available even without JWT so this suite can assert the settings
+// hook's own JWT gate (PH-0.2) — not only useGoGoTrackApi returning null.
+vi.mock("@mobile/gototrack/useGoGoTrackApi", () => ({
+  useGoGoTrackApi: () => ({
+    getSettings: liveApiGetSettings,
+    updateSettings: vi.fn(async () => ({})),
+  }),
+}));
+
 describe("useGoGoTrackSettings (render)", () => {
+  afterEach(() => {
+    mockSession = null;
+    liveApiGetSettings.mockClear();
+  });
+
+  it("live path > given no usable backend JWT > then does not fetch settings", async () => {
+    mockSession = null;
+
+    const { result } = renderHook(() => useGoGoTrackSettings(), {
+      wrapper: createSettingsTestWrapper(),
+    });
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(liveApiGetSettings).not.toHaveBeenCalled();
+    expect(result.current.settings.enabled).toBe(false);
+    expect(result.current.isSettingsReady).toBe(false);
+  });
+
   it("loads settings then optimistically toggles + persists via updateSettings", async () => {
     const api = {
       getSettings: vi.fn(async () => ({

@@ -12,6 +12,7 @@ import { getAdminAuth } from 'src/auth/firebase-admin.provider';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
@@ -102,6 +103,8 @@ export class UserService {
     private questTaskActivityModel: Model<QuestTaskActivity>,
     private readonly storedMediaService: StoredMediaService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional()
+    private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
   ) {}
 
   async createFromFirebase(createUserDto: CreateUserDto) {
@@ -506,6 +509,28 @@ export class UserService {
             .join(', ')}`,
         );
       }
+
+      // PH-1.3: enqueue the PostHog person-deletion job only AFTER the Mongo
+      // anonymize above has durably committed — never before, since the
+      // deletion record's `distinct_id` and the anonymize are the two halves
+      // of "this user is gone" and only one of them is retried by the next
+      // cron tick's `anonymized_at: null` filter. A failure here does not
+      // roll back the anonymize (already committed); it is logged loudly so
+      // ops can backfill via `enqueueDeletion`/`suppress` directly.
+      if (this.posthogPersonDeletion) {
+        try {
+          await this.posthogPersonDeletion.enqueueDeletion({
+            distinctId: userIdHex,
+            userId: userIdHex,
+          });
+        } catch (error) {
+          this.deletionLogger.error(
+            `PostHog person-deletion enqueue failed for anonymized user ${userIdHex} — needs manual backfill`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+
       purged += 1;
     }
     return purged;

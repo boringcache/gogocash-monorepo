@@ -41,10 +41,11 @@ const allPurposes = () =>
 
 describe('AnalyticsService', () => {
   const ORIGINAL_ENV = process.env;
-  const createService = () =>
-    new AnalyticsService({
-      getGrantedPurposes: mockGetGrantedPurposes,
-    } as never);
+  const createService = (outbox?: { enqueueMoneyEvent: jest.Mock }) =>
+    new AnalyticsService(
+      { getGrantedPurposes: mockGetGrantedPurposes } as never,
+      outbox as never,
+    );
 
   const flushBackgroundSend = () =>
     new Promise<void>((resolve) => setImmediate(resolve));
@@ -73,6 +74,8 @@ describe('AnalyticsService', () => {
   describe('boot > transport hygiene', () => {
     it('given no POSTHOG_KEY > then warns and logs consent-gate mode=shadow by default', () => {
       delete process.env.POSTHOG_KEY;
+      delete process.env.RAILWAY_ENVIRONMENT_NAME;
+      delete process.env.NODE_ENV;
       const warn = jest.spyOn(Logger.prototype, 'warn');
       const log = jest.spyOn(Logger.prototype, 'log');
 
@@ -95,6 +98,57 @@ describe('AnalyticsService', () => {
 
       expect(log).toHaveBeenCalledWith(
         'PostHog analytics consent-gate mode=enforce',
+      );
+    });
+
+    it('production > given shadow gate > then throws and cannot boot', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+
+      expect(() => createService()).toThrow(
+        /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+      );
+    });
+
+    it('production > given missing gate > then throws and cannot boot', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      delete process.env.SERVER_ANALYTICS_CONSENT_GATE;
+
+      expect(() => createService()).toThrow(
+        /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+      );
+    });
+
+    it('production > given unknown gate > then throws and cannot boot', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'maybe';
+
+      expect(() => createService()).toThrow(
+        /SERVER_ANALYTICS_CONSENT_GATE.*enforce/,
+      );
+    });
+
+    it('production > given enforce > then boots with mode=enforce', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=enforce',
+      );
+    });
+
+    it('non-production > given shadow > then boots (soak allowed)', () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'shadow';
+      const log = jest.spyOn(Logger.prototype, 'log');
+
+      createService();
+
+      expect(log).toHaveBeenCalledWith(
+        'PostHog analytics consent-gate mode=shadow',
       );
     });
 
@@ -123,6 +177,7 @@ describe('AnalyticsService', () => {
   describe('capture > auto-appended properties', () => {
     it('given RAILWAY_ENVIRONMENT_NAME > then env, locale and platform are appended', async () => {
       process.env.RAILWAY_ENVIRONMENT_NAME = 'production';
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
       const service = createService();
 
       await service.capture('page_view', baseContext, {
@@ -176,6 +231,69 @@ describe('AnalyticsService', () => {
           properties: expect.objectContaining({ env: 'unknown' }),
         }),
       );
+    });
+  });
+
+  describe('capture > PH-1.2 runtime payload safety (projectEventPayload)', () => {
+    it('given environment/surface/release context > then they are appended alongside env', async () => {
+      process.env.RAILWAY_ENVIRONMENT_NAME = 'staging';
+      process.env.RAILWAY_GIT_COMMIT_SHA = 'abc123';
+      const service = createService();
+
+      await service.capture(
+        'page_view',
+        { ...baseContext, surface: 'withdraw' },
+        { page_type: 'home', page_path: '/' },
+      );
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            env: 'staging',
+            environment: 'staging',
+            surface: 'withdraw',
+            release: 'abc123',
+          }),
+        }),
+      );
+    });
+
+    it('given a lifecycle="planned" event > then capture throws instead of silently shipping an unreviewed event', async () => {
+      const service = createService();
+
+      await expect(
+        service.capture('kyc_started', baseContext, { kyc_level: 'basic' }),
+      ).rejects.toThrow(/lifecycle="planned"/);
+
+      expect(mockCapture).not.toHaveBeenCalled();
+    });
+
+    it('given consent_id in the event properties > then it never reaches PostHog', async () => {
+      const service = createService();
+
+      await service.capture('consent_granted', baseContext, {
+        purposes: ['product_analytics'],
+        method: 'IN_APP_ONBOARDING',
+        consent_id: 'install-abc',
+        cross_border_ack: true,
+      });
+
+      expect(mockCapture).toHaveBeenCalled();
+      const [call] = mockCapture.mock.calls;
+      expect(call[0].properties).not.toHaveProperty('consent_id');
+    });
+
+    it('given an unknown key outside the event schema/allowlist > then it is stripped before capture', async () => {
+      const service = createService();
+
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+        unexpected_debug_field: 'should-not-ship',
+      } as never);
+
+      const [call] = mockCapture.mock.calls;
+      expect(call[0].properties).not.toHaveProperty('unexpected_debug_field');
     });
   });
 
@@ -397,6 +515,115 @@ describe('AnalyticsService', () => {
           /would_deny.*destination=GA.*deny_reason=purpose_denied/,
         ),
       );
+    });
+  });
+
+  describe('capture > PH-1.4 outbox routing for money-authoritative events', () => {
+    const withdrawProps = {
+      amount_band: '0-100',
+      withdraw_method: 'bank_transfer',
+    } as const;
+
+    const buildOutbox = () => ({
+      enqueueMoneyEvent: jest.fn().mockResolvedValue({ status: 'pending' }),
+    });
+
+    it('given outbox disabled (default) > then a money event still fires directly, never touching the outbox', async () => {
+      const outbox = buildOutbox();
+      const service = createService(outbox);
+
+      await service.capture('withdraw_requested', baseContext, {
+        ...withdrawProps,
+        insertId: 'withdraw:1:requested',
+      });
+
+      expect(outbox.enqueueMoneyEvent).not.toHaveBeenCalled();
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'withdraw_requested' }),
+      );
+    });
+
+    it('given outbox enabled and a real insertId > then the money event is enqueued, not captured directly', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const outbox = buildOutbox();
+      const service = createService(outbox);
+
+      await service.capture('withdraw_requested', baseContext, {
+        ...withdrawProps,
+        insertId: 'withdraw:1:requested',
+      });
+
+      expect(outbox.enqueueMoneyEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          insertId: 'withdraw:1:requested',
+          eventName: 'withdraw_requested',
+          distinctId: 'user-1',
+        }),
+      );
+      expect(mockCapture).not.toHaveBeenCalled();
+    });
+
+    it('given outbox enabled but the payload has no insertId > then it falls back to direct capture instead of dropping the event', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const outbox = buildOutbox();
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const service = createService(outbox);
+
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
+
+      expect(outbox.enqueueMoneyEvent).not.toHaveBeenCalled();
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'withdraw_requested' }),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('no insertId was supplied'),
+      );
+    });
+
+    it('given outbox enabled but the event is not money-authoritative > then it still captures directly, ignoring insertId', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const outbox = buildOutbox();
+      const service = createService(outbox);
+
+      await service.capture('page_view', baseContext, {
+        page_type: 'home',
+        page_path: '/',
+        insertId: 'irrelevant',
+      } as never);
+
+      expect(outbox.enqueueMoneyEvent).not.toHaveBeenCalled();
+      expect(mockCapture).toHaveBeenCalled();
+    });
+
+    it('given the outbox enqueue throws > then it falls back to direct capture rather than losing the event', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const outbox = {
+        enqueueMoneyEvent: jest.fn().mockRejectedValue(new Error('Mongo down')),
+      };
+      const service = createService(outbox);
+
+      await service.capture('withdraw_requested', baseContext, {
+        ...withdrawProps,
+        insertId: 'withdraw:1:requested',
+      });
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({ event: 'withdraw_requested' }),
+      );
+    });
+
+    it('given a money event routed through the outbox > then insertId never leaks into the enqueued payload', async () => {
+      process.env.ANALYTICS_OUTBOX_ENABLED = 'true';
+      const outbox = buildOutbox();
+      const service = createService(outbox);
+
+      await service.capture('withdraw_requested', baseContext, {
+        ...withdrawProps,
+        insertId: 'withdraw:1:requested',
+      });
+
+      const [call] = outbox.enqueueMoneyEvent.mock.calls;
+      expect(call[0].payload).not.toHaveProperty('insertId');
     });
   });
 

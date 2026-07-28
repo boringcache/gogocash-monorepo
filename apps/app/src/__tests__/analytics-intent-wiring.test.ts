@@ -55,45 +55,31 @@ describe("quest task telemetry wiring (CustomerQuestScreen)", () => {
 describe("cashback_withdraw_success wiring (CustomerMoneyActionScreen)", () => {
   const source = readSource("src/screens/CustomerMoneyActionScreen.tsx");
 
-  it("imports withdraw funnel helpers (bus path, no useAnalytics)", () => {
-    expect(source).toContain("trackCashbackWithdrawSuccess");
+  it("imports client withdraw funnel helpers (bus path, no useAnalytics)", () => {
     expect(source).toContain("trackWithdrawStarted");
     expect(source).toContain("trackWithdrawMethodSelected");
     expect(source).toContain("trackWithdrawFormError");
-    expect(source).toContain("trackWithdrawRequested");
     expect(source).toContain("trackWithdrawBlocked");
     expect(source).toContain("trackWithdrawFailed");
     expect(source).toContain("mapWithdrawFormError");
     expect(source).toContain('from "@mobile/analytics/events"');
     expect(source).toContain('from "@mobile/analytics/withdrawTelemetry"');
     expect(source).not.toContain("useAnalytics");
+    // Server-owned money events — no client producers on confirm path.
+    expect(source).not.toContain("trackCashbackWithdrawSuccess");
+    expect(source).not.toContain("trackWithdrawRequested");
   });
 
-  it("fires trackCashbackWithdrawSuccess + trackWithdrawRequested on backend confirm", () => {
-    expect(source).toMatch(/trackCashbackWithdrawSuccess\(\s*null/);
-    expect(source).toMatch(/trackWithdrawRequested\(\s*null/);
-    expect(source).toContain("amount: decision.amount");
-    expect(source).toContain('currency: "THB"');
-    expect(source).toContain("method: withdrawMethod");
-    // Backend-confirmed path only — fixtures fallthrough must not poison Ads.
-    expect(source).toMatch(
-      /isConfirmedWithdrawSubmission[\s\S]*?trackWithdrawRequested\(\s*null/,
-    );
-    expect(source).toMatch(
-      /isConfirmedWithdrawSubmission[\s\S]*?trackCashbackWithdrawSuccess\(\s*null/,
-    );
-    expect(source).not.toMatch(
-      /setFixturesWithdrawn\(\(current\)[\s\S]*?trackCashbackWithdrawSuccess\(/,
-    );
-    expect(source).not.toMatch(
-      /setFixturesWithdrawn\(\(current\)[\s\S]*?trackWithdrawRequested\(/,
-    );
+  it("does NOT fire server-owned withdraw success/request events on backend confirm", () => {
+    expect(source).not.toMatch(/trackCashbackWithdrawSuccess\(\s*null/);
+    expect(source).not.toMatch(/trackWithdrawRequested\(\s*null/);
+    expect(source).toContain("isConfirmedWithdrawSubmission");
   });
 
   it("does NOT pass any account number into withdraw analytics payloads", () => {
     const callBlocks =
       source.match(
-        /track(?:CashbackWithdrawSuccess|WithdrawRequested|WithdrawFailed|WithdrawBlocked|WithdrawFormError|WithdrawStarted)\(\s*null,\s*\{[\s\S]*?\}/g,
+        /track(?:WithdrawFailed|WithdrawBlocked|WithdrawFormError|WithdrawStarted|WithdrawMethodSelected)\(\s*null,\s*\{[\s\S]*?\}/g,
       ) ?? [];
     expect(callBlocks.length).toBeGreaterThanOrEqual(2);
     for (const block of callBlocks) {
@@ -168,7 +154,93 @@ describe("mobile search_open/search_submit wiring (CustomerSearchScreen)", () =>
     expect(source).toMatch(/trackSearchSubmit\(\s*null/);
   });
 
-  it("keeps search_submit sending the user's query term (existing property policy)", () => {
-    expect(source).toMatch(/trackSearchSubmit\(null,\s*\{[^}]*query:/);
+  it("emits search_submit after results resolve with bounded metadata only", () => {
+    expect(source).toMatch(/resultCount:\s*matches\.length/);
+    expect(source).toMatch(/queryLength:/);
+    expect(source).not.toMatch(/trackSearchSubmit\(null,\s*\{[^}]*query:/);
+    expect(source).not.toContain("search_term");
+  });
+});
+
+describe("search_result_clicked wiring (SearchResultsSections + HomeSearchPopularPopover)", () => {
+  const resultsSectionsSource = readSource("src/screens/search/SearchResultsSections.tsx");
+  const popoverSource = readSource("src/screens/home/HomeSearchPopularPopover.tsx");
+  const rowSource = readSource("src/screens/home/HomeSearchResultRow.tsx");
+
+  it("HomeSearchResultRow accepts an optional onPress and wires it onto Link (asChild)", () => {
+    expect(rowSource).toMatch(/onPress\?:\s*\(\)\s*=>\s*void/);
+    expect(rowSource).toMatch(/<Link\s+asChild[\s\S]*?onPress=\{onPress\}/);
+  });
+
+  it("mobile search results (SearchResultsSections) fire search_result_clicked with bounded props", () => {
+    expect(resultsSectionsSource).toContain("trackSearchResultClicked");
+    expect(resultsSectionsSource).toContain('from "@mobile/analytics/events"');
+    expect(resultsSectionsSource).toMatch(/trackSearchResultClicked\(\s*null/);
+    expect(resultsSectionsSource).toMatch(/position:\s*index/);
+    expect(resultsSectionsSource).not.toMatch(/resultId:\s*query/);
+  });
+
+  it("desktop popover search results (HomeSearchPopularPopover) fire search_result_clicked too", () => {
+    expect(popoverSource).toContain("trackSearchResultClicked");
+    expect(popoverSource).toMatch(/trackSearchResultClicked\(\s*null/);
+    // Only real search matches, never the "popular terms" fallback rows.
+    expect(popoverSource).toMatch(
+      /searchMatches\.map\(\(item, index\) => \([\s\S]*?trackSearchResultClicked/,
+    );
+  });
+});
+
+describe("wallet_viewed wiring (CustomerWalletScreen)", () => {
+  const source = readSource("src/screens/CustomerWalletScreen.tsx");
+
+  it("imports trackWalletViewed (bus path, no useAnalytics)", () => {
+    expect(source).toContain("trackWalletViewed");
+    expect(source).toContain('from "@mobile/analytics/events"');
+    expect(source).not.toContain("useAnalytics");
+  });
+
+  it("fires wallet_viewed once metrics resolve, gated by a tracked-ref (not on every render)", () => {
+    expect(source).toMatch(/trackWalletViewed\(\s*null/);
+    expect(source).toMatch(/useRef\(false\)/);
+  });
+
+  it("does not fire wallet_viewed while the wallet resource is still loading/blocking", () => {
+    const effectBlock = source.match(
+      /useEffect\(\(\) => \{[\s\S]*?trackWalletViewed[\s\S]*?\}, \[[\s\S]*?\]\);/,
+    )?.[0];
+    expect(effectBlock).toBeTruthy();
+    expect(effectBlock).toMatch(/walletShellWhileLoading|isWalletResourceBlocking/);
+  });
+});
+
+describe("typed app lifecycle wiring (AppLifecycleTracker)", () => {
+  const source = readSource("src/analytics/AppLifecycleTracker.tsx");
+  const appProviders = readSource("src/providers/AppProviders.tsx");
+  const nativeClient = readSource("src/analytics/createPostHogClient.native.ts");
+
+  it("imports all four typed lifecycle helpers", () => {
+    expect(source).toContain("trackAppInstalled");
+    expect(source).toContain("trackAppOpened");
+    expect(source).toContain("trackAppBackgrounded");
+    expect(source).toContain("trackAppForegrounded");
+    expect(source).toContain('from "@mobile/analytics/events"');
+  });
+
+  it("is native-only (skips web — PostHog never mounts there)", () => {
+    expect(source).toMatch(/Platform\.OS === "web"/);
+  });
+
+  it("uses AppState to detect background/foreground transitions", () => {
+    expect(source).toContain("AppState");
+    expect(source).toContain("classifyAppStateTransition");
+  });
+
+  it("is mounted from AppProviders", () => {
+    expect(appProviders).toContain("AppLifecycleTracker");
+    expect(appProviders).toContain('from "@mobile/analytics/AppLifecycleTracker"');
+  });
+
+  it("native PostHog client disables automatic Application * capture", () => {
+    expect(nativeClient).toContain("captureAppLifecycleEvents: false");
   });
 });

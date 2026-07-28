@@ -2,11 +2,12 @@ import { createElement } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isSessionInReplaySample } from "@mobile/analytics/sessionReplayPolicy";
+import { SESSION_REPLAY_SAMPLE_RATE } from "@mobile/analytics/sessionReplayPolicy";
 import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 
 // Behavioral coverage for SessionReplayGate (D8): consent + route + sample
-// drive start/stop on the posthog-js stub.
+// drive start/stop on the posthog-js stub. Sample rate is paused at 0 until
+// Phase 4 — recording must never start while paused.
 
 let mockPathname = "/shops";
 let mockSessionId = "s_gate_sample";
@@ -16,14 +17,6 @@ let mockConsent: GranularConsent = {
   session_replay: true,
   marketing_analytics: false,
 };
-
-function pickSessionId(wantSampled: boolean): string {
-  for (let i = 0; i < 500; i += 1) {
-    const id = wantSampled ? `s_gate_in_${i}` : `s_gate_out_${i}`;
-    if (isSessionInReplaySample(id) === wantSampled) return id;
-  }
-  throw new Error("could not pick session id for sample membership");
-}
 
 vi.mock("expo-router", () => ({
   usePathname: () => mockPathname,
@@ -69,7 +62,7 @@ async function loadGate() {
 describe("SessionReplayGate (render / web)", () => {
   beforeEach(() => {
     mockPathname = "/shops";
-    mockSessionId = pickSessionId(true);
+    mockSessionId = "s_gate_paused";
     mockConsent = {
       essential: true,
       product_analytics: true,
@@ -82,14 +75,18 @@ describe("SessionReplayGate (render / web)", () => {
     vi.clearAllMocks();
   });
 
-  it("given consent + safe path + sample > then starts session recording", async () => {
+  it("given Phase 0 pause > then sample rate is zero", () => {
+    expect(SESSION_REPLAY_SAMPLE_RATE).toBe(0);
+  });
+
+  it("given consent + safe path while paused > then does not start recording", async () => {
     const { SessionReplayGate, posthog } = await loadGate();
     const { unmount } = render(createElement(SessionReplayGate));
 
-    expect(posthog.__getState().calls.map((c) => c.method)).toContain(
-      "startSessionRecording",
-    );
-    expect(posthog.__getState().recording).toBe(true);
+    const methods = posthog.__getState().calls.map((c) => c.method);
+    expect(methods).not.toContain("startSessionRecording");
+    expect(methods).toContain("stopSessionRecording");
+    expect(posthog.__getState().recording).toBe(false);
     unmount();
   });
 
@@ -105,7 +102,7 @@ describe("SessionReplayGate (render / web)", () => {
     unmount();
   });
 
-  it("given session_replay denied > then stops recording", async () => {
+  it("given session_replay denied (product_analytics granted) > then stops recording", async () => {
     mockConsent = { ...mockConsent, session_replay: false };
     const { SessionReplayGate, posthog } = await loadGate();
     const { unmount } = render(createElement(SessionReplayGate));
@@ -117,8 +114,23 @@ describe("SessionReplayGate (render / web)", () => {
     unmount();
   });
 
-  it("given an unsampled session > then stops recording", async () => {
-    mockSessionId = pickSessionId(false);
+  it("given product_analytics denied (session_replay granted) > then stops recording (PH-4.1 dual consent)", async () => {
+    mockConsent = { ...mockConsent, product_analytics: false };
+    const { SessionReplayGate, posthog } = await loadGate();
+    const { unmount } = render(createElement(SessionReplayGate));
+
+    expect(posthog.__getState().calls.map((c) => c.method)).toContain(
+      "stopSessionRecording",
+    );
+    expect(posthog.__getState().calls.map((c) => c.method)).not.toContain(
+      "startSessionRecording",
+    );
+    expect(posthog.__getState().recording).toBe(false);
+    unmount();
+  });
+
+  it("given a denied route group (e.g. withdrawal/wallet) > then stops recording (PH-4.1 deny-by-default)", async () => {
+    mockPathname = "/withdraw";
     const { SessionReplayGate, posthog } = await loadGate();
     const { unmount } = render(createElement(SessionReplayGate));
 

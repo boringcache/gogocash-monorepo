@@ -30,9 +30,11 @@ const FORBIDDEN_PERSON_KEYS = [
 
 export type AggregatedProfileRow = {
   _id: Types.ObjectId;
-  total_conversions: number;
-  lifetime_cashback: number;
-  last_conversion_at: Date | string | null;
+  /** Count of `conversion_status: 'approved'` conversions in the trailing 90 days. */
+  approved_conversion_count_90d: number;
+  /** Sum of payout for `conversion_status: 'approved'` conversions in the trailing 90 days. */
+  approved_cashback_90d: number;
+  last_approved_conversion_at: Date | string | null;
   lifetime_points: number;
   region?: string;
   locale?: string;
@@ -81,31 +83,35 @@ export function buildPersonProfileProperties(
   row: AggregatedProfileRow,
   now: Date = new Date(),
 ): PersonProperties {
-  const lastAt = row.last_conversion_at
-    ? new Date(row.last_conversion_at)
+  const lastAt = row.last_approved_conversion_at
+    ? new Date(row.last_approved_conversion_at)
     : null;
-  const daysSinceLast =
-    lastAt && !Number.isNaN(lastAt.getTime())
-      ? Math.max(0, Math.floor((now.getTime() - lastAt.getTime()) / 86_400_000))
-      : ACTIVE_WINDOW_DAYS + 1;
+  const hasValidLastAt = !!lastAt && !Number.isNaN(lastAt.getTime());
+  const daysSinceLast = hasValidLastAt
+    ? Math.max(0, Math.floor((now.getTime() - lastAt!.getTime()) / 86_400_000))
+    : ACTIVE_WINDOW_DAYS + 1;
 
   const r = rfmRecencyScore(daysSinceLast);
-  const f = rfmFrequencyScore(row.total_conversions);
-  const m = rfmMonetaryScore(row.lifetime_cashback);
+  const f = rfmFrequencyScore(row.approved_conversion_count_90d);
+  const m = rfmMonetaryScore(row.approved_cashback_90d);
 
   const props: PersonProperties = {
     region: row.region,
     locale: row.locale === 'th' ? 'th' : row.locale === 'en' ? 'en' : undefined,
-    lifetime_cashback_band: amountBand(row.lifetime_cashback),
+    // Band-only — never write the precise approved_cashback_90d amount itself.
+    approved_cashback_90d_band: amountBand(row.approved_cashback_90d),
     lifetime_points_band: pointsBand(row.lifetime_points),
-    total_conversions: row.total_conversions,
+    approved_conversion_count_90d: row.approved_conversion_count_90d,
+    last_approved_conversion_at: hasValidLastAt
+      ? lastAt!.toISOString()
+      : undefined,
     days_since_last_conversion: daysSinceLast,
     rfm_recency: r,
     rfm_frequency: f,
     rfm_monetary: m,
     rfm_segment: `${r}${f}${m}`,
     churn_risk_score: churnRiskScore(daysSinceLast),
-    predicted_ltv_band: ltvBand(row.lifetime_cashback),
+    predicted_ltv_band: ltvBand(row.approved_cashback_90d),
   };
 
   for (const key of FORBIDDEN_PERSON_KEYS) {
@@ -200,14 +206,17 @@ export class PersonProfileSyncService {
         $match: {
           user_id: { $type: 'objectId' },
           datetime_conversion: { $gte: since },
+          // Only approved conversions count as earned cashback — pending and
+          // rejected rows must never inflate the "approved" aggregates below.
+          conversion_status: 'approved',
         },
       },
       {
         $group: {
           _id: '$user_id',
-          total_conversions: { $sum: 1 },
-          lifetime_cashback: { $sum: { $ifNull: ['$payout', 0] } },
-          last_conversion_at: { $max: '$datetime_conversion' },
+          approved_conversion_count_90d: { $sum: 1 },
+          approved_cashback_90d: { $sum: { $ifNull: ['$payout', 0] } },
+          last_approved_conversion_at: { $max: '$datetime_conversion' },
         },
       },
       {
@@ -263,10 +272,20 @@ export class PersonProfileSyncService {
           region: { $arrayElemAt: ['$user_rows.country', 0] },
           locale: { $arrayElemAt: ['$user_rows.locale', 0] },
           consent: { $arrayElemAt: ['$consent_rows', 0] },
+          user_disabled: { $arrayElemAt: ['$user_rows.disabled', 0] },
+          user_anonymized_at: {
+            $arrayElemAt: ['$user_rows.anonymized_at', 0],
+          },
         },
       },
+      // PH-1.3: a disabled or already-anonymized account has no PII left to
+      // profile and — for the anonymized case — a PostHog person-deletion job
+      // may already be in flight for it, so re-identifying here would race
+      // that deletion and resurrect the exact profile it is meant to remove.
       {
         $match: {
+          user_disabled: { $ne: true },
+          user_anonymized_at: null,
           'consent.purposes': {
             $elemMatch: {
               purposeCode: { $in: PRODUCT_ANALYTICS_ALIASES },
@@ -278,9 +297,9 @@ export class PersonProfileSyncService {
       {
         $project: {
           _id: 1,
-          total_conversions: 1,
-          lifetime_cashback: 1,
-          last_conversion_at: 1,
+          approved_conversion_count_90d: 1,
+          approved_cashback_90d: 1,
+          last_approved_conversion_at: 1,
           lifetime_points: 1,
           region: 1,
           locale: 1,
