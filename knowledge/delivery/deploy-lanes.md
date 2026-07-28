@@ -17,8 +17,8 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | PR → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check. |
-| `devsecops.yml` | PR + weekly | gitleaks history, Semgrep, Trivy fs. |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
+| `devsecops.yml` | PR + push → `main` + weekly | gitleaks history, Semgrep, Trivy fs; the post-merge run binds the aggregate to the release SHA. |
 | `images.yml` | push → `preview` / `production` | Bake → GHCR → Trivy image scan. |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke. |
 | `mongo-r2-backup.yml` | manual break-glass | Offsite dump; Railway owns the daily schedule. |
@@ -58,8 +58,18 @@ production by design.
 `npm run promote:production`. Both use `git merge --ff-only`. Scripts never
 push — they print the `git push` for a deliberate founder action.
 
+New commits also require successful `CI gate` and
+`Release readiness · DevSecOps` GitHub checks plus a current independent
+GitHub approval covering the PR's final head SHA. Local review ledgers and
+unavailable GitHub evidence fail closed. See
+[release-readiness](../../docs/release-readiness.md).
+
 If `promote:check` reports NOT PROMOTABLE, reconcile through `main` — never
 force-overwrite a money-path branch.
+
+Every build, deploy, acceptance result, and incident must use the correlation
+contract in [release-evidence](./release-evidence.md). A Slack message or a
+Railway health endpoint alone is not a release receipt.
 
 ## Runbooks
 

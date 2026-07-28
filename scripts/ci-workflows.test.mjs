@@ -6,6 +6,7 @@
 // guard that keeps .depot/workflows lean, Depot-sized, secret-safe, and the
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,12 +28,25 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
+const GITLEAKS_BASELINE = '.gitleaksignore';
+const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
+const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
 
-const ACTIVE_DEPOT = [CI, SETUP, VERIFY, BACKUP, DRILL, DOCKER_CACHE, DEVSECOPS, IMAGES];
+const ACTIVE_DEPOT = [
+  CI,
+  SETUP,
+  VERIFY,
+  BACKUP,
+  DRILL,
+  DOCKER_CACHE,
+  DEVSECOPS,
+  IMAGES,
+  RAILWAY_DRIFT,
+];
 
 test('all native Depot workflow files exist', () => {
   for (const f of [...ACTIVE_DEPOT, DEPOT_JSON, DOCKER_BAKE]) {
@@ -53,11 +67,24 @@ test('GitHub Actions workflows are retired — no active pull_request/push/sched
 test('ci.yml gates pull requests into main', () => {
   const ci = read(CI);
   assert.match(ci, /pull_request:/, 'ci.yml must trigger on pull_request');
+  assert.match(ci, /push:/, 'ci.yml must re-run on the exact main merge SHA');
   assert.match(
     ci,
     /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/,
     'ci.yml must target the main branch',
   );
+});
+
+test('exact-SHA promotion checks are produced on main after merge', () => {
+  for (const workflow of [CI, DEVSECOPS]) {
+    const body = read(workflow);
+    assert.match(body, /push:/, `${workflow} must run on main after merge`);
+    assert.match(
+      body,
+      /push:[\s\S]*?branches:\s*\[\s*main\s*\]/,
+      `${workflow} push trigger must target main`,
+    );
+  }
 });
 
 test('ci.yml exposes a single ci-gate aggregation job', () => {
@@ -98,7 +125,16 @@ test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', 
 
 test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
   const depotRunner = /runs-on:\s*depot-ubuntu-24\.04(?:-\d+)?\b/;
-  for (const file of [CI, VERIFY, BACKUP, DRILL, DOCKER_CACHE, DEVSECOPS, IMAGES]) {
+  for (const file of [
+    CI,
+    VERIFY,
+    BACKUP,
+    DRILL,
+    DOCKER_CACHE,
+    DEVSECOPS,
+    IMAGES,
+    RAILWAY_DRIFT,
+  ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
     assert.doesNotMatch(
@@ -165,6 +201,22 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
   );
 });
 
+test('pre-deploy acceptance binds passes to exact Railway deployment identity', () => {
+  const v = stripComments(read(VERIFY));
+  assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
+  assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
+  assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
+  assert.match(v, /deployment_status.*SUCCESS/, 'must require terminal deployment success');
+  assert.match(v, /commit_sha.*EXPECTED_SHA/, 'must require the exact source commit');
+  assert.match(v, /RAILWAY_DEPLOYMENT_ID/, 'acceptance envelope must carry deployment id');
+  assert.match(v, /RAILWAY_DEPLOYMENT_STATUS/, 'acceptance envelope must carry deployment status');
+  assert.match(
+    v,
+    /RAILWAY_(?:PRODUCTION|PREVIEW)_READ_TOKEN/,
+    'deployment provenance must use environment-scoped read tokens',
+  );
+});
+
 test('Railway stays the sole scheduled backup producer', () => {
   const w = read(BACKUP);
   assert.match(w, /workflow_dispatch:/, `${BACKUP} must stay available for break-glass runs`);
@@ -182,6 +234,123 @@ test('devsecops.yml scans secrets history and runs Semgrep + Trivy wiring', () =
   assert.match(w, /trivy/i, 'devsecops must reference Trivy for image/fs scanning');
   assert.match(w, /schedule:/, 'devsecops must have a weekly schedule');
   assert.match(w, /pull_request:/, 'devsecops must also gate PRs');
+});
+
+test('gitleaks historical baseline contains exact immutable fingerprints only', () => {
+  assert.ok(exists(GITLEAKS_BASELINE), 'full-history gitleaks requires a reviewed baseline');
+  const baseline = read(GITLEAKS_BASELINE);
+  assert.equal(
+    createHash('sha256').update(baseline).digest('hex'),
+    '468a4b09fb4b9c971264db6b16de83e9fa9097157807628d2f7264396b9a1717',
+    'historical baseline content changed; review every fingerprint and update this digest explicitly',
+  );
+
+  const fingerprints = baseline
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  assert.equal(
+    fingerprints.length,
+    31,
+    'baseline growth must be explicit and reviewed',
+  );
+  assert.equal(
+    new Set(fingerprints).size,
+    fingerprints.length,
+    'historical fingerprints must be unique',
+  );
+  for (const fingerprint of fingerprints) {
+    assert.match(
+      fingerprint,
+      /^[0-9a-f]{40}:[^:*?\s]+:[a-z0-9-]+:\d+$/,
+      `baseline entry must be an exact commit:path:rule:line fingerprint: ${fingerprint}`,
+    );
+  }
+});
+
+test('Trivy has one exact, expiring no-fix exception', () => {
+  assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
+  const policy = read(TRIVY_EXCEPTIONS);
+  assert.equal(
+    createHash('sha256').update(policy).digest('hex'),
+    'd940387adc5fe9ae7a815ca5937cfe82399e0ca75a25f2198d1c8536ffbc60a6',
+    'Trivy exception policy changed; review the risk, scope, and expiry before updating this digest',
+  );
+  assert.match(policy, /id:\s*CVE-2026-14257/);
+  assert.doesNotMatch(policy, /paths:/, 'exception scope must be stable across source and image targets');
+  assert.match(policy, /purls:\s*\n\s*-\s*pkg:npm\/brace-expansion@2\.1\.2/);
+  assert.match(policy, /expired_at:\s*2026-09-30/);
+  assert.match(policy, /statement:\s*>-/);
+  assert.equal(
+    (policy.match(/^\s*-\s+id:/gm) ?? []).length,
+    1,
+    'adding another Trivy exception requires an explicit contract change',
+  );
+});
+
+test('devsecops scanners are pinned, executable, blocking, and do not hide findings', () => {
+  const w = stripComments(read(DEVSECOPS));
+  assert.doesNotMatch(
+    w,
+    /continue-on-error:\s*true/,
+    'security findings must not be downgraded to advisory success',
+  );
+  assert.match(
+    w,
+    /gitleaks git[\s\S]*--exit-code[=\s]+1/,
+    'gitleaks must explicitly fail when a leak is found',
+  );
+  assert.match(
+    w,
+    /semgrep==1\.170\.0/,
+    'Semgrep must be pinned to a reviewed CLI version',
+  );
+  assert.match(
+    w,
+    /PIPX_BIN_DIR[\s\S]*\/semgrep/,
+    'Semgrep must invoke the executable installed by pipx explicitly',
+  );
+  assert.match(
+    w,
+    /trivy fs[\s\S]*--severity CRITICAL,HIGH[\s\S]*--exit-code 1/,
+    'Trivy HIGH/CRITICAL findings must fail the job',
+  );
+  assert.match(
+    w,
+    /--ignorefile\s+\.trivyignore\.yaml/,
+    'Trivy must use the exact reviewed, expiring exception policy',
+  );
+  assert.doesNotMatch(
+    w,
+    /--ignore-unfixed/,
+    'Trivy must report unfixed HIGH/CRITICAL findings instead of hiding them',
+  );
+});
+
+test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => {
+  const w = stripComments(read(DEVSECOPS));
+  assert.match(w, /^\s{2}release-readiness:/m, 'must define a release-readiness job');
+  assert.match(
+    w,
+    /needs:\s*\[\s*gitleaks,\s*semgrep,\s*trivy-fs\s*\]/,
+    'release-readiness must include every DevSecOps scanner',
+  );
+  assert.match(
+    w,
+    /join\(needs\.\*\.result/,
+    'release-readiness must inspect every included job result',
+  );
+  assert.match(
+    w,
+    /success\)\s*:/,
+    'release-readiness must accept only successful scanner jobs',
+  );
+  assert.doesNotMatch(
+    w,
+    /success\|skipped/,
+    'a skipped security scanner must not produce a release-ready signal',
+  );
 });
 
 test('images.yml publishes env-tagged images to GHCR after bake', () => {
@@ -205,6 +374,106 @@ test('images.yml publishes env-tagged images to GHCR after bake', () => {
     'images must trigger on production',
   );
   assert.doesNotMatch(w, /schedule:/, 'images must not be on a cron (deploy-tied only)');
+});
+
+test('images scan immutable candidates before exact-digest lane promotion', () => {
+  const w = stripComments(read(IMAGES));
+  const scan = w.indexOf('Resolve and scan immutable candidate digests');
+  const promote = w.indexOf('Promote exact scanned digests to lane tags');
+  assert.ok(scan >= 0 && promote > scan, 'candidate scan must precede tag promotion');
+  assert.match(w, /candidate-\$\{COMMIT_SHA\}/, 'neutral images need immutable SHA candidates');
+  assert.match(w, /imagetools create/, 'lane tags must be registry-side digest copies');
+  assert.match(w, /promoted.*!=.*digest/s, 'promotion must verify the exact digest');
+  assert.match(w, /public-build-config\.mjs/, 'public build config must fail closed before bake');
+  assert.match(w, /release-envelope\.mjs/, 'image evidence must use the release envelope');
+  assert.doesNotMatch(
+    w,
+    /if\s+!\s+trivy|advisory until baselined|::warning::Trivy/,
+    'HIGH/CRITICAL image findings must block lane-tag promotion',
+  );
+  assert.match(
+    w,
+    /trivy image[\s\S]*--exit-code 1/,
+    'image scan must fail closed before promotion',
+  );
+  assert.match(
+    w,
+    /trivy image[\s\S]*--ignorefile\s+\.trivyignore\.yaml/,
+    'image and filesystem scans must share the exact reviewed exception policy',
+  );
+  assert.doesNotMatch(
+    w,
+    /--ignore-unfixed/,
+    'unfixed HIGH/CRITICAL base-image findings must still block promotion',
+  );
+});
+
+test('image publication cannot bypass the fast-forward promotion chain', () => {
+  const w = stripComments(read(IMAGES));
+  assert.match(
+    w,
+    /fetch-depth:\s*0/,
+    'image provenance must fetch the upstream promotion branch',
+  );
+  assert.match(
+    w,
+    /REF.*refs\/heads\/\$lane/s,
+    'manual dispatch must run from the lane branch it mutates',
+  );
+  assert.match(
+    w,
+    /preview\)\s+source_branch=main/,
+    'preview images must be sourced from the exact main SHA',
+  );
+  assert.match(
+    w,
+    /production\)\s+source_branch=preview/,
+    'production images must be sourced from the exact preview SHA',
+  );
+  assert.match(
+    w,
+    /COMMIT_SHA.*source_sha/s,
+    'lane image publication must compare the exact commit to its source branch',
+  );
+  assert.match(
+    w,
+    /LANE.*preview[\s\S]*images=\(gogocash-api gogocash-admin gogocash-app-web gogocash-mongo-backup\)[\s\S]*images=\(gogocash-admin gogocash-app-web\)/,
+    'production must not consume mutable neutral-image candidate tags',
+  );
+});
+
+test('Railway drift lane is read-only and never exports raw status', () => {
+  const w = stripComments(read(RAILWAY_DRIFT));
+  assert.match(w, /railway status/, 'drift check must read Railway status');
+  assert.match(w, /railway-config-drift\.mjs/, 'drift check must sanitize and compare status');
+  assert.doesNotMatch(w, /railway variables/, 'drift workflow must never read service variables');
+  assert.doesNotMatch(
+    w,
+    /railway (?:up|redeploy|restart|scale|delete|down)\b/,
+    'drift workflow must not mutate Railway',
+  );
+  assert.doesNotMatch(
+    w,
+    /path:\s*\$\{?status_file/,
+    'raw status payload must never be uploaded',
+  );
+});
+
+test('backup dead-man ownership and restore proof stay explicit', () => {
+  const backup = stripComments(read(BACKUP));
+  const drill = stripComments(read(DRILL));
+  assert.match(backup, /scripts\/backup\/mongo-r2-backup\.sh/);
+  assert.match(backup, /BREAK_GLASS_BACKUP_DEADMAN_URL/);
+  assert.doesNotMatch(
+    backup,
+    /secrets\.BACKUP_DEADMAN_URL/,
+    'manual backup must not mask a stopped Railway cron',
+  );
+  assert.match(drill, /RESTORE_MAX_AGE_HOURS/);
+  assert.match(drill, /mongo:8\.3\.7/);
+  for (const collection of ['users', 'conversions', 'usermycashbacks']) {
+    assert.match(drill, new RegExp(`"${collection}"`));
+  }
 });
 
 test('docker-bake.hcl exposes cache-warm and deploy groups', () => {

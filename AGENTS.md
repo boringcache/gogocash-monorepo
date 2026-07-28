@@ -76,6 +76,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
+- **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
 
 ## gototrack
 

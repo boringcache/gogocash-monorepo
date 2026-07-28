@@ -53,4 +53,13 @@ export function assertApplyConfirmed(env: EnvLike): void {
       `Refusing to apply: set CONFIRM_POSTHOG_APPLY=${REQUIRED_CONFIRM_VALUE} to confirm you intend to mutate the live PostHog project.`,
     );
   }
+
+  if (
+    !env.POSTHOG_PROJECT_ID ||
+    env.CONFIRM_POSTHOG_PROJECT_ID !== env.POSTHOG_PROJECT_ID
+  ) {
+    throw new Error(
+      "Refusing to apply: CONFIRM_POSTHOG_PROJECT_ID must exactly match POSTHOG_PROJECT_ID.",
+    );
+  }
 }

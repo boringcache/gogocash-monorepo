@@ -11,7 +11,8 @@ name: CI
 # dependency-hygiene / check:links / gitleaks) — but runs SERVER-SIDE, so it still
 # fires for web-UI merges and for machines that skipped `npm install`, neither of
 # which the local hook can cover (the cfe33e63 dead-import incident that left main
-# red on tsc is exactly this gap).
+# red on tsc is exactly this gap). It also runs on the resulting main commit so
+# release promotion can verify checks against the exact immutable SHA.
 #
 # DELIBERATELY LEAN: no Docker image build, no Mongo e2e, no `next build`, no
 # `expo export`, no EAS, no macOS jobs. Those 20-30 min jobs are the cost that got
@@ -24,6 +25,11 @@ name: CI
 
 on:
   pull_request:
+    branches: [main]
+  # Promotion verifies checks on the exact merge commit, not the PR's
+  # temporary/head SHA. Re-run the same lean gate after merge so main carries
+  # its own immutable release evidence.
+  push:
     branches: [main]
 
 concurrency:
@@ -84,6 +90,8 @@ jobs:
               - 'CLAUDE.md'
             delivery:
               - 'scripts/promote*'
+              - 'scripts/release-readiness*'
+              - 'scripts/deployment/release-envelope*'
               - 'scripts/railway-apply-secrets*'
               - '.env.railway.production.example'
             workflows:

@@ -125,6 +125,7 @@
     ".": {
       "entry": [
         "scripts/deployment/*.mjs",
+        "scripts/release-readiness.mjs",
         "scripts/reconcile-affiliate-mint-reservations.cjs",
         "scripts/staging-coupon-qa-evidence.cjs",
         "scripts/staging-coupon-qa-mongo.cjs"

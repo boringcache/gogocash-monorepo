@@ -48,8 +48,14 @@ describe("loadPostHogCredentials", () => {
 });
 
 describe("assertApplyConfirmed", () => {
-  it("given CONFIRM_POSTHOG_APPLY=1 > then does not throw", () => {
-    expect(() => assertApplyConfirmed({ CONFIRM_POSTHOG_APPLY: "1" })).not.toThrow();
+  it("given both apply and exact project confirmations > then does not throw", () => {
+    expect(() =>
+      assertApplyConfirmed({
+        CONFIRM_POSTHOG_APPLY: "1",
+        POSTHOG_PROJECT_ID: "214303",
+        CONFIRM_POSTHOG_PROJECT_ID: "214303",
+      }),
+    ).not.toThrow();
   });
 
   it("given CONFIRM_POSTHOG_APPLY is unset > then throws", () => {
@@ -59,5 +65,21 @@ describe("assertApplyConfirmed", () => {
   it("given CONFIRM_POSTHOG_APPLY is any value other than the literal '1' > then throws", () => {
     expect(() => assertApplyConfirmed({ CONFIRM_POSTHOG_APPLY: "true" })).toThrow(/CONFIRM_POSTHOG_APPLY/);
     expect(() => assertApplyConfirmed({ CONFIRM_POSTHOG_APPLY: "yes" })).toThrow(/CONFIRM_POSTHOG_APPLY/);
+  });
+
+  it("rejects an absent or mismatched project confirmation", () => {
+    expect(() =>
+      assertApplyConfirmed({
+        CONFIRM_POSTHOG_APPLY: "1",
+        POSTHOG_PROJECT_ID: "214303",
+      }),
+    ).toThrow(/CONFIRM_POSTHOG_PROJECT_ID/);
+    expect(() =>
+      assertApplyConfirmed({
+        CONFIRM_POSTHOG_APPLY: "1",
+        POSTHOG_PROJECT_ID: "214303",
+        CONFIRM_POSTHOG_PROJECT_ID: "999999",
+      }),
+    ).toThrow(/CONFIRM_POSTHOG_PROJECT_ID/);
   });
 });

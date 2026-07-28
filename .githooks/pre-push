@@ -86,6 +86,8 @@ touched '^packages/gototrack-mcp/' && MCP=1
 # environment. There is no CI, so if they are not wired here they never run.
 DELIVERY_SCRIPTS=0
 touched '^scripts/promote' && DELIVERY_SCRIPTS=1
+touched '^scripts/release-readiness' && DELIVERY_SCRIPTS=1
+touched '^scripts/deployment/release-envelope' && DELIVERY_SCRIPTS=1
 touched '^scripts/railway-apply-secrets' && DELIVERY_SCRIPTS=1
 touched '^\.env\.railway\.production\.example$' && DELIVERY_SCRIPTS=1
 

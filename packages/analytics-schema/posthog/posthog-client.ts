@@ -21,11 +21,19 @@ import type { RemoteEntity } from "./diff.ts";
  */
 export function resolvePostHogApiHost(rawHost: string | undefined): string {
   const host = (rawHost || "https://us.posthog.com").replace(/\/$/, "");
-  const match = host.match(/^https:\/\/([a-z]+)\.i\.posthog\.com$/i);
-  if (match) {
-    return `https://${match[1]}.posthog.com`;
+  const approvedHosts = new Map([
+    ["https://us.i.posthog.com", "https://us.posthog.com"],
+    ["https://eu.i.posthog.com", "https://eu.posthog.com"],
+    ["https://us.posthog.com", "https://us.posthog.com"],
+    ["https://eu.posthog.com", "https://eu.posthog.com"],
+  ]);
+  const apiHost = approvedHosts.get(host.toLowerCase());
+  if (!apiHost) {
+    throw new Error(
+      "POSTHOG_HOST must be an approved PostHog Cloud US or EU origin.",
+    );
   }
-  return host;
+  return apiHost;
 }
 
 export interface PostHogClientConfig {
@@ -134,7 +142,7 @@ export class PostHogClient {
       const response = await this.request(url, { method: "GET" });
       const body = (await response.json()) as ListResponse;
       all.push(...(body.results ?? []));
-      url = body.next ?? null;
+      url = body.next ? this.paginationUrl(resource, body.next) : null;
     }
 
     return all;
@@ -171,7 +179,49 @@ export class PostHogClient {
     return `${this.collectionUrl(resource)}${encodeURIComponent(String(id))}/`;
   }
 
+  private paginationUrl(resource: ResourcePath, next: string): string {
+    let parsed: URL;
+    try {
+      parsed = new URL(next, this.apiBase);
+    } catch {
+      throw new Error("PostHog API returned an invalid pagination URL.");
+    }
+    const collection = new URL(this.collectionUrl(resource));
+    if (
+      parsed.origin !== collection.origin ||
+      parsed.pathname !== collection.pathname ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hash
+    ) {
+      throw new Error(
+        "PostHog API pagination left the approved project collection.",
+      );
+    }
+    return parsed.toString();
+  }
+
+  private assertTrustedRequestUrl(rawUrl: string): void {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      throw new Error("PostHog API request URL is invalid.");
+    }
+    const projectPrefix = `/api/projects/${encodeURIComponent(this.projectId)}/`;
+    if (
+      parsed.origin !== this.apiBase ||
+      !parsed.pathname.startsWith(projectPrefix) ||
+      parsed.username ||
+      parsed.password ||
+      parsed.hash
+    ) {
+      throw new Error("PostHog API request left the approved project origin.");
+    }
+  }
+
   private async request(url: string, init: { method: string; body?: string }): Promise<Response> {
+    this.assertTrustedRequestUrl(url);
     const response = await this.fetchImpl(url, {
       method: init.method,
       headers: {
@@ -179,6 +229,7 @@ export class PostHogClient {
         "Content-Type": "application/json",
       },
       ...(init.body !== undefined ? { body: init.body } : {}),
+      redirect: "error",
       signal: AbortSignal.timeout(this.timeoutMs),
     });
 

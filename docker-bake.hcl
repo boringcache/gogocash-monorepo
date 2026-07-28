@@ -1,6 +1,8 @@
 # Depot Bake targets for GoGoCash Railway images.
 # - group "cache-warm" / "default": PR + local layer warming (Depot Registry only)
-# - group "preview" / "production": deploy tags pushed to ghcr.io/mygogocash/*
+# - group "preview": immutable backend + preview-frontend candidates
+# - group "production": immutable production-frontend candidates only
+# Floating lane tags are applied by images.yml *after* scanning exact digests.
 # Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
 
 variable "COMMIT_SHA" {
@@ -10,6 +12,17 @@ variable "COMMIT_SHA" {
 variable "GHCR_PREFIX" {
   default = "ghcr.io/mygogocash"
 }
+
+variable "EXPO_PUBLIC_LIFF_ID" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_API_KEY" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_PROJECT_ID" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_APP_ID" { default = "" }
+variable "EXPO_PUBLIC_POSTHOG_KEY" { default = "" }
+variable "EXPO_PUBLIC_GA4_MEASUREMENT_ID" { default = "" }
+variable "EXPO_PUBLIC_SENTRY_DSN" { default = "" }
+variable "EXPO_PUBLIC_TELEGRAM_BOT_USERNAME" { default = "" }
+variable "EXPO_PUBLIC_TELEGRAM_BOT_ID" { default = "" }
 
 group "default" {
   targets = ["api", "admin", "app-web", "backup"]
@@ -24,7 +37,11 @@ group "preview" {
 }
 
 group "production" {
-  targets = ["api-production", "admin-production", "app-web-production", "backup-production"]
+  # API + backup are build-time environment-neutral. Production reuses the
+  # preview-built candidate-${COMMIT_SHA} digest and fails closed if it is
+  # absent. Admin + Expo web inline public env values, so they must remain
+  # environment-specific candidates.
+  targets = ["admin-production", "app-web-production"]
 }
 
 # --- cache-warm (Depot Registry bare tags; no GHCR push required) ---
@@ -65,16 +82,16 @@ target "app-web" {
     EXPO_PUBLIC_APP_ENV                   = "staging"
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
-    EXPO_PUBLIC_LIFF_ID                   = ""
-    EXPO_PUBLIC_FIREBASE_API_KEY          = ""
-    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = ""
-    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = ""
-    EXPO_PUBLIC_FIREBASE_APP_ID           = ""
-    EXPO_PUBLIC_POSTHOG_KEY               = ""
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
-    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = ""
-    EXPO_PUBLIC_SENTRY_DSN                = ""
-    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d3a0e0e0"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"
@@ -82,8 +99,8 @@ target "app-web" {
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
-    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
-    EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }
@@ -104,16 +121,14 @@ target "backup" {
 target "api-preview" {
   inherits = ["api"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-api:preview",
-    "${GHCR_PREFIX}/gogocash-api:preview-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-api:candidate-${COMMIT_SHA}",
   ]
 }
 
 target "admin-preview" {
   inherits = ["admin"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-admin:preview",
-    "${GHCR_PREFIX}/gogocash-admin:preview-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-admin:candidate-preview-${COMMIT_SHA}",
   ]
   args = {
     NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
@@ -127,8 +142,7 @@ target "admin-preview" {
 target "app-web-preview" {
   inherits = ["app-web"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-app-web:preview",
-    "${GHCR_PREFIX}/gogocash-app-web:preview-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-app-web:candidate-preview-${COMMIT_SHA}",
   ]
   args = {
     # These four are guard-checked — see the note on target "app-web". This
@@ -138,16 +152,16 @@ target "app-web-preview" {
     EXPO_PUBLIC_APP_ENV                   = "staging"
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
-    EXPO_PUBLIC_LIFF_ID                   = ""
-    EXPO_PUBLIC_FIREBASE_API_KEY          = ""
-    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = ""
-    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = ""
-    EXPO_PUBLIC_FIREBASE_APP_ID           = ""
-    EXPO_PUBLIC_POSTHOG_KEY               = ""
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
-    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = ""
-    EXPO_PUBLIC_SENTRY_DSN                = ""
-    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d3a0e0e0"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"
@@ -155,8 +169,8 @@ target "app-web-preview" {
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
-    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
-    EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }
@@ -164,26 +178,16 @@ target "app-web-preview" {
 target "backup-preview" {
   inherits = ["backup"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-mongo-backup:preview",
-    "${GHCR_PREFIX}/gogocash-mongo-backup:preview-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-mongo-backup:candidate-${COMMIT_SHA}",
   ]
 }
 
 # --- production deploy (GHCR) ---
 
-target "api-production" {
-  inherits = ["api"]
-  tags = [
-    "${GHCR_PREFIX}/gogocash-api:production",
-    "${GHCR_PREFIX}/gogocash-api:production-${COMMIT_SHA}",
-  ]
-}
-
 target "admin-production" {
   inherits = ["admin"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-admin:production",
-    "${GHCR_PREFIX}/gogocash-admin:production-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-admin:candidate-production-${COMMIT_SHA}",
   ]
   args = {
     NEXT_PUBLIC_API_URL             = "https://api.gogocash.co"
@@ -197,8 +201,7 @@ target "admin-production" {
 target "app-web-production" {
   inherits = ["app-web"]
   tags = [
-    "${GHCR_PREFIX}/gogocash-app-web:production",
-    "${GHCR_PREFIX}/gogocash-app-web:production-${COMMIT_SHA}",
+    "${GHCR_PREFIX}/gogocash-app-web:candidate-production-${COMMIT_SHA}",
   ]
   args = {
     # Guard-checked — see the note on target "app-web". app.gogocash.co pairs
@@ -208,16 +211,16 @@ target "app-web-production" {
     EXPO_PUBLIC_APP_ENV                   = "production"
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://app.gogocash.co"
-    EXPO_PUBLIC_LIFF_ID                   = ""
-    EXPO_PUBLIC_FIREBASE_API_KEY          = ""
-    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = ""
-    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = ""
-    EXPO_PUBLIC_FIREBASE_APP_ID           = ""
-    EXPO_PUBLIC_POSTHOG_KEY               = ""
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
     EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
-    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = ""
-    EXPO_PUBLIC_SENTRY_DSN                = ""
-    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d3a0e0e0"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
     EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
     EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
     EXPO_PUBLIC_ENABLE_GOLINK             = "1"
@@ -225,16 +228,8 @@ target "app-web-production" {
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
-    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
-    EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
-}
-
-target "backup-production" {
-  inherits = ["backup"]
-  tags = [
-    "${GHCR_PREFIX}/gogocash-mongo-backup:production",
-    "${GHCR_PREFIX}/gogocash-mongo-backup:production-${COMMIT_SHA}",
-  ]
 }

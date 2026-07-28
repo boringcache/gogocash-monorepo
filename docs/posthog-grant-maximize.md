@@ -31,24 +31,24 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 
 ## Declarative manifest apply (founder key required)
 
-Railway production `gogocash-api` already has `POSTHOG_PROJECT_ID=214303` and
-the project write key. It does **not** yet have `POSTHOG_PERSONAL_API_KEY`,
-which blocks `analytics:posthog:plan|apply` (personal keys are not the same as
-`POSTHOG_KEY` / `phc_…`).
+Railway production `gogocash-api` has the ingestion project token used by the
+runtime. It must **never** receive `POSTHOG_PERSONAL_API_KEY`: personal keys
+are control-plane credentials, not runtime ingestion credentials.
 
-1. Create a PostHog **personal** API key with read+write for Actions, Cohorts,
-   Insights, Dashboards, and Alerts.
-2. Set on Railway production `gogocash-api`:
-   - `POSTHOG_PERSONAL_API_KEY=<phx_…>`
-   - confirm `POSTHOG_PROJECT_ID=214303`
-3. Export the same into a local shell (never commit):
+Use `.depot/workflows/posthog-control-plane.yml`: `plan` reads with the
+environment-scoped read-only key; `apply` is main-only, requires protected
+environment approval, an exact project-id confirmation, and `APPLY`.
+
+For a local break-glass run, export a scoped personal key into the current
+shell only (never commit or persist it in Railway):
 
 ```bash
 export POSTHOG_PERSONAL_API_KEY=...
 export POSTHOG_PROJECT_ID=214303
 npm run analytics:posthog:plan
 # review drift
-CONFIRM_POSTHOG_APPLY=1 npm run analytics:posthog:apply
+CONFIRM_POSTHOG_APPLY=1 CONFIRM_POSTHOG_PROJECT_ID=214303 \
+  npm run analytics:posthog:apply
 # re-run plan — expect idempotent / clean
 npm run analytics:posthog:plan
 ```
@@ -58,7 +58,7 @@ Source of truth: [`packages/analytics-schema/posthog/manifest.ts`](../packages/a
 **Plan receipt (this pass):** without `POSTHOG_PERSONAL_API_KEY`,
 `npm run analytics:posthog:plan` exits with
 `Missing required environment variable(s): POSTHOG_PERSONAL_API_KEY` — expected
-until the founder pastes a personal key into Railway + shell.
+outside an operator shell or protected control-plane job.
 
 ## Client wiring
 

@@ -129,6 +129,21 @@ test("mongo-r2-backup.sh > never logs the connection string", () => {
   );
 });
 
+test("mongo-r2-backup.sh > pings the dead-man only after a verified promotion", () => {
+  const promoteIdx = script.indexOf('log "promoted ${final_key}"');
+  const deadmanIdx = script.indexOf('if [ -n "${BACKUP_DEADMAN_URL:-}" ]');
+  assert.ok(promoteIdx >= 0 && deadmanIdx > promoteIdx);
+  assert.match(
+    script.slice(deadmanIdx),
+    /curl -fsS --max-time 20 "\$BACKUP_DEADMAN_URL"/,
+  );
+  assert.doesNotMatch(
+    script.slice(script.indexOf("# --- 1. Guard"), promoteIdx),
+    /BACKUP_DEADMAN_URL/,
+    "a partial/failed upload must never reset the success dead-man",
+  );
+});
+
 test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
   assert.equal(railwayJson.deploy?.restartPolicyType, "NEVER");
   assert.equal(railwayJson.deploy?.cronSchedule, "0 17 * * *");

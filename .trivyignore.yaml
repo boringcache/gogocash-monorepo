@@ -1,0 +1,10 @@
+vulnerabilities:
+  - id: CVE-2026-14257
+    purls:
+      - pkg:npm/brace-expansion@2.1.2
+    expired_at: 2026-09-30
+    statement: >-
+      Platform risk exception across source and image scans. No satisfiable
+      upstream fix: minimatch 3-9 require brace-expansion 1.x/2.x, while
+      forcing 5.0.8 breaks ESLint and makes npm's dependency graph invalid.
+      Review or remove by expiry.

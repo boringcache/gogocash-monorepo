@@ -72,7 +72,7 @@ COPY --from=build /app/packages ./packages
 
 # Compiled output and the runtime uploads target directory.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
-COPY apps/api/uploads ./apps/api/uploads
+COPY --chown=node:node apps/api/uploads ./apps/api/uploads
 
 # Operational scripts (migrations, audits). The runtime image previously shipped
 # only `dist`, so a migration could not be run where the database actually is:
@@ -133,4 +133,5 @@ EXPOSE 8080
 # Preload PostHog OTLP tracing bootstrap before Nest so HTTP auto-instrumentation
 # patches correctly. Fail-closed unless POSTHOG_TRACING_ENABLED=true.
 WORKDIR /app/apps/api
+USER node
 CMD ["node", "-r", "./dist/analytics/tracing.bootstrap.js", "dist/main"]

@@ -20,17 +20,20 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | PR → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
-| `devsecops.yml` | PR → `main` + weekly | Full-history gitleaks, Semgrep JS/TS, Trivy filesystem. |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. The push run attaches evidence to the exact merge SHA used by promotion. |
+| `devsecops.yml` | PR → `main`, push → `main`, weekly | Blocking full-history gitleaks, pinned Semgrep JS/TS, Trivy filesystem, one release-readiness aggregate. The push run attaches evidence to the exact merge SHA. |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
-| `images.yml` | push → `preview` / `production` | Bake env group → `ghcr.io/mygogocash/*` → Trivy image scan. |
+| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → Trivy scan → exact-digest `ghcr.io/mygogocash/*` lane tags. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for Railway, then `scripts/railway-acceptance.sh`. |
 | `mongo-r2-backup.yml` | manual break-glass | Offsite `mongodump` → private R2. Railway is the sole scheduled producer. |
 | `mongo-restore-drill.yml` | weekly | Restore proof into throwaway Mongo. |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
-load-bearing. Contract: `scripts/ci-workflows.test.mjs`.
+load-bearing. Promotion fails closed unless the exact source SHA has successful
+`CI gate` and `Release readiness · DevSecOps` checks plus a current independent
+GitHub approval covering the final PR head. Contract:
+`scripts/ci-workflows.test.mjs`; evidence schema: `docs/release-readiness.md`.
 
 ⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
 `mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The

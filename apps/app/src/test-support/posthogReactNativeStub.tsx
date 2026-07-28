@@ -26,6 +26,7 @@ export class PostHog {
   readonly options: unknown;
   readonly calls: StubCall[] = [];
   readonly persisted: Record<string, unknown> = {};
+  readonly featureFlagCallbacks = new Set<() => void>();
 
   constructor(apiKey: string, options?: unknown) {
     this.apiKey = apiKey;
@@ -98,6 +99,19 @@ export class PostHog {
   getFeatureFlag(key: string): string | boolean | undefined {
     this.record("getFeatureFlag", [key]);
     return this.featureFlags[key];
+  }
+
+  onFeatureFlags(callback: () => void): () => void {
+    this.record("onFeatureFlags", [callback]);
+    this.featureFlagCallbacks.add(callback);
+    return () => {
+      this.record("unsubscribeFeatureFlags", [callback]);
+      this.featureFlagCallbacks.delete(callback);
+    };
+  }
+
+  notifyFeatureFlags(): void {
+    for (const callback of this.featureFlagCallbacks) callback();
   }
 }
 

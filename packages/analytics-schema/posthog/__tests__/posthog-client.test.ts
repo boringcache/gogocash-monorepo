@@ -15,10 +15,13 @@ describe("resolvePostHogApiHost", () => {
     expect(resolvePostHogApiHost("https://eu.i.posthog.com")).toBe("https://eu.posthog.com");
   });
 
-  it("given a self-hosted or already-API host > then passes it through unchanged", () => {
-    expect(resolvePostHogApiHost("https://posthog.internal.example.com")).toBe(
-      "https://posthog.internal.example.com",
-    );
+  it("rejects arbitrary HTTPS origins before a personal key can be sent", () => {
+    expect(() =>
+      resolvePostHogApiHost("https://posthog.internal.example.com"),
+    ).toThrow(/approved PostHog Cloud/);
+    expect(() =>
+      resolvePostHogApiHost("https://attacker.example"),
+    ).toThrow(/approved PostHog Cloud/);
   });
 
   it("given no host > then defaults to the US cloud app host", () => {
@@ -69,6 +72,48 @@ describe("PostHogClient", () => {
       { id: 1, name: "A" },
       { id: 2, name: "B" },
     ]);
+  });
+
+  it("rejects attacker-controlled pagination before sending the personal key", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          results: [{ id: 1, name: "A" }],
+          next: "https://attacker.example/steal",
+        }),
+      );
+    const client = new PostHogClient({
+      apiKey: "personal-secret",
+      projectId: "214303",
+      fetchImpl,
+    });
+
+    await expect(client.listCohorts()).rejects.toThrow(
+      /pagination left the approved project collection/,
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects pagination into another PostHog project", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          results: [],
+          next: "https://us.posthog.com/api/projects/999/cohorts/?page=2",
+        }),
+      );
+    const client = new PostHogClient({
+      apiKey: "personal-secret",
+      projectId: "214303",
+      fetchImpl,
+    });
+
+    await expect(client.listCohorts()).rejects.toThrow(
+      /pagination left the approved project collection/,
+    );
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 
   it("given createAction > then POSTs the payload as JSON to the actions collection", async () => {

@@ -10,7 +10,13 @@
 // checkout they run from.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,11 +109,91 @@ function makeFixture(shape) {
   return { root, originDir, workDir };
 }
 
-function runPromote(cwd, args) {
+function runPromote(cwd, args, options = {}) {
+  const fixtureRoot = resolve(cwd, "..");
+  const binDir = join(fixtureRoot, "bin");
+  mkdirSync(binDir, { recursive: true });
+
+  const sourceCommits = ["origin/main", "origin/preview"].map((source) =>
+    git(cwd, "rev-parse", source).trim(),
+  );
+  for (const sourceCommit of sourceCommits) {
+    writeFileSync(
+      join(fixtureRoot, `pulls-${sourceCommit}.json`),
+      JSON.stringify([
+        {
+          number: 42,
+          state: "closed",
+          merged_at: new Date().toISOString(),
+          merge_commit_sha: sourceCommit,
+          user: { login: "implementation-author" },
+          head: { sha: "c".repeat(40) },
+        },
+      ]),
+    );
+  }
+
+  const checks = options.checks ?? [
+    { id: 1, name: "CI gate", status: "completed", conclusion: "success" },
+    {
+      id: 2,
+      name: "Release readiness · DevSecOps",
+      status: "completed",
+      conclusion: "success",
+    },
+  ];
+  const checksPath = join(fixtureRoot, "checks.json");
+  const reviewsPath = join(fixtureRoot, "reviews.json");
+  writeFileSync(checksPath, JSON.stringify({ total_count: checks.length, check_runs: checks }));
+  writeFileSync(
+    reviewsPath,
+    JSON.stringify([
+      {
+        id: 1,
+        state: "APPROVED",
+        submitted_at: new Date().toISOString(),
+        user: { login: "independent-reviewer" },
+        commit_id: "c".repeat(40),
+        html_url:
+          "https://github.com/mygogocash/gogocash-monorepo/pull/42#pullrequestreview-1",
+      },
+    ]),
+  );
+  const pullCases = sourceCommits
+    .map(
+      (sourceCommit) =>
+        `  *"/commits/${sourceCommit}/pulls?"*) exec cat "${join(fixtureRoot, `pulls-${sourceCommit}.json`)}" ;;`,
+    )
+    .join("\n");
+  writeFileSync(
+    join(binDir, "gh"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+endpoint="\${@: -1}"
+case "$endpoint" in
+  *"/check-runs?"*) exec cat "${checksPath}" ;;
+${pullCases}
+  *"/pulls/42/reviews?"*) exec cat "${reviewsPath}" ;;
+  *)
+    echo "unexpected endpoint: $endpoint" >&2
+    exit 2
+    ;;
+esac
+`,
+  );
+  chmodSync(join(binDir, "gh"), 0o755);
+
+  const env = {
+    ...isolatedGitEnv(),
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    PATH: `${binDir}:${process.env.PATH}`,
+    PROMOTE_GITHUB_REPOSITORY: "mygogocash/gogocash-monorepo",
+  };
+
   return spawnSync("bash", [promoteScript, ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...isolatedGitEnv(), GIT_CONFIG_GLOBAL: "/dev/null" },
+    env: { ...env, ...options.env },
   });
 }
 
@@ -291,4 +377,27 @@ test("promote > given a successful merge > then it does NOT push and tells the h
   );
   assert.equal(git(originDir, "show-ref").trim(), originBefore, "the script pushed on its own");
   assert.match(output, /git push origin preview/);
+});
+
+test("promote > given a required GitHub check failed > then it blocks before moving the branch", () => {
+  const { workDir } = fixture("clean");
+  const previewBefore = git(workDir, "rev-parse", "preview").trim();
+
+  const result = runPromote(workDir, ["preview"], {
+    checks: [
+      { id: 1, name: "CI gate", status: "completed", conclusion: "failure" },
+      {
+        id: 2,
+        name: "Release readiness · DevSecOps",
+        status: "completed",
+        conclusion: "success",
+      },
+    ],
+  });
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /CI gate[\s\S]*failure/);
+  assert.match(output, /promote blocked/i);
+  assert.equal(git(workDir, "rev-parse", "preview").trim(), previewBefore);
 });

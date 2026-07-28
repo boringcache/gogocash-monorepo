@@ -35,6 +35,8 @@ env:
   MONGO_TOOLS_VERSION: "100.10.0"
   AWS_DEFAULT_REGION: auto
   TARGET_URI: mongodb://localhost:27017
+  RESTORE_MAX_AGE_HOURS: "48"
+  EXPECTED_DATABASE: gogocash
 
 jobs:
   restore-drill:
@@ -43,7 +45,7 @@ jobs:
     timeout-minutes: 30
     services:
       mongo:
-        image: mongo:7
+        image: mongo:8.3.7
         ports:
           - 27017:27017
         options: >-
@@ -83,14 +85,24 @@ jobs:
         run: |
           set -euo pipefail
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          # Keys are ISO-timestamped, so lexicographic sort == chronological.
-          latest=$(aws s3 ls "s3://${R2_BUCKET}/mongo/" --endpoint-url "$endpoint" \
-            | awk '{print $4}' | grep -E '\.archive\.gz$' | sort | tail -1)
-          if [ -z "$latest" ]; then echo "::error::No backup archives found in s3://${R2_BUCKET}/mongo/"; exit 1; fi
-          echo "Latest backup: $latest"
-          aws s3 cp "s3://${R2_BUCKET}/mongo/${latest}" /tmp/backup.archive.gz \
+          latest_row="$(aws s3api list-objects-v2 \
+            --bucket "$R2_BUCKET" --prefix 'mongo/' --endpoint-url "$endpoint" \
+            --query 'Contents[?ends_with(Key, `.archive.gz`)].[LastModified,Key]' \
+            --output text | sort | tail -1)"
+          read -r last_modified latest <<< "$latest_row"
+          if [ -z "${latest:-}" ]; then echo "::error::No final backup archives found"; exit 1; fi
+          archive_epoch="$(date -u -d "$last_modified" +%s)"
+          now_epoch="$(date -u +%s)"
+          age_seconds="$((now_epoch - archive_epoch))"
+          if [ "$age_seconds" -gt "$((RESTORE_MAX_AGE_HOURS * 3600))" ]; then
+            echo "::error::Latest backup is older than ${RESTORE_MAX_AGE_HOURS}h"
+            exit 1
+          fi
+          echo "Latest backup: $latest ($last_modified)"
+          aws s3 cp "s3://${R2_BUCKET}/${latest}" /tmp/backup.archive.gz \
             --endpoint-url "$endpoint" --no-progress
           echo "archive=$latest" >> "$GITHUB_OUTPUT"
+          echo "last_modified=$last_modified" >> "$GITHUB_OUTPUT"
 
       - name: Restore into the throwaway Mongo (no --drop)
         run: |
@@ -104,22 +116,20 @@ jobs:
           if [ "${failed:-0}" -ne 0 ]; then echo "::error::${failed} documents failed to restore"; exit 1; fi
           if [ "${restored:-0}" -lt 1 ]; then echo "::error::Restore produced 0 documents — backup is empty or corrupt"; exit 1; fi
 
-      - name: Per-database document counts (parity summary)
+      - name: Money-path collection restore proof
         run: |
           set -euo pipefail
-          # mongosh ships inside the mongo:7 image; reach the service via host port.
-          docker run --rm --network host mongo:7 mongosh "$TARGET_URI" --quiet --eval '
-            const out = [];
-            db.adminCommand({ listDatabases: 1 }).databases
-              .filter(d => !["admin","config","local"].includes(d.name))
-              .forEach(d => {
-                const cdb = db.getSiblingDB(d.name);
-                cdb.getCollectionNames().forEach(c => {
-                  out.push(`${d.name}.${c} = ${cdb.getCollection(c).countDocuments({})}`);
-                });
-              });
-            print(out.length ? out.join("\n") : "NO USER COLLECTIONS RESTORED");
-            if (!out.length) quit(1);
+          docker run --rm --network host \
+            -e EXPECTED_DATABASE="$EXPECTED_DATABASE" \
+            mongo:8.3.7 mongosh "$TARGET_URI" --quiet --eval '
+            const cdb = db.getSiblingDB(process.env.EXPECTED_DATABASE);
+            const required = ["users", "conversions", "usermycashbacks"];
+            const out = required.map(name => ({
+              collection: name,
+              count: cdb.getCollection(name).countDocuments({}),
+            }));
+            print(JSON.stringify(out));
+            if (out.some(item => item.count < 1)) quit(1);
           '
 
       - name: Ping dead-man's switch (success only)
@@ -140,5 +150,6 @@ jobs:
           {
             echo "## Mongo restore drill"
             echo "- Archive: ${{ steps.fetch.outputs.archive || 'n/a' }}"
+            echo "- Archive timestamp: ${{ steps.fetch.outputs.last_modified || 'n/a' }}"
             echo "- Result: ${{ job.status }}"
           } >> "$GITHUB_STEP_SUMMARY"

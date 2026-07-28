@@ -5,6 +5,10 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
+  # Release promotion is keyed to the exact main merge SHA. PR checks alone
+  # attach to a different commit, so main must receive its own security result.
+  push:
+    branches: [main]
   schedule:
     # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
     - cron: "0 4 * * 1"
@@ -36,22 +40,27 @@ jobs:
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
       - name: Secret scan (full git history)
-        run: gitleaks git --redact --verbose --config .gitleaks.toml
+        # Policy: any detected secret blocks. Redaction protects the log; verbose
+        # output preserves finding ids/locations for triage.
+        run: gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml
 
   semgrep:
     name: semgrep · JS/TS
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 25
-    # Advisory until the first baseline is triaged — do not brick every PR.
-    # Flip continue-on-error to false after a clean weekly schedule run.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Run Semgrep (owasp + typescript)
         run: |
           set -euo pipefail
-          pipx install semgrep
-          semgrep scan \
+          # Pin the reviewed engine. Resolve pipx's bin directory instead of
+          # assuming native Depot runners add ~/.local/bin to PATH.
+          python3 -m pipx install --force "semgrep==1.170.0"
+          PIPX_BIN_DIR="$(python3 -m pipx environment --value PIPX_BIN_DIR)"
+          SEMGREP_BIN="$PIPX_BIN_DIR/semgrep"
+          test -x "$SEMGREP_BIN"
+          "$SEMGREP_BIN" --version
+          "$SEMGREP_BIN" scan \
             --config=p/typescript \
             --config=p/javascript \
             --config=p/nodejs \
@@ -64,8 +73,6 @@ jobs:
     name: trivy · filesystem
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
-    # Advisory until the first baseline is triaged (image Trivy in images.yml stays blocking).
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Install Trivy
@@ -78,7 +85,32 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          trivy fs --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+          # Policy: block every HIGH/CRITICAL dependency or misconfiguration
+          # except the one exact package/version/CVE risk acceptance in the
+          # hash-pinned, expiring .trivyignore.yaml policy.
+          trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format table --no-progress \
+            --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
             .
+
+  release-readiness:
+    name: Release readiness · DevSecOps
+    if: always()
+    needs: [gitleaks, semgrep, trivy-fs]
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every included security scanner to pass
+        run: |
+          set -euo pipefail
+          results="${{ join(needs.*.result, ' ') }}"
+          echo "DevSecOps job results: $results"
+          for result in $results; do
+            case "$result" in
+              success) : ;;
+              *) echo "::error::Release blocked: included DevSecOps job result=$result"; exit 1 ;;
+            esac
+          done
+          echo "DevSecOps release-readiness signal is green."
