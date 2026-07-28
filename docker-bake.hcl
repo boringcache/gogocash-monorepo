@@ -131,9 +131,12 @@ target "app-web-preview" {
     "${GHCR_PREFIX}/gogocash-app-web:preview-${COMMIT_SHA}",
   ]
   args = {
+    # These four are guard-checked — see the note on target "app-web". This
+    # block overrides the inherited args wholesale, so the values must be
+    # restated correctly here; they are not picked up from the parent.
     EXPO_PUBLIC_API_URL                   = "https://api-preview.gogocash.co"
-    EXPO_PUBLIC_APP_ENV                   = "preview"
-    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "api"
+    EXPO_PUBLIC_APP_ENV                   = "staging"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = ""
     EXPO_PUBLIC_FIREBASE_API_KEY          = ""
@@ -198,9 +201,12 @@ target "app-web-production" {
     "${GHCR_PREFIX}/gogocash-app-web:production-${COMMIT_SHA}",
   ]
   args = {
+    # Guard-checked — see the note on target "app-web". app.gogocash.co pairs
+    # with api.gogocash.co and APP_ENV "production"; ACCOUNT_DATA_SOURCE must
+    # still be "backend" or this image ships fixtures to real users.
     EXPO_PUBLIC_API_URL                   = "https://api.gogocash.co"
     EXPO_PUBLIC_APP_ENV                   = "production"
-    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "api"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://app.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = ""
     EXPO_PUBLIC_FIREBASE_API_KEY          = ""
