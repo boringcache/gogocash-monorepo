@@ -30,17 +30,17 @@ test("mongo-r2-backup.sh > uploads to .incoming/ then promotes to final mongo/ k
   );
   assert.match(
     script,
-    /aws s3 mv/,
-    "must promote with aws s3 mv only after the size check",
+    /aws s3api copy-object/,
+    "must promote with low-level copy-object only after the size check",
   );
 
   const incomingIdx = script.indexOf("mongo/.incoming/");
   const headIdx = script.search(/aws s3api head-object/);
-  const mvIdx = script.search(/aws s3 mv/);
-  assert.ok(incomingIdx >= 0 && headIdx >= 0 && mvIdx >= 0);
+  const copyIdx = script.search(/aws s3api copy-object/);
+  assert.ok(incomingIdx >= 0 && headIdx >= 0 && copyIdx >= 0);
   assert.ok(
-    incomingIdx < headIdx && headIdx < mvIdx,
-    "order must be: stage to .incoming/ → head-object → s3 mv promote",
+    incomingIdx < headIdx && headIdx < copyIdx,
+    "order must be: stage to .incoming/ → head-object → copy-object promote",
   );
 
   // No direct stream to the final mongo/<label>-*.archive.gz key.
@@ -105,9 +105,11 @@ test("mongo-r2-backup.sh > streams SHA-256 and promotes its sidecar before the a
   assert.match(script, /tmp_checksum_key="\$\{tmp_key\}\.sha256"/);
   assert.match(script, /final_checksum_key="\$\{final_key\}\.sha256"/);
   const checksumPromote = script.indexOf(
-    '"s3://${bucket}/${final_checksum_key}"',
+    'promote_object "$tmp_checksum_key" "$final_checksum_key"',
   );
-  const archivePromote = script.indexOf('"s3://${bucket}/${final_key}"');
+  const archivePromote = script.indexOf(
+    'promote_object "$tmp_key" "$final_key"',
+  );
   assert.ok(
     checksumPromote >= 0 &&
       archivePromote >= 0 &&
@@ -142,17 +144,32 @@ test("mongo-r2-backup.sh > --selftest exercises normalize_mongo_uri for real", (
   assert.doesNotMatch(result.stdout, /FAIL/);
 });
 
-// R2 does not implement GetObjectTagging, which aws-cli v2 calls by default on a
-// server-side move. Without --copy-props none the promote fails after a fully
-// successful 194MB dump, stranding the archive under .incoming/ — a backup that
-// exists but that restore selection (aws s3 ls mongo/*.archive.gz) never sees.
-test("mongo-r2-backup.sh > promote passes --copy-props none for R2", () => {
-  const mv = script.slice(script.indexOf("aws s3 mv"));
-  const promote = mv.slice(0, mv.indexOf("\nlog "));
+// High-level `aws s3 mv` emits tagging headers even with --copy-props none.
+// R2 rejects x-amz-tagging-directive, stranding a valid dump under .incoming/.
+test("mongo-r2-backup.sh > promotes through R2-compatible low-level copies", () => {
+  const promoteStart = script.indexOf("promote_object()");
+  const promote = script.slice(promoteStart, script.indexOf("\nlog ", promoteStart));
   assert.match(
     promote,
-    /--copy-props\s+none/,
-    "aws s3 mv must pass --copy-props none (R2 lacks GetObjectTagging)",
+    /aws s3api copy-object/,
+    "promotion must use low-level copy-object without tagging directives",
+  );
+  assert.doesNotMatch(promote, /aws s3 mv/);
+  assert.doesNotMatch(promote, /tagging-directive|copy-props/);
+  assert.match(promote, /promoted archive size mismatch/);
+
+  const checksumCopy = promote.indexOf(
+    'promote_object "$tmp_checksum_key" "$final_checksum_key"',
+  );
+  const archiveCopy = promote.indexOf(
+    'promote_object "$tmp_key" "$final_key"',
+  );
+  const firstDelete = promote.indexOf("aws s3api delete-object");
+  assert.ok(
+    checksumCopy >= 0 &&
+      archiveCopy > checksumCopy &&
+      firstDelete > archiveCopy,
+    "copy checksum then archive before deleting either quarantine source",
   );
 });
 

@@ -113,7 +113,22 @@ job that has legitimately finished.
 
 ## Step 6 — Run it once, now
 
-Deployments → **⋯** → **Redeploy**. Do not wait for the schedule.
+Create an execution for the production `mongo-backup` cron service instance.
+Do not use **Redeploy**: it only re-arms the deployment for the next scheduled
+run and produces no backup execution.
+
+The Railway API mutation is:
+
+```graphql
+mutation RunBackup($input: DeploymentInstanceExecutionCreateInput!) {
+  deploymentInstanceExecutionCreate(input: $input)
+}
+```
+
+Pass the production backup service instance id as
+`{"input":{"serviceInstanceId":"<resolved-instance-id>"}}`. Verify the new
+execution is `RUNNING`, then require terminal `EXITED`; `SUCCESS` on the
+deployment itself is not a backup receipt.
 
 Expected log tail:
 
