@@ -10,13 +10,15 @@ timestamp: 2026-07-28T00:00:00Z
 
 Environment variables on `gogocash-api`. **Reach for these before debugging.**
 
-| Variable                         | Effect                                                                                                                                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MINIPAY_ENABLED=false` or unset | Fail-closed MiniPay brake. Blocks nonce issuance, SIWE, and new manual requests. Existing pending requests remain settleable; bank and PromptPay are unaffected.                                               |
-| `WITHDRAWALS_ENABLED=false`      | Global withdrawal emergency brake. `getSign`, chain broadcast, and new MiniPay manual requests return 503; everything else keeps working.                                                                      |
-| `CRON_ENABLED=false`             | Disables legacy crons.                                                                                                                                                                                         |
-| `QUEST_TASK_V2_ENABLED=false`    | Disables the quest-v2 engine.                                                                                                                                                                                  |
-| `GOGOTRACK_ENABLED=false`        | Pauses GoGoTrack. `detect`, `activate`, `updateSettings`, and every agent controller route return 503 with code `GOTOTRACK_DISABLED`. `GOTOTRACK_ENABLED` (legacy typo) is honoured as an alias; primary wins. |
+| Variable                                         | Effect                                                                                                                                                                                                         |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MINIPAY_ENABLED=false` or unset                 | Fail-closed MiniPay brake. Blocks nonce issuance, SIWE, and new manual requests. Existing pending requests remain settleable; bank and PromptPay are unaffected.                                               |
+| `WITHDRAWALS_ENABLED=false`                      | Global withdrawal emergency brake. `getSign`, chain broadcast, and new MiniPay manual requests return 503; everything else keeps working.                                                                      |
+| `CRON_ENABLED=false`                             | Disables legacy crons.                                                                                                                                                                                         |
+| `QUEST_TASK_V2_ENABLED=false`                    | Disables the quest-v2 engine.                                                                                                                                                                                  |
+| `QUEST_PROVISIONAL_SCORE_MODE=off`               | Disables Quest provisional enqueue, processing, and projection reads.                                                                                                                                          |
+| `QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=false` | Stops the provisional score worker and gap scanner without changing the Quest read pointer.                                                                                                                    |
+| `GOGOTRACK_ENABLED=false`                        | Pauses GoGoTrack. `detect`, `activate`, `updateSettings`, and every agent controller route return 503 with code `GOTOTRACK_DISABLED`. `GOTOTRACK_ENABLED` (legacy typo) is honoured as an alias; primary wins. |
 
 ## GoGoTrack kill-switch — three layers
 

@@ -197,6 +197,31 @@ describe('generate-legacy-reward-evidence > runGenerate gate', () => {
     expect(result.mode).toBe('dry-run');
     expect(deps.loadQuest).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['live', 'frozen'])(
+    'refuses a provisional-score Quest in state %s before payout evidence IO',
+    async (state) => {
+      const deps = makeDeps({
+        loadQuest: jest.fn(async () =>
+          questDoc({
+            provisional_scoring: {
+              policy: 'tracked_pending_v1',
+              state,
+              projection_version: 1,
+            },
+          }),
+        ),
+      });
+
+      await expect(runGenerate(baseOptions(), deps)).rejects.toThrow(
+        /legacy reward evidence is disabled for provisional-score Quests/i,
+      );
+      expect(deps.fetchLeaderboard).not.toHaveBeenCalled();
+      expect(deps.fetchSpecial).not.toHaveBeenCalled();
+      expect(deps.fetchExistingManifests).not.toHaveBeenCalled();
+      expect(deps.writeFile).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('generate-legacy-reward-evidence > runGenerate drift refuse', () => {

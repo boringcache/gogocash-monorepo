@@ -54,6 +54,11 @@ import {
   WalletAdjustment,
   WalletAdjustmentSchema,
 } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  QuestProvisionalScoreLease,
+  QuestProvisionalScoreLeaseSchema,
+} from 'src/quest-provisional-score/schemas/quest-provisional-score-lease.schema';
+import { QuestProvisionalScoreReconciliationService } from './quest-provisional-score-reconciliation.service';
 
 @Module({
   imports: [
@@ -87,6 +92,10 @@ import {
         schema: WithdrawFeeCouponRedemptionSchema,
       },
       { name: WalletAdjustment.name, schema: WalletAdjustmentSchema },
+      {
+        name: QuestProvisionalScoreLease.name,
+        schema: QuestProvisionalScoreLeaseSchema,
+      },
     ]),
   ],
   controllers: [WithdrawController],
@@ -97,6 +106,7 @@ import {
     TasksService,
     JobService,
     GoogleDriveService,
+    QuestProvisionalScoreReconciliationService,
   ],
   exports: [WithdrawService],
 })

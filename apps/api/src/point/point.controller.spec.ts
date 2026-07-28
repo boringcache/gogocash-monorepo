@@ -41,6 +41,7 @@ describe('PointController', () => {
     getListReferral: jest.fn().mockReturnValue(RESULT),
     getQuestRankList: jest.fn().mockReturnValue(RESULT),
     getMyQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getQuestLiveRankBundle: jest.fn().mockReturnValue(RESULT),
     getQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
     getPublicQuestLeaderboard: jest.fn().mockReturnValue(RESULT),
     createQuest: jest.fn().mockReturnValue(RESULT),
@@ -77,8 +78,8 @@ describe('PointController', () => {
 
   // Build a fake Express request carrying the auth-resolved user, mirroring what
   // FirebaseAuthGuard/AuthAdminGuard set on request['user'].
-  const reqWithUser = (sub: unknown): Request =>
-    ({ user: { sub } }) as unknown as Request;
+  const reqWithUser = (sub: string): Request & { user: { sub: string } } =>
+    ({ user: { sub } }) as Request & { user: { sub: string } };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -270,6 +271,43 @@ describe('PointController', () => {
         '2024-02-01',
         '2024-02-29',
       );
+    });
+  });
+
+  describe('getQuestLiveRank', () => {
+    it('uses the authenticated user id and exact Quest window for the combined live read', () => {
+      const result = controller.getQuestLiveRank(
+        reqWithUser('me-99'),
+        '2024-02-01',
+        '2024-02-29',
+      );
+
+      expect(pointService.getQuestLiveRankBundle).toHaveBeenCalledWith(
+        'me-99',
+        '2024-02-01',
+        '2024-02-29',
+      );
+      expect(result).toBe(RESULT);
+    });
+
+    it('is protected by the customer Firebase auth guard', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        PointController.prototype.getQuestLiveRank,
+      );
+      expect(guards).toContain(FirebaseAuthGuard);
+      expect(guards).toContain(RateLimitGuard);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          PointController.prototype.getQuestLiveRank,
+        ),
+      ).toEqual({
+        windowMs: 60_000,
+        max: 30,
+        key: 'quest-live-rank-authenticated',
+        authenticatedPrincipal: { maxPerClient: 600 },
+      });
     });
   });
 

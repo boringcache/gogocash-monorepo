@@ -1,4 +1,4 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -35,6 +35,7 @@ import {
   GototrackActivationEventDocument,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
+import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -52,6 +53,8 @@ const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
 
 @Injectable()
 export class ConversionIngestService {
+  private readonly logger = new Logger(ConversionIngestService.name);
+
   constructor(
     @InjectModel(Conversion.name)
     private readonly conversionModel: Model<Conversion>,
@@ -70,6 +73,8 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(GototrackActivationEvent.name)
     private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
+    @Optional()
+    private readonly provisionalScore?: QuestProvisionalScoreCoordinator,
   ) {}
 
   async resolveMerchantId(offerId: number): Promise<number> {
@@ -376,6 +381,10 @@ export class ConversionIngestService {
           outcome.outcome === 'applied' || outcome.outcome === 'legacy_applied',
         );
       }
+      await this.enqueueProvisionalScore(enriched, {
+        authoritative: lifecycleOptions.authoritative === true,
+        transitionVersion: outcome.transition_version,
+      });
       return;
     }
 
@@ -388,6 +397,34 @@ export class ConversionIngestService {
       this.captureAuthoritativeConversionRecorded(
         enriched as Record<string, unknown>,
         true,
+      );
+    }
+    await this.enqueueProvisionalScore(enriched, {
+      authoritative: lifecycleOptions.authoritative === true,
+      transitionVersion:
+        typeof enriched.lifecycle_transition_version === 'number'
+          ? enriched.lifecycle_transition_version
+          : undefined,
+    });
+  }
+
+  private async enqueueProvisionalScore(
+    conversion: Record<string, unknown>,
+    context: { authoritative?: boolean; transitionVersion?: number },
+  ): Promise<void> {
+    if (!this.provisionalScore?.enabledForIngestion()) return;
+    try {
+      await this.provisionalScore.enqueuePersistedConversion(
+        conversion,
+        undefined,
+        context,
+      );
+    } catch {
+      // The conversion is already durable. The one-minute gap scanner is the
+      // recovery path, so a queue outage must not make an affiliate retry the
+      // money-path write. Log only a stable code — never the provider payload.
+      this.logger.error(
+        'quest_provisional_score_enqueue_failed code=post_persist_enqueue',
       );
     }
   }

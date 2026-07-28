@@ -26,6 +26,7 @@ import {
 import { legacyQuestPayoutConfigChecksum } from 'src/tasks/legacy-reward-manifest';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 
 // convertToTHB hits a live FX HTTP endpoint; mock at the module seam so the
 // suite stays Fast/Repeatable and never touches the network.
@@ -120,6 +121,9 @@ describe('PointService', () => {
   let analytics: { capture: jest.Mock };
   let questMediaWrite: { execute: jest.Mock };
   let questTaskStateInspector: { withTaskConfigEditFence: jest.Mock };
+  let questProvisionalScoreEngine: {
+    refreshPointDerivedProjection: jest.Mock;
+  };
 
   // Captures documents constructed via `new this.pointModel({...})` so we can
   // assert what gets persisted by addPointsToUser.
@@ -186,6 +190,9 @@ describe('PointService', () => {
         ),
       ),
     };
+    questProvisionalScoreEngine = {
+      refreshPointDerivedProjection: jest.fn().mockResolvedValue(1),
+    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -210,6 +217,10 @@ describe('PointService', () => {
         {
           provide: QUEST_TASK_STATE_INSPECTOR,
           useValue: questTaskStateInspector,
+        },
+        {
+          provide: QuestProvisionalScoreService,
+          useValue: questProvisionalScoreEngine,
         },
       ],
     }).compile();
@@ -321,6 +332,21 @@ describe('PointService', () => {
           source: 'conversion_approval',
         }),
       );
+      expect(
+        questProvisionalScoreEngine.refreshPointDerivedProjection,
+      ).toHaveBeenCalledWith('saved-point');
+    });
+
+    it('addPointsToUser > a projection refresh failure never rolls back the durable Point row', async () => {
+      pointModel.findOne.mockReturnValue(makeQuery(null));
+      questProvisionalScoreEngine.refreshPointDerivedProjection.mockRejectedValue(
+        new Error('projection unavailable'),
+      );
+
+      await expect(
+        service.addPointsToUser(userId, 50, 3, 'referral'),
+      ).resolves.toMatchObject({ _id: 'saved-point', point: 50 });
+      expect(constructedPointDocs[0].save).toHaveBeenCalledTimes(1);
     });
 
     it('addPointsToUser > given an idempotency key on a fresh insert > then it emits points_granted with the real action', async () => {
@@ -2882,6 +2908,52 @@ describe('PointService', () => {
       // rank 0 => unranked; the client maps that to honest zeros rather than a placement.
       expect(result.rank).toBe(0);
       expect(result.point).toBeUndefined();
+    });
+
+    it('getQuestLiveRankBundle > returns one PII-stripped leaderboard snapshot plus the authenticated rank', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const otherUserId = new Types.ObjectId().toHexString();
+      const rows = [
+        {
+          _id: new Types.ObjectId(otherUserId),
+          user_id: new Types.ObjectId(otherUserId),
+          username: 'first',
+          email: 'private@example.com',
+          point: 900,
+          conversion: [{ sale_amount: 900 }],
+        },
+        {
+          _id: new Types.ObjectId(userId),
+          user_id: new Types.ObjectId(userId),
+          username: 'me',
+          email: 'me@example.com',
+          point: 400,
+          extra_point_referral: 30,
+          conversion: [{ sale_amount: 370 }],
+        },
+      ];
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      const result = await service.getQuestLiveRankBundle(
+        userId,
+        '2026-07-01',
+        '2026-07-31',
+      );
+
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(result.my_rank).toMatchObject({
+        user_id: rows[1].user_id,
+        point: 400,
+        rank: 2,
+      });
+      expect(result.leaderboard).toHaveLength(2);
+      expect(JSON.stringify(result)).not.toContain('private@example.com');
+      expect(JSON.stringify(result)).not.toContain('me@example.com');
+      expect(JSON.stringify(result)).not.toContain('sale_amount');
+      expect(JSON.stringify(result)).not.toContain('conversion');
     });
   });
 

@@ -271,6 +271,17 @@ and transfer-event semantics are configured.
   Publication also requires `QUEST_TASK_V2_ENABLED=true`. Legacy drafts omit
   the ambiguous 300-point rule and expose it as a blocked product decision.
 
+### 5.8 Quest provisional conversion scoring
+
+- `QUEST_PROVISIONAL_SCORE_MODE=off|shadow|live` — fail-closed master mode;
+  defaults to `off`. Shadow writes a private projection but never serves it.
+- `QUEST_PROVISIONAL_SCORE_QUEST_IDS` — comma-separated exact Quest ObjectIds.
+  Active modes refuse startup when this allowlist is empty or malformed.
+- `QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true|false` — independent queue,
+  gap-scan, and reconciliation worker switch. It defaults to `false`.
+- These controls do not enable `QUEST_TASK_V2_ENABLED` and never write wallet,
+  cashback, withdrawal, referral-payout, or general `Point` records.
+
 ## 6. Security Architecture
 
 ## 6.1 Product Analytics Contract

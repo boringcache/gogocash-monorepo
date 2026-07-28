@@ -8,15 +8,23 @@ import { join, relative, resolve } from 'path';
  * In-process scheduled jobs have no distributed lock, so every LEGACY
  * @Cron/@Interval/@Timeout handler must start with the isLegacyCronEnabled()
  * gate — the stack with CRON_ENABLED=false skips them, keeping each job
- * single-owned. Quest task-v2 jobs are the deliberate exception: they are
- * governed solely by QUEST_TASK_V2_ENABLED (owned by the v2-enabled stack)
- * and must NOT consult the legacy gate.
+ * single-owned. Quest task-v2 jobs are a deliberate exception: they are
+ * governed solely by QUEST_TASK_V2_ENABLED (owned by the v2-enabled stack).
+ * The exact provisional-score schedules below are also deliberate exceptions:
+ * they are independently gated by provisional mode/consumer controls and use
+ * Mongo leases or atomic job claims for cross-replica ownership.
  *
  * Adding a scheduled job without a gate call fails this sweep — decide
  * explicitly which stack owns it.
  */
 const SRC = resolve(__dirname, '..');
 const V2_EXEMPT_PREFIX = 'quest-task-engine/';
+const PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES = new Set([
+  'quest-provisional-score/quest-provisional-score.coordinator.ts',
+  'quest-provisional-score/quest-provisional-score.point-refresh.ts',
+  'quest-provisional-score/quest-provisional-score.worker.ts',
+  'withdraw/quest-provisional-score-reconciliation.service.ts',
+]);
 const ACTIVE_SCHEDULE_DECORATOR = /^\s*@(Cron|Interval|Timeout)\(/;
 
 function walk(dir: string): string[] {
@@ -111,7 +119,11 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
 
   it('every legacy scheduled handler opens with the isLegacyCronEnabled() gate', () => {
     const offenders = scheduledFiles
-      .filter(({ rel }) => !rel.startsWith(V2_EXEMPT_PREFIX))
+      .filter(
+        ({ rel }) =>
+          !rel.startsWith(V2_EXEMPT_PREFIX) &&
+          !PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel),
+      )
       .flatMap(({ rel, src }) =>
         findUngatedScheduleSites(src).map((site) => `${rel}#${site}`),
       );
@@ -221,6 +233,20 @@ describe('legacy-cron gate sweep (dual-stack scheduled-job ownership)', () => {
     );
     expect(v2Files.length).toBeGreaterThanOrEqual(2);
     for (const { src } of v2Files) {
+      expect(src).not.toContain('legacy-cron-gate');
+    }
+  });
+
+  it('only the named independently-owned provisional-score schedules stay exempt', () => {
+    const independentlyOwned = scheduledFiles.filter(({ rel }) =>
+      PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES.has(rel),
+    );
+    expect(independentlyOwned.map(({ rel }) => rel).sort()).toEqual(
+      [...PROVISIONAL_SCORE_OWNED_SCHEDULE_FILES].sort(),
+    );
+    for (const { src } of independentlyOwned) {
+      expect(src).toContain('provisionalScoreMode()');
+      expect(src).toContain('provisionalScoreConsumerEnabled()');
       expect(src).not.toContain('legacy-cron-gate');
     }
   });
