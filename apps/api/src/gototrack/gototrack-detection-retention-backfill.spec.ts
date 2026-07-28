@@ -60,7 +60,9 @@ describe('GoGoTrack detection retention backfill helpers', () => {
 
   describe('retention stamp', () => {
     it('given the filter > then it targets only rows with no retention deadline', () => {
-      expect(retentionStampFilter()).toEqual({ expires_at: { $exists: false } });
+      expect(retentionStampFilter()).toEqual({
+        expires_at: { $exists: false },
+      });
     });
 
     it('given the pipeline > then the deadline is the observation plus the retention window', () => {
@@ -68,10 +70,7 @@ describe('GoGoTrack detection retention backfill helpers', () => {
         {
           $set: {
             expires_at: {
-              $add: [
-                { $ifNull: ['$observed_at', '$createdAt'] },
-                RETENTION_MS,
-              ],
+              $add: [{ $ifNull: ['$observed_at', '$createdAt'] }, RETENTION_MS],
             },
           },
         },

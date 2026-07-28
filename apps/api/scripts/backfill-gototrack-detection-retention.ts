@@ -138,7 +138,9 @@ async function main() {
     process.exit(1);
   }
 
-  log(options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)');
+  log(
+    options.apply ? 'mode: APPLY (writes)' : 'mode: DRY RUN (writes nothing)',
+  );
   await mongoose.connect(mongoUri);
 
   const DetectionEventModel = (mongoose.models[GototrackDetectionEvent.name] ??
@@ -182,7 +184,9 @@ async function main() {
   );
 
   if (!options.apply) {
-    log('dry run complete — nothing was written. Re-run with --apply to write.');
+    log(
+      'dry run complete — nothing was written. Re-run with --apply to write.',
+    );
     await mongoose.disconnect();
     return;
   }
@@ -194,7 +198,9 @@ async function main() {
       unmatchedRedactionFilter(),
       buildUnmatchedRedactionUpdate(),
     );
-    log(`redacted unmatched observation fields on ${result.modifiedCount} rows`);
+    log(
+      `redacted unmatched observation fields on ${result.modifiedCount} rows`,
+    );
   } else {
     log('redaction skipped (--skip-redaction)');
   }
