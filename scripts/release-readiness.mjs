@@ -237,11 +237,22 @@ function validateTrustedReview(repository, commit) {
   };
 }
 
+function checkMatchesRequired(checkName, requiredName) {
+  if (checkName === requiredName) return true;
+  // Depot posts check-run names as "<workflow> / <job>" (e.g. "CI / CI gate").
+  // Match the job suffix so promote does not treat a green gate as missing.
+  return (
+    typeof checkName === 'string' && checkName.endsWith(` / ${requiredName}`)
+  );
+}
+
 function evaluateChecks(checkRuns) {
   const failures = [];
   const selected = [];
   for (const requiredName of REQUIRED_CHECKS) {
-    const matchingChecks = checkRuns.filter(({ name }) => name === requiredName);
+    const matchingChecks = checkRuns.filter(({ name }) =>
+      checkMatchesRequired(name, requiredName),
+    );
     matchingChecks.sort((left, right) => {
       const leftTime = Date.parse(left.completed_at || left.started_at || '') || 0;
       const rightTime = Date.parse(right.completed_at || right.started_at || '') || 0;
