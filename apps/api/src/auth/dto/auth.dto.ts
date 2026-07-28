@@ -250,6 +250,7 @@ export class MiniPaySiweDto {
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(4096)
   message: string;
 
   @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })

@@ -21,6 +21,8 @@ import {
   TelegramAuthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
+import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Point, PointDocument } from 'src/point/schemas/point.schema';
@@ -1182,6 +1184,7 @@ export class AuthService {
    * verification. TTL on the collection prunes unused nonces after 5 min.
    */
   async issueSiweNonce(): Promise<{ nonce: string }> {
+    assertMiniPayEnabled();
     // 16 random bytes → 32-char hex. EIP-4361 says nonce >= 8 chars alphanum.
     const nonce = crypto.randomBytes(16).toString('hex');
     await this.siweNonceModel.create({ nonce });
@@ -1310,6 +1313,7 @@ export class AuthService {
    * NextAuth `minipay_siwe` branch consumes it uniformly.
    */
   async signInMiniPaySiwe(payload: MiniPaySiweDto) {
+    assertMiniPayEnabled();
     const { address, message, signature, referral_id } = payload;
 
     let recovered: string;
@@ -1351,50 +1355,21 @@ export class AuthService {
         'Wallet sign-in is not configured on this environment.',
       );
     }
-    const domainMatch = /^(\S+) wants you to sign in/m.exec(message);
-    if (
-      !domainMatch ||
-      !expectedDomains.includes(domainMatch[1].toLowerCase())
-    ) {
-      throw new UnauthorizedException(
-        "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
       );
     }
-    const uriMatch = /^URI:\s*(\S+)/m.exec(message);
-    let uriHost: string | null = null;
-    try {
-      uriHost = uriMatch ? new URL(uriMatch[1]).host.toLowerCase() : null;
-    } catch {
-      uriHost = null;
-    }
-    if (!uriHost || !expectedDomains.includes(uriHost)) {
-      throw new UnauthorizedException('SIWE URI mismatch');
-    }
-
-    // Pull `Issued At` out of the SIWE message (EIP-4361 field order is stable).
-    const issuedAtMatch = /^Issued At:\s*(\S+)/m.exec(message.slice(0, 4096));
-    if (!issuedAtMatch) {
-      throw new UnauthorizedException('Missing Issued At in SIWE message');
-    }
-    const issuedAt = new Date(issuedAtMatch[1].trim());
-    if (Number.isNaN(issuedAt.getTime())) {
-      throw new UnauthorizedException('Malformed Issued At in SIWE message');
-    }
-    const ageMs = Date.now() - issuedAt.getTime();
-    // Accept 60 s of client clock skew; 5 min freshness window past that.
-    if (ageMs < -60_000 || ageMs > 5 * 60_000) {
-      throw new UnauthorizedException(
-        'Your wallet sign-in request expired. Please reconnect your wallet and try again.',
-      );
-    }
+    const { nonce } = validateMiniPaySiweMessage({
+      address,
+      expectedChainId,
+      expectedDomains,
+      message,
+    });
 
     // Single-use nonce — atomically consume so replay of the same message
     // body+signature within the freshness window fails the second time.
-    const nonceMatch = /^Nonce:\s*(\S+)/m.exec(message);
-    if (!nonceMatch) {
-      throw new UnauthorizedException('Missing Nonce in SIWE message');
-    }
-    const nonce = nonceMatch[1];
     const consumed = await this.siweNonceModel.findOneAndDelete({ nonce });
     if (!consumed) {
       throw new UnauthorizedException(

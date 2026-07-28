@@ -101,8 +101,7 @@ function isConfirmedWithdrawSubmission(value: unknown): boolean {
   const nested = response.data;
   if (nested && typeof nested === "object") {
     const record = nested as Record<string, unknown>;
-    const okFlag =
-      response.status === "success" || response.success === true;
+    const okFlag = response.status === "success" || response.success === true;
     return (
       okFlag &&
       typeof record._id === "string" &&
@@ -192,7 +191,6 @@ export function resolveWithdrawAvailableBalance(
   return Math.max(0, fixtureNetAmountTHB - fixturesDeduction);
 }
 
-
 /** USD available balance for MiniPay manual withdraw (USDT/USDC/cUSD). */
 export function resolveWithdrawAvailableBalanceUsd(
   accountDataSource: AccountDataSource,
@@ -201,7 +199,9 @@ export function resolveWithdrawAvailableBalanceUsd(
   if (accountDataSource !== "backend") {
     return 0;
   }
-  return isCheckWithdrawResponse(walletData) ? Number(walletData.netAmount ?? 0) : 0;
+  return isCheckWithdrawResponse(walletData)
+    ? Number(walletData.netAmount ?? 0)
+    : 0;
 }
 
 const withdrawCopy = {
@@ -338,8 +338,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const withdrawStartedRef = useRef(false);
   const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
   const payoutMethodTabs = useMemo(
-    () =>
-      resolvePayoutMethodTabs(env.accountDataSource, { minipayRuntime }),
+    () => resolvePayoutMethodTabs(env.accountDataSource, { minipayRuntime }),
     [env.accountDataSource, minipayRuntime],
   );
   const showCryptoPayoutTab = payoutMethodTabs.includes("crypto");
@@ -418,7 +417,6 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const [manualCurrency, setManualCurrency] =
     useState<ManualWithdrawCurrency>("cUSD");
   const [miniPayWithdrawAddress, setMiniPayWithdrawAddress] = useState("");
-
 
   useEffect(() => {
     if (!minipayRuntime) {
@@ -828,16 +826,64 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           const withdrawApi = createWithdrawApi(client);
 
           if (isMiniPayWithdraw) {
-            const confirmation = await withdrawApi.requestManual({
-              address: miniPayAddress,
+            const effect = JSON.stringify({
+              address: miniPayAddress.trim().toLowerCase(),
               amount: decision.amount,
               currency: manualCurrency,
+              method: "minipay_manual",
             });
+            const effectFingerprint = fingerprintWithdrawEffect(effect);
+            const persistedCommand = await readPendingWithdrawCommand(
+              userScope,
+              effectFingerprint,
+            );
+            const inMemoryCommand = withdrawCommandRef.current;
+            const previousCommand =
+              inMemoryCommand?.effectFingerprint === effectFingerprint &&
+              inMemoryCommand.userScope === userScope
+                ? inMemoryCommand
+                : persistedCommand;
+            const candidateKey =
+              previousCommand?.effectFingerprint === effectFingerprint &&
+              previousCommand.userScope === userScope
+                ? previousCommand.key
+                : (globalThis.crypto?.randomUUID?.() ??
+                  `${Date.now()}-${decision.amount}`);
+            const command = await writePendingWithdrawCommand({
+              effectFingerprint,
+              key: candidateKey,
+              userScope,
+            });
+            withdrawCommandRef.current = command;
+
+            const submitScope = resolveWithdrawCommandUserScope(
+              await sessionStore.getSession(),
+            );
+            if (submitScope !== userScope) {
+              throw new Error(
+                "The signed-in account changed before withdrawal submission.",
+              );
+            }
+
+            const confirmation = await withdrawApi.requestManual(
+              {
+                address: miniPayAddress,
+                amount: decision.amount,
+                currency: manualCurrency,
+              },
+              command.key,
+            );
             if (!isConfirmedWithdrawSubmission(confirmation)) {
               throw new Error(
                 "The withdrawal API returned an invalid confirmation.",
               );
             }
+            await clearPendingWithdrawCommand(
+              userScope,
+              effectFingerprint,
+              command.key,
+            );
+            withdrawCommandRef.current = null;
             haptics.success();
             setErrors([]);
             await invalidateCustomerWalletQueries(queryClient);
@@ -1105,7 +1151,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       testID="withdraw-minipay-address"
                       value={miniPayWithdrawAddress}
                     />
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                    <View
+                      style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                    >
                       {MANUAL_WITHDRAW_CURRENCIES.map((currency) => (
                         <Pressable
                           key={currency}
@@ -1119,13 +1167,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                           ]}
                           testID={`withdraw-currency-${currency}`}
                         >
-                          <Text style={styles.manageButtonText}>{currency}</Text>
+                          <Text style={styles.manageButtonText}>
+                            {currency}
+                          </Text>
                         </Pressable>
                       ))}
                     </View>
                     <Text style={styles.minText}>
-                      {tc(withdrawCopy.availableLabel)}:{" "}
-                      {formatThb(balanceUsd)} {manualCurrency}
+                      {tc(withdrawCopy.availableLabel)}: {formatThb(balanceUsd)}{" "}
+                      {manualCurrency}
                     </Text>
                   </View>
                 ) : (

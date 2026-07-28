@@ -30,6 +30,7 @@ import {
 } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
 import { assertWithdrawalsEnabled } from './withdraw-gate';
+import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
   normalizeWithdrawFeeCouponCode,
   resolveWithdrawFeePreview,
@@ -3626,7 +3627,9 @@ export class WithdrawService {
   async createManualWithdrawRequest(
     dto: CreateManualWithdrawRequestDto,
     userId: string,
+    idempotencyKeyRaw?: string,
   ) {
+    assertMiniPayEnabled();
     assertWithdrawalsEnabled();
     // Persist the currency UPPERCASE. Every downstream comparison in this
     // service tests against 'USD' | 'USDT' | 'USDC' | 'CUSD' on the raw stored
@@ -3636,24 +3639,65 @@ export class WithdrawService {
     // every CUSD branch unreachable and pushed cUSD rows into the fiat FX
     // converter — which 503s, because "cUSD" is not an exchangerate-api base.
     const currency = dto.currency.toUpperCase();
+    const idempotencyKey = idempotencyKeyRaw?.trim()
+      ? requireTrimmedString(idempotencyKeyRaw, 128, 'Idempotency-Key header')
+      : null;
+    if (!idempotencyKey) {
+      throw new BadRequestException(
+        'Idempotency-Key header is required for a MiniPay withdrawal.',
+      );
+    }
+    if (!/^[A-Za-z0-9._:-]+$/.test(idempotencyKey)) {
+      throw new BadRequestException(
+        'The Idempotency-Key header you provided is not valid.',
+      );
+    }
+    const canonicalAddress = dto.address.trim().toLowerCase();
+    const idempotencyEffectHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          address: canonicalAddress,
+          amount: dto.amount,
+          currency,
+          method: 'minipay_manual',
+        }),
+      )
+      .digest('hex');
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    if (!user.email || user.email.trim().length === 0) {
-      throw new HttpException(
-        { message: 'Email required before requesting a withdrawal' },
-        400,
-      );
-    }
     await this.reconcileExpiredSignatureReservations(userId);
 
     try {
-      const record = await this.runSerializedWithdraw(
+      const command = await this.runSerializedWithdraw(
         userId,
         async (session) => {
+          const existingCommand = await this.withdrawModel
+            .findOne({
+              user_id: new Types.ObjectId(user._id),
+              idempotency_key: idempotencyKey,
+            })
+            .session(session)
+            .exec();
+          if (existingCommand) {
+            if (
+              existingCommand.idempotency_effect_hash !== idempotencyEffectHash
+            ) {
+              throw new ConflictException(
+                'This Idempotency-Key is already bound to a different withdrawal.',
+              );
+            }
+            return { record: existingCommand, replayed: true };
+          }
+          if (!user.email || user.email.trim().length === 0) {
+            throw new HttpException(
+              { message: 'Email required before requesting a withdrawal' },
+              400,
+            );
+          }
           // USDT/USDC are $1-pegged. This read occurs only after acquiring the
           // shared user lock, so every withdrawal mode sees prior reservations.
           const balance = await this.checkWithdraw(userId);
@@ -3674,7 +3718,7 @@ export class WithdrawService {
               {
                 user_id: user._id,
                 status: 'pending',
-                address: dto.address,
+                address: canonicalAddress,
                 account_name: user.username || '',
                 bank_name: '',
                 account_number: '',
@@ -3690,30 +3734,36 @@ export class WithdrawService {
                 mycashback_id: [],
                 rate: 0,
                 withdraw_mode: 'manual',
+                idempotency_key: idempotencyKey,
+                idempotency_effect_hash: idempotencyEffectHash,
               },
             ],
             { session },
           );
-          return created;
+          return { record: created, replayed: false };
         },
       );
-      // After commit — unique index makes a second pending insert impossible,
-      // so this path is never an idempotent replay of the same request.
-      this.captureWithdrawRequested({
-        userId,
-        withdrawMethod: 'minipay_manual',
-        amount: dto.amount,
-        currency,
-        withdrawalId: String(record._id),
-      });
-      await this.notifyWithdrawTransition('withdrawal.requested', {
-        _id: record._id,
-        user_id: user._id,
-        amount_net: record.amount_net,
-        currency: record.currency,
-        method: record.method,
-      });
-      return { success: true, data: record };
+      if (!command.replayed) {
+        this.captureWithdrawRequested({
+          userId,
+          withdrawMethod: 'minipay_manual',
+          amount: dto.amount,
+          currency,
+          withdrawalId: String(command.record._id),
+        });
+        await this.notifyWithdrawTransition('withdrawal.requested', {
+          _id: command.record._id,
+          user_id: user._id,
+          amount_net: command.record.amount_net,
+          currency: command.record.currency,
+          method: command.record.method,
+        });
+      }
+      return {
+        success: true,
+        data: command.record,
+        reused: command.replayed,
+      };
     } catch (err: unknown) {
       if (err instanceof WithdrawBlockedError) {
         this.captureWithdrawBlocked({
@@ -3909,6 +3959,22 @@ export class WithdrawService {
         409,
       );
     }
+    const acknowledgedCurrency = dto.acknowledged_currency.toUpperCase();
+    const acknowledgedRecipient = dto.acknowledged_recipient.toLowerCase();
+    const expectedCurrency = String(before.currency ?? '').toUpperCase();
+    const expectedRecipient = String(before.address ?? '').toLowerCase();
+    const expectedAmount = Number(before.amount_net);
+    if (
+      dto.acknowledged_chain !== String(before.chain ?? '').toUpperCase() ||
+      acknowledgedCurrency !== expectedCurrency ||
+      acknowledgedRecipient !== expectedRecipient ||
+      !Number.isFinite(expectedAmount) ||
+      Math.abs(dto.acknowledged_amount - expectedAmount) > 1e-9
+    ) {
+      throw new ConflictException(
+        'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+      );
+    }
     await this.assertManualPayoutEvidence(before, canonicalTxHash);
 
     let updated: WithdrawDocument | null;
@@ -3957,8 +4023,11 @@ export class WithdrawService {
               summary: 'Marked manual withdrawal paid',
               metadata: {
                 tx_hash: canonicalTxHash,
+                chain: paid.chain,
                 amount_net: paid.amount_net,
                 currency: paid.currency,
+                recipient: paid.address,
+                payout_recorded_at: paid.paid_at,
               },
             },
             session,

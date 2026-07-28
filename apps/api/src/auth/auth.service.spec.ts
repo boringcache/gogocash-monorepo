@@ -225,6 +225,8 @@ beforeEach(() => {
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.SIWE_EXPECTED_DOMAIN;
   delete process.env.QUEST_TASK_V2_ENABLED;
+  process.env.MINIPAY_ENABLED = 'true';
+  process.env.CHAIN_ID_WITHDRAW_CELO = '42220';
   process.env.JWT_SECRET = 'test-jwt-secret';
 });
 
@@ -2065,7 +2067,7 @@ describe('AuthService', () => {
         '',
         `URI: https://${domain}`,
         'Version: 1',
-        'Chain ID: 1',
+        'Chain ID: 42220',
         'Nonce: abc123nonce',
         `Issued At: ${issuedAt}`,
       ].join('\n');
@@ -2086,6 +2088,21 @@ describe('AuthService', () => {
           signature: '0x' + 'c'.repeat(130),
         } as never),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('signInMiniPaySiwe > given MINIPAY_ENABLED is unset > then it fails closed before signature or nonce work', async () => {
+      delete process.env.MINIPAY_ENABLED;
+      const { service, siweNonceModel } = makeService();
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(verifyMessageMock).not.toHaveBeenCalled();
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
     });
 
     it('signInMiniPaySiwe > given a message bound to a different site > then it rejects the replay', async () => {
@@ -2375,6 +2392,16 @@ describe('AuthService', () => {
 
       expect(nonce).toMatch(/^[0-9a-f]{32}$/);
       expect(siweNonceModel.create).toHaveBeenCalledWith({ nonce });
+    });
+
+    it('issueSiweNonce > given MiniPay is disabled > then it fails before persisting a nonce', async () => {
+      process.env.MINIPAY_ENABLED = 'false';
+      const { service, siweNonceModel } = makeService();
+
+      await expect(service.issueSiweNonce()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(siweNonceModel.create).not.toHaveBeenCalled();
     });
   });
 });

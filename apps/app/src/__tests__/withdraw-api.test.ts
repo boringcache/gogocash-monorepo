@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createWithdrawApi, type WithdrawBaseClient } from "@mobile/withdraw/api";
+import {
+  createWithdrawApi,
+  type WithdrawBaseClient,
+} from "@mobile/withdraw/api";
 import {
   mapWithdrawMethodRecordToPayoutMethod,
   parseAccountNumberForApi,
@@ -12,7 +15,12 @@ function createBaseClient() {
     get: vi.fn(async () => []),
     patch: vi.fn(async () => ({
       message: "Withdraw method updated",
-      data: { _id: "method-1", account_name: "Demo", account_no: "1", bank_name: "SCB" },
+      data: {
+        _id: "method-1",
+        account_name: "Demo",
+        account_no: "1",
+        bank_name: "SCB",
+      },
       status: "success",
     })),
     post: vi.fn(async () => ({ _id: "withdraw-1", status: "pending" })),
@@ -67,9 +75,12 @@ describe("createWithdrawApi", () => {
     ["0012345678", "0012345678"],
     [42, "42"],
     [1e3, "1000"],
-  ])("account-number boundary > accepts %p as exact string %s", (input, expected) => {
-    expect(parseAccountNumberForApi(input as never)).toBe(expected);
-  });
+  ])(
+    "account-number boundary > accepts %p as exact string %s",
+    (input, expected) => {
+      expect(parseAccountNumberForApi(input as never)).toBe(expected);
+    },
+  );
 
   it.each([
     1.5,
@@ -81,7 +92,9 @@ describe("createWithdrawApi", () => {
     "12-34",
     " 1234",
   ])("account-number boundary > rejects invalid input %p", (input) => {
-    expect(() => parseAccountNumberForApi(input as never)).toThrow(/account number/i);
+    expect(() => parseAccountNumberForApi(input as never)).toThrow(
+      /account number/i,
+    );
   });
 
   it("parsePayoutAccountForApi > crypto > accepts a checksummed EVM address", () => {
@@ -90,7 +103,9 @@ describe("createWithdrawApi", () => {
   });
 
   it("parsePayoutAccountForApi > crypto > rejects a non-EVM value", () => {
-    expect(() => parsePayoutAccountForApi("0012345678", "crypto")).toThrow(/EVM/i);
+    expect(() => parsePayoutAccountForApi("0012345678", "crypto")).toThrow(
+      /EVM/i,
+    );
   });
 
   it("legacy response boundary > normalizes a safe numeric account number", () => {
@@ -121,7 +136,9 @@ describe("createWithdrawApi", () => {
 
     await api.updateMethod("method-1", { is_default: false });
 
-    expect(client.patch).toHaveBeenCalledWith("/withdraw/methods/method-1", { is_default: false });
+    expect(client.patch).toHaveBeenCalledWith("/withdraw/methods/method-1", {
+      is_default: false,
+    });
     expect(client.post).not.toHaveBeenCalled();
     expect(client.get).not.toHaveBeenCalled();
   });
@@ -221,17 +238,24 @@ describe("createWithdrawApi", () => {
       const api = createWithdrawApi(client);
       const address = `0x${"a".repeat(40)}`;
 
-      const confirmation = await api.requestManual({
-        address,
-        amount: 25.5,
-        currency,
-      });
+      const confirmation = await api.requestManual(
+        {
+          address,
+          amount: 25.5,
+          currency,
+        },
+        "manual-idem-123",
+      );
 
-      expect(client.post).toHaveBeenCalledWith("/withdraw/request-manual", {
-        address,
-        amount: 25.5,
-        currency,
-      });
+      expect(client.post).toHaveBeenCalledWith(
+        "/withdraw/request-manual",
+        {
+          address,
+          amount: 25.5,
+          currency,
+        },
+        { "Idempotency-Key": "manual-idem-123" },
+      );
       expect(confirmation).toEqual({
         status: "success",
         data: { _id: "manual-1", status: "pending", currency },
@@ -245,11 +269,14 @@ describe("createWithdrawApi", () => {
     const api = createWithdrawApi(client);
 
     await expect(
-      api.requestManual({
-        address: "not-an-address",
-        amount: 10,
-        currency: "cUSD",
-      }),
+      api.requestManual(
+        {
+          address: "not-an-address",
+          amount: 10,
+          currency: "cUSD",
+        },
+        "manual-idem-123",
+      ),
     ).rejects.toThrow(/address/i);
     expect(client.post).not.toHaveBeenCalled();
   });
@@ -259,12 +286,32 @@ describe("createWithdrawApi", () => {
     const api = createWithdrawApi(client);
 
     await expect(
-      api.requestManual({
-        address: `0x${"b".repeat(40)}`,
-        amount: 0,
-        currency: "USDT",
-      }),
+      api.requestManual(
+        {
+          address: `0x${"b".repeat(40)}`,
+          amount: 0,
+          currency: "USDT",
+        },
+        "manual-idem-123",
+      ),
     ).rejects.toThrow(/positive amount/);
+    expect(client.post).not.toHaveBeenCalled();
+  });
+
+  it("requestManual > given a missing command key > throws before post", async () => {
+    const client = createBaseClient();
+    const api = createWithdrawApi(client);
+
+    await expect(
+      api.requestManual(
+        {
+          address: `0x${"b".repeat(40)}`,
+          amount: 10,
+          currency: "USDT",
+        },
+        "",
+      ),
+    ).rejects.toThrow(/Idempotency-Key/);
     expect(client.post).not.toHaveBeenCalled();
   });
 });

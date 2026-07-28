@@ -1,4 +1,9 @@
 import type { CheckWithdrawResponse } from "@mobile/api/walletTypes";
+import {
+  isManualWithdrawCurrency,
+  MANUAL_WITHDRAW_CURRENCIES,
+  type ManualWithdrawCurrency,
+} from "@gogocash/contracts";
 
 export type WithdrawMethodRecord = {
   _id: string;
@@ -32,21 +37,17 @@ export type WithdrawBankTransferRequest = {
   couponCode?: string;
 };
 
-/** MiniPay manual Celo payout currencies (#951). */
-export const MANUAL_WITHDRAW_CURRENCIES = ["USDT", "USDC", "cUSD"] as const;
-export type ManualWithdrawCurrency = (typeof MANUAL_WITHDRAW_CURRENCIES)[number];
+export {
+  isManualWithdrawCurrency,
+  MANUAL_WITHDRAW_CURRENCIES,
+  type ManualWithdrawCurrency,
+};
 
 export type ManualWithdrawRequest = {
   address: string;
   amount: number;
   currency: ManualWithdrawCurrency;
 };
-
-export function isManualWithdrawCurrency(
-  value: string,
-): value is ManualWithdrawCurrency {
-  return (MANUAL_WITHDRAW_CURRENCIES as readonly string[]).includes(value);
-}
 
 export type WithdrawFeePreviewResponse = {
   available_balance: number;
@@ -165,11 +166,14 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
         },
       );
     },
-    /**
-     * MiniPay manual withdraw — admin sends USDT/USDC/cUSD on Celo, then
-     * marks paid with the TXID. No Idempotency-Key on this Nest route today.
-     */
-    async requestManual(request: ManualWithdrawRequest) {
+    /** MiniPay manual withdraw with a durable caller-generated command key. */
+    async requestManual(
+      request: ManualWithdrawRequest,
+      idempotencyKey: string,
+    ) {
+      if (!idempotencyKey) {
+        throw new Error("requestManual requires an Idempotency-Key");
+      }
       const address = request.address.trim();
       if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
         throw new Error("requestManual requires a valid EVM address");
@@ -181,14 +185,23 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
         throw new Error("requestManual requires a positive amount");
       }
 
-      const response = await client.post<{
-        success?: boolean;
-        data?: WithdrawBankTransferRecord;
-      } & WithdrawBankTransferRecord>("/withdraw/request-manual", {
-        address,
-        amount: request.amount,
-        currency: request.currency,
-      });
+      const response = await client.post<
+        {
+          success?: boolean;
+          data?: WithdrawBankTransferRecord;
+          reused?: boolean;
+        } & WithdrawBankTransferRecord
+      >(
+        "/withdraw/request-manual",
+        {
+          address,
+          amount: request.amount,
+          currency: request.currency,
+        },
+        {
+          "Idempotency-Key": idempotencyKey,
+        },
+      );
 
       // Nest returns `{ success: true, data: record }`. Normalize to the same
       // confirmation envelope bank-transfer callers already understand.
@@ -201,7 +214,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
         return {
           status: "success" as const,
           data: response.data,
-          reused: false as const,
+          reused: response.reused === true,
         };
       }
 
