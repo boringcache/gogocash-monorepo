@@ -13,6 +13,6 @@ Sending the wrong token class is the most common cause of 401 noise.
 
 ## Concepts
 
-- [auth-providers](./auth-providers.md) — what is offered, what is hidden, what is removed
+- [auth-providers](./auth-providers.md) — what is offered, what is hidden, LINE sticky callback errors
 - [token-precedence](./token-precedence.md) — native sends the backend JWT, not the Firebase ID token
-- [guard-ordering](./guard-ordering.md) — auth runs before rate limiting, deliberately
+- [guard-ordering](./guard-ordering.md) — auth before rate limiting; `key` + `authenticatedPrincipal` options

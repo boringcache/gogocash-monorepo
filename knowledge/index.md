@@ -3,7 +3,7 @@ type: Index
 title: GoGoCash knowledge base
 description: OKF v0.1 knowledge tree for GoGoCash product and engineering agents.
 tags: [audience:public, okf]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # GoGoCash knowledge base
@@ -45,7 +45,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [rewards](./rewards/index.md) — quests, task engine, membership tiers
 - [compliance](./compliance/index.md) — PDPA consent and data rights
 - [testing](./testing/index.md) — E2E harness, local stack, CodeQL
-- [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog telemetry
+- [platform](./platform/index.md) — Mongo ops, workspaces, toolchain, PostHog + GA4 telemetry
 - [practice](./practice/index.md) — how agents work here (the CTO mandate)
 
 ## Change history

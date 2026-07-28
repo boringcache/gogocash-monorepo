@@ -152,6 +152,32 @@ test('release readiness blocks a failed included check and names it', () => {
   assert.doesNotMatch(output, /^RELEASE READY/m);
 });
 
+test('release readiness accepts Depot/GitHub workflow-prefixed check names', () => {
+  const result = run(
+    fixture({
+      checks: [
+        {
+          id: 1,
+          name: 'CI / CI gate',
+          status: 'completed',
+          conclusion: 'success',
+        },
+        {
+          id: 2,
+          name: 'DevSecOps / Release readiness · DevSecOps',
+          status: 'completed',
+          conclusion: 'success',
+        },
+      ],
+    }),
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout, /CI gate[\s\S]*success/);
+  assert.match(result.stdout, /Release readiness · DevSecOps[\s\S]*success/);
+  assert.match(result.stdout, /RELEASE READY/);
+});
+
 test('release readiness evaluates the newest rerun when check names repeat', () => {
   const result = run(
     fixture({
