@@ -15,17 +15,16 @@ Backing up the wrong one produces a green job that protects nothing.
 
 | Database | Holds | Back it up? |
 | --- | --- | --- |
-| **MongoDB Atlas** (`gogocash`) | **Real user balances.** Behind Cloud Run at `api.gogocash.co`. | ✅ **Yes — this is the one that matters** |
-| Railway Mongo (`production` env) | Beta data, behind `api-beta.gogocash.co` | Optional, second job |
+| **Railway `MongoDB`** (`mongodb.railway.internal`, `rs0`) | **Live money path.** API `MONGO_URI` points here. | ✅ **Yes — this job** |
+| Railway `MongoDB-ET0m` (`mongodb-et0m.railway.internal`) | Learn CMS (Payload), not the wallet ledger | Separate concern |
+| MongoDB Atlas (`gogocash`) | Rollback copy after the Railway cutover | Atlas's own snapshot schedule |
 
-See [production-cutover-status](../../knowledge/delivery/production-cutover-status.md).
-Railway's `production` environment serves `*-beta.gogocash.co` — it is **not**
-the canonical stack.
+See [production-cutover-status](../../knowledge/delivery/production-cutover-status.md)
+and [backups](../../knowledge/platform/backups.md).
 
-**Point `MONGO_BACKUP_URI` at Atlas.**
-
-If the DNS cutover to Railway later happens, this decision inverts. Re-read that
-concept before assuming.
+**Point `MONGO_BACKUP_URI` at Railway `MongoDB`.** A Railway reference
+`${{ MongoDB.MONGO_URL }}` is fine — the script appends
+`authSource=admin&replicaSet=rs0` when those query params are absent.
 
 ---
 
@@ -42,7 +41,8 @@ concept before assuming.
 > The variable names are nearly identical to what this job needs, which is
 > exactly what makes it dangerous.
 >
-> **Backups get their own private bucket and their own token.**
+> **Backups get their own private bucket and their own token**, under the
+> namespaced `MONGO_BACKUP_R2_*` variables below.
 
 Cloudflare dashboard → R2 → **Create bucket**, e.g. `gogocash-mongo-backups`.
 
@@ -54,15 +54,14 @@ on **that bucket only**. Note the Access Key ID, Secret, and your Account ID.
 
 Do not reuse the media token, and do not use an account-wide token.
 
-## Step 2 — Create a read-only Mongo user
+## Step 2 — Mongo URI (read-only preferred)
 
-In Atlas → Database Access → **Add New Database User**.
+Prefer a dedicated Mongo user with **`readAnyDatabase`** only. Until that exists,
+a reference to `${{ MongoDB.MONGO_URL }}` works — that is the root credential;
+treat it as a temporary trade-off. The script appends `replicaSet=rs0` when
+needed.
 
-- Role: **`readAnyDatabase`** — nothing more
-- **Never the root user.** This credential lives in a container that only needs
-  to read.
-
-Build the connection string from this user.
+Never put the URI in this repo.
 
 ## Step 3 — Create the Railway service
 
@@ -84,17 +83,18 @@ Settings → **Variables**. Set these **by hand in the dashboard** — never in 
 
 | Variable | Value |
 | --- | --- |
-| `MONGO_BACKUP_URI` | Atlas URI for the read-only user from step 2 |
-| `R2_ACCOUNT_ID` | Cloudflare account id |
-| `R2_ACCESS_KEY_ID` | from step 1 |
-| `R2_SECRET_ACCESS_KEY` | from step 1 |
-| `R2_BUCKET` | `gogocash-mongo-backups` |
+| `MONGO_BACKUP_URI` | `${{ MongoDB.MONGO_URL }}` (reference) or a read-only user URI |
+| `MONGO_BACKUP_R2_ACCOUNT_ID` | Cloudflare account id |
+| `MONGO_BACKUP_R2_ACCESS_KEY_ID` | from step 1 |
+| `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1 |
+| `MONGO_BACKUP_R2_BUCKET` | `gogocash-mongo-backups` |
+| `BACKUP_LABEL` | `railway` (default in the script; set explicitly for clarity) |
 | `BACKUP_RETENTION_DAYS` | `30` (optional) |
-| `BACKUP_DEADMAN_URL` | healthchecks.io ping URL (optional, **strongly recommended**) |
+| `BACKUP_DEADMAN_URL` | healthchecks.io ping URL (**required before calling the gap closed**) |
 
 ## Step 5 — Schedule
 
-Settings → **Cron Schedule** → **Add Schedule**:
+`scripts/backup/railway.json` pins:
 
 ```
 0 17 * * *
@@ -104,8 +104,12 @@ Settings → **Cron Schedule** → **Add Schedule**:
 day**. `0 0 * * *` would run at 07:00 Bangkok — a seven-hour miss that looks
 correct in the config.
 
-Leave **Serverless** off. `restartPolicyType: NEVER` in `railway.json` stops
-Railway restarting a job that has legitimately finished.
+Also set the same expression on the service via the dashboard / MCP
+(`cron_schedule`) — config-as-code applies per deployment and does not write
+back to dashboard settings.
+
+Leave **Serverless** off. `restartPolicyType: NEVER` stops Railway restarting a
+job that has legitimately finished.
 
 ## Step 6 — Run it once, now
 
@@ -114,8 +118,9 @@ Deployments → **⋯** → **Redeploy**. Do not wait for the schedule.
 Expected log tail:
 
 ```
-[backup] dumping to s3://gogocash-mongo-backups/mongo/gogocash-<stamp>.archive.gz
+[backup] dumping to s3://gogocash-mongo-backups/mongo/.incoming/railway-<stamp>.archive.gz
 [backup] uploaded <N> bytes
+[backup] promoted mongo/railway-<stamp>.archive.gz
 [backup] done
 ```
 
@@ -126,16 +131,20 @@ The job exits 0 and the service goes idle. That is correct, not a crash.
 **A backup that has never been restored is not a backup.** Do this once, today:
 
 ```bash
-aws s3 cp "s3://gogocash-mongo-backups/mongo/<newest>.archive.gz" ./test.archive.gz \
-  --endpoint-url "https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com"
+aws s3 cp "s3://gogocash-mongo-backups/mongo/<newest railway-*.archive.gz>" ./test.archive.gz \
+  --endpoint-url "https://<MONGO_BACKUP_R2_ACCOUNT_ID>.r2.cloudflarestorage.com"
 
-docker run -d --name restore-test -p 27099:27017 mongo:8.0.4
+docker run -d --name restore-test -p 27099:27017 mongo:8.3.7
 mongorestore --uri="mongodb://localhost:27099" --gzip --archive=./test.archive.gz
 mongosh "mongodb://localhost:27099" --eval 'db.getMongo().getDBNames()'
 ```
 
 Confirm the expected databases and a sane document count in a money collection.
 Then `docker rm -f restore-test` and delete the local archive — it contains PII.
+
+If a second label (e.g. Atlas) later shares the `mongo/` prefix, filter by
+`BACKUP_LABEL` before “newest by lexicographic sort” — otherwise the wrong
+archive wins.
 
 ## Step 8 — Wire the dead-man's switch
 
@@ -144,16 +153,19 @@ put its ping URL in `BACKUP_DEADMAN_URL`.
 
 The script pings **only on success**. Without this, a job that silently stops
 being scheduled looks identical to one that is working — which is exactly how
-the last gap went unnoticed.
+the last gap went unnoticed. **Do not mark the offsite gap closed until this
+pings.**
 
 ---
 
 ## Design notes
 
-- **Streamed, never staged.** `mongodump | aws s3 cp -` means no PII is written
-  to a container layer.
-- **Size verification.** A truncated upload that returns success is the
-  dangerous failure; the script rejects anything under 1 KiB.
-- **Read-only credential.** The backup user cannot write, so a compromised
-  container cannot corrupt production.
+- **Quarantine then promote.** Stream to `mongo/.incoming/`, size-check, then
+  `aws s3 mv` to the final key. Truncated dumps never become restore targets.
+- **Streamed, never staged on disk.** `mongodump | aws s3 cp -` means no PII is
+  written to a container layer.
+- **Namespaced R2 vars.** `MONGO_BACKUP_R2_*` cannot collide with the public
+  media bucket's `R2_*` names.
+- **Read-only credential (preferred).** The backup user cannot write, so a
+  compromised container cannot corrupt production.
 - **Non-root container.** It holds a DB credential and an R2 key.

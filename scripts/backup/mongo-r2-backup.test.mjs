@@ -1,0 +1,93 @@
+// Static contract for the Railway mongo → R2 backup script.
+//
+// Mirrors the secret-isolation / promote guards that lived in
+// scripts/ci-workflows.test.mjs when the Actions lane was briefly restored.
+// This is NOT an S3 path exercise — the live run + restore drill are the
+// behavioral receipt.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const dir = dirname(fileURLToPath(import.meta.url));
+const script = readFileSync(resolve(dir, "mongo-r2-backup.sh"), "utf8");
+const railwayJson = JSON.parse(
+  readFileSync(resolve(dir, "railway.json"), "utf8"),
+);
+
+test("mongo-r2-backup.sh > uploads to .incoming/ then promotes to final mongo/ key", () => {
+  assert.match(
+    script,
+    /mongo\/\.incoming\//,
+    "must stage under mongo/.incoming/ so a truncated stream is never restore-selected",
+  );
+  assert.match(
+    script,
+    /aws s3 mv/,
+    "must promote with aws s3 mv only after the size check",
+  );
+
+  const incomingIdx = script.indexOf("mongo/.incoming/");
+  const headIdx = script.search(/aws s3api head-object/);
+  const mvIdx = script.search(/aws s3 mv/);
+  assert.ok(incomingIdx >= 0 && headIdx >= 0 && mvIdx >= 0);
+  assert.ok(
+    incomingIdx < headIdx && headIdx < mvIdx,
+    "order must be: stage to .incoming/ → head-object → s3 mv promote",
+  );
+
+  // No direct stream to the final mongo/<label>-*.archive.gz key.
+  assert.doesNotMatch(
+    script,
+    /aws s3 cp - "s3:\$\{[^}]+\}\/mongo\/\$\{/,
+    "must not aws s3 cp - straight to the final mongo/ key",
+  );
+});
+
+test("mongo-r2-backup.sh > uses namespaced MONGO_BACKUP_R2_* vars only", () => {
+  for (const name of [
+    "MONGO_BACKUP_R2_ACCOUNT_ID",
+    "MONGO_BACKUP_R2_ACCESS_KEY_ID",
+    "MONGO_BACKUP_R2_SECRET_ACCESS_KEY",
+    "MONGO_BACKUP_R2_BUCKET",
+  ]) {
+    assert.match(script, new RegExp(name), `must reference ${name}`);
+  }
+
+  for (const publicName of [
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+    "R2_ACCOUNT_ID",
+  ]) {
+    assert.doesNotMatch(
+      script,
+      new RegExp(`\\b${publicName}\\b`),
+      `must not reference bare ${publicName} (public media bucket collision risk)`,
+    );
+  }
+});
+
+test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => {
+  assert.match(
+    script,
+    /replicaSet=\*/,
+    "must detect an existing replicaSet query param",
+  );
+  assert.match(
+    script,
+    /authSource=admin&replicaSet=rs0/,
+    "must append authSource=admin&replicaSet=rs0 for Railway rs0",
+  );
+});
+
+test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
+  assert.equal(railwayJson.deploy?.restartPolicyType, "NEVER");
+  assert.equal(railwayJson.deploy?.cronSchedule, "0 17 * * *");
+  assert.equal(railwayJson.deploy?.numReplicas, 1);
+  assert.equal(
+    railwayJson.deploy?.startCommand,
+    "/usr/local/bin/mongo-r2-backup",
+  );
+});

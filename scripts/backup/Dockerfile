@@ -29,8 +29,9 @@ RUN set -eux; \
 COPY scripts/backup/mongo-r2-backup.sh /usr/local/bin/mongo-r2-backup
 RUN chmod +x /usr/local/bin/mongo-r2-backup
 
-# Non-root: this container holds a read-only DB credential and an R2 key.
-RUN useradd --system --create-home --uid 10001 backup
-USER backup
+# Non-root: this container holds a DB credential and an R2 key.
+# Do not use the name `backup` — Debian already ships a system user with that name.
+RUN useradd --system --create-home --uid 10001 mongobackup
+USER mongobackup
 
 CMD ["/usr/local/bin/mongo-r2-backup"]
