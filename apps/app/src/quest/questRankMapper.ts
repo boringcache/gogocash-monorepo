@@ -30,6 +30,26 @@ export type QuestWindow = {
   bannerTh?: string;
   subBannerEn?: string;
   subBannerTh?: string;
+  scoring?: QuestScoring | null;
+};
+
+export type QuestScoringState = "shadow" | "live" | "frozen";
+
+/**
+ * Public, customer-safe scoring policy metadata supplied by the active Quest.
+ *
+ * This decoder is intentionally exact and fail-closed. Unknown policies, states,
+ * or incomplete timing windows must preserve the legacy customer experience
+ * rather than making a provisional-points claim the API did not authorize.
+ */
+export type QuestScoring = {
+  policy: "tracked_pending_v1";
+  state: QuestScoringState;
+  projectionVersion: number;
+  windowStartAt: string;
+  windowEndExclusiveAt: string;
+  arrivalGraceEndAt: string;
+  frozenAt: string | null;
 };
 
 export type QuestMyRankValues = {
@@ -93,11 +113,29 @@ export function mapMyQuestRank(payload: unknown): QuestMyRankValues | null {
   };
 }
 
+export function questLiveRankLeaderboardPayload(payload: unknown): unknown {
+  return isRecord(payload) ? payload.leaderboard : undefined;
+}
+
+export function questLiveRankMyRankPayload(payload: unknown): unknown {
+  return isRecord(payload) ? payload.my_rank : undefined;
+}
+
 export function mapQuestWindow(payload: unknown): QuestWindow | null {
   const row = Array.isArray(payload) ? payload[0] : payload;
   if (!isRecord(row)) return null;
-  const startPath = formatQuestDate(row.start_date);
-  const endPath = formatQuestDate(row.end_date);
+  const scoring = mapQuestScoring(row);
+  // The tracked-pending policy defines instants in Asia/Bangkok business time.
+  // Its July window begins at 2026-06-30T17:00Z, which is July 1 in Bangkok;
+  // formatting that instant as UTC would query the wrong day. The end is
+  // exclusive, so the inclusive route date is the Bangkok date immediately
+  // before that boundary.
+  const startPath = scoring
+    ? formatBangkokQuestDate(scoring.windowStartAt)
+    : formatQuestDate(row.start_date);
+  const endPath = scoring
+    ? formatBangkokQuestDate(scoring.windowEndExclusiveAt, -1)
+    : formatQuestDate(row.end_date);
   if (!startPath || !endPath) return null;
   return {
     startPath,
@@ -106,6 +144,54 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
     ...optional("bannerTh", firstText(row.banner_th)),
     ...optional("subBannerEn", firstText(row.sub_banner_en)),
     ...optional("subBannerTh", firstText(row.sub_banner_th)),
+    scoring,
+  };
+}
+
+export function mapQuestScoring(payload: unknown): QuestScoring | null {
+  const row = Array.isArray(payload) ? payload[0] : payload;
+  if (!isRecord(row) || !isRecord(row.scoring)) return null;
+
+  const scoring = row.scoring;
+  const state = scoring.state;
+  const projectionVersion = scoring.projection_version;
+  const windowStartAt = nonEmptyText(scoring.window_start_at);
+  const windowEndExclusiveAt = nonEmptyText(scoring.window_end_exclusive_at);
+  const arrivalGraceEndAt = nonEmptyText(scoring.arrival_grace_end_at);
+  const frozenAt =
+    scoring.frozen_at === null ? null : nonEmptyText(scoring.frozen_at);
+
+  if (
+    scoring.policy !== "tracked_pending_v1" ||
+    (state !== "shadow" && state !== "live" && state !== "frozen") ||
+    typeof projectionVersion !== "number" ||
+    !Number.isInteger(projectionVersion) ||
+    projectionVersion < 1 ||
+    !windowStartAt ||
+    !windowEndExclusiveAt ||
+    !arrivalGraceEndAt ||
+    frozenAt === undefined ||
+    !isInstant(windowStartAt) ||
+    !isInstant(windowEndExclusiveAt) ||
+    !isInstant(arrivalGraceEndAt) ||
+    (frozenAt !== null && !isInstant(frozenAt)) ||
+    new Date(windowStartAt).getTime() >=
+      new Date(windowEndExclusiveAt).getTime() ||
+    new Date(windowEndExclusiveAt).getTime() >=
+      new Date(arrivalGraceEndAt).getTime() ||
+    (state === "frozen") !== (frozenAt !== null)
+  ) {
+    return null;
+  }
+
+  return {
+    policy: "tracked_pending_v1",
+    state,
+    projectionVersion,
+    windowStartAt,
+    windowEndExclusiveAt,
+    arrivalGraceEndAt,
+    frozenAt,
   };
 }
 
@@ -114,7 +200,9 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
  * quest publication window (`start`/`end`/`sumPoint`), not a calendar month.
  * Labels reuse the history period formatter so the bar axis matches the picker.
  */
-export function mapMyQuestPointSumMonths(payload: unknown): QuestPointSumMonth[] {
+export function mapMyQuestPointSumMonths(
+  payload: unknown,
+): QuestPointSumMonth[] {
   if (!isRecord(payload) || !Array.isArray(payload.point)) return [];
   const rows: QuestPointSumMonth[] = [];
   for (const raw of payload.point) {
@@ -159,7 +247,8 @@ function formatCount(value: number): string {
  * st/nd/rd, everything else -> th) so the beta My Rank string matches app.gogocash.co.
  */
 function ordinal(rank: number): string {
-  const suffix = rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
+  const suffix =
+    rank === 1 ? "st" : rank === 2 ? "nd" : rank === 3 ? "rd" : "th";
   return `${rank}${suffix}`;
 }
 
@@ -176,6 +265,20 @@ function formatQuestDate(value: unknown): string | null {
   return `${year}-${month}-${day}`;
 }
 
+// Asia/Bangkok is UTC+07:00 year-round. Shift the instant before reading UTC
+// fields so this remains deterministic in Node, browsers, Hermes, and any host
+// timezone. `offsetMs=-1` converts an exclusive midnight boundary to the prior
+// inclusive Bangkok calendar date.
+function formatBangkokQuestDate(value: string, offsetMs = 0): string | null {
+  const instant = new Date(value);
+  if (Number.isNaN(instant.getTime())) return null;
+  const bangkok = new Date(instant.getTime() + offsetMs + 7 * 60 * 60 * 1000);
+  const year = bangkok.getUTCFullYear();
+  const month = String(bangkok.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(bangkok.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 function optional<K extends string>(
   key: K,
   value: string | undefined,
@@ -186,9 +289,18 @@ function optional<K extends string>(
 function firstText(...values: unknown[]): string | undefined {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+    if (typeof value === "number" && Number.isFinite(value))
+      return String(value);
   }
   return undefined;
+}
+
+function nonEmptyText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function isInstant(value: string): boolean {
+  return !Number.isNaN(new Date(value).getTime());
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -46,6 +46,24 @@ import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.servic
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 
+export class InvolveConversionSyncError extends Error {
+  readonly code: string;
+  readonly statusCode?: number;
+  readonly retryAfterMs?: number;
+
+  constructor(input: {
+    code: string;
+    statusCode?: number;
+    retryAfterMs?: number;
+  }) {
+    super(input.code);
+    this.name = 'InvolveConversionSyncError';
+    this.code = input.code;
+    this.statusCode = input.statusCode;
+    this.retryAfterMs = input.retryAfterMs;
+  }
+}
+
 /** Stable error code: Involve /authenticate rejected our credentials. */
 const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
 const AFFILIATE_SOURCE = 'involve';
@@ -1459,6 +1477,7 @@ export class InvolveService {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: PROVIDER_TIMEOUT_MS,
         },
       );
       const row = res.data?.data?.data?.[0] as
@@ -1857,7 +1876,11 @@ export class InvolveService {
     // return this.deeplinkModel.countDocuments({ offer_id: Number(offer_id) });
   }
 
-  async getConversionAll(payload: RequestGetConversion, filter: any = null) {
+  async getConversionAll(
+    payload: RequestGetConversion,
+    filter: any = null,
+    allowAuthRetry = true,
+  ) {
     let token = await this.cacheManager.get('access_token_involve');
     if (!token) {
       await this.signIn();
@@ -1883,19 +1906,40 @@ export class InvolveService {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          timeout: PROVIDER_TIMEOUT_MS,
         },
       );
       return res.data;
     } catch (error: any) {
-      console.error(
-        'Error get conversion:',
-        error.response?.data || error.message,
+      const upstreamStatus = Number(
+        error?.response?.data?.status_code ?? error?.response?.status,
       );
-      if (error.response?.data?.status_code === 401) {
+      if (upstreamStatus === 401 && allowAuthRetry) {
         await this.signIn();
-        return this.getConversionAll(payload);
+        return this.getConversionAll(payload, filter, false);
       }
-      throw new Error(error.message || 'Failed to get conversion');
+      const retryAfterMs =
+        upstreamStatus === 429
+          ? parseRetryAfterMs(error?.response?.headers?.['retry-after'])
+          : undefined;
+      const code =
+        upstreamStatus === 429
+          ? 'INVOLVE_CONVERSION_SYNC_RATE_LIMITED'
+          : upstreamStatus === 401
+            ? 'INVOLVE_CONVERSION_SYNC_AUTH_FAILED'
+            : 'INVOLVE_CONVERSION_SYNC_UPSTREAM_FAILED';
+      this.logger.warn(
+        `involve_conversion_sync_failed code=${code} status=${
+          Number.isFinite(upstreamStatus) ? upstreamStatus : 'unknown'
+        }`,
+      );
+      throw new InvolveConversionSyncError({
+        code,
+        ...(Number.isFinite(upstreamStatus)
+          ? { statusCode: upstreamStatus }
+          : {}),
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      });
     }
   }
 
@@ -2309,4 +2353,27 @@ export class InvolveService {
       },
     };
   }
+}
+
+function parseRetryAfterMs(
+  value: unknown,
+  nowMs = Date.now(),
+): number | undefined {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (typeof first === 'number' && Number.isFinite(first)) {
+    return boundedRetryAfterMs(first * 1_000);
+  }
+  if (typeof first !== 'string' || !first.trim()) return undefined;
+  const seconds = Number(first);
+  if (Number.isFinite(seconds)) {
+    return boundedRetryAfterMs(seconds * 1_000);
+  }
+  const at = Date.parse(first);
+  return Number.isNaN(at)
+    ? undefined
+    : boundedRetryAfterMs(Math.max(0, at - nowMs));
+}
+
+function boundedRetryAfterMs(value: number): number {
+  return Math.min(24 * 60 * 60 * 1_000, Math.max(1_000, Math.ceil(value)));
 }

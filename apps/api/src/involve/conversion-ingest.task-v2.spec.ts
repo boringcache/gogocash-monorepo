@@ -66,4 +66,39 @@ describe('ConversionIngestService task-v2 adapter', () => {
       { adapter: 'postback', authoritative: false },
     );
   });
+
+  it('enqueues the durable conversion snapshot without coupling to Point or wallet writers', async () => {
+    lifecycle.ingest.mockResolvedValueOnce({
+      outcome: 'applied',
+      transition_version: 7,
+    });
+    const provisionalScore = {
+      enabledForIngestion: jest.fn().mockReturnValue(true),
+      enqueuePersistedConversion: jest.fn().mockResolvedValue(1),
+    };
+    const service = new ConversionIngestService(
+      conversionModel as never,
+      offerModel as never,
+      deeplinkModel as never,
+      lifecycle as unknown as QuestConversionLifecycleService,
+      undefined,
+      undefined,
+      undefined,
+      provisionalScore as never,
+    );
+    const payload = {
+      conversion_id: 93,
+      conversion_status: 'approved',
+      offer_id: 10,
+    };
+
+    await service.upsertConversion(payload);
+
+    expect(provisionalScore.enqueuePersistedConversion).toHaveBeenCalledWith(
+      expect.objectContaining({ conversion_id: 93 }),
+      undefined,
+      { authoritative: true, transitionVersion: 7 },
+    );
+    expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
 });

@@ -4,7 +4,9 @@ import {
   HttpException,
   Inject,
   Injectable,
+  Logger,
   Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { CreatePointDto } from './dto/create-point.dto';
@@ -82,6 +84,8 @@ import {
   isQuestRevisionWorkflowEnabled,
 } from './quest-revision-readiness';
 import { sanitizeAdminQuestRecord } from './quest-admin-record';
+import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
+import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -166,6 +170,8 @@ type NormalizedQuestRewardDistribution = {
 
 @Injectable()
 export class PointService {
+  private readonly logger = new Logger(PointService.name);
+
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Point.name) private pointModel: Model<Point>,
@@ -183,6 +189,10 @@ export class PointService {
     @Optional()
     @Inject(QUEST_TASK_STATE_INSPECTOR)
     private readonly questTaskStateInspector?: QuestTaskStateInspector,
+    @Optional()
+    private readonly questProvisionalScore?: QuestProvisionalScoreReadService,
+    @Optional()
+    private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService,
   ) {}
 
   private assertLegacyPayoutConfigEditable(
@@ -232,6 +242,8 @@ export class PointService {
         return publicTask;
       });
     }
+    const scoring = this.questProvisionalScore?.publicMetadata(canonical);
+    if (scoring) publicQuest.scoring = scoring;
     return this.withEffectiveQuestStatus(publicQuest);
   }
 
@@ -337,6 +349,7 @@ export class PointService {
         if (upsertedId != null) {
           await emitPointsGranted();
         }
+        await this.refreshQuestProjectionForPoint(durable);
         return durable;
       } catch (error) {
         if ((error as { code?: number })?.code !== 11000) throw error;
@@ -345,7 +358,11 @@ export class PointService {
         const winner = await this.pointModel
           .findOne({ idempotency_key: key })
           .exec();
-        if (winner) return assertSamePointLedgerEffect(winner, pointEntry);
+        if (winner) {
+          const durable = assertSamePointLedgerEffect(winner, pointEntry);
+          await this.refreshQuestProjectionForPoint(durable);
+          return durable;
+        }
         throw error;
       }
     }
@@ -370,6 +387,7 @@ export class PointService {
       });
       const savedPoint = await pointEntry.save();
       await emitPointsGranted();
+      await this.refreshQuestProjectionForPoint(savedPoint);
       return savedPoint;
     }
 
@@ -377,7 +395,35 @@ export class PointService {
     // exists. Return the existing Point so the Promise<Point> contract holds
     // (it previously fell through to undefined) and a retried conversion
     // approval resolves to the same record instead of double-paying.
+    await this.refreshQuestProjectionForPoint(pointDup);
     return pointDup;
+  }
+
+  private async refreshQuestProjectionForPoint(point: Point): Promise<void> {
+    const row = point as Point & {
+      _id?: unknown;
+      action?: string;
+    };
+    const action = String(row.action ?? '');
+    if (
+      !this.questProvisionalScoreEngine ||
+      (action !== 'referral' && !action.startsWith('reward_quest_social')) ||
+      !row._id
+    ) {
+      return;
+    }
+    try {
+      await this.questProvisionalScoreEngine.refreshPointDerivedProjection(
+        row._id,
+      );
+    } catch {
+      // The Point row is already durable and can affect legacy behavior.
+      // Never roll it back because the isolated Quest projection refresh
+      // failed; the leased one-minute Point scanner is the recovery path.
+      this.logger.error(
+        'quest_provisional_score_point_refresh_failed code=post_persist_refresh',
+      );
+    }
   }
 
   /**
@@ -695,7 +741,13 @@ export class PointService {
     const coveringQuest = (await this.findPublishedQuestCoveringRange(
       startDate,
       endDate,
-    )) as { _id?: unknown; reward_model?: string } | null;
+    )) as (Partial<Quest> & { _id?: unknown; reward_model?: string }) | null;
+    if (
+      coveringQuest &&
+      this.questProvisionalScore?.shouldServeProjection(coveringQuest)
+    ) {
+      return this.questProvisionalScore.leaderboard(coveringQuest, userId);
+    }
     if (
       coveringQuest &&
       effectiveQuestRewardModel(coveringQuest.reward_model) === 'task_v2'
@@ -971,16 +1023,44 @@ export class PointService {
   // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
     const rows = await this.getQuestRankListOfPoint(startDate, endDate);
-    return rows.map((row) => ({
-      _id: row._id,
-      user_id: row.user_id,
-      username: row.username ?? '',
-      point: row.point ?? 0,
-      extra_point_received: row.extra_point_received ?? 0,
-      extra_point_referral: row.extra_point_referral ?? 0,
-      point_social_reward: row.point_social_reward ?? 0,
-      bonus_over_300_received: row.bonus_over_300_received ?? 0,
-    }));
+    return rows.map((row) => this.toPublicQuestLeaderboardRow(row));
+  }
+
+  /**
+   * One authenticated customer read for the visible live Quest route. Keeping
+   * leaderboard + My Rank on the same immutable projection snapshot lets the
+   * app poll every 30 seconds and refresh on foreground without doubling its
+   * rank-related HTTP request budget. The leaderboard remains PII-stripped.
+   */
+  async getQuestLiveRankBundle(
+    userId: string,
+    startDate: string,
+    endDate: string,
+  ) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new UnauthorizedException('User not found');
+    }
+    const user = await this.userModel.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    const leaderboard = rows.map((row) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+    const rankIndex = leaderboard.findIndex(
+      (row) => row.user_id?.toString() === userId,
+    );
+    return {
+      leaderboard,
+      my_rank:
+        rankIndex >= 0
+          ? { ...leaderboard[rankIndex], rank: rankIndex + 1 }
+          : { rank: 0 },
+    };
   }
 
   // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
@@ -1008,6 +1088,19 @@ export class PointService {
     return {
       ...myConversion,
       rank,
+    };
+  }
+
+  private toPublicQuestLeaderboardRow(row: Record<string, any>) {
+    return {
+      _id: row._id,
+      user_id: row.user_id,
+      username: row.username ?? '',
+      point: row.point ?? 0,
+      extra_point_received: row.extra_point_received ?? 0,
+      extra_point_referral: row.extra_point_referral ?? 0,
+      point_social_reward: row.point_social_reward ?? 0,
+      bonus_over_300_received: row.bonus_over_300_received ?? 0,
     };
   }
 
@@ -2083,12 +2176,16 @@ export class PointService {
     const rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
     // task_v2: rank from this quest's ledger prefix only. Never fall back to
     // a conversion-month range from another (likely legacy) quest.
-    let leaderboard =
-      rewardModel === 'task_v2'
+    const provisional =
+      this.questProvisionalScore?.shouldServeProjection(quest) ?? false;
+    let leaderboard = provisional
+      ? await this.questProvisionalScore!.leaderboard(quest)
+      : rewardModel === 'task_v2'
         ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
         : await this.getQuestRankListOfPoint(startDate, endDate);
 
     if (
+      !provisional &&
       rewardModel !== 'task_v2' &&
       leaderboard.length === 0 &&
       this.shouldUseLatestAvailableLeaderboardFallback()
@@ -2133,6 +2230,7 @@ export class PointService {
         ),
         reward_distribution_scheduled_at:
           (quest as any).reward_distribution_scheduled_at ?? null,
+        scoring: this.questProvisionalScore?.publicMetadata(quest),
       },
       rewards: [...((quest as any).rewards ?? [])].sort(
         (a: Partial<QuestReward>, b: Partial<QuestReward>) =>
@@ -2592,6 +2690,15 @@ export class PointService {
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
     return quest ? this.publicQuestRecord(quest as any) : quest;
+  }
+
+  async getQuestProvisionalScoreStatus(id: string) {
+    if (!this.questProvisionalScore) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score status is unavailable',
+      );
+    }
+    return this.questProvisionalScore.adminStatus(id);
   }
 
   async getQuestAdmin() {

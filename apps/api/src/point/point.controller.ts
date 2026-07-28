@@ -9,6 +9,7 @@ import {
   Req,
   UseInterceptors,
   UploadedFiles,
+  Header,
 } from '@nestjs/common';
 import { PointService } from './point.service';
 import { CreatePointDto } from './dto/create-point.dto';
@@ -44,6 +45,10 @@ const QUEST_BANNER_UPLOAD_FIELDS = [
   { name: 'sub_banner_en', maxCount: 1 },
   { name: 'sub_banner_th', maxCount: 1 },
 ];
+
+interface AuthenticatedCustomerRequest extends Request {
+  user: { sub: string };
+}
 
 @Controller('point')
 export class PointController {
@@ -120,6 +125,29 @@ export class PointController {
     const id = user?.sub;
     // return this.pointService.getMyQuestRankList(id);
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
+  }
+
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    key: 'quest-live-rank-authenticated',
+    authenticatedPrincipal: { maxPerClient: 600 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @Get('quest-live-rank/:startDate/:endDate')
+  getQuestLiveRank(
+    @Req() req: AuthenticatedCustomerRequest,
+    @Param('startDate') startDate: string,
+    @Param('endDate') endDate: string,
+  ) {
+    return this.pointService.getQuestLiveRankBundle(
+      req.user.sub,
+      startDate,
+      endDate,
+    );
   }
 
   // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
@@ -283,6 +311,15 @@ export class PointController {
   @Get('admin-quest/:id/leaderboard')
   getQuestAdminLeaderboard(@Param('id') id: string) {
     return this.pointService.getQuestAdminLeaderboard(id);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Get('admin-quest/:id/score-status')
+  getQuestProvisionalScoreStatus(@Param('id') id: string) {
+    return this.pointService.getQuestProvisionalScoreStatus(id);
   }
 
   @UseGuards(AuthAdminGuard)

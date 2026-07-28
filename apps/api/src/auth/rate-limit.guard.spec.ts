@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ExecutionContext, HttpException } from '@nestjs/common';
+import { ExecutionContext, HttpException, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
 import {
@@ -187,6 +187,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
   afterEach(() => {
     if (originalSecret === undefined) delete process.env.CF_EDGE_SECRET;
     else process.env.CF_EDGE_SECRET = originalSecret;
+    jest.restoreAllMocks();
   });
 
   const makeContext = (userId?: string): ExecutionContext =>
@@ -204,6 +205,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
 
   it('separates authenticated members behind the same unverified edge client', () => {
     process.env.CF_EDGE_SECRET = 'edge-secret';
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const guard = new RateLimitGuard({
       get: jest.fn().mockReturnValue({
         windowMs: 60_000,
@@ -217,6 +219,7 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
     expect(() => guard.canActivate(makeContext('user-a'))).toThrow(
       HttpException,
     );
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('user-a');
   });
 
   it('retains a bounded client ceiling across authenticated principals', () => {

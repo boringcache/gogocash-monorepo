@@ -65,14 +65,43 @@ const SEVEN_ROWS = [
   { key: "r7", name: "Racer-7", points: "12,880" },
 ];
 
+type ScoringLike = {
+  policy: "tracked_pending_v1";
+  state: "shadow" | "live" | "frozen";
+  projectionVersion: number;
+  windowStartAt: string;
+  windowEndExclusiveAt: string;
+  arrivalGraceEndAt: string;
+  frozenAt: string | null;
+};
+
+const liveUi = vi.hoisted(() => ({
+  leaderboardRetry: vi.fn(async () => undefined),
+  leaderboardStatus: "ready" as "error" | "loading" | "ready",
+  myRankRetry: vi.fn(async () => undefined),
+  myRankStatus: "ready" as "error" | "loading" | "ready" | "signed-out",
+  refreshing: false,
+  rows: null as typeof SEVEN_ROWS | null,
+  scoring: null as ScoringLike | null,
+  updateDelayed: false,
+}));
+
 vi.mock("@mobile/quest/questRankResource", () => ({
   useQuestWindow: () => ({
     status: "ready",
-    window: { startPath: "2026-07-01", endPath: "2026-07-31" },
+    window: {
+      startPath: "2026-07-01",
+      endPath: "2026-07-31",
+      scoring: liveUi.scoring,
+    },
   }),
   useQuestLeaderboard: () => ({
-    rows: SEVEN_ROWS,
-    status: "ready",
+    lastSuccessfulAt: Date.now(),
+    refreshing: liveUi.refreshing,
+    retry: liveUi.leaderboardRetry,
+    rows: liveUi.rows ?? SEVEN_ROWS,
+    status: liveUi.leaderboardStatus,
+    updateDelayed: liveUi.updateDelayed,
     usesFixture: false,
   }),
   useMyQuestRank: () => ({
@@ -82,7 +111,12 @@ vi.mock("@mobile/quest/questRankResource", () => ({
       spendingValue: "950",
       specialTasksValue: "300",
     },
-    status: "ready",
+    lastSuccessfulAt: Date.now(),
+    refreshing: liveUi.refreshing,
+    retry: liveUi.myRankRetry,
+    scoring: liveUi.scoring,
+    status: liveUi.myRankStatus,
+    updateDelayed: liveUi.updateDelayed,
   }),
 }));
 
@@ -103,6 +137,14 @@ function renderQuest() {
 
 beforeEach(() => {
   viewport.width = 375;
+  liveUi.leaderboardRetry.mockClear();
+  liveUi.leaderboardStatus = "ready";
+  liveUi.myRankRetry.mockClear();
+  liveUi.myRankStatus = "ready";
+  liveUi.refreshing = false;
+  liveUi.rows = null;
+  liveUi.scoring = null;
+  liveUi.updateDelayed = false;
 });
 
 describe("GoGoQuest leaderboard — shows all participants", () => {
@@ -125,5 +167,98 @@ describe("GoGoQuest leaderboard — shows all participants", () => {
     for (const row of SEVEN_ROWS) {
       expect(screen.getByText(row.name)).toBeTruthy();
     }
+  });
+
+  it("shows the provisional policy only for the exact live tracked-pending contract", () => {
+    liveUi.scoring = {
+      policy: "tracked_pending_v1",
+      state: "live",
+      projectionVersion: 1,
+      windowStartAt: "2026-07-01T00:00:00.000Z",
+      windowEndExclusiveAt: "2026-08-01T00:00:00.000Z",
+      arrivalGraceEndAt: "2026-08-08T00:00:00.000Z",
+      frozenAt: null,
+    };
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.getByText("Provisional Quest points")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("fails closed when scoring metadata is absent", () => {
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.queryByText("Provisional Quest points")).toBeNull();
+    expect(screen.queryByText("Recorded Quest points")).toBeNull();
+  });
+
+  it("labels a frozen score as recorded without a provisional claim", () => {
+    liveUi.scoring = {
+      policy: "tracked_pending_v1",
+      state: "frozen",
+      projectionVersion: 2,
+      windowStartAt: "2026-07-01T00:00:00.000Z",
+      windowEndExclusiveAt: "2026-08-01T00:00:00.000Z",
+      arrivalGraceEndAt: "2026-08-08T00:00:00.000Z",
+      frozenAt: "2026-08-08T00:00:00.000Z",
+    };
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.getByText("Recorded Quest points")).toBeTruthy();
+    expect(screen.queryByText("Provisional Quest points")).toBeNull();
+  });
+
+  it("keeps cached rows visible and offers retry when a refresh is delayed", () => {
+    liveUi.updateDelayed = true;
+    renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+
+    expect(screen.getByText("Racer-1")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Live score update is delayed. Your last confirmed view is still shown.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByText("Try again"));
+    expect(liveUi.leaderboardRetry).toHaveBeenCalledOnce();
+    expect(liveUi.myRankRetry).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes loading, empty, fatal error, and signed-out My Rank", () => {
+    liveUi.leaderboardStatus = "loading";
+    liveUi.myRankStatus = "loading";
+    liveUi.rows = [];
+    const loading = renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+    expect(screen.getByTestId("quest-my-rank-loading")).toBeTruthy();
+    expect(screen.getByLabelText("Loading live Quest ranking")).toBeTruthy();
+    loading.unmount();
+
+    liveUi.leaderboardStatus = "ready";
+    liveUi.myRankStatus = "signed-out";
+    const empty = renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+    expect(
+      screen.getByText("No points recorded in this Quest yet."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Sign in to see your Quest points and rank."),
+    ).toBeTruthy();
+    empty.unmount();
+
+    liveUi.leaderboardStatus = "error";
+    const failed = renderQuest();
+    fireEvent.click(screen.getByText(/Leaderboard/));
+    expect(
+      screen.getByText("We couldn’t load the live Quest ranking."),
+    ).toBeTruthy();
+    failed.unmount();
   });
 });
