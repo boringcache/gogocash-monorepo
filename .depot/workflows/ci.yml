@@ -236,9 +236,20 @@ jobs:
       - name: Require every gate job to have passed (or been skipped)
         run: |
           set -euo pipefail
-          results="${{ join(needs.*.result, ' ') }}"
-          echo "gate job results: $results"
-          for r in $results; do
+          results=(
+            "${{ needs.changes.result }}"
+            "${{ needs.api.result }}"
+            "${{ needs.app.result }}"
+            "${{ needs.admin.result }}"
+            "${{ needs.mcp.result }}"
+            "${{ needs.knowledge.result }}"
+            "${{ needs.delivery.result }}"
+            "${{ needs.workflows.result }}"
+            "${{ needs.repo-wide.result }}"
+            "${{ needs.secrets.result }}"
+          )
+          echo "gate job results: ${results[*]}"
+          for r in "${results[@]}"; do
             case "$r" in
               success|skipped) : ;;
               *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;

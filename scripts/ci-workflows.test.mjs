@@ -23,6 +23,22 @@ const stripComments = (body) =>
     .split('\n')
     .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
     .join('\n');
+const jobBlock = (body, job) => {
+  const source = stripComments(body);
+  const startPattern = new RegExp(`^  ${escapeRegExp(job)}:\\s*$`, 'm');
+  const start = source.search(startPattern);
+  assert.notEqual(start, -1, `missing job block: ${job}`);
+  const rest = source.slice(start + 1);
+  const next = rest.search(/^  [a-zA-Z0-9_-]+:\s*$/m);
+  return source.slice(start, next === -1 ? undefined : start + 1 + next);
+};
+const gateDependencies = (block) => {
+  const match = /^\s+needs:\s*\[([^\]]+)\]\s*$/m.exec(block);
+  assert.ok(match, 'gate must declare an inline needs list');
+  return match[1].split(',').map((job) => job.trim());
+};
+const gateResultReferences = (block) =>
+  [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
 
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
@@ -100,6 +116,25 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
     /^\s{2}ci-gate:/m,
     'ci.yml must define a ci-gate job (the one status check to require)',
   );
+});
+
+test('aggregate gates enumerate every dependency explicitly and fail closed', () => {
+  for (const [path, gate] of [
+    [CI, 'ci-gate'],
+    [DEVSECOPS, 'devsecops-gate'],
+  ]) {
+    const block = jobBlock(read(path), gate);
+    assert.doesNotMatch(
+      block,
+      /join\(needs\.\*\.result/,
+      `${path} must not rely on Depot wildcard needs expansion`,
+    );
+    assert.deepEqual(
+      gateResultReferences(block).sort(),
+      gateDependencies(block).sort(),
+      `${gate} must inspect every declared dependency exactly once`,
+    );
+  }
 });
 
 test('ci.yml uses non-mutating lint:ci, never the auto-fixing lint', () => {
@@ -190,6 +225,25 @@ test('setup-node composite pins Node 26 and installs with npm ci', () => {
     s,
     /working-directory:\s*\$\{\{\s*runner\.temp\s*\}\}/,
     'npm must bootstrap outside the devEngines-gated checkout',
+  );
+  assert.match(
+    s,
+    /name:\s*Verify repository npm version[\s\S]*?npm --version/,
+    'the composite must verify the exact npm pin before repository installs',
+  );
+  assert.match(
+    s,
+    new RegExp(`expected=["']${escapeRegExp(repositoryNpmVersion)}["']`),
+    'the verification must derive from the exact root packageManager pin',
+  );
+  assert.match(
+    s,
+    /if \[ "\$actual" != "\$expected" \]; then[\s\S]*?exit 1[\s\S]*?fi/,
+    'an npm version mismatch must fail the composite',
+  );
+  assert.ok(
+    s.indexOf('name: Verify repository npm version') < s.indexOf('run: npm ci'),
+    'the exact npm verification must run before npm ci',
   );
   assert.match(s, /npm ci/, 'composite must install via npm ci');
 });
@@ -419,8 +473,8 @@ test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => 
   );
   assert.match(
     w,
-    /join\(needs\.\*\.result/,
-    'release-readiness must inspect every included job result',
+    /needs\.gitleaks\.result[\s\S]*needs\.semgrep\.result[\s\S]*needs\.trivy-fs\.result/,
+    'release-readiness must inspect every included job result explicitly',
   );
   assert.match(
     w,

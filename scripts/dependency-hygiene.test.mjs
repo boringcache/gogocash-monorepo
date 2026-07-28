@@ -56,8 +56,8 @@ test("npm policy > every project config enforces a seven-day release-age window"
   );
   assert.equal(
     manifest.devEngines?.packageManager?.version,
-    manifest.packageManager.replace(/^npm@/, ""),
-    "devEngines must reject npm versions that cannot enforce repository policy",
+    ">=11.17.0 <12",
+    "devEngines must admit the Node 26 bootstrap npm while rejecting npm 10 and npm 12",
   );
   assert.equal(
     manifest.devEngines?.packageManager?.onFail,
@@ -100,6 +100,40 @@ test("npm policy > every retained install surface follows the root packageManage
         `${path} must bootstrap npm before package.json activates devEngines`,
       );
     }
+  }
+  for (const path of [
+    ".depot/actions/setup-node-monorepo/action.yml",
+    ".github/actions/setup-node-monorepo/action.yml",
+  ]) {
+    const source = readFileSync(resolve(repoRoot, path), "utf8");
+    const verifyStart = source.indexOf("name: Verify repository npm version");
+    const installStart = source.indexOf("run: npm ci");
+    const verifyBlock = source.slice(verifyStart, installStart);
+    assert.ok(verifyStart >= 0, `${path} must contain an npm verification step`);
+    assert.ok(
+      installStart > verifyStart,
+      `${path} must verify npm before npm ci`,
+    );
+    assert.match(
+      verifyBlock,
+      new RegExp(`expected=["']${escapeRegExp(npmVersion)}["']`),
+      `${path} must compare against ${manifest.packageManager}`,
+    );
+    assert.match(
+      verifyBlock,
+      /actual="\$\(npm --version\)"/,
+      `${path} must read the activated npm version`,
+    );
+    assert.match(
+      verifyBlock,
+      /if \[ "\$actual" != "\$expected" \]; then[\s\S]*?exit 1[\s\S]*?fi/,
+      `${path} must exit nonzero when the exact npm pin is not active`,
+    );
+    assert.doesNotMatch(
+      verifyBlock,
+      /\|\|\s*true/,
+      `${path} must not suppress npm verification failures`,
+    );
   }
   const cloudBuild = readFileSync(
     resolve(repoRoot, "cloudbuild/build-staging.yaml"),
