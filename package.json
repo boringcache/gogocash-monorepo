@@ -54,7 +54,7 @@
     "promote:production": "bash scripts/promote.sh production",
     "promote:check": "bash scripts/promote.sh all --dry-run",
     "railway:lane-check": "node scripts/railway-lane-check.mjs",
-    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-lane-check.test.mjs",
+    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-lane-check.test.mjs scripts/posthog-web-sourcemaps.test.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",

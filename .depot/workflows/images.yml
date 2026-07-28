@@ -47,6 +47,9 @@ jobs:
     env:
       COMMIT_SHA: ${{ github.sha }}
       GHCR_PREFIX: ghcr.io/mygogocash
+      # BuildKit secret contents do not invalidate cache. This non-secret nonce
+      # forces the source-map credential state to be checked on every attempt.
+      POSTHOG_SOURCEMAP_CACHE_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
         with:
