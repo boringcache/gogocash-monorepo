@@ -76,6 +76,7 @@ describe("runExclusiveGoGoTrackActivation", () => {
       deeplink: "https://track.gogocash.co/shopee",
     }));
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => response), activate },
       detector: createDetector(),
     });

@@ -33,7 +33,8 @@ describe("GoGoTrack session controller", () => {
     const detector = createDetector({
       hasUsageAccessPermission: vi.fn(async () => false),
     });
-    const session = createGoGoTrackSession({ api: { detect: vi.fn() }, detector });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api: { detect: vi.fn() }, detector });
 
     await expect(session.start()).resolves.toEqual({
       started: false,
@@ -48,6 +49,7 @@ describe("GoGoTrack session controller", () => {
 
   it("start > given permission granted > then session runs", async () => {
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => ({ matched: false })) },
       detector: createDetector(),
     });
@@ -65,6 +67,7 @@ describe("GoGoTrack session controller", () => {
     };
     const changes: number[] = [];
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => response) },
       detector: createDetector(),
       onChange: () => changes.push(1),
@@ -82,6 +85,7 @@ describe("GoGoTrack session controller", () => {
 
   it("detection > given an unmatched package > then no lastMatch is surfaced", async () => {
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => ({ matched: false })) },
       detector: createDetector(),
     });
@@ -94,7 +98,8 @@ describe("GoGoTrack session controller", () => {
 
   it("requestPermission > then opens the usage access settings screen", async () => {
     const detector = createDetector();
-    const session = createGoGoTrackSession({ api: { detect: vi.fn() }, detector });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api: { detect: vi.fn() }, detector });
 
     await session.requestPermission();
 
@@ -114,6 +119,7 @@ describe("GoGoTrack session controller", () => {
       deeplink: "https://track.gogocash.co/shopee",
     }));
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => response), activate },
       detector: createDetector(),
     });
@@ -136,6 +142,7 @@ describe("GoGoTrack session controller", () => {
   it("activate > given no match > then returns null and never calls api.activate", async () => {
     const activate = vi.fn();
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api: { detect: vi.fn(async () => ({ matched: false })), activate },
       detector: createDetector(),
     });

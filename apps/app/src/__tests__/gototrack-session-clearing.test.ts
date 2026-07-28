@@ -45,7 +45,8 @@ describe("GoGoTrack session stale match clearing", () => {
       ),
     };
     const onChange = vi.fn();
-    const session = createGoGoTrackSession({ api, detector, onChange });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api, detector, onChange });
 
     await session.start();
     await session.poll();
@@ -74,7 +75,8 @@ describe("GoGoTrack session stale match clearing", () => {
         .mockRejectedValueOnce(new Error("GoGoTrack tracking is disabled")),
     };
     const onChange = vi.fn();
-    const session = createGoGoTrackSession({ api, detector, onChange });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api, detector, onChange });
 
     await session.start();
     await session.poll();
@@ -107,6 +109,7 @@ describe("GoGoTrack session stale match clearing", () => {
       ),
     };
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api,
       detector,
       cooldownMs: 60_000,

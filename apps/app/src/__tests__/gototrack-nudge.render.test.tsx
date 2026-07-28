@@ -12,6 +12,34 @@ vi.mock("@mobile/gototrack/useGoGoTrackApi", () => ({
   useGoGoTrackApi: () => useGoGoTrackApiMock(),
 }));
 
+/**
+ * #973 — the banner now feeds the detection runner an allowlist of enabled
+ * merchant packages, and the runner uploads nothing outside it. These cases are
+ * about the activation nudge rather than catalogue plumbing, so the catalogue is
+ * stubbed here; the filter itself is covered behaviourally in
+ * gototrack-detection-runner.test.ts, and the banner-level fail-closed case is
+ * pinned at the bottom of this file.
+ *
+ * Stubbed rather than served for real because these cases call `render()`
+ * directly and therefore skip the render harness's QueryClientProvider that the
+ * real hook's `useQuery` depends on.
+ */
+const merchantPackagesMock = vi.fn<() => string[]>(() => ["com.shopee.th"]);
+
+vi.mock("@mobile/gototrack/useGoGoTrackMerchants", () => ({
+  useGoGoTrackMerchants: () => ({
+    loading: false,
+    merchant: null,
+    merchants: merchantPackagesMock().map((androidPackage) => ({
+      id: androidPackage,
+      name: androidPackage,
+      enabled: true,
+      androidPackages: [androidPackage],
+      domains: [],
+    })),
+  }),
+}));
+
 import { ApiError } from "@mobile/api/client";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
@@ -393,5 +421,39 @@ describe("GoGoTrackDetectionBanner activation failures", () => {
     });
 
     await waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://track.gogocash.co/shopee"));
+  });
+});
+
+/**
+ * #973 — the banner-level proof that the guardrail fails CLOSED. If the merchant
+ * catalogue is empty, whether because it is still loading or because its fetch
+ * failed, the runner must upload nothing: detecting no merchant is a recoverable
+ * product gap, while uploading an unbounded log of which apps a member opens is
+ * not, and it would make the store privacy contract and the Play
+ * restricted-permission declaration untrue.
+ */
+describe("GoGoTrackDetectionBanner merchant allowlist (#973)", () => {
+  it("given an empty merchant catalogue > then no foreground package is uploaded", async () => {
+    merchantPackagesMock.mockReturnValueOnce([]).mockReturnValue([]);
+    const detect = vi.fn(async () => ({ matched: false }));
+    useGoGoTrackApiMock.mockReturnValue({ detect });
+
+    render(
+      createElement(GoGoTrackDetectionBanner, {
+        detector: detector("com.shopee.th"),
+        openUrl: vi.fn(),
+      }),
+    );
+
+    // Give the mount effect's start + poll a chance to run before asserting the
+    // negative, so this cannot pass merely by racing the poll.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(detect).not.toHaveBeenCalled();
+    expect(screen.queryByText("Activate cashback")).toBeNull();
+
+    merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
   });
 });
