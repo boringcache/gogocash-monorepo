@@ -22,6 +22,10 @@
 FROM node:26-slim AS builder
 WORKDIR /app
 
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@11.18.0
+
 # 1) Install dependencies from the lockfile first, for layer caching.
 #    Copy only the manifests needed to resolve the workspace tree. The admin
 #    postinstall (scripts/patch-apexcharts-border-radius.mjs) runs during
@@ -47,8 +51,7 @@ COPY packages ./packages
 # --include=dev: Railway injects NODE_ENV=production into the image build,
 # which would otherwise omit typescript (devDependency). Next then tries to
 # auto-install TS via yarn and dies on Corepack / packageManager mismatch.
-RUN npm install --global npm@10.9.8 \
- && npm ci --legacy-peer-deps --include=dev
+RUN npm ci --legacy-peer-deps --include=dev
 
 # 2) Copy the admin source and build the standalone bundle.
 COPY apps/admin ./apps/admin

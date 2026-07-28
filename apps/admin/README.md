@@ -226,7 +226,7 @@ src/
 ### Prerequisites
 
 - Node.js 26
-- npm 10.9.8 (managed from the monorepo root)
+- npm 11.18.0 (managed from the monorepo root)
 
 ### Install & Run
 

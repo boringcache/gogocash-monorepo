@@ -272,7 +272,7 @@ test("promote --dry-run > given any lane > then it moves no branch and leaves HE
   // fetch legitimately writes remote-tracking bookkeeping (origin/HEAD). What
   // must not move is a branch — local or on the remote.
   const branches = () =>
-    git(workDir, "show-ref", "--branches").trim() +
+    git(workDir, "show-ref", "--heads").trim() +
     "\n" +
     ["main", "preview", "production"]
       .map((b) => `${git(workDir, "rev-parse", `origin/${b}`).trim()} ${b}`)

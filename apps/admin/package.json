@@ -3,7 +3,7 @@
   "version": "2.0.2",
   "description": "GoGoCash internal admin dashboard built with Next.js",
   "private": true,
-  "packageManager": "npm@10.9.8",
+  "packageManager": "npm@11.18.0",
   "engines": {
     "node": ">=24"
   },

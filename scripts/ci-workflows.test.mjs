@@ -15,6 +15,9 @@ import test from 'node:test';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(repoRoot, rel), 'utf8');
 const exists = (rel) => existsSync(resolve(repoRoot, rel));
+const repositoryPackageManager = JSON.parse(read('package.json')).packageManager;
+const repositoryNpmVersion = repositoryPackageManager.replace(/^npm@/, '');
+const escapeRegExp = (raw) => raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const stripComments = (body) =>
   body
     .split('\n')
@@ -23,6 +26,8 @@ const stripComments = (body) =>
 
 const CI = '.depot/workflows/ci.yml';
 const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
+const RETIRED_GITHUB_SETUP = '.github/actions/setup-node-monorepo/action.yml';
+const CLOUD_BUILD = 'cloudbuild/build-staging.yaml';
 const VERIFY = '.depot/workflows/pre-deploy-verify.yml';
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
@@ -35,6 +40,7 @@ const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
+const PRE_PUSH = '.githooks/pre-push';
 
 const ACTIVE_DEPOT = [
   CI,
@@ -164,7 +170,56 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
 test('setup-node composite pins Node 26 and installs with npm ci', () => {
   const s = read(SETUP);
   assert.match(s, /node-version:\s*["']?26["']?/, 'composite must pin Node 26');
+  assert.match(
+    s,
+    new RegExp(escapeRegExp(repositoryPackageManager)),
+    'composite must use the repository npm version',
+  );
+  assert.match(
+    s,
+    new RegExp(`node26-npm${escapeRegExp(repositoryNpmVersion)}-`),
+    'node_modules cache must include npm identity',
+  );
+  assert.doesNotMatch(
+    s,
+    /name:\s*Use repository npm version\s*\n\s*if:/,
+    'npm policy must be pinned even when node_modules is restored from cache',
+  );
+  assert.match(
+    s,
+    /working-directory:\s*\$\{\{\s*runner\.temp\s*\}\}/,
+    'npm must bootstrap outside the devEngines-gated checkout',
+  );
   assert.match(s, /npm ci/, 'composite must install via npm ci');
+});
+
+test('retained build lanes use npm 11 with release-age support', () => {
+  assert.match(
+    read(RETIRED_GITHUB_SETUP),
+    new RegExp(escapeRegExp(repositoryPackageManager)),
+    'retained GitHub rollback action must not restore npm 10',
+  );
+  assert.match(
+    read(CLOUD_BUILD),
+    new RegExp(`_NPM_VERSION:\\s*["']${escapeRegExp(repositoryNpmVersion)}["']`),
+    'retained Cloud Build rollback lane must enforce the repository npm policy',
+  );
+});
+
+test('local push gates execute tools through the enforced npm binary', () => {
+  const hook = read(PRE_PUSH);
+  assert.doesNotMatch(
+    hook,
+    /\bnpx\b/,
+    'a stale standalone npx can bypass or conflict with devEngines',
+  );
+  for (const tool of ['tsc', 'turbo', 'knip']) {
+    assert.match(
+      hook,
+      new RegExp(`npm exec -- ${tool}\\b`),
+      `${tool} must resolve through the repository npm`,
+    );
+  }
 });
 
 test('ci.yml references the Depot-local setup-node composite', () => {

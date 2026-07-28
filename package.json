@@ -9,7 +9,14 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "npm@10.9.8",
+  "packageManager": "npm@11.18.0",
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "11.18.0",
+      "onFail": "error"
+    }
+  },
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",
@@ -22,7 +29,7 @@
     "knowledge:validate": "node scripts/knowledge/validate.mjs",
     "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
     "knip": "knip --no-progress",
-    "validate:eas-workflows": "cd apps/app && npx --yes eas-cli@21.0.1 workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
+    "validate:eas-workflows": "cd apps/app && npm exec --yes --package=eas-cli@21.0.1 -- eas workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
     "figma:brand-logos": "node scripts/figma-brand-logos/download-brand-logos.mjs",
     "figma:brand-logos:dry-run": "node scripts/figma-brand-logos/download-brand-logos.mjs --dry-run",

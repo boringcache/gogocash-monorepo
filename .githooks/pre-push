@@ -129,7 +129,7 @@ if [ "$API" = 1 ]; then
   # test:cov, not test: it enforces the coverage thresholds in apps/api's jest
   # config, and pins --maxWorkers/--workerIdleMemoryLimit so a large suite does
   # not OOM (the fix from #853).
-  run 'api  · typecheck'  npx tsc -p apps/api/tsconfig.json --noEmit
+  run 'api  · typecheck'  npm exec -- tsc -p apps/api/tsconfig.json --noEmit
   run 'api  · lint'       npm run lint:ci -w gogocash-api
   run 'api  · tests'      npm run test:cov -w gogocash-api
 fi
@@ -141,7 +141,7 @@ if [ "$APP" = 1 ]; then
 fi
 
 if [ "$ADMIN" = 1 ]; then
-  run 'admin · typecheck' npx turbo run typecheck --filter=gogocash-admin
+  run 'admin · typecheck' npm exec -- turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
 fi
@@ -174,7 +174,7 @@ fi
 run 'repo · dependency hygiene' npm run test:dependency-hygiene
 
 # Catches the dead exports that used to fail the `dead-code scan` gate.
-run 'repo · dead code'    npx knip --no-progress
+run 'repo · dead code'    npm exec -- knip --no-progress
 
 # Repo-wide on purpose, not path-filtered: deleting a SOURCE file can break a
 # link in a doc the same commit never touched. That is exactly how 916e72f5 left

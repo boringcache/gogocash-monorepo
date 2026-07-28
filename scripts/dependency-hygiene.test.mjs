@@ -23,7 +23,114 @@ const lockPath =
   process.env.DEPENDENCY_HYGIENE_LOCKFILE ??
   resolve(repoRoot, "package-lock.json");
 const lock = JSON.parse(readFileSync(lockPath, "utf8"));
-const manifest = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+const manifest = JSON.parse(
+  readFileSync(resolve(repoRoot, "package.json"), "utf8"),
+);
+
+function escapeRegExp(raw) {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+test("npm policy > every project config enforces a seven-day release-age window", () => {
+  const npmrcPaths = [
+    resolve(repoRoot, ".npmrc"),
+    resolve(repoRoot, "apps/admin/.npmrc"),
+    resolve(repoRoot, "apps/api/.npmrc"),
+  ];
+  const missingPolicy = npmrcPaths
+    .filter(
+      (path) =>
+        !/^min-release-age\s*=\s*7\s*$/m.test(readFileSync(path, "utf8")),
+    )
+    .map((path) => path.slice(repoRoot.length + 1));
+
+  assert.deepEqual(
+    missingPolicy,
+    [],
+    "every npm entry point must delay newly published dependencies for seven days",
+  );
+  assert.equal(
+    manifest.devEngines?.packageManager?.name,
+    "npm",
+    "devEngines must reject non-npm package managers",
+  );
+  assert.equal(
+    manifest.devEngines?.packageManager?.version,
+    manifest.packageManager.replace(/^npm@/, ""),
+    "devEngines must reject npm versions that cannot enforce repository policy",
+  );
+  assert.equal(
+    manifest.devEngines?.packageManager?.onFail,
+    "error",
+    "the npm version policy must fail closed",
+  );
+});
+
+test("npm policy > every retained install surface follows the root packageManager", () => {
+  assert.match(
+    manifest.packageManager,
+    /^npm@\d+\.\d+\.\d+$/,
+    "root packageManager must pin an exact npm version",
+  );
+  const npmVersion = manifest.packageManager.slice("npm@".length);
+  const npmAtVersion = new RegExp(escapeRegExp(manifest.packageManager));
+  const plainVersion = new RegExp(escapeRegExp(npmVersion));
+  const npmInstallSurfaces = [
+    ".depot/actions/setup-node-monorepo/action.yml",
+    ".github/actions/setup-node-monorepo/action.yml",
+    "apps/admin/Dockerfile",
+    "apps/api/Dockerfile",
+    "apps/app/Dockerfile.web.railway",
+  ];
+
+  for (const path of npmInstallSurfaces) {
+    const source = readFileSync(resolve(repoRoot, path), "utf8");
+    assert.match(
+      source,
+      npmAtVersion,
+      `${path} must install ${manifest.packageManager}`,
+    );
+    if (
+      path.endsWith("Dockerfile") ||
+      path.endsWith("Dockerfile.web.railway")
+    ) {
+      assert.ok(
+        source.indexOf(manifest.packageManager) <
+          source.indexOf("COPY package.json"),
+        `${path} must bootstrap npm before package.json activates devEngines`,
+      );
+    }
+  }
+  const cloudBuild = readFileSync(
+    resolve(repoRoot, "cloudbuild/build-staging.yaml"),
+    "utf8",
+  );
+  assert.match(
+    cloudBuild,
+    new RegExp(`_NPM_VERSION:\\s*["']${plainVersion.source}["']`),
+    "Cloud Build must use the root npm version",
+  );
+  assert.match(
+    cloudBuild,
+    /\(cd \/tmp && npm install -g "npm@\$\{_NPM_VERSION\}"\)/,
+    "Cloud Build must bootstrap npm outside the devEngines-gated workspace",
+  );
+  assert.equal(
+    JSON.parse(
+      readFileSync(resolve(repoRoot, "apps/admin/package.json"), "utf8"),
+    ).packageManager,
+    manifest.packageManager,
+    "admin packageManager must match the root",
+  );
+  assert.match(
+    readFileSync(
+      resolve(repoRoot, "apps/app/scripts/gototrack-artifact.mjs"),
+      "utf8",
+    ),
+    /repositoryPackageManager/,
+    "GoGoTrack artifact commands must derive npm from the root manifest",
+  );
+});
 
 function parseVersion(raw) {
   const match = /^(\d+)\.(\d+)\.(\d+)/.exec(raw ?? "");
@@ -103,15 +210,13 @@ test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (De
 // its patched line: forcing 5.x globally makes minimatch 3 call an ESM namespace
 // as a function and crashes ESLint before linting begins.
 test("lockfile > brace-expansion > every API line is on its patched floor", () => {
-  const stale = lockEntriesFor("brace-expansion").filter(
-    ({ version }) => {
-      const [major] = parseVersion(version);
-      if (major === 1) return compareVersions(version, "1.1.16") < 0;
-      if (major === 2) return compareVersions(version, "2.1.2") < 0;
-      if (major === 5) return compareVersions(version, "5.0.8") < 0;
-      return major === 3 || major === 4;
-    },
-  );
+  const stale = lockEntriesFor("brace-expansion").filter(({ version }) => {
+    const [major] = parseVersion(version);
+    if (major === 1) return compareVersions(version, "1.1.16") < 0;
+    if (major === 2) return compareVersions(version, "2.1.2") < 0;
+    if (major === 5) return compareVersions(version, "5.0.8") < 0;
+    return major === 3 || major === 4;
+  });
   assert.deepEqual(
     stale,
     [],
@@ -199,7 +304,9 @@ test("lockfile > exact optional-dependency pins agree with the tree (#790)", () 
 
   const contradictions = [];
   for (const [path, meta] of packages) {
-    for (const [dep, spec] of Object.entries(meta?.optionalDependencies ?? {})) {
+    for (const [dep, spec] of Object.entries(
+      meta?.optionalDependencies ?? {},
+    )) {
       if (!/^\d+\.\d+\.\d+$/.test(spec)) continue; // exact pins only
       const present = versionsByName.get(dep);
       if (!present || present.has(spec)) continue; // absent => legitimately skipped

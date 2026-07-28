@@ -14,6 +14,10 @@
 FROM node:26-slim AS build
 WORKDIR /app
 
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@11.18.0
+
 # Metro/Expo web export exceeds Node's default container heap.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
@@ -105,8 +109,7 @@ COPY apps/app/package.json ./apps/app/package.json
 # Shared workspace packages (#19): the app imports @gogocash/i18n base catalogs
 # (bundled by Metro at export time) and extends @gogocash/tsconfig.
 COPY packages ./packages
-RUN npm install --global npm@10.9.8 \
- && npm ci --legacy-peer-deps --ignore-scripts --include=dev
+RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
 # Build only the mobile workspace's web export → apps/app/dist.
 COPY apps/app ./apps/app
