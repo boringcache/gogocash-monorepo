@@ -14,6 +14,23 @@ export const MISSING_ORDER_STATUSES = [
 
 export type MissingOrderStatus = (typeof MISSING_ORDER_STATUSES)[number];
 
+/**
+ * One selectable brand in the Missing Conversions claim form (#1093).
+ *
+ * The claim form must offer EVERY brand, live or not: a user files a claim for a
+ * past purchase, and the brand may have gone offline since. Public browse
+ * (`GET /offer`) deliberately hides non-live offers, so this list comes from its
+ * own authenticated route with a name-only projection — no tracking links, no
+ * commission data, nothing a browse card would need.
+ *
+ * `live` is advisory for the UI (a "no longer live" hint); it never filters.
+ */
+export interface MissingOrderBrandOption {
+  id: string;
+  brand: string;
+  live: boolean;
+}
+
 export interface MissingOrderNote {
   adminId: string;
   adminName: string;

@@ -5,6 +5,7 @@ export {
 export type { OfferDisplayTags } from "./offer-display-tags";
 export { MISSING_ORDER_STATUSES } from "./missing-order";
 export type {
+  MissingOrderBrandOption,
   MissingOrderClaim,
   MissingOrderNote,
   MissingOrderStatus,

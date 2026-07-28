@@ -173,7 +173,9 @@ describe("Category detail parity", () => {
     expect(screenFile).toContain('size="L"');
     expect(screenFile).toContain('size="S"');
     expect(screenFile).toContain("gridMetrics.cardSize");
-    expect(screenFile).toContain("gridMetrics.logoVisualHeight");
+    // #1091 — the logo stage is derived inside BrandCard from the card width, so
+    // no surface passes a logo height any more.
+    expect(screenFile).not.toContain("logoVisualHeight");
     expect(screenFile).toContain("category-result-card");
     expect(screenFile).not.toContain("Grab Coupon");
     expect(screenFile).not.toContain("favoriteButton");
@@ -209,7 +211,6 @@ describe("Category detail parity", () => {
 
     expect(phone.cardSize).toBe("S");
     expect(phone.columns).toBe(2);
-    expect(phone.logoVisualHeight).toBeGreaterThan(0);
     expect(phone.cardHeight).toBeLessThan(
       getCategoryGridMetrics({
         contentWidth: 358,

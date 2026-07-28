@@ -359,6 +359,16 @@ OfferSchema.index(
 OfferSchema.index({ policy_category_id: 1 });
 OfferSchema.index({ categories_normalized: 1 });
 
+/**
+ * #1093 — the Missing Conversions claim form lists EVERY brand (live or not) in
+ * name order, unpaginated. Without this the sort is a blocking in-memory sort of
+ * the whole collection against Mongo's 32MB limit.
+ */
+OfferSchema.index(
+  { offer_name_display: 1, offer_name: 1 },
+  { name: 'claim_brand_options_order' },
+);
+
 /** Brand-grouping queries: list every variant of a brand, or filter by brand+country. */
 OfferSchema.index({ brand_id: 1 });
 OfferSchema.index({ brand_id: 1, countries: 1 });

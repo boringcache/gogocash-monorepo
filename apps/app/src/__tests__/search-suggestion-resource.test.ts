@@ -111,13 +111,15 @@ describe("search suggestion UI wiring", () => {
     expect(gridSource).toContain('tc("Explore standout cashback offers.")');
   });
 
-  it("SearchSuggestionsGrid > given wide mobile columns > then its logo height is capped locally", () => {
+  it("SearchSuggestionsGrid > given wide mobile columns > then it keeps no local logo cap (#1091)", () => {
     const gridSource = readMobileFile("src/screens/search/SearchSuggestionsGrid.tsx");
 
-    expect(gridSource).toContain("SEARCH_SUGGESTION_LOGO_MAX_HEIGHT = 132");
-    expect(gridSource).toContain("Math.min(");
+    // The 132pt cap is what made "Popular brands" logos read smaller than home's
+    // "Top Brands" at the same card width. Geometry now comes from card width only.
+    expect(gridSource).not.toContain("SEARCH_SUGGESTION_LOGO_MAX_HEIGHT");
+    expect(gridSource).not.toContain("logoVisualHeight");
     expect(gridSource).toContain(
-      "scaledCard.cardHeight - scaledCard.logoVisualHeight + logoVisualHeight",
+      "getScaledCompactBrandCardMetrics(cardWidth).cardHeight",
     );
     expect(gridSource).toContain('cashbackCaption="Cashback up to"');
   });

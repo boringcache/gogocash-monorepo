@@ -161,7 +161,7 @@ describe("Account hub route parity", () => {
       columns: 2,
       gap: 12,
     });
-    expect(scaledCard.logoVisualHeight).toBeGreaterThan(100);
+    expect(scaledCard.logoSquare).toBeGreaterThan(100);
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveLength(2);
   });

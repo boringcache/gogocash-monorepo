@@ -537,5 +537,7 @@
   "mobileQuestRankingLoadFailed": "เราไม่สามารถโหลดอันดับเควสต์ล่าสุดได้",
   "mobileQuestRankingDelayed": "การอัปเดตคะแนนล่าสุดล่าช้า ระบบยังแสดงข้อมูลที่ยืนยันครั้งล่าสุดของคุณ",
   "mobileQuestRankingUpdating": "กำลังอัปเดตคะแนนเควสต์ล่าสุด…",
-  "mobileQuestRankingEmpty": "ยังไม่มีคะแนนในเควสต์นี้"
+  "mobileQuestRankingEmpty": "ยังไม่มีคะแนนในเควสต์นี้",
+  "mobileClaimBrandNoMatch": "ไม่พบแบรนด์ที่ตรงกับการค้นหา",
+  "mobileClaimBrandNotLive": "ไม่ให้บริการแล้ว"
 }

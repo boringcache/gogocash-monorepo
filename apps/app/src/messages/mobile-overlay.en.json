@@ -537,5 +537,7 @@
   "mobileQuestRankingLoadFailed": "We couldn’t load the live Quest ranking.",
   "mobileQuestRankingDelayed": "Live score update is delayed. Your last confirmed view is still shown.",
   "mobileQuestRankingUpdating": "Updating live Quest points…",
-  "mobileQuestRankingEmpty": "No points recorded in this Quest yet."
+  "mobileQuestRankingEmpty": "No points recorded in this Quest yet.",
+  "mobileClaimBrandNoMatch": "No brands match your search.",
+  "mobileClaimBrandNotLive": "No longer live"
 }

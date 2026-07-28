@@ -12,6 +12,12 @@
  * Narrower available width ⇒ proportionally smaller height, logo, heart, tag,
  * title, cashback type, and padding (#1052). Scale clamps to [0.85, 1] so we
  * never invent a third illegible design under the min-width floors.
+ *
+ * #1091 — the logo stage is 1:1 with the card's inner content width for BOTH
+ * sizes, derived here rather than passed in per surface. The S card used to take
+ * a caller-supplied height off a fixed 117pt canonical, so "Popular brands"
+ * (search) rendered a 117pt logo where "Top Brands" (home) rendered 158pt at the
+ * same card width. Card geometry is a function of card width, nothing else.
  */
 import { spacing } from "@mobile/theme/tokens";
 
@@ -85,6 +91,19 @@ export function getBrandCardScale(size: BrandCardSize, cardWidth: number): numbe
   return Math.min(1, Math.max(BRAND_CARD_SCALE_MIN, raw));
 }
 
+/**
+ * #1091 — the logo stage is the card's inner content box, square. Both sizes
+ * derive it the same way, so two surfaces rendering the same card width render
+ * the same logo. RN's box model puts `borderWidth` inside `width`, so the
+ * border counts as chrome alongside padding.
+ */
+function innerContentWidth(cardWidth: number, chrome: number): number {
+  if (!Number.isFinite(cardWidth)) {
+    return 0;
+  }
+  return Math.max(0, cardWidth - chrome);
+}
+
 /** Favorite visual may shrink; keep a ≥44pt touch target via hitSlop. */
 function heartHitSlopFor(heartSize: number): number {
   return Math.max(8, Math.ceil((44 - heartSize) / 2));
@@ -94,6 +113,8 @@ export type ScaledLargeBrandCardMetrics = {
   scale: number;
   padding: number;
   border: number;
+  /** Side (pt) of the 1:1 logo stage — the card's inner content width (#1091). */
+  logoSquare: number;
   heartSize: number;
   heartIconSize: number;
   heartInset: number;
@@ -155,12 +176,13 @@ export function getScaledLargeBrandCardMetrics(
   );
   const metaSpacing = roundPx(L_CANONICAL.metaSpacing * scale);
   const chrome = (padding + border) * 2;
-  const logoTileHeight = Math.max(0, cardWidth - chrome);
+  const logoSquare = innerContentWidth(cardWidth, chrome);
 
   return {
     scale,
     padding,
     border,
+    logoSquare,
     heartSize,
     heartIconSize: roundPx(L_CANONICAL.heartIconSize * scale),
     heartInset: roundPx(L_CANONICAL.heartInset * scale),
@@ -181,7 +203,7 @@ export function getScaledLargeBrandCardMetrics(
     cashbackRowHeight,
     cardHeight:
       chrome +
-      logoTileHeight +
+      logoSquare +
       metaSpacing +
       titleLineHeight +
       metaSpacing +
@@ -196,7 +218,9 @@ export function getBrandCardLargeHeight(cardWidth: number): number {
 export type ScaledCompactBrandCardMetrics = {
   scale: number;
   padding: number;
-  logoVisualHeight: number;
+  border: number;
+  /** Side (pt) of the 1:1 logo stage — the card's inner content width (#1091). */
+  logoSquare: number;
   titleFontSize: number;
   titleLineHeight: number;
   cashbackCaptionFontSize: number;
@@ -218,15 +242,13 @@ export type ScaledCompactBrandCardMetrics = {
 
 const S_CANONICAL = {
   padding: 8,
-  logoVisualHeight: 117,
+  border: 1,
   titleFontSize: 14,
   titleLineHeight: 17.5,
   cashbackCaptionFontSize: 10,
   cashbackValueFontSize: 16,
   cashbackValueLineHeight: 16,
   metaGap: 4,
-  /** slack so font-metric wobble cannot clip the cashback figure at scale 1 */
-  metaBuffer: 5.5,
   heartSize: 28,
   heartIconSize: 18,
   heartInset: 8,
@@ -243,29 +265,34 @@ export function getScaledCompactBrandCardMetrics(
 ): ScaledCompactBrandCardMetrics {
   const scale = getBrandCardScale("S", cardWidth);
   const padding = roundPx(S_CANONICAL.padding * scale);
-  const logoVisualHeight = roundPx(S_CANONICAL.logoVisualHeight * scale);
+  const border = S_CANONICAL.border;
   const titleLineHeight = roundFont(S_CANONICAL.titleLineHeight * scale);
   const cashbackValueLineHeight = roundPx(
     S_CANONICAL.cashbackValueLineHeight * scale,
   );
   const metaGap = roundPx(S_CANONICAL.metaGap * scale);
-  const metaBuffer = roundFont(S_CANONICAL.metaBuffer * scale);
   const heartSize = roundPx(S_CANONICAL.heartSize * scale);
+  const chrome = (padding + border) * 2;
+  const logoSquare = innerContentWidth(cardWidth, chrome);
+  // Exact box accounting: chrome + logo + the TWO container gaps (logo→title,
+  // title→cashback) + both text line boxes. The old formula counted one gap and
+  // no border, and carried a 5.5pt slack constant to cover the shortfall.
   const cardHeight = Number(
     (
-      padding * 2 +
-      logoVisualHeight +
+      chrome +
+      logoSquare +
+      metaGap +
       titleLineHeight +
       metaGap +
-      cashbackValueLineHeight +
-      metaBuffer
+      cashbackValueLineHeight
     ).toFixed(2),
   );
 
   return {
     scale,
     padding,
-    logoVisualHeight,
+    border,
+    logoSquare,
     titleFontSize: roundFont(S_CANONICAL.titleFontSize * scale),
     titleLineHeight,
     cashbackCaptionFontSize: roundFont(S_CANONICAL.cashbackCaptionFontSize * scale),

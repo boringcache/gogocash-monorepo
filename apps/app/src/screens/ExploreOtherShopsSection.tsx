@@ -85,7 +85,6 @@ export function ExploreOtherShopsSection({ contentWidth }: { contentWidth: numbe
                 cardHeight={scaledCard.cardHeight}
                 cardWidth={gridMetrics.cardWidth}
                 key={card.brand}
-                logoVisualHeight={scaledCard.logoVisualHeight}
                 {...card}
                 size="S"
               />

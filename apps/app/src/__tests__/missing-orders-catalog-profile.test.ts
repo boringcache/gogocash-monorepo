@@ -12,10 +12,26 @@ const missingOrdersSource = fs.readFileSync(
   "utf8",
 );
 
-describe("Missing Orders store catalog (#1011)", () => {
-  it("uses directory offer browse instead of home brandCatalog page-1", () => {
-    expect(missingOrdersSource).toContain("useDirectoryOfferBrowse");
+describe("Missing Orders store catalog (#1011, #1093)", () => {
+  it("uses the claim-brand list, not home brandCatalog page-1 or directory browse", () => {
+    // #1011 killed the 20-row home catalog. #1093 kills directory browse too:
+    // browse lists Active brands only, and its public branch has no sort, so its
+    // 80-row page 1 is an arbitrary slice — that is how Shopee/Lazada vanished.
+    expect(missingOrdersSource).toContain("useClaimBrandOptions");
     expect(missingOrdersSource).not.toContain('resourceId: "brandCatalog"');
+    expect(missingOrdersSource).not.toContain("useDirectoryOfferBrowse");
+  });
+
+  it("filters brands locally so typing never costs a request per keystroke", () => {
+    expect(missingOrdersSource).toContain("filteredShopOptions");
+    expect(missingOrdersSource).toContain("toLowerCase().includes(needle)");
+    expect(missingOrdersSource).toContain("<TextInput");
+  });
+
+  it("keeps a non-live brand selectable but labels it", () => {
+    expect(missingOrdersSource).toContain('tc("No longer live")');
+    // No liveness filter anywhere in the option pipeline.
+    expect(missingOrdersSource).not.toMatch(/filter\([^)]*\.live\b/);
   });
 });
 

@@ -59,6 +59,7 @@ import { activeQuestFilter } from 'src/point/quest-active-filter';
 import { FeaturedSearchTerm } from 'src/admin/search/schemas/featured-term.schema';
 import { SearchBoostRule } from 'src/admin/search/schemas/boost-rule.schema';
 import { SearchBlacklist } from 'src/admin/search/schemas/blacklist.schema';
+import type { MissingOrderBrandOption } from '@gogocash/contracts';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { countryFilterRegex } from 'src/utils/country';
 import { requireObjectId, mongoSetUpdate } from 'src/common/mongo-query';
@@ -857,6 +858,69 @@ export class OfferService implements OnApplicationBootstrap {
       })),
       featuredTerms,
     );
+  }
+
+  /**
+   * #1093 — every brand a customer may file a Missing Conversions claim against.
+   *
+   * Two things separate this from public browse (`findAll`):
+   *
+   * 1. **Non-live brands are included.** A claim is filed against a past
+   *    purchase; the brand may have been disabled since. Browse must keep hiding
+   *    them, so this cannot be a flag on `findAll`.
+   * 2. **No pagination, deterministic order.** Browse has no sort on the public
+   *    branch, so its `limit=80` page-1 was an arbitrary slice of natural order —
+   *    which is why Shopee and Lazada were missing from the dropdown. Sorted by
+   *    display name against `claim_brand_options_order`, the whole list ships so
+   *    the client can type-to-filter without a round trip per keystroke.
+   *
+   * Projection is name-only: no tracking links, no commission, nothing that
+   * would let this route stand in for a browse card.
+   *
+   * Region-filtered exactly like browse: the reachable set is what the customer
+   * could have shopped in-app, and it collapses per-country brand variants that
+   * would otherwise render as duplicate labels.
+   */
+  async listClaimBrandOptions(country?: string) {
+    const filter: Record<string, unknown> = {};
+    const countryRegex = countryFilterRegex(country);
+    if (countryRegex) {
+      filter.countries = { $regex: countryRegex, $options: 'i' };
+    }
+
+    const rows = await this.offerModel
+      .find(filter)
+      .select('offer_name_display offer_name disabled status')
+      .sort({ offer_name_display: 1, offer_name: 1 })
+      .lean();
+
+    const byBrand = new Map<string, MissingOrderBrandOption>();
+    for (const row of rows) {
+      const offer = row as unknown as {
+        _id: unknown;
+        offer_name_display?: string;
+        offer_name?: string;
+        disabled?: boolean;
+        status?: string;
+      };
+      const brand = (offer.offer_name_display || offer.offer_name || '').trim();
+      if (!brand) {
+        continue;
+      }
+      const live =
+        offer.disabled !== true &&
+        offer.status !== 'pending_review' &&
+        offer.status !== 'rejected';
+      const key = brand.toLowerCase();
+      const existing = byBrand.get(key);
+      // A live variant is the better claim target when a brand has several.
+      if (existing && (existing.live || !live)) {
+        continue;
+      }
+      byBrand.set(key, { id: String(offer._id), brand, live });
+    }
+
+    return { data: [...byBrand.values()] };
   }
 
   async getFeaturedSearchTerms() {

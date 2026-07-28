@@ -1266,7 +1266,6 @@ function ShopExploreRelated({
               id={store.id}
               key={store.id}
               logoUri={store.logoUri}
-              logoVisualHeight={relatedCardMetrics.logoVisualHeight}
               showFavoriteHeart={showFavoriteHeart}
               size="S"
               tint={store.tint}
