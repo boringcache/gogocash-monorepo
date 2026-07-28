@@ -66,6 +66,13 @@ class MintTimeoutError extends Error {
   }
 }
 
+class XtraClickTimeoutError extends Error {
+  constructor() {
+    super("Xtra click registration timed out");
+    this.name = "XtraClickTimeoutError";
+  }
+}
+
 function fallbackReasonForStatus(status: number): MintFallbackReason {
   if (status === 401) return "unauthorized";
   if (status === 429) return "rate_limited";
@@ -188,38 +195,56 @@ export async function registerXtraClick({
   if (fetchImpl && !accessToken) return false;
 
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    if (fetchImpl) {
-      const response = await fetchImpl(`${apiUrl}/involve/xtra-click`, {
-        body: JSON.stringify({ offer_id: offerId }),
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${accessToken}`,
-          "Content-Type": "application/json",
-        },
-        method: "POST",
-        signal: controller.signal,
-      });
-      return Boolean(response?.ok);
-    }
+    const registration = fetchImpl
+      ? fetchImpl(`${apiUrl}/involve/xtra-click`, {
+          body: JSON.stringify({ offer_id: offerId }),
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+          signal: controller.signal,
+        }).then((response) => Boolean(response?.ok))
+      : (async () => {
+          const client = await getSharedMobileApiClient(apiUrl);
+          if (!client) return false;
+          await client.post(
+            "/involve/xtra-click",
+            { offer_id: offerId },
+            undefined,
+            { signal: controller.signal },
+          );
+          // The shared client throws ApiError on any non-2xx, so reaching here
+          // means the API accepted the evidence.
+          return true;
+        })();
 
-    const client = await getSharedMobileApiClient(apiUrl);
-    if (!client) return false;
-    await client.post(
-      "/involve/xtra-click",
-      { offer_id: offerId },
-      undefined,
-      { signal: controller.signal },
-    );
-    return true;
+    // Aborting the controller alone cannot bound this. On the shared-client path
+    // the session-store read, the consent id and the Firebase token refresh all
+    // resolve *before* a fetch exists to abort, so a stall there would leave this
+    // promise pending forever and the caller's `.then` would never run — the
+    // silently-unreported lost attribution the timeout exists to prevent. Race a
+    // settling timeout instead, as mintUserTrackingLink does.
+    const timeout = new Promise<never>((_resolve, reject) => {
+      abortTimer = setTimeout(() => {
+        controller.abort();
+        reject(new XtraClickTimeoutError());
+      }, timeoutMs);
+    });
+
+    return await Promise.race([registration, timeout]);
   } catch {
-    // Includes AbortError on timeout. Never rethrows: this runs unawaited during
-    // a navigation, where an unhandled rejection would crash a screen already
-    // going away.
+    // Includes XtraClickTimeoutError and AbortError on timeout. Never rethrows:
+    // this runs unawaited during a navigation, where an unhandled rejection
+    // would crash a screen already going away.
     return false;
   } finally {
-    clearTimeout(abortTimer);
+    if (abortTimer) {
+      clearTimeout(abortTimer);
+    }
   }
 }
 

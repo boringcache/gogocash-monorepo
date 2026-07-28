@@ -537,6 +537,45 @@ describe("registerXtraClick", () => {
       }),
     ).resolves.toBe(false);
   });
+
+  // The failure assertions above all run the injected fetch seam, which is not
+  // the path a click-out takes. These cover the same failures on the runtime
+  // shared-client path, where a wrong answer costs the member their cashback.
+  it.each([
+    [401, "an expired backend JWT"],
+    [429, "a rate limit"],
+    [502, "a server error"],
+  ])(
+    "given the shared client rejects HTTP %i (%s) > resolves false so the caller can report lost attribution",
+    async (status) => {
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status }),
+      );
+
+      await expect(
+        registerXtraClick({
+          apiUrl: BASE_CLICK.apiUrl,
+          offerId: BASE_CLICK.offerId,
+        }),
+      ).resolves.toBe(false);
+      expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("given no session store on this platform > resolves false without posting", async () => {
+    // getSharedMobileApiClient resolves null when the platform has no session
+    // store. Registering without auth would be attributed to nobody, so the
+    // only honest answer is false — never an optimistic true.
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue(null);
+
+    await expect(
+      registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+      }),
+    ).resolves.toBe(false);
+    expect(sharedClientMocks.post).not.toHaveBeenCalled();
+  });
 });
 
 describe("registerXtraClick timeout", () => {
@@ -587,5 +626,34 @@ describe("registerXtraClick timeout", () => {
         timeoutMs: 10_000,
       }),
     ).resolves.toBe(true);
+  });
+
+  it("given the shared client never resolves > still settles at timeoutMs", async () => {
+    // The bound cannot come from the AbortController alone. On the shared-client
+    // path the session-store read, the consent id and the Firebase token refresh
+    // all resolve before any fetch exists to abort, so a stall there swallows the
+    // abort and leaves this pending forever — the caller's `.then` never runs and
+    // the lost attribution is never reported. Same silent failure the fetch-seam
+    // test above exists to rule out, one layer earlier.
+    vi.useFakeTimers();
+    try {
+      sharedClientMocks.getSharedMobileApiClient.mockReset();
+      sharedClientMocks.post.mockReset();
+      sharedClientMocks.getSharedMobileApiClient.mockReturnValue(
+        new Promise(() => {}),
+      );
+
+      const pending = registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        timeoutMs: 10_000,
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(pending).resolves.toBe(false);
+      expect(sharedClientMocks.post).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
