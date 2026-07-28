@@ -267,4 +267,16 @@ export async function clearMobileAppSession(
   } catch {
     // Never block session teardown on native monitor sync.
   }
+
+  // Also forget the LINE/LIFF client identity. LIFF keeps its own token in
+  // localStorage, independent of our session store, so without this
+  // liff.isLoggedIn() stays true after logout and the next LINE tap silently
+  // re-authenticates the SAME account — making it impossible to switch accounts.
+  // Lazy-imported and best-effort, matching the Firebase/GoGoTrack blocks above.
+  try {
+    const { clearLineAuthState } = await import("@mobile/auth/lineLogin");
+    await clearLineAuthState();
+  } catch {
+    // Never block session teardown on LINE state cleanup.
+  }
 }

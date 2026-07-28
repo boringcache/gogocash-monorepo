@@ -2629,14 +2629,25 @@ function createAuthScreenStyles(colors: ThemeColors) {
     borderColor: "#00CC99",
   },
   privacyWrap: {
-    alignItems: "center",
+    // flex-start on BOTH axes. `center` made the left text origin depend on content
+    // width, so the 1-line privacy row and the 3-line age row started at different x
+    // positions, and the checkbox floated against the middle of the wrapped block
+    // instead of its first line.
+    alignItems: "flex-start",
     borderColor: colors.border,
     borderRadius: 14,
     borderWidth: 1.5,
+    columnGap: 10,
     flexDirection: "row",
-    justifyContent: "center",
+    justifyContent: "flex-start",
     minHeight: 48,
+    // Web: kill the browser's default focus ring (the OS-accent-tinted UA outline
+    // that renders orange). An amber ring on a legal-consent row reads as a
+    // validation error — same reset every other pressable in this screen uses.
+    outlineColor: "transparent",
+    outlineWidth: 0,
     paddingHorizontal: 16,
+    paddingVertical: 12,
     width: "100%",
   },
   privacyWrapMobile: {
@@ -2648,15 +2659,20 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingVertical: 12,
   },
   checkboxHitArea: {
+    // Sized to the box itself so the checkbox tops out level with the first line of
+    // copy. The whole row is the MotionPressable, so the tap target is the row —
+    // this wrapper is purely for alignment and never needed to be 32px.
     alignItems: "center",
-    height: 32,
+    height: 22,
     justifyContent: "center",
-    width: 32,
+    width: 22,
   },
   checkbox: {
     alignItems: "center",
     backgroundColor: colors.card,
-    borderColor: "#D0D5DD",
+    // Themed: the old hardcoded #D0D5DD is a light blue-grey that stayed light in
+    // dark mode, where it read as a bright outline.
+    borderColor: colors.borderStrong,
     borderRadius: 7,
     borderWidth: 2,
     height: 22,
@@ -2670,6 +2686,10 @@ function createAuthScreenStyles(colors: ThemeColors) {
   privacyCopy: {
     alignItems: "center",
     flexDirection: "row",
+    // RNW's View defaults to flexShrink: 0, so without this the copy refused to wrap
+    // inside the row on the tablet/desktop branch (only privacyCopyMobile set flex).
+    flex: 1,
+    flexWrap: "wrap",
   },
   privacyCopyMobile: {
     flex: 1,
