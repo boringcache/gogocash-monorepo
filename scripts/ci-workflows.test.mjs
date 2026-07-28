@@ -590,6 +590,26 @@ test('trivy DB availability is a retried prerequisite, not a security verdict', 
       `${label} must not downgrade any step to advisory success`,
     );
   }
+
+  // The misconfig scanner is the last mirror.gcr.io dependency in the gate: it
+  // auto-updates a rego bundle from mirror.gcr.io/aquasec/trivy-checks:1, the
+  // same host whose artifact cache 404s. Trivy ships its built-in checks inside
+  // the pinned binary, so --skip-check-update keeps the full ruleset while
+  // making misconfig results reproducible across re-runs. Verified against
+  // Trivy 0.72.0: a cold cache with --skip-check-update still reports
+  // "Tests: 20 (SUCCESSES: 18, FAILURES: 2)" on a root-user Dockerfile,
+  // identical to a warm bundle.
+  const devsecops = stripComments(read(DEVSECOPS));
+  assert.match(
+    devsecops,
+    /--skip-check-update/,
+    'misconfig scanning must use the pinned binary checks, not a mutable remote bundle',
+  );
+  assert.match(
+    devsecops,
+    /trivy fs[\s\S]*--scanners vuln,misconfig/,
+    'pinning checks must not silently drop the misconfig scanner',
+  );
 });
 
 test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => {
