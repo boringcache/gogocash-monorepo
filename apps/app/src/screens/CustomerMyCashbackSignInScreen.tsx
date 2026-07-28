@@ -25,7 +25,7 @@ import {
 import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
 import { ApiError } from "@mobile/api/client";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
-import { toPhoneE164 } from "@mobile/auth/phoneE164";
+import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { getMobileEnv } from "@mobile/config/env";
@@ -220,12 +220,13 @@ export function CustomerMyCashbackSignInScreen() {
   const linkFlowAvailable = isMyCashbackLinkFlowAvailable(env.accountDataSource);
 
   const phoneDigits = phoneLocal.replace(/\D/g, "");
+  const phoneE164 = toValidPhoneE164("TH", phoneDigits);
   const otpDigits = otpInput.replace(/\D/g, "");
   const canSubmitMethod =
     linkFlowAvailable &&
     !busy &&
     consentChecked &&
-    (linkChannel === "phone" ? phoneDigits.length >= 9 : emailValue.trim().length > 0);
+    (linkChannel === "phone" ? Boolean(phoneE164) : emailValue.trim().length > 0);
   const canSubmitOtp = linkFlowAvailable && !busy && otpDigits.length === 6;
 
   useEffect(() => {
@@ -300,7 +301,9 @@ export function CustomerMyCashbackSignInScreen() {
   };
 
   const startLivePhoneChallenge = async () => {
-    const phoneE164 = toPhoneE164("+66", phoneDigits);
+    if (!phoneE164) {
+      return;
+    }
     const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
     phoneConfirmationRef.current = confirmation;
   };
@@ -1247,4 +1250,3 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

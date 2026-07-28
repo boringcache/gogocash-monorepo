@@ -112,6 +112,13 @@ jobs:
 
       - name: Bake immutable candidates
         uses: depot/bake-action@v1
+        env:
+          # Depot CI resolves branch-scoped secret variants. Preview must point
+          # at its distinct PostHog project; production uses the production
+          # project. BuildKit mounts them only into the app-web deploy target.
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_PROJECT_ID: ${{ secrets.POSTHOG_CLI_PROJECT_ID }}
+          POSTHOG_CLI_HOST: ${{ secrets.POSTHOG_CLI_HOST }}
         with:
           project: 8jr212srbj
           files: docker-bake.hcl

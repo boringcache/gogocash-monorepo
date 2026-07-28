@@ -1,4 +1,5 @@
 import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
+import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 
 /**
  * Per-user affiliate tracking links.
@@ -10,8 +11,9 @@ import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
  * Involve echoes aff_sub into conversion postbacks, which is how the API
  * credits the purchase to the user.
  *
- * Returns null on ANY problem so callers can fall back to the raw tracking
- * link — losing attribution is bad, but losing the sale is worse.
+ * Returns null on ANY problem. Shop Detail treats null as fail-closed and asks
+ * before opening an unattributed URL; GoGoLink retains its existing explicit
+ * product-link fallback behavior.
  */
 function credentialFreeHttpUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -35,10 +37,10 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 // may run for tens of seconds when the affiliate provider is slow or offline.
 // The Shop Now overlay only covers ~2.5s (REDIRECT_MIN_DURATION_MS) and
 // `openMerchantUrl` awaits this promise before opening the merchant — so with no
-// client cap the redirect hangs ("takes a long time to open Lazada"). Abort
-// after `timeoutMs` and return null; the caller then opens the raw tracking link
-// (anonymous attribution, but the sale isn't lost). Tunable trade-off: higher =
-// wider attribution window, lower = snappier redirect.
+// client cap the redirect hangs ("takes a long time to open Lazada"). Stop
+// awaiting after `timeoutMs` and return null; the caller then applies its own
+// disclosed fallback policy. Tunable trade-off: higher = wider attribution
+// window, lower = snappier redirect.
 const DEFAULT_MINT_TIMEOUT_MS = 2500;
 
 /**
@@ -49,10 +51,40 @@ const DEFAULT_MINT_TIMEOUT_MS = 2500;
 export type MintFallbackReason =
   | "missing_auth"
   | "missing_ids"
+  | "unauthorized"
+  | "rate_limited"
+  | "server_error"
   | "http_error"
   | "timeout"
   | "network_error"
   | "invalid_url";
+
+class MintTimeoutError extends Error {
+  constructor() {
+    super("Affiliate mint timed out");
+    this.name = "MintTimeoutError";
+  }
+}
+
+function fallbackReasonForStatus(status: number): MintFallbackReason {
+  if (status === 401) return "unauthorized";
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "server_error";
+  return "http_error";
+}
+
+function readHttpStatus(error: unknown): number | null {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof error.status === "number" &&
+    error.status > 0
+  ) {
+    return error.status;
+  }
+  return null;
+}
 
 /**
  * #711 REQ-ATTR-2 — append the per-user attribution sub-ID to a pre-minted
@@ -166,16 +198,22 @@ export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
   deeplink,
-  fetchImpl = fetch,
+  fetchImpl,
   merchantId,
   offerId,
   onFallback,
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
-  accessToken: string | undefined;
+  /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
+  accessToken?: string;
   apiUrl: string;
   /** Optional target page (GoGoLink's pasted product URL); "" for shop-level. */
   deeplink: string;
+  /**
+   * Unit-test/legacy seam. Production callers omit this so requests flow through
+   * the shared authenticated client (fresh session read, one auth retry, and
+   * session cleanup on a real 401).
+   */
   fetchImpl?: typeof fetch;
   merchantId: number | undefined;
   offerId: number | undefined;
@@ -184,36 +222,68 @@ export async function mintUserTrackingLink({
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
-  if (!accessToken) {
-    onFallback?.("missing_auth");
-    return null;
-  }
   if (!offerId || !merchantId) {
     onFallback?.("missing_ids");
     return null;
   }
+
+  // Explicit fetch injection retains deterministic unit coverage. Runtime
+  // click-outs use getSharedMobileApiClient instead of a session snapshot, so
+  // expired tokens receive the same retry/logout behavior as every other API.
+  if (fetchImpl && !accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await fetchImpl(`${apiUrl}/involve/create-affiliate`, {
-      body: JSON.stringify({
-        deeplink,
-        merchant_id: merchantId,
-        offer_id: offerId,
-      }),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-      signal: controller.signal,
+    const body = {
+      deeplink,
+      merchant_id: merchantId,
+      offer_id: offerId,
+    };
+    const mintRequest = fetchImpl
+      ? fetchImpl(`${apiUrl}/involve/create-affiliate`, {
+          body: JSON.stringify(body),
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+          signal: controller.signal,
+        }).then(async (response) => {
+          if (!response.ok) {
+            throw Object.assign(
+              new Error(`Affiliate mint failed with status ${response.status}`),
+              { status: response.status },
+            );
+          }
+          return (await response.json()) as { deeplink?: string };
+        })
+      : (async () => {
+          const client = await getSharedMobileApiClient(apiUrl);
+          if (!client) {
+            throw Object.assign(new Error("No session store is available"), {
+              code: "MISSING_AUTH",
+            });
+          }
+          return client.post<{ deeplink?: string }>(
+            "/involve/create-affiliate",
+            body,
+            undefined,
+            { signal: controller.signal },
+          );
+        })();
+
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutTimer = setTimeout(() => {
+        controller.abort();
+        reject(new MintTimeoutError());
+      }, timeoutMs);
     });
-    if (!response.ok) {
-      onFallback?.("http_error");
-      return null;
-    }
-    const doc = (await response.json()) as { deeplink?: string };
+    const doc = await Promise.race([mintRequest, timeout]);
     const safe = credentialFreeHttpUrl(doc?.deeplink);
     if (!safe) {
       onFallback?.("invalid_url");
@@ -221,14 +291,28 @@ export async function mintUserTrackingLink({
     }
     return safe;
   } catch (error) {
-    // Includes AbortError on timeout — fall back to the raw link.
-    onFallback?.(
+    const status = readHttpStatus(error);
+    if (status !== null) {
+      onFallback?.(fallbackReasonForStatus(status));
+    } else if (
+      error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"
-        ? "timeout"
-        : "network_error",
-    );
+    ) {
+      onFallback?.("timeout");
+    } else if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "MISSING_AUTH"
+    ) {
+      onFallback?.("missing_auth");
+    } else {
+      onFallback?.("network_error");
+    }
     return null;
   } finally {
-    clearTimeout(abortTimer);
+    if (timeoutTimer) {
+      clearTimeout(timeoutTimer);
+    }
   }
 }

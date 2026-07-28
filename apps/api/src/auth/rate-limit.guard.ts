@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 
 import {
   CanActivate,
@@ -33,6 +33,19 @@ export interface RateLimitOptions {
    * existing `@RateLimit({ windowMs, max })` caller is unaffected.
    */
   key?: string;
+  /**
+   * For a route whose preceding guard has authenticated `req.user.sub`, use
+   * that stable principal for the normal budget while retaining a second
+   * per-client ceiling. This prevents unrelated signed-in members behind one
+   * edge/NAT from sharing the small principal budget without turning direct
+   * origin access into an unbounded paid-API bypass.
+   *
+   * If the principal is unexpectedly absent, the guard fails safe to the
+   * existing per-client `max` bucket.
+   */
+  authenticatedPrincipal?: {
+    maxPerClient: number;
+  };
 }
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
@@ -67,6 +80,7 @@ export class RateLimitGuard implements CanActivate {
       route?: { path?: string };
       headers?: Record<string, string | string[] | undefined>;
       socket?: { remoteAddress?: string };
+      user?: { sub?: unknown };
     }>();
 
     const opts =
@@ -83,25 +97,61 @@ export class RateLimitGuard implements CanActivate {
     // routes into one shared budget (see RateLimitOptions.key), while
     // `resolveClientKey` decides which client the budget belongs to.
     const routeKey = opts.key || req.route?.path || context.getHandler().name;
-    const key = `${routeKey}::${this.resolveClientKey(req, header)}`;
-
+    const clientKey = this.resolveClientKey(req, header);
     const now = Date.now();
     const windowCutoff = now - opts.windowMs;
-    const recent = (this.hits.get(key) ?? []).filter((ts) => ts > windowCutoff);
+    const principal = this.resolveAuthenticatedPrincipal(req);
+    const configuredClientMax =
+      opts.authenticatedPrincipal?.maxPerClient ?? Number.NaN;
+    const usesPrincipal =
+      principal !== undefined &&
+      Number.isSafeInteger(configuredClientMax) &&
+      configuredClientMax > 0;
+    const buckets = usesPrincipal
+      ? [
+          {
+            key: `${routeKey}::principal:${this.hashPrincipal(principal)}`,
+            max: opts.max,
+          },
+          {
+            key: `${routeKey}::client:${clientKey}`,
+            max: configuredClientMax,
+          },
+        ]
+      : [{ key: `${routeKey}::${clientKey}`, max: opts.max }];
+    const states = buckets.map((bucket) => ({
+      ...bucket,
+      recent: (this.hits.get(bucket.key) ?? []).filter(
+        (ts) => ts > windowCutoff,
+      ),
+    }));
+    const blocked = states.find((state) => state.recent.length >= state.max);
 
-    if (recent.length >= opts.max) {
-      this.logger.warn(`rate-limit hit ${key} (${recent.length}/${opts.max})`);
+    if (blocked) {
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil(((blocked.recent[0] ?? now) + opts.windowMs - now) / 1000),
+      );
+      this.logger.warn(
+        `rate-limit hit ${blocked.key} (${blocked.recent.length}/${blocked.max})`,
+      );
       throw new HttpException(
         {
+          code: 'RATE_LIMITED',
           message:
             "You're making requests too quickly. Please wait a moment and try again.",
+          retry_after_seconds: retryAfterSeconds,
         },
         429,
       );
     }
 
-    recent.push(now);
-    this.hits.set(key, recent);
+    // Commit both counters only after every dimension passes. A request rejected
+    // by the principal budget must not consume the wider client/edge ceiling.
+    for (const state of states) {
+      state.recent.push(now);
+      this.hits.set(state.key, state.recent);
+    }
 
     // Opportunistic cleanup so the Map does not grow unbounded. Uses the
     // global MAX_TRACKED_WINDOW_MS (not `opts.windowMs`) as the cutoff so a
@@ -118,6 +168,19 @@ export class RateLimitGuard implements CanActivate {
     }
 
     return true;
+  }
+
+  private resolveAuthenticatedPrincipal(req: {
+    user?: { sub?: unknown };
+  }): string | undefined {
+    const sub = req.user?.sub;
+    if (typeof sub !== 'string') return undefined;
+    const trimmed = sub.trim();
+    return trimmed || undefined;
+  }
+
+  private hashPrincipal(principal: string): string {
+    return createHash('sha256').update(principal).digest('hex').slice(0, 24);
   }
 
   /**

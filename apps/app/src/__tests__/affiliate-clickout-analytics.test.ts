@@ -21,12 +21,26 @@ vi.mock("react-native", () => ({
   },
 }));
 
-const { mintUserTrackingLink } = vi.hoisted(() => ({
+const {
+  appendUserAffSub,
+  mintUserTrackingLink,
+  registerXtraClick,
+} = vi.hoisted(() => ({
+  appendUserAffSub: vi.fn((link: string) => `${link}&aff_sub=user_id%3Aabc`),
   mintUserTrackingLink: vi.fn(),
+  registerXtraClick: vi.fn(),
 }));
 
+const captureHandledException = vi.hoisted(() => vi.fn());
+
 vi.mock("@mobile/api/affiliateDeeplink", () => ({
+  appendUserAffSub,
   mintUserTrackingLink,
+  registerXtraClick,
+}));
+
+vi.mock("@mobile/observability/client", () => ({
+  captureHandledException,
 }));
 
 import {
@@ -247,6 +261,9 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     openURL.mockReset();
     openURL.mockResolvedValue(undefined);
     mintUserTrackingLink.mockReset();
+    registerXtraClick.mockReset();
+    registerXtraClick.mockResolvedValue(true);
+    captureHandledException.mockReset();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
@@ -277,11 +294,11 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     });
   });
 
-  it("given mint fallback > emits affiliate_link_failed with mint stage", async () => {
+  it("given a rate-limited mint > emits typed affiliate_link_failed without creating a handled exception", async () => {
     const { capture } = makeAdapter();
     mintUserTrackingLink.mockImplementation(
       async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
-        onFallback?.("timeout");
+        onFallback?.("rate_limited");
         return null;
       },
     );
@@ -294,12 +311,41 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     expect(failed?.[1]).toMatchObject({
       brand_id: "offer-mongo-1",
       failure_stage: "mint",
-      failure_reason: "timeout",
+      failure_reason: "rate_limited",
+    });
+    await vi.waitFor(() => {
+      expect(captureHandledException).not.toHaveBeenCalled();
     });
     // Fallback open still succeeds with a valid https tracking_link.
     expect(
       capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
     ).toBe(true);
+  });
+
+  it("given Xtra click registration fails > emits typed affiliate_link_failed without a handled exception", async () => {
+    const { capture } = makeAdapter();
+    registerXtraClick.mockResolvedValue(false);
+
+    await openGoLinkTracked(
+      {
+        ...offer,
+        isXtra: true,
+      },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    await vi.waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "register" &&
+            call[1].failure_reason === "xtra_click_registration_failed",
+        ),
+      ).toBe(true);
+    });
+    expect(captureHandledException).not.toHaveBeenCalled();
   });
 
   it("given invalid open target > emits affiliate_link_failed open/invalid_url", async () => {

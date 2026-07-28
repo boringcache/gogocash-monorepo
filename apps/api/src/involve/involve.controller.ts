@@ -37,10 +37,16 @@ import { extractAnalyticsContext } from 'src/analytics/analytics-context';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
-/** Product-safe mint budget: ten authenticated attempts per edge IP/minute. */
+/**
+ * Product-safe mint budget: ten attempts per authenticated member/minute plus
+ * a 100/min client ceiling. The second dimension keeps direct-origin and
+ * multi-account abuse bounded even when the edge-auth header is unavailable,
+ * while one shared `edge-unverified` bucket no longer starves unrelated users.
+ */
 export const CREATE_AFFILIATE_RATE_LIMIT = {
   windowMs: 60_000,
   max: 10,
+  authenticatedPrincipal: { maxPerClient: 100 },
 } as const;
 
 /**

@@ -67,6 +67,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## delivery
 
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
+- **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`

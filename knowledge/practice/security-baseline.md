@@ -26,7 +26,8 @@ Enforced in two places:
 
 - `.githooks/pre-commit` scans staged content before a local commit.
 - Native Depot `devsecops.yml` pins Gitleaks `8.30.1`, scans commits reachable
-  from the checked-out `HEAD`, and blocks through `devsecops-gate`.
+  from the immutable checked-out `HEAD`, and blocks through `devsecops-gate`
+  only when Gitleaks, Semgrep, and Trivy all succeed.
 
 The history baseline is `.gitleaksignore`: sorted exact
 `commit:path:rule:line` fingerprints only. CI validates that PII-free format and
@@ -36,10 +37,11 @@ Gitleaks JSON reports must never be committed because they contain contributor
 identity and full historical commit messages.
 
 The baseline is containment, not remediation. Credential rotation stays open
-until provider-side restriction/revocation receipts exist. Provision dedicated
-`ANALYTICS_ACTOR_HMAC_SECRET` and `MEDIA_UPLOAD_SIGNING_SECRET` values before
-rotating either JWT trust domain, so analytics identity and upload signing do
-not inherit the JWT blast radius.
+until provider-side restriction or revocation receipts exist. Before rotating
+either JWT trust domain, preseed independent
+`ANALYTICS_ACTOR_HMAC_SECRET` and `MEDIA_UPLOAD_SIGNING_SECRET` values and both
+current and legacy Involve credentials on canonical Railway production and the
+parked rollback stack.
 
 ## Compliance
 

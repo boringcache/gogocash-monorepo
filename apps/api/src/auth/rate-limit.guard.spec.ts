@@ -180,3 +180,94 @@ describe('RateLimitGuard explicit-key bucketing', () => {
     ).toThrow(HttpException);
   });
 });
+
+describe('RateLimitGuard authenticated-principal bucketing', () => {
+  const originalSecret = process.env.CF_EDGE_SECRET;
+
+  afterEach(() => {
+    if (originalSecret === undefined) delete process.env.CF_EDGE_SECRET;
+    else process.env.CF_EDGE_SECRET = originalSecret;
+  });
+
+  const makeContext = (userId?: string): ExecutionContext =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({
+          route: { path: '/involve/create-affiliate' },
+          headers: {},
+          socket: { remoteAddress: '10.0.0.1' },
+          user: userId ? { sub: userId } : undefined,
+        }),
+      }),
+      getHandler: () => function createAffiliate() {},
+    }) as unknown as ExecutionContext;
+
+  it('separates authenticated members behind the same unverified edge client', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 3 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    expect(guard.canActivate(makeContext('user-b'))).toBe(true);
+    expect(() => guard.canActivate(makeContext('user-a'))).toThrow(
+      HttpException,
+    );
+  });
+
+  it('retains a bounded client ceiling across authenticated principals', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 2,
+        authenticatedPrincipal: { maxPerClient: 2 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    expect(guard.canActivate(makeContext('user-b'))).toBe(true);
+    expect(() => guard.canActivate(makeContext('user-c'))).toThrow(
+      HttpException,
+    );
+  });
+
+  it('fails safe to the client bucket when the authenticated principal is absent', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 10 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext())).toBe(true);
+    expect(() => guard.canActivate(makeContext())).toThrow(HttpException);
+  });
+
+  it('returns a stable code and bounded retry metadata on 429', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-07-28T00:00:00Z'));
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({ windowMs: 60_000, max: 1 }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext())).toBe(true);
+    try {
+      guard.canActivate(makeContext());
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'RATE_LIMITED',
+        retry_after_seconds: 60,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

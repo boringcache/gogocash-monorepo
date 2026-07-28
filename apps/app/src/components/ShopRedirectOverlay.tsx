@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -16,22 +17,27 @@ import { radii, typography } from "@mobile/theme/tokens";
 
 // The "Moving to <brand> . . ." interstitial shown after Shop Now. Completion is
 // driven by the PARENT (CustomerShopDetailScreen): it opens the merchant the
-// moment the per-user tracking link is minted — or the mint times out and it
-// falls back to the raw link — so there is NO fixed minimum wait here (a ready
-// link redirects immediately). The GoGoCash -> brand logo pair signals the
-// hand-off; "Tap here" lets an impatient user skip straight to the raw link.
+// moment the per-user tracking link is minted. A failed mint stays on this
+// interstitial until the member either stays or explicitly acknowledges that
+// continuing will earn no cashback. The GoGoCash -> brand logo pair signals the
+// hand-off.
 const REDIRECT_BRAND_GREEN = "#00B14F";
 const FALLBACK_LINK_BLUE = "#5D87FF";
 
 export function ShopRedirectOverlay({
   brand,
+  failed = false,
   logoUri,
-  onComplete,
+  onCancel,
+  onContinueWithoutCashback,
 }: {
   brand: string;
+  /** A failed mint stays closed until the member explicitly chooses a path. */
+  failed?: boolean;
   /** Brand-partner square logo (shop.logoUri); falls back to the initial. */
   logoUri?: string;
-  onComplete: () => void;
+  onCancel?: () => void;
+  onContinueWithoutCashback?: () => void;
 }) {
   const styles = useThemedStyles(createShopRedirectOverlayStyles);
   const fade = useRef(new Animated.Value(0)).current;
@@ -47,7 +53,9 @@ export function ShopRedirectOverlay({
 
   return (
     <Animated.View
-      accessibilityLabel={`Moving to ${brand}`}
+      accessibilityLabel={
+        failed ? `Cashback tracking unavailable for ${brand}` : `Moving to ${brand}`
+      }
       accessibilityRole="alert"
       style={[styles.overlay, { opacity: fade }]}
     >
@@ -82,23 +90,45 @@ export function ShopRedirectOverlay({
             </View>
           )}
         </View>
-        <Text style={styles.heading}>
-          Moving to <Text style={styles.brand}>{brand}</Text> . . .
-        </Text>
-        <View style={styles.spinnerWrap}>
-          <ActivityIndicator color={REDIRECT_BRAND_GREEN} size="large" />
-        </View>
-        <Text style={styles.fallback}>
-          Waiting too long?{" "}
-          <Text
-            accessibilityRole="button"
-            onPress={onComplete}
-            style={styles.fallbackLink}
-          >
-            Tap here
-          </Text>{" "}
-          to get your merchant page ready.
-        </Text>
+        {failed ? (
+          <>
+            <Text style={styles.heading}>Cashback tracking unavailable</Text>
+            <Text style={styles.failureDisclosure}>
+              Cashback tracking could not be activated. If you continue, this
+              purchase will not earn GoGoCash cashback.
+            </Text>
+            <View style={styles.failureActions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onCancel}
+                style={[styles.failureButton, styles.cancelButton]}
+              >
+                <Text style={styles.cancelButtonText}>Stay on GoGoCash</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onContinueWithoutCashback}
+                style={[styles.failureButton, styles.continueButton]}
+              >
+                <Text style={styles.continueButtonText}>
+                  Continue without cashback
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.heading}>
+              Moving to <Text style={styles.brand}>{brand}</Text> . . .
+            </Text>
+            <View style={styles.spinnerWrap}>
+              <ActivityIndicator color={REDIRECT_BRAND_GREEN} size="large" />
+            </View>
+            <Text style={styles.fallback}>
+              Securing your cashback tracking link. Please keep this page open.
+            </Text>
+          </>
+        )}
       </View>
     </Animated.View>
   );
@@ -187,9 +217,50 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
       lineHeight: 22,
       textAlign: "center",
     },
-    fallbackLink: {
-      color: pickThemed(colors, FALLBACK_LINK_BLUE, colors.link),
+    failureDisclosure: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 15,
+      lineHeight: 22,
+      marginTop: 16,
+      textAlign: "center",
+    },
+    failureActions: {
+      gap: 12,
+      marginTop: 28,
+      width: "100%",
+    },
+    failureButton: {
+      alignItems: "center",
+      borderRadius: radii.md,
+      justifyContent: "center",
+      minHeight: 48,
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+    },
+    cancelButton: {
+      borderColor: colors.border,
+      borderWidth: 1,
+    },
+    cancelButtonText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 15,
       fontWeight: "600",
+    },
+    continueButton: {
+      backgroundColor: pickThemed(
+        colors,
+        FALLBACK_LINK_BLUE,
+        colors.primaryDark,
+      ),
+    },
+    continueButtonText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "700",
+      textAlign: "center",
     },
   });
 }

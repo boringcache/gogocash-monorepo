@@ -199,14 +199,11 @@ export async function openGoLinkTracked(
       offerId: offer.offer_id,
     }).then((recorded) => {
       if (!recorded) {
-        void import("@mobile/observability/client")
-          .then(({ captureHandledException }) =>
-            captureHandledException(new Error("xtra_click_register_failed"), {
-              offerId: offer.offer_id,
-              sourceFlow: "golink",
-            }),
-          )
-          .catch(() => undefined);
+        trackAffiliateLinkFailed(null, {
+          brandId,
+          failureStage: "register",
+          failureReason: "xtra_click_registration_failed",
+        });
       }
     });
     const target = buildGoLinkTrackingUrl(attributed, pastedUrl);
@@ -238,33 +235,16 @@ export async function openGoLinkTracked(
 
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
   const minted = await mintUserTrackingLink({
-    accessToken,
     apiUrl,
     deeplink: pastedUrl,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
-    // Dynamic import (matches CustomerAuthScreen.tsx's established pattern):
-    // this module is executed by the plain (non-render) vitest suite via
-    // golink-tracked-open.test.ts, whose config does not stub
-    // @sentry/react-native the way vitest.render.config.ts does. A static
-    // import here would crash that test outside a render harness.
     onFallback: (reason) => {
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "mint",
         failureReason: reason,
       });
-      void import("@mobile/observability/client")
-        .then(({ captureHandledException }) =>
-          captureHandledException(
-            new Error(`affiliate_mint_fallback:${reason}`),
-            {
-              merchantId: offer.merchant_id,
-              offerId: offer.offer_id,
-            },
-          ),
-        )
-        .catch(() => undefined);
     },
   });
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;

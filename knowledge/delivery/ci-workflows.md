@@ -23,7 +23,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. The push run attaches evidence to the exact merge SHA used by promotion. |
 | `devsecops.yml` | PR → `main`, push → deploy branches, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, exact-policy Trivy vulnerability + misconfiguration scan, and a blocking release-readiness aggregate. |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
-| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → Trivy scan → exact-digest `ghcr.io/mygogocash/*` lane tags. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
+| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, then runs `scripts/railway-acceptance.sh`. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
 | `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
@@ -51,6 +51,9 @@ workflow-scoped, read-only `MONGO_BACKUP_R2_*` values. Railway alone holds
 ⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
 builds from Dockerfiles until each service Source is flipped — see
 [depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
+The PostHog web symbol set matches the served bundle only after Railway pulls
+that exact injected app-web image; see
+[posthog-web-sourcemaps.md](../../docs/posthog-web-sourcemaps.md).
 
 ## Retired lanes (deleted 2026-07-25, recoverable at `e80ee652`)
 

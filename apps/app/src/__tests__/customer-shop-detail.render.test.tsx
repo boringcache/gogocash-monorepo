@@ -393,13 +393,15 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        accessToken: "backend-jwt",
         apiUrl: getMobileEnv().apiUrl,
         deeplink: "https://tracking.example/exact?coupon=1",
         merchantId: 7339,
         offerId: 339,
       }),
     );
+    expect(
+      couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
+    ).not.toHaveProperty("accessToken");
     expect(
       screen.getByRole("alert", { name: "Moving to Link Merchant" }),
     ).toBeTruthy();
@@ -420,7 +422,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
-  it("falls back to the live merchant tracking URL when Shop Now minting fails", async () => {
+  it("fails closed when Shop Now minting fails, then discloses an explicit unattributed continue", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
       _id: "merchant-shop-now-fallback",
@@ -439,14 +441,24 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
       expect.objectContaining({
-        accessToken: "backend-jwt",
         apiUrl: getMobileEnv().apiUrl,
         deeplink: "",
         merchantId: 7339,
         offerId: 339,
       }),
     );
-    fireEvent.click(screen.getByText("Tap here"));
+    expect(
+      couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
+    ).not.toHaveProperty("accessToken");
+    await screen.findByText("Continue without cashback");
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Continue without cashback"));
 
     await waitFor(() => {
       expect(openUrl).toHaveBeenCalledWith(
@@ -560,7 +572,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByTestId("shop-redirect-partner-logo")).toBeTruthy();
   });
 
-  it("Tap here opens the raw tracking link immediately while the mint is still pending", async () => {
+  it("single-flights repeated Shop Now taps and never exposes an unattributed bypass while minting", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockReturnValue(
       new Promise<string | null>(() => {}),
     );
@@ -578,13 +590,13 @@ describe("CustomerShopDetailScreen (render)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Shop now at Slow Merchant" }),
     );
-    fireEvent.click(screen.getByText("Tap here"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Slow Merchant" }),
+    );
 
-    await waitFor(() => {
-      expect(openUrl).toHaveBeenCalledWith(
-        "https://merchant.example/raw-tracked",
-      );
-    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("preserves only the coupon id through login and re-resolves the current backend destination", async () => {
@@ -659,7 +671,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
-  it("falls back only to the exact verified coupon destination when minting fails", async () => {
+  it("continues only to the exact coupon destination after disclosed mint failure consent", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
       _id: "merchant-link-only",
@@ -687,7 +699,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Use coupon Link-only deal" }),
     );
-    fireEvent.click(screen.getByText("Tap here"));
+    await screen.findByText("Continue without cashback");
+    expect(openUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Continue without cashback"));
 
     await waitFor(() => {
       expect(openUrl).toHaveBeenCalledWith(

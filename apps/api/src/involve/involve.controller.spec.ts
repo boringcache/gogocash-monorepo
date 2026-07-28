@@ -186,6 +186,10 @@ describe('InvolveController', () => {
           InvolveController.prototype.createAffiliate,
         ),
       ).toEqual(CREATE_AFFILIATE_RATE_LIMIT);
+      expect(CREATE_AFFILIATE_RATE_LIMIT).toMatchObject({
+        max: 10,
+        authenticatedPrincipal: { maxPerClient: 100 },
+      });
     });
   });
 

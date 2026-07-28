@@ -19,6 +19,23 @@ export class ApiError extends Error {
   }
 }
 
+const SAFE_API_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function readSafeApiErrorCode(responseBody: unknown): string | undefined {
+  if (
+    !responseBody ||
+    typeof responseBody !== "object" ||
+    Array.isArray(responseBody)
+  ) {
+    return undefined;
+  }
+
+  const code = (responseBody as Record<string, unknown>).code;
+  return typeof code === "string" && SAFE_API_ERROR_CODE_PATTERN.test(code)
+    ? code
+    : undefined;
+}
+
 /** Verbs the mobile client speaks. PUT is the API's self-service profile-update verb. */
 type MobileApiMethod = "GET" | "PATCH" | "POST" | "PUT";
 
@@ -31,6 +48,10 @@ export type MobileApiClientOptions = {
   sessionStore: MobileSessionStore;
 };
 
+export type MobileApiRequestOptions = {
+  signal?: AbortSignal;
+};
+
 export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = normalizeBaseUrl(options.baseUrl);
@@ -40,6 +61,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     path: string,
     body?: unknown,
     customHeaders: Record<string, string> = {},
+    requestOptions: MobileApiRequestOptions = {},
   ): Promise<TResponse> {
     const [session, preferredToken, consentId] = await Promise.all([
       options.sessionStore.getSession(),
@@ -60,6 +82,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       method,
       path,
       preferredUsed,
+      signal: requestOptions.signal,
       sessionToken,
       token: initialToken,
     });
@@ -73,6 +96,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     method,
     path,
     preferredUsed,
+    signal,
     sessionToken,
     token,
   }: {
@@ -83,6 +107,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     method: MobileApiMethod;
     path: string;
     preferredUsed: boolean;
+    signal?: AbortSignal;
     sessionToken: string;
     token: string;
   }): Promise<TResponse> {
@@ -103,6 +128,10 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       headers,
       method,
     };
+
+    if (signal) {
+      init.signal = signal;
+    }
 
     if (body !== undefined) {
       init.body = JSON.stringify(body);
@@ -139,6 +168,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             method,
             path,
             preferredUsed: false,
+            signal,
             sessionToken,
             token: sessionToken,
           });
@@ -157,13 +187,23 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           retryCount: isAuthRetry ? 1 : 0,
           statusCode: response.status,
         });
-        throw new ApiError(errorMessage, response.status);
+        throw new ApiError(
+          errorMessage,
+          response.status,
+          readSafeApiErrorCode(responseBody),
+        );
       }
 
       emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
       return responseBody as TResponse;
     } catch (error) {
       if (error instanceof ApiError) {
+        throw error;
+      }
+      if (
+        signal?.aborted ||
+        (error instanceof Error && error.name === "AbortError")
+      ) {
         throw error;
       }
 
@@ -185,8 +225,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       path: string,
       body?: unknown,
       headers?: Record<string, string>,
+      requestOptions?: MobileApiRequestOptions,
     ) {
-      return request<TResponse>("POST", path, body, headers);
+      return request<TResponse>("POST", path, body, headers, requestOptions);
     },
     patch<TResponse = unknown>(
       path: string,
@@ -320,7 +361,11 @@ async function executeFormDataRequest<TResponse>({
         retryCount: isAuthRetry ? 1 : 0,
         statusCode: response.status,
       });
-      throw new ApiError(errorMessage, response.status);
+      throw new ApiError(
+        errorMessage,
+        response.status,
+        readSafeApiErrorCode(responseBody),
+      );
     }
 
     emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);

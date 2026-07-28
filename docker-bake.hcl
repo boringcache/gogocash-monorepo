@@ -141,6 +141,20 @@ target "admin-preview" {
 
 target "app-web-preview" {
   inherits = ["app-web"]
+  secret = [
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_API_KEY"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_PROJECT_ID"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_HOST"
+    },
+  ]
   tags = [
     "${GHCR_PREFIX}/gogocash-app-web:candidate-preview-${COMMIT_SHA}",
   ]
@@ -200,6 +214,20 @@ target "admin-production" {
 
 target "app-web-production" {
   inherits = ["app-web"]
+  secret = [
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_API_KEY"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_PROJECT_ID"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_HOST"
+    },
+  ]
   tags = [
     "${GHCR_PREFIX}/gogocash-app-web:candidate-production-${COMMIT_SHA}",
   ]
