@@ -3,7 +3,7 @@ type: Policy
 title: Auth providers
 description: What sign-in is offered, what is hidden, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Auth providers
@@ -58,6 +58,21 @@ Telegram runs a full Login Widget flow in `CustomerAuthScreen`, backed by
 `log-in/telegram`, `log-in/telegram-miniapp`, and `check-account-telegram/:id`
 on the API.
 
+## LINE sticky callback errors (#1053)
+
+OAuth return lands on `CustomerLineAuthCallbackScreen`. A failure toast alone
+(~2.5s) disappears before many users finish reading it. On failure the callback
+screen parks `{ title, body, kind }` via `setPendingLineAuthError`
+(`apps/app/src/auth/pendingLineAuthError.ts`) — `sessionStorage` key
+`gogocash.pendingLineAuthError.v1` plus an in-memory fallback.
+
+`/login` (`CustomerAuthScreen`) **consumes** that payload once and renders a
+sticky banner. Social/auth failure toasts that still fire use
+`AUTH_SOCIAL_TOAST_DURATION_MS` (**8000**), not the default flash.
+
+Do not "fix" LINE errors by only lengthening a toast — the parked payload is
+what survives "Back to sign in".
+
 ## Native
 
 Phone OTP ships via `@react-native-firebase/auth` + committed
@@ -76,4 +91,5 @@ tokens, so no API change is needed — only founder OAuth setup and a rebuild.
 ## Related
 
 [token-precedence](./token-precedence.md),
+[guard-ordering](./guard-ordering.md),
 [ota-vs-native](../delivery/ota-vs-native.md)
