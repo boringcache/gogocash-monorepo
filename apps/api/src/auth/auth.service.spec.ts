@@ -207,6 +207,7 @@ function makeService(
     siweNonceModel,
     telegramAuthReplayModel,
     config,
+    accountRegistration,
   };
 }
 
@@ -2152,6 +2153,7 @@ describe('AuthService', () => {
       await expect(
         service.signInMiniPaySiwe({
           address: ADDRESS,
+          age_attested: true,
           message: freshSiweMessage(),
           signature: '0x' + '1'.repeat(130),
         } as any),
@@ -2185,6 +2187,7 @@ describe('AuthService', () => {
       await expect(
         service.signInMiniPaySiwe({
           address: ADDRESS,
+          age_attested: true,
           message: freshSiweMessage(),
           signature: '0x' + '1'.repeat(130),
         } as any),
@@ -2224,17 +2227,83 @@ describe('AuthService', () => {
       expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
     });
 
-    it('signInMiniPaySiwe > given a valid new wallet > then it registers and returns the register envelope', async () => {
+    it('signInMiniPaySiwe > given a new wallet without age attestation > then it stops before consuming the nonce or creating an account', async () => {
+      const { accountRegistration, service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given an existing wallet without age attestation > then it remains a frictionless login', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const { accountRegistration, service, siweNonceModel, userService } =
+        makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({
+        auth_flow: 'login',
+        is_new_user: false,
+        user: existing,
+      });
+      expect(userService.update).toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given an age-attested new wallet > then it registers transactionally and returns the register envelope', async () => {
       // #951: minipay_siwe registration is enabled; a fresh wallet must provision.
       const created = makeUser({
         id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
         address: ADDRESS.toLowerCase(),
         provider: 'minipay',
       });
-      const { service, userService, siweNonceModel, jwtService } = makeService({
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const {
+        accountRegistration,
+        service,
+        siweNonceModel,
+        jwtService,
+        userService,
+      } = makeService({
+        accountRegistration: { registerVerified },
         userService: {
           findOne: jest.fn().mockResolvedValue(null),
-          createFromFirebase: jest.fn().mockResolvedValue(created),
         },
       });
       verifyMessageMock.mockReturnValue(ADDRESS);
@@ -2244,6 +2313,7 @@ describe('AuthService', () => {
 
       const result = await service.signInMiniPaySiwe({
         address: ADDRESS,
+        age_attested: true,
         message: freshSiweMessage(),
         signature: '0x' + '1'.repeat(130),
       } as any);
@@ -2254,13 +2324,20 @@ describe('AuthService', () => {
         token: 'signed.jwt.token',
         user: created,
       });
-      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
-          address: ADDRESS.toLowerCase(),
-          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
-          provider: 'minipay',
+          referral_id: undefined,
+          source: 'minipay_siwe',
+          user: expect.objectContaining({
+            address: ADDRESS.toLowerCase(),
+            age_attested_at: expect.any(Date),
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+            provider: 'minipay',
+            terms_version_accepted: '2.1',
+          }),
         }),
       );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(jwtService.sign).toHaveBeenCalled();
     });
   });

@@ -1372,10 +1372,20 @@ export class AuthService {
       message,
     });
 
+    const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
+    const existing = (await this.userService.findOne({
+      id_firebase: syntheticFirebaseId,
+    })) as UserDocument | null;
+    if (!existing) {
+      assertAgeAttestedForRegistration(payload.age_attested);
+    }
+
     // Single-use nonce — atomically consume so replay of the same message
     // body+signature within the freshness window fails the second time. The
     // createdAt predicate is required because Mongo TTL deletion is
     // asynchronous; a stale row can remain briefly after its five-minute TTL.
+    // The new-account age gate runs first so an auto-login attempt cannot burn
+    // the nonce before the member reaches the explicit consent surface.
     const oldestAcceptedNonce = new Date(
       Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
     );
@@ -1386,11 +1396,6 @@ export class AuthService {
     if (!consumed) {
       throw new UnauthorizedException('Your wallet sign-in request expired.');
     }
-
-    const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
-    const existing = (await this.userService.findOne({
-      id_firebase: syntheticFirebaseId,
-    })) as UserDocument | null;
 
     let user: UserDocument;
     let isNewUser: boolean;
@@ -1408,36 +1413,31 @@ export class AuthService {
       user = updated;
       isNewUser = false;
     } else {
-      assertRegistrationSourceEnabled('minipay_siwe');
-      const created = (await this.userService.createFromFirebase({
-        address: address.toLowerCase(),
-        id_crossmint: '',
-        email: '',
-        username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
-        id_twitter: '',
-        id_firebase: syntheticFirebaseId,
-        country: '',
-        provider: 'minipay',
-      })) as UserDocument | null;
-      if (!created) {
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'minipay_siwe',
+        user: {
+          address: address.toLowerCase(),
+          id_crossmint: '',
+          email: '',
+          username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
+          id_twitter: '',
+          id_firebase: syntheticFirebaseId,
+          country: '',
+          provider: 'minipay',
+          age_attested_at: new Date(),
+          terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
+        },
+        referral_id,
+      });
+      const registered = registration.user as UserDocument | null;
+      if (!registered) {
         throw new UnauthorizedException('Failed to provision wallet session');
       }
-      if (created.disabled) {
+      if (registered.disabled) {
         throw new UnauthorizedException('Your account has been disabled');
       }
-      user = created;
-      if (referral_id && referral_id !== 'undefined') {
-        const ref = await this.userService.findOne({
-          _id: new Types.ObjectId(referral_id),
-        });
-        if (ref && user._id?.toString() !== referral_id) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id,
-          });
-        }
-      }
-      isNewUser = true;
+      user = registered;
+      isNewUser = registration.created;
     }
 
     const token = await this.generateToken({

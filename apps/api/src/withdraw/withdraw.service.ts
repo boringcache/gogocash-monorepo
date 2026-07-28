@@ -4000,6 +4000,10 @@ export class WithdrawService {
               user_id: before.user_id,
               status: 'pending',
               withdraw_mode: 'manual',
+              chain: before.chain,
+              currency: before.currency,
+              amount_net: before.amount_net,
+              address: before.address,
             },
             {
               $set: {
@@ -4081,6 +4085,17 @@ export class WithdrawService {
       String(existing.tx_hash ?? '').toLowerCase() === canonicalTxHash
     ) {
       return { success: true, data: existing };
+    }
+    if (
+      existing.status === 'pending' &&
+      (existing.chain !== before.chain ||
+        existing.currency !== before.currency ||
+        existing.amount_net !== before.amount_net ||
+        existing.address !== before.address)
+    ) {
+      throw new ConflictException(
+        'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+      );
     }
     throw new HttpException(
       {

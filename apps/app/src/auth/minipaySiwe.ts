@@ -2,11 +2,8 @@ import { Platform } from "react-native";
 
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
-import type { MobileSession } from "@mobile/auth/session";
-import {
-  createAvailableSessionStore,
-  persistMobileSession,
-} from "@mobile/auth/session";
+import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
+import { createAvailableSessionStore } from "@mobile/auth/session";
 
 /**
  * MiniPay (Opera) SIWE sign-in for the customer web app.
@@ -156,10 +153,12 @@ export async function exchangeMiniPaySiweAuth({
   apiUrl,
   fetchImpl = fetch,
   message,
+  ageAttested,
   referralId,
   signature,
 }: {
   address: string;
+  ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   message: string;
@@ -167,11 +166,14 @@ export async function exchangeMiniPaySiweAuth({
   signature: string;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
-  const payload: Record<string, string> = {
+  const payload: Record<string, string | boolean> = {
     address,
     message,
     signature,
   };
+  if (ageAttested === true) {
+    payload.age_attested = true;
+  }
   if (referralId?.trim()) {
     payload.referral_id = referralId.trim();
   }
@@ -203,6 +205,7 @@ export async function exchangeMiniPaySiweAuth({
  * Used by the auth-screen wallet button and the auto-login helper.
  */
 export async function signInWithMiniPaySiwe(options?: {
+  ageAttested?: boolean;
   apiUrl?: string;
   chainId?: number;
   fetchImpl?: typeof fetch;
@@ -243,6 +246,7 @@ export async function signInWithMiniPaySiwe(options?: {
 
   return exchangeMiniPaySiweAuth({
     address,
+    ageAttested: options?.ageAttested,
     apiUrl,
     fetchImpl,
     message,
@@ -258,6 +262,7 @@ export async function signInWithMiniPaySiwe(options?: {
 export function startMiniPaySiweAutoLogin(options?: {
   apiUrl?: string;
   fetchImpl?: typeof fetch;
+  sessionStore?: MobileSessionStore | null;
 }): Promise<boolean> {
   if (Platform.OS !== "web") {
     return Promise.resolve(false);
@@ -277,7 +282,8 @@ export function startMiniPaySiweAutoLogin(options?: {
 
   return (async () => {
     try {
-      const store = await createAvailableSessionStore();
+      const store =
+        options?.sessionStore ?? (await createAvailableSessionStore());
       const existing = await store?.getSession();
       if (existing?.access_token) {
         return false;
@@ -287,7 +293,18 @@ export function startMiniPaySiweAutoLogin(options?: {
         apiUrl,
         fetchImpl: options?.fetchImpl,
       });
-      await persistMobileSession(session);
+      if (store?.setSessionIfEmpty) {
+        return await store.setSessionIfEmpty(session);
+      }
+      // Another provider can complete while the wallet prompt is open. Re-read
+      // immediately before the fallback write. MiniPay is web-only and the web
+      // store above provides the synchronous set-if-empty primitive; this path
+      // keeps injected/test stores safe without weakening production behavior.
+      const current = await store?.getSession();
+      if (current?.access_token) {
+        return false;
+      }
+      await store?.setSession(session);
       return true;
     } catch {
       return false;

@@ -200,6 +200,11 @@ These are referenced in code and should be defined in `.env` for local/prod:
   new manual requests
 - `SIWE_EXPECTED_DOMAIN` — exact comma-separated customer-host allow-list
 
+`POST /auth/minipay-siwe` accepts optional `age_attested` and `referral_id`.
+Existing wallet accounts can sign in without attestation. Unknown wallets must
+submit `age_attested: true`; their account and referral effects are created
+through the central transactional registration service.
+
 ### 5.3 Product Analytics
 
 - `POSTHOG_KEY`

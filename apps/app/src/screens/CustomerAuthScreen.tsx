@@ -1210,7 +1210,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       setSocialBusyProviderId(provider.id);
       void (async () => {
         try {
-          const session = await signInWithMiniPaySiwe({ apiUrl: env.apiUrl });
+          const session = await signInWithMiniPaySiwe({
+            ...(isCreateAccountSurface && ageAttested
+              ? { ageAttested: true }
+              : {}),
+            apiUrl: env.apiUrl,
+          });
           await completeSocialSession(session);
         } catch (error) {
           const kind = toSendErrorKind(error);

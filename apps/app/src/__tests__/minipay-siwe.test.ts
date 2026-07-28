@@ -92,6 +92,32 @@ describe("MiniPay SIWE message + exchange", () => {
       wallet: `0x${"a".repeat(40)}`,
     });
   });
+
+  it("exchangeMiniPaySiweAuth > given explicit age attestation > then sends it with the signed wallet exchange", async () => {
+    const fetchImpl = vi.fn(async () =>
+      Response.json({
+        token: "jwt-minipay",
+        user: { _id: "u1", provider: "minipay" },
+      }),
+    );
+
+    await exchangeMiniPaySiweAuth({
+      address: `0x${"a".repeat(40)}`,
+      ageAttested: true,
+      apiUrl: "https://api.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      message: "msg",
+      signature: `0x${"1".repeat(130)}`,
+    });
+
+    const request = (
+      fetchImpl.mock.calls as unknown as Array<[unknown, RequestInit]>
+    )[0]?.[1];
+    expect(request).toBeDefined();
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      age_attested: true,
+    });
+  });
 });
 
 describe("MiniPay SIWE auto-login", () => {
@@ -123,5 +149,52 @@ describe("MiniPay SIWE auto-login", () => {
       }),
     ).resolves.toBe(false);
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("startMiniPaySiweAutoLogin > given another login completes while the wallet prompt is open > then preserves the newer session", async () => {
+    const address = `0x${"a".repeat(40)}`;
+    const request = vi.fn(
+      async ({ method }: { method: string }) =>
+        method === "eth_requestAccounts"
+          ? [address]
+          : `0x${"1".repeat(130)}`,
+    );
+    vi.stubGlobal("window", {
+      ethereum: { isMiniPay: true, request },
+      location: {
+        host: "preview.gogocash.co",
+        origin: "https://preview.gogocash.co",
+      },
+    });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ nonce: "abc123nonce" }))
+      .mockResolvedValueOnce(
+        Response.json({
+          token: "jwt-minipay",
+          user: { _id: "wallet-user", address, provider: "minipay" },
+        }),
+      );
+    const setSession = vi.fn();
+    const setSessionIfEmpty = vi.fn().mockReturnValue(false);
+    const sessionStore = {
+      clearSession: vi.fn(),
+      getSession: vi.fn().mockResolvedValueOnce(null),
+      setSession,
+      setSessionIfEmpty,
+    };
+
+    await expect(
+      startMiniPaySiweAutoLogin({
+        apiUrl: "https://api-preview.gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        sessionStore,
+      }),
+    ).resolves.toBe(false);
+    expect(sessionStore.getSession).toHaveBeenCalledOnce();
+    expect(setSessionIfEmpty).toHaveBeenCalledWith(
+      expect.objectContaining({ access_token: "jwt-minipay" }),
+    );
+    expect(setSession).not.toHaveBeenCalled();
   });
 });

@@ -33,6 +33,11 @@ Helpers: `resolveAuthSocialProviders()` / `resolvePayoutMethodTabs()` hide Conne
 MiniPay manual requests use the shared `USDT | USDC | cUSD` contract and require
 a persistent caller-generated `Idempotency-Key`; retrying the same payout
 effect reuses that key until the API confirms the original record.
+MiniPay auto-login never creates accounts: an unknown wallet must use the
+explicit consent surface so `age_attested: true` reaches the transactional
+registration path. Auto-login rechecks session storage after the wallet prompt
+and uses the web store's synchronous set-if-empty write to preserve any newer
+provider session.
 
 ## 1. Architecture (how data flows)
 

@@ -90,7 +90,10 @@ SIWE domain binding uses exact customer aliases:
 The signed message requires a canonical first line, the same permitted domain
 in an HTTPS URI, one unambiguous Version/Chain ID/Nonce/Issued At field, the
 configured Celo chain, a fresh server nonce, and atomic replay consumption.
-Native mobile stays Firebase/social only.
+MiniPay auto-login remains frictionless only for an existing wallet account.
+An unknown wallet must use the explicit auth surface, submit the age
+attestation, and enter the same transactional registration path as every other
+verified identity. Native mobile stays Firebase/social only.
 
 ## Related
 

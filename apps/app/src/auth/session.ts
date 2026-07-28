@@ -7,6 +7,9 @@ export type MobileSession = Partial<Record<MobileSessionField, string | boolean 
 export type MobileSessionStore = {
   getSession: () => Promise<MobileSession | null>;
   setSession: (session: MobileSession) => Promise<void> | void;
+  setSessionIfEmpty?: (
+    session: MobileSession,
+  ) => Promise<boolean> | boolean;
   clearSession: () => Promise<void> | void;
 };
 
@@ -151,6 +154,27 @@ export function createWebSessionStore(
     async setSession(session) {
       storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
       notifyMobileSessionChange();
+    },
+    setSessionIfEmpty(session) {
+      const storedValue = storage.getItem?.(mobileSessionStorageKey);
+      if (storedValue) {
+        try {
+          const current = JSON.parse(storedValue) as MobileSession;
+          if (
+            current &&
+            typeof current === "object" &&
+            !Array.isArray(current) &&
+            current.access_token
+          ) {
+            return false;
+          }
+        } catch {
+          storage.removeItem(mobileSessionStorageKey);
+        }
+      }
+      storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
+      notifyMobileSessionChange();
+      return true;
     },
   };
 }

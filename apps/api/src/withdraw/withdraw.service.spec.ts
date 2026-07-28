@@ -2716,6 +2716,10 @@ describe('WithdrawService', () => {
       const [filter, update] =
         mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
       expect(filter).toMatchObject({
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
         status: 'pending',
         withdraw_mode: 'manual',
       });
@@ -2742,6 +2746,56 @@ describe('WithdrawService', () => {
         expect.anything(),
       );
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given the payout tuple changes while receipt verification is in flight > then the tuple-bound CAS refuses settlement', async () => {
+      const userId = new Types.ObjectId();
+      const before = {
+        _id: VALID_WITHDRAW_ID,
+        user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
+        withdraw_mode: 'manual',
+        status: 'pending',
+      };
+      jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById
+        .mockResolvedValueOnce(before)
+        .mockResolvedValueOnce({
+          ...before,
+          address: `0x${'b'.repeat(40)}`,
+        });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          paidDto,
+          adminActor('admin-99'),
+        ),
+      ).rejects.toMatchObject({
+        message:
+          'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+        status: 409,
+      });
+
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: VALID_ADDRESS,
+          amount_net: 50,
+          chain: 'CELO',
+          currency: 'USDT',
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
     it('markWithdrawPaid > given a duplicate tx_hash (Mongo 11000) on update > then rejects with HTTP 409', async () => {
