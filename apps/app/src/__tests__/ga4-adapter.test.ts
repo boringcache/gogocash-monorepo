@@ -32,6 +32,7 @@ describe("createGA4Adapter", () => {
     const adapter = createGA4Adapter("G-TESTPROP");
     adapter.identify?.("user_abc");
     expect(gtag).toHaveBeenCalledWith("config", "G-TESTPROP", {
+      send_page_view: false,
       user_id: "user_abc",
     });
   });
@@ -40,6 +41,7 @@ describe("createGA4Adapter", () => {
     const adapter = createGA4Adapter("G-TESTPROP");
     adapter.reset?.();
     expect(gtag).toHaveBeenCalledWith("config", "G-TESTPROP", {
+      send_page_view: false,
       user_id: null,
     });
   });

@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  configureGtagMeasurement,
   ensureGtagLoaded,
   isGtagLoaded,
   _resetGtagLoaderForTesting,
+  updateGtagAnalyticsConsent,
 } from "@mobile/analytics/destinations/gtagLoader";
 
 type FakeScript = {
@@ -64,7 +66,7 @@ describe("ensureGtagLoaded", () => {
     expect(isGtagLoaded()).toBe(false);
   });
 
-  it("given a measurement id > then injects gtag.js once and configs the property", () => {
+  it("given a measurement id > then injects gtag.js once with consent denied by default", () => {
     const ok = ensureGtagLoaded("G-TESTPROP");
     expect(ok).toBe(true);
     expect(isGtagLoaded()).toBe(true);
@@ -76,7 +78,84 @@ describe("ensureGtagLoaded", () => {
     expect(typeof windowStub.gtag).toBe("function");
     expect(Array.isArray(windowStub.dataLayer)).toBe(true);
 
+    const [consentCommand, jsCommand] = windowStub.dataLayer ?? [];
+    expect(Object.prototype.toString.call(consentCommand)).toBe(
+      "[object Arguments]",
+    );
+    expect(Object.prototype.toString.call(jsCommand)).toBe(
+      "[object Arguments]",
+    );
+    expect(Array.from(consentCommand as ArrayLike<unknown>)).toEqual([
+      "consent",
+      "default",
+      {
+        ad_personalization: "denied",
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        analytics_storage: "denied",
+      },
+    ]);
+    expect(Array.from(jsCommand as ArrayLike<unknown>)).toEqual([
+      "js",
+      expect.any(Date),
+    ]);
+
     expect(ensureGtagLoaded("G-TESTPROP")).toBe(true);
     expect(appended).toHaveLength(1);
+  });
+
+  it("given grant, revoke, and regrant > then updates consent and the hard collection brake", () => {
+    ensureGtagLoaded("G-TESTPROP");
+
+    expect(updateGtagAnalyticsConsent("G-TESTPROP", true)).toBe(true);
+    expect(
+      (windowStub as Record<string, unknown>)["ga-disable-G-TESTPROP"],
+    ).toBe(false);
+
+    expect(updateGtagAnalyticsConsent("G-TESTPROP", false)).toBe(true);
+    expect(
+      (windowStub as Record<string, unknown>)["ga-disable-G-TESTPROP"],
+    ).toBe(true);
+
+    expect(updateGtagAnalyticsConsent("G-TESTPROP", true)).toBe(true);
+    expect(
+      (windowStub as Record<string, unknown>)["ga-disable-G-TESTPROP"],
+    ).toBe(false);
+
+    const commands = (windowStub.dataLayer ?? []).map((command) =>
+      Array.from(command as ArrayLike<unknown>),
+    );
+    expect(commands.slice(2)).toEqual([
+      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      [
+        "consent",
+        "update",
+        expect.objectContaining({ analytics_storage: "granted" }),
+      ],
+      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      [
+        "consent",
+        "update",
+        expect.objectContaining({ analytics_storage: "denied" }),
+      ],
+      ["config", "G-TESTPROP", { send_page_view: false, user_id: null }],
+      [
+        "consent",
+        "update",
+        expect.objectContaining({ analytics_storage: "granted" }),
+      ],
+    ]);
+
+    expect(configureGtagMeasurement("G-TESTPROP")).toBe(true);
+    expect(
+      Array.from(windowStub.dataLayer?.at(-1) as ArrayLike<unknown>),
+    ).toEqual([
+      "config",
+      "G-TESTPROP",
+      {
+        allow_ad_personalization_signals: false,
+        allow_google_signals: false,
+      },
+    ]);
   });
 });

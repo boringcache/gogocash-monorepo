@@ -13,6 +13,8 @@ describe("GA4 client restore wiring", () => {
     const appProviders = readMobileFile("src/providers/AppProviders.tsx");
     expect(appProviders).toContain("createGA4Adapter");
     expect(appProviders).toContain("ensureGtagLoaded");
+    expect(appProviders).toContain("updateGtagAnalyticsConsent");
+    expect(appProviders).toContain("configureGtagMeasurement");
     expect(appProviders).toContain("consent.marketing_analytics");
     expect(appProviders).toContain("gaMeasurementId");
     expect(appProviders).toContain('unregisterAnalyticsAdapter("GA")');
