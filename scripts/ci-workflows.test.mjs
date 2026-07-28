@@ -158,6 +158,72 @@ test("delivery source-map contract stays registered in the delivery suite", () =
   );
 });
 
+test('the security rotation contract runs in a gate, not only by hand', () => {
+  // Both of these existed and passed, but nothing invoked them: a repo-wide grep
+  // for 'security-issue-1058' returned only the file itself. A regression that
+  // deleted a rotation preseed line or reverted the runbook's Railway-canonical
+  // wording would have been caught by nothing. #1058's closure rests on this
+  // contract, so it needs a runner.
+  const manifest = JSON.parse(read('package.json'));
+  const securityScript = manifest.scripts['test:security'];
+  assert.ok(securityScript, 'package.json must expose a test:security script');
+  for (const file of [
+    'scripts/security-issue-1058.test.mjs',
+    'scripts/gitleaks-baseline.test.mjs',
+  ]) {
+    assert.match(
+      securityScript,
+      new RegExp(file.replaceAll('.', '\\.')),
+      `test:security must run ${file}`,
+    );
+  }
+
+  const prePush = stripComments(read(PRE_PUSH));
+  assert.match(
+    prePush,
+    /npm run test:security/,
+    'pre-push must run the security contract locally',
+  );
+  assert.match(
+    prePush,
+    /^SECURITY=0$/m,
+    'pre-push must scope the security contract to touched paths',
+  );
+  for (const pattern of [
+    String.raw`\^\\\.gitleaks`,
+    String.raw`\^scripts/security-issue-1058`,
+    String.raw`\^scripts/gitleaks-baseline`,
+    String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
+    String.raw`\^docs/secret-rotation-539\\\.md\$`,
+  ]) {
+    assert.match(
+      prePush,
+      new RegExp(`^touched '${pattern}[^']*' && SECURITY=1\\s*$`, 'm'),
+      `${pattern} must trigger the local security contract`,
+    );
+  }
+
+  // Server-side: invoked with node directly, never `npm run`. The devsecops
+  // runner has no setup-node step, and npm would additionally enforce the
+  // repo's devEngines pin against whatever npm the image ships.
+  const devsecops = stripComments(read(DEVSECOPS));
+  assert.match(
+    devsecops,
+    /node --test[^\n]*scripts\/gitleaks-baseline\.test\.mjs/,
+    'devsecops must validate the baseline register',
+  );
+  assert.match(
+    devsecops,
+    /node --test[^\n]*scripts\/security-issue-1058\.test\.mjs/,
+    'devsecops must validate the rotation contract',
+  );
+  assert.doesNotMatch(
+    devsecops,
+    /npm run test:security/,
+    'devsecops must not depend on npm resolving the devEngines pin',
+  );
+});
+
 test('GitHub Actions workflows are retired — no active pull_request/push/schedule', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => f.endsWith('.yml'));

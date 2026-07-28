@@ -41,8 +41,11 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Validate redacted baseline + regression canary
-        run: node --test scripts/gitleaks-baseline.test.mjs
+      - name: Validate redacted baseline + rotation contract
+        # node directly, not `npm run test:security`: this runner has no
+        # setup-node step and npm would also enforce the repo's devEngines pin
+        # against whatever npm the image happens to ship.
+        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
       - name: Secret scan (commits reachable from HEAD)
         run: |
           gitleaks git \
