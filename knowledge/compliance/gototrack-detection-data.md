@@ -37,15 +37,78 @@ exactly one reader, the activation-evidence lookup, and it filters
 `matched: true`. Those fields on an unmatched row were liability with no product
 value.
 
-**3. Detection events expire after 90 days.** A Mongo TTL index
-(`ttl_gototrack_detection_event`, `expireAfterSeconds: 0`) deletes each row 90
-days after the observation it records.
+**3. Detection events expire after 90 days — for rows written after #973.** A
+Mongo TTL index (`ttl_gototrack_detection_event`, `expireAfterSeconds: 0`) deletes
+each row 90 days after the observation it records.
+
+> ⚠️ **Rows written BEFORE #973 do not expire until the backfill has run in that
+> environment.** A TTL index only deletes documents that actually have the indexed
+> field, and pre-#973 rows have no `expires_at` — so the historical log is immortal
+> until the backfill has been applied there (in-container — see below). Limit 3
+> is not true of an environment where that has not happened. See
+> [Retrofitting the historical log](#retrofitting-the-historical-log-backfill)
+> below, and check before answering a retention question or filing a form.
 
 The window is derived, not picked: the customer shop page discloses tracking
 "within 30 day" then confirm "within 30 day", so cashback is not final for 60
 days. 90 days is that plus 30 days of slack for a Missing Order dispute raised at
 the very end of it. `expires_at` is stamped from `observed_at`, not from write
 time, so a delayed upload cannot buy extra lifetime.
+
+## Retrofitting the historical log (backfill)
+
+`apps/api/scripts/backfill-gototrack-detection-retention.ts` applies both limits
+to rows that predate #973. Run it once per environment.
+
+### Run it IN-CONTAINER — it cannot work from a laptop
+
+`MONGO_URI` is `mongodb.railway.internal` in both `preview` and `production`, so a
+local process cannot resolve it. `railway run` does not help either: it injects the
+variables into a **local** command, and the host is private-network only.
+
+The api image exists for this — the Dockerfile copies `apps/api/scripts` and
+`apps/api/src` into the runtime stage on purpose ("they just make the documented
+commands real"), and pins in-container npm to 11.18.0, which satisfies the repo's
+`devEngines` range that fails on a dev machine running npm 12.
+
+`WORKDIR` is `/app/apps/api`, so invoke node directly and skip workspace
+resolution entirely:
+
+```bash
+railway ssh --environment production --service gogocash-api -- 'node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --dry-run'
+```
+
+Swap `--dry-run` for `--apply` to write. Pass the whole command as **one quoted
+argument** — `railway ssh` re-parses args, so no `sh -c` and no stdin. SSH to
+`ssh.railway.com` times out roughly one attempt in three; just retry.
+
+The equivalent npm scripts also work in-container
+(`npm run backfill:gototrack-detection-retention:dry`), but the direct node form
+avoids both the workspace flag and the npm-version pin.
+
+**Dry run is the default** — the opposite of `backfill-conversion-userid`, because
+this script removes fields and arms a delete rather than populating a field.
+`--dry-run` also beats `--apply` if both are passed.
+
+**The retention stamp is a deletion.** Setting
+`expires_at = observed_at + 90 days` on a row observed more than 90 days ago makes
+it immediately TTL-eligible, so Mongo removes it within about a minute. The dry run
+prints that count — `observed before <date> — the TTL will DELETE these` — before
+you commit. Read it; that is the number of rows APPLY destroys.
+
+The deadline is computed from each row's own `observed_at` (falling back to
+`createdAt`), never from now: `$$NOW + 90d` would silently grant every historical
+row a fresh 90 days, exempting exactly the rows the script exists to expire.
+
+Redaction runs **before** the stamp, so stopping after step 1 has minimised the
+surviving rows without arming the delete. Redaction is scoped to `matched: false`,
+so the activation-evidence audit trail is never touched.
+
+**Rollback is the mongodump and nothing else** — the field removal is
+irreversible. Take one before APPLY. R1, and treat it as R0 on production.
+
+Both operations are idempotent: the filters exclude rows already in the target
+state, so a re-run reports zero.
 
 ## Analytics
 
