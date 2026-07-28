@@ -9,6 +9,7 @@ import {
 import { type ComponentType } from "react";
 import { Platform, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
 
+import { getUiFlag } from "@mobile/analytics/uiFlags";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -227,6 +228,10 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
 function OnboardingContent() {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const tc = useCopy();
+  const educationVariant = getUiFlag<"control" | "test">(
+    "gototrack-education-v1",
+    "control",
+  );
   const backgroundPromptCopy =
     Platform.OS === "ios"
       ? "Optional: enable Live Activity prompts in Settings after setup. GoGoCash only shows them when you opt in."
@@ -247,6 +252,20 @@ function OnboardingContent() {
         ))}
         <Text style={styles.rowBody}>{tc(backgroundPromptCopy)}</Text>
       </View>
+      {educationVariant === "test" ? (
+        <View style={styles.card}>
+          <SectionHeader
+            icon={ShieldIcon}
+            subtitle="Android only uses Usage Access to recognize supported store apps — never to read messages, passwords, or payment details."
+            title="Why GoGoTrack needs Usage Access before it can detect supported stores"
+          />
+          <Text style={styles.rowBody}>
+            {tc(
+              "You stay in control: grant access, shop as usual, then earn cashback when a match is confirmed. Nothing is activated until you continue to permissions.",
+            )}
+          </Text>
+        </View>
+      ) : null}
       <PrimaryLink
         href="/gototrack/permissions"
         label="Continue to permissions"

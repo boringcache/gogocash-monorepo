@@ -1,0 +1,89 @@
+# PostHog Startup Grant — Maximize Pass
+
+What the PostHog startup grant unlocked in this pass, how to finish the
+declarative apply once a personal API key exists, and what stays held.
+
+Project: **214303** (GoGoCash production). Held surfaces remain in
+[`docs/posthog-held-surfaces.md`](./posthog-held-surfaces.md).
+
+## Unlocked in this pass
+
+| Surface | Status | Receipt |
+| --- | --- | --- |
+| Preview web session replay | `EXPO_PUBLIC_SESSION_REPLAY_SAMPLE_RATE=0.05` on Railway **preview** `@gogocash/mobile` | Prod stays `0` until soak + founder sign-off |
+| UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
+| Reserved UI-only flags | `home-search-popular-order-v1`, `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
+| Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
+
+### Live PostHog links
+
+- Experiment: https://us.posthog.com/project/214303/experiments/390325
+- Survey: https://us.posthog.com/project/214303/surveys/019fa665-c63f-0000-a955-e012699b581c
+- Education flag usage dashboard: https://us.posthog.com/project/214303/dashboard/1914638
+
+## Preview replay soak
+
+- **Owner:** founder / CTO
+- **Env:** Railway preview `@gogocash/mobile` only — never production in this pass
+- **Rate:** `0.05` (clamped by client to `[0, 0.1]`)
+- **Checklist:** follow [`docs/posthog-phase4-replay.md`](./posthog-phase4-replay.md)
+- **1-week PII spot-check:** review recordings on allowlisted routes only (`/`, `/discover`, `/brand`, `/quest`, `/golink`, `/gototrack`, …). If anything sensitive leaks, unset the preview env var (or set `0`) and redeploy; `forceReplaySamplingOff()` remains the runtime kill switch.
+
+## Declarative manifest apply (founder key required)
+
+Railway production `gogocash-api` already has `POSTHOG_PROJECT_ID=214303` and
+the project write key. It does **not** yet have `POSTHOG_PERSONAL_API_KEY`,
+which blocks `analytics:posthog:plan|apply` (personal keys are not the same as
+`POSTHOG_KEY` / `phc_…`).
+
+1. Create a PostHog **personal** API key with read+write for Actions, Cohorts,
+   Insights, Dashboards, and Alerts.
+2. Set on Railway production `gogocash-api`:
+   - `POSTHOG_PERSONAL_API_KEY=<phx_…>`
+   - confirm `POSTHOG_PROJECT_ID=214303`
+3. Export the same into a local shell (never commit):
+
+```bash
+export POSTHOG_PERSONAL_API_KEY=...
+export POSTHOG_PROJECT_ID=214303
+npm run analytics:posthog:plan
+# review drift
+CONFIRM_POSTHOG_APPLY=1 npm run analytics:posthog:apply
+# re-run plan — expect idempotent / clean
+npm run analytics:posthog:plan
+```
+
+Source of truth: [`packages/analytics-schema/posthog/manifest.ts`](../packages/analytics-schema/posthog/manifest.ts).
+
+**Plan receipt (this pass):** without `POSTHOG_PERSONAL_API_KEY`,
+`npm run analytics:posthog:plan` exits with
+`Missing required environment variable(s): POSTHOG_PERSONAL_API_KEY` — expected
+until the founder pastes a personal key into Railway + shell.
+
+## Client wiring
+
+- `getUiFlag("gototrack-education-v1", "control")` in
+  `CustomerGoGoTrackScreen` onboarding — `test` shows the expanded
+  “Why GoGoTrack needs Usage Access…” education card.
+- Money-path modules remain banned from flag imports
+  (`analytics-flag-money-path-ban.test.ts`).
+
+## Explicitly still held
+
+- Native session replay
+- Mongo → PostHog warehouse connector
+- LLM / Prompts / AI observability product surfaces
+- Production web replay above `0`
+- Autonomous MCP mutations beyond the approved creates in this pass
+
+## Verify locally
+
+```bash
+cd apps/app
+npx vitest run --config vitest.config.ts \
+  src/__tests__/sessionReplayPolicy.test.ts \
+  src/__tests__/analytics-flag-money-path-ban.test.ts
+npx vitest run --config vitest.render.config.ts \
+  src/__tests__/gototrack-education-flag.render.test.tsx \
+  src/__tests__/session-replay-gate.render.test.tsx
+```
