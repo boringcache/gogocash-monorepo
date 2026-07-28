@@ -64,8 +64,12 @@ target "app-web" {
 }
 
 target "backup" {
-  context    = "scripts/backup"
-  dockerfile = "Dockerfile"
+  # Context is the monorepo root, not scripts/backup — the Dockerfile's COPY is
+  # root-relative (`COPY scripts/backup/mongo-r2-backup.sh`) because Railway
+  # builds it that way (scripts/backup/railway.json → dockerfilePath from root).
+  # A narrower context both breaks the COPY and warms layers Railway never hits.
+  context    = "."
+  dockerfile = "scripts/backup/Dockerfile"
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-mongo-backup-depot"]
 }
