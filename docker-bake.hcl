@@ -36,9 +36,14 @@ target "app-web" {
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-app-web-depot"]
   args = {
+    # Not free-form placeholders: Dockerfile.web.railway sets
+    # EXPO_PUBLIC_WEB_BUILD_HOSTED=1, which arms webExportEnvGuard.mjs. The
+    # guard demands ACCOUNT_DATA_SOURCE="backend" (anything else would ship a
+    # fixtures-wired bundle) and pairs preview.gogocash.co with the preview API
+    # and APP_ENV "staging". Drift here fails the bake at `npm run export:web`.
     EXPO_PUBLIC_API_URL                   = "https://api-preview.gogocash.co"
-    EXPO_PUBLIC_APP_ENV                   = "preview"
-    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "api"
+    EXPO_PUBLIC_APP_ENV                   = "staging"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = ""
     EXPO_PUBLIC_FIREBASE_API_KEY          = ""
