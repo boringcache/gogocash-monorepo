@@ -79,6 +79,27 @@ test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', 
   }
 });
 
+test('reintroduced workflows run on Depot GitHub Actions runners', () => {
+  // Depot Getting Started: swap GitHub-hosted ubuntu-24.04 for depot-ubuntu-24.04
+  // so Actions minutes hit Depot instead of GitHub's billing-blocked runners.
+  for (const file of [CI, VERIFY, BACKUP, DRILL]) {
+    const body = read(file)
+      .split('\n')
+      .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+      .join('\n');
+    assert.match(
+      body,
+      /runs-on:\s*depot-ubuntu-24\.04/,
+      `${file} must use depot-ubuntu-24.04`,
+    );
+    assert.doesNotMatch(
+      body,
+      /runs-on:\s*ubuntu-24\.04\b/,
+      `${file} must not use GitHub-hosted ubuntu-24.04`,
+    );
+  }
+});
+
 test('setup-node composite pins Node 26 and installs with npm ci', () => {
   const s = read(SETUP);
   assert.match(s, /node-version:\s*["']?26["']?/, 'composite must pin Node 26');
