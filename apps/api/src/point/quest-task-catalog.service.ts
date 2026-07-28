@@ -205,20 +205,54 @@ function decodeCanonicalCatalogTask(
     };
   }
 
-  const target = Number(normalized.target_thb_minor);
-  if (
-    normalized.spend_scope !== 'any_shop_via_ggc' ||
-    !Number.isSafeInteger(target) ||
-    target < 1
-  ) {
-    return invalidCatalogTask();
+  if (normalized.task_type === 'spend_target') {
+    const target = Number(normalized.target_thb_minor);
+    if (
+      normalized.spend_scope !== 'any_shop_via_ggc' ||
+      !Number.isSafeInteger(target) ||
+      target < 1
+    ) {
+      return invalidCatalogTask();
+    }
+    return {
+      ...base,
+      task_type: 'spend_target',
+      spend_scope: normalized.spend_scope,
+      target_thb_minor: target,
+    };
   }
-  return {
-    ...base,
-    task_type: 'spend_target',
-    spend_scope: normalized.spend_scope,
-    target_thb_minor: target,
-  };
+
+  if (normalized.task_type === 'partner_action') {
+    // Same pattern as the DTO and the ingest path — reject anything that
+    // wouldn't round-trip through the partner registry so we don't render
+    // a broken task on the customer app.
+    const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
+    const partnerKey = String(normalized.partner_key ?? '').trim();
+    const actionKey = String(normalized.action_key ?? '').trim();
+    if (
+      !partnerKey ||
+      partnerKey.length > 64 ||
+      !keyPattern.test(partnerKey) ||
+      !actionKey ||
+      actionKey.length > 64 ||
+      !keyPattern.test(actionKey)
+    ) {
+      return invalidCatalogTask();
+    }
+    return {
+      ...base,
+      task_type: 'partner_action',
+      partner_key: partnerKey,
+      action_key: actionKey,
+    };
+  }
+
+  // Exhaustiveness fence: if a new QuestTaskType is added to the union without
+  // a matching branch here, TypeScript refuses to compile — silently defaulting
+  // to spend_target would credit a partner-attested action as a spend target.
+  const _exhaustive: never = normalized.task_type;
+  void _exhaustive;
+  return invalidCatalogTask();
 }
 
 @Injectable()
@@ -427,18 +461,45 @@ export class QuestTaskCatalogService {
       };
     }
 
-    return {
-      ...base,
-      ...taskWording(task, {
-        en: 'Reach the eligible spend target',
-        th: 'ใช้จ่ายให้ถึงยอดที่กำหนด',
-      }),
-      target: {
-        kind: 'spend_thb_minor',
-        spend_scope: task.spend_scope,
-        target_thb_minor: Number(task.target_thb_minor),
-      },
-    };
+    if (task.task_type === 'spend_target') {
+      return {
+        ...base,
+        ...taskWording(task, {
+          en: 'Reach the eligible spend target',
+          th: 'ใช้จ่ายให้ถึงยอดที่กำหนด',
+        }),
+        target: {
+          kind: 'spend_thb_minor',
+          spend_scope: task.spend_scope,
+          target_thb_minor: Number(task.target_thb_minor),
+        },
+      };
+    }
+
+    if (task.task_type === 'partner_action') {
+      // Copy is deliberately neutral — the click ≠ mint distinction is the
+      // partner-app deep link's job to communicate, not the task widget's.
+      return {
+        ...base,
+        ...taskWording(task, {
+          en: 'Complete the partner action',
+          th: 'ทำภารกิจกับพาร์ตเนอร์ให้สำเร็จ',
+        }),
+        target: {
+          kind: 'partner_action',
+          partner_key: task.partner_key,
+          action_key: task.action_key,
+          required_events: 1,
+        },
+      };
+    }
+
+    // Exhaustiveness fence — mirrors the one in decodeCanonicalCatalogTask.
+    // A new QuestTaskType without a branch here would silently fall back to
+    // spend_target, mis-rendering it on the customer app.
+    const _exhaustive: never = task;
+    void _exhaustive;
+    return null;
   }
 
   private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {

@@ -1,0 +1,820 @@
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Types } from 'mongoose';
+
+import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
+import { UserIdentityService } from 'src/user/user-identity.service';
+
+import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
+import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
+import { PartnerIngestService } from './partner-ingest.service';
+import { PartnerRegistryService } from './partner-registry.service';
+import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
+
+/**
+ * In-memory stand-in for the PartnerEventReceipt collection. We need:
+ *
+ * - `create` to throw a Mongo E11000 duplicate-key error when a doc with
+ *   the same `(partner_key, event_id)` already exists (this is the
+ *   idempotency contract).
+ * - `findOne({ partner_key, event_id })` to return the stored doc so the
+ *   fast-path duplicate check works.
+ *
+ * We keep the assertion surface tiny so tests can peek at `rows` to
+ * verify shape without a full Mongoose adapter.
+ */
+class InMemoryReceiptModel {
+  public readonly rows: Array<Record<string, unknown>> = [];
+
+  create = jest.fn(async (arg: Record<string, unknown>) => {
+    const clash = this.rows.find(
+      (r) => r.partner_key === arg.partner_key && r.event_id === arg.event_id,
+    );
+    if (clash) {
+      const err = new Error('E11000 duplicate key error') as Error & {
+        code: number;
+      };
+      err.code = 11000;
+      throw err;
+    }
+    const row = { ...arg, _id: new Types.ObjectId(), createdAt: new Date() };
+    this.rows.push(row);
+    return row;
+  });
+
+  findOne = jest.fn((filter: Record<string, unknown>) => {
+    const match = this.rows.find((r) =>
+      Object.entries(filter).every(
+        ([k, v]) => (r as Record<string, unknown>)[k] === v,
+      ),
+    );
+    return {
+      lean: jest.fn().mockResolvedValue(match ?? null),
+    };
+  });
+}
+
+/**
+ * A partner registry stub returning the canonical MiniPay-shaped config.
+ * The two actions we exercise here cover the important verification-mode
+ * branches: `signup` is `first_party count` (no amount required, no chain
+ * provenance) and `transfer` is `chain_receipt amount_minor` (amount
+ * forbidden, chain provenance required).
+ */
+function makeRegistry(
+  overrides: Partial<
+    Awaited<ReturnType<PartnerRegistryService['getByKey']>>
+  > = {},
+): PartnerRegistryService {
+  const base = {
+    partner_key: 'minipay',
+    display_name: 'MiniPay',
+    status: 'sandbox' as const,
+    identity: { primary: 'wallet_address' as const },
+    auth_mode: 'hmac',
+    deeplink_key: 'minipay',
+    daily_point_cap: null,
+    config_revision: 3,
+    chain_config: {
+      chain_id: 42_220,
+      confirmations: 1,
+      token_allowlist: ['0xceb0000000000000000000000000000000000001'],
+    },
+    ingest_limits: {
+      max_batch: 100,
+      max_body_bytes: 262_144,
+      replay_window_hours: 24,
+    },
+    actions: [
+      {
+        action_key: 'signup',
+        verification_mode: 'first_party' as const,
+        rank_bearing: false,
+        value_kind: 'count' as const,
+        settlement_hold_hours: 0,
+        per_user_cap: 1,
+        enabled: true,
+      },
+      {
+        action_key: 'transfer',
+        verification_mode: 'chain_receipt' as const,
+        rank_bearing: true,
+        value_kind: 'amount_minor' as const,
+        settlement_hold_hours: 0,
+        per_user_cap: null,
+        enabled: true,
+      },
+      {
+        action_key: 'ecosystem_interaction',
+        verification_mode: 'partner_attested' as const,
+        rank_bearing: false,
+        value_kind: 'count' as const,
+        settlement_hold_hours: 24,
+        per_user_cap: null,
+        enabled: true,
+      },
+      {
+        action_key: 'disabled_ping',
+        verification_mode: 'first_party' as const,
+        rank_bearing: false,
+        value_kind: 'count' as const,
+        settlement_hold_hours: 0,
+        per_user_cap: null,
+        enabled: false,
+      },
+    ],
+    ...overrides,
+  };
+  return {
+    getByKey: jest.fn().mockResolvedValue(base),
+  } as unknown as PartnerRegistryService;
+}
+
+/**
+ * In-memory QuestOutbox stand-in for Phase 8. The single unique index we
+ * care about here is (source_type, source_event_id) — the seam that keeps a
+ * retry of the same event from double-crediting downstream. A create() call
+ * with an existing (source_type, source_event_id) throws E11000, matching
+ * the Mongo driver's shape so the ingest service's dedup branch runs.
+ */
+class InMemoryOutboxModel {
+  public readonly rows: Array<Record<string, unknown>> = [];
+
+  create = jest.fn(async (arg: Record<string, unknown>) => {
+    const clash = this.rows.find(
+      (r) =>
+        r.source_type === arg.source_type &&
+        r.source_event_id === arg.source_event_id,
+    );
+    if (clash) {
+      const err = new Error('E11000 duplicate key error') as Error & {
+        code: number;
+      };
+      err.code = 11000;
+      throw err;
+    }
+    const row = { ...arg, _id: new Types.ObjectId(), createdAt: new Date() };
+    this.rows.push(row);
+    return row;
+  });
+}
+
+/**
+ * A default breaker that always accepts. Tests exercising the trip path pass
+ * a bespoke stub via `breakerOverride` so the whole suite doesn't need to
+ * import the real @nestjs/mongoose model wiring for the breaker's own
+ * `PartnerCircuitBreakerEvent` collection.
+ */
+function passingBreaker(): PartnerCircuitBreakerService {
+  return {
+    evaluate: jest.fn().mockResolvedValue({ outcome: 'accept' as const }),
+  } as unknown as PartnerCircuitBreakerService;
+}
+
+async function makeService(
+  model: InMemoryReceiptModel,
+  registry: PartnerRegistryService,
+  identityFindByProviderExternal: jest.Mock,
+  overrides?: {
+    outboxModel?: InMemoryOutboxModel;
+    breaker?: PartnerCircuitBreakerService;
+  },
+): Promise<{
+  service: PartnerIngestService;
+  outboxModel: InMemoryOutboxModel;
+  breaker: PartnerCircuitBreakerService;
+}> {
+  const identities = {
+    findByProviderExternal: identityFindByProviderExternal,
+  } as unknown as UserIdentityService;
+  const outboxModel = overrides?.outboxModel ?? new InMemoryOutboxModel();
+  const breaker = overrides?.breaker ?? passingBreaker();
+  const moduleRef: TestingModule = await Test.createTestingModule({
+    providers: [
+      PartnerIngestService,
+      { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
+      { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
+      { provide: PartnerRegistryService, useValue: registry },
+      { provide: UserIdentityService, useValue: identities },
+      { provide: PartnerCircuitBreakerService, useValue: breaker },
+    ],
+  }).compile();
+  return {
+    service: moduleRef.get(PartnerIngestService),
+    outboxModel,
+    breaker,
+  };
+}
+
+const SANDBOX_PARTNER: AuthenticatedPartnerRequest = {
+  partner_key: 'minipay',
+  credential_id: 'pk_test_sandbox',
+  env: 'sandbox',
+};
+
+const LIVE_PARTNER: AuthenticatedPartnerRequest = {
+  partner_key: 'minipay',
+  credential_id: 'pk_test_live',
+  env: 'live',
+};
+
+const KNOWN_WALLET = '0xabc0000000000000000000000000000000000042';
+const RESOLVED_USER_ID = new Types.ObjectId();
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+describe('PartnerIngestService', () => {
+  describe('POST /partner/v1/events > given a mixed batch > then each event resolves independently', () => {
+    it('accepts a valid signup, dedupes on repeat, quarantines an unknown wallet, and rejects a malformed event without breaking the batch', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async (_provider: string, external: string) => {
+          // Only the known wallet resolves to a user; every other wallet is
+          // unlinked and should quarantine rather than 400.
+          if (external === KNOWN_WALLET) {
+            return { user_id: RESOLVED_USER_ID } as never;
+          }
+          return null;
+        },
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      // Pre-seed a duplicate so the second event with the same event_id
+      // arrives on-top of an existing receipt.
+      await model.create({
+        partner_key: 'minipay',
+        event_id: 'evt-existing',
+        outcome: 'accepted',
+      });
+
+      const result = await service.ingestBatch({
+        partner: SANDBOX_PARTNER,
+        events: [
+          {
+            event_id: 'evt-accept-known',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+          {
+            event_id: 'evt-existing',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+          {
+            event_id: 'evt-quarantine-unknown',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: '0x0000000000000000000000000000000000000abc',
+          },
+          {
+            // Malformed: unknown action_key. The service must reject this
+            // event only, not tank the whole batch.
+            event_id: 'evt-reject-unknown-action',
+            action_key: 'not_a_real_action',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      const byId = Object.fromEntries(
+        result.outcomes.map((o) => [o.event_id, o]),
+      );
+      expect(byId['evt-accept-known']!.outcome).toBe('accepted');
+      expect(byId['evt-accept-known']!.would_match_tasks).toEqual(['signup']);
+      expect(byId['evt-existing']!.outcome).toBe('duplicate');
+      expect(byId['evt-quarantine-unknown']!.outcome).toBe('quarantined');
+      expect(byId['evt-quarantine-unknown']!.quarantine_reason).toBe(
+        'PARTNER_IDENTITY_UNLINKED',
+      );
+      expect(byId['evt-reject-unknown-action']!.outcome).toBe('rejected');
+      expect(byId['evt-reject-unknown-action']!.rejection_code).toBe(
+        'UNKNOWN_ACTION',
+      );
+      // Every event lands a receipt row (duplicate uses the pre-seeded one,
+      // so we expect 3 new rows on top of the 1 pre-seed).
+      expect(model.rows).toHaveLength(4);
+    });
+  });
+
+  describe('POST /partner/v1/events > given a chain_receipt event > then amount-in-body is a per-event reject', () => {
+    it('rejects amount on chain_receipt without touching neighboring events', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-chain-bad-amount',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            amount: 100_000, // ← forbidden for chain_receipt
+            tx_hash: '0xdeadbeef',
+            log_index: 0,
+            chain_id: 42_220,
+          },
+          {
+            event_id: 'evt-signup-parallel',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'AMOUNT_FORBIDDEN_FOR_CHAIN_RECEIPT',
+      );
+      // Neighboring event still succeeds — one bad event does NOT collapse
+      // the batch.
+      expect(result.outcomes[1]!.outcome).toBe('accepted');
+    });
+  });
+
+  describe('POST /partner/v1/events > given a sandbox credential > then no outbox is written', () => {
+    it('records the receipt with credential_env=sandbox and surfaces would_match_tasks', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: SANDBOX_PARTNER,
+        events: [
+          {
+            event_id: 'evt-sandbox-1',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(result.outcomes[0]!.would_match_tasks).toEqual(['signup']);
+      expect(model.rows).toHaveLength(1);
+      expect(model.rows[0]).toMatchObject({
+        credential_env: 'sandbox',
+        partner_key: 'minipay',
+        event_id: 'evt-sandbox-1',
+        outcome: 'accepted',
+        user_id: RESOLVED_USER_ID,
+      });
+      // Explicitly assert we do NOT emit a QuestOutbox row for a sandbox
+      // credential — the whole point of sandbox is that a partner integrator
+      // can dry-run the ingest surface without paying out real points. A
+      // regression here would mean sandbox events start crediting.
+      expect(model.create).toHaveBeenCalledTimes(1);
+      expect(outboxModel.rows).toHaveLength(0);
+      expect(outboxModel.create).not.toHaveBeenCalled();
+    });
+
+    it('omits would_match_tasks for live credentials so integrators do not confuse a preview with a settled reward', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-live-1',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(result.outcomes[0]!.would_match_tasks).toBeUndefined();
+    });
+  });
+
+  describe('POST /partner/v1/events > given disabled or misconfigured actions > then rejection codes are stable', () => {
+    it('rejects disabled actions with ACTION_DISABLED', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-disabled',
+            action_key: 'disabled_ping',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+      expect(result.outcomes[0]!.rejection_code).toBe('ACTION_DISABLED');
+    });
+
+    it('rejects chain_receipt without tx_hash/log_index/chain_id as CHAIN_PROVENANCE_MISSING', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-missing-provenance',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            // no tx_hash/log_index/chain_id
+          },
+        ],
+      });
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'CHAIN_PROVENANCE_MISSING',
+      );
+    });
+
+    it('rejects amount_minor partner_attested actions with no amount as AMOUNT_REQUIRED', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      // ecosystem_interaction is partner_attested count in the default
+      // registry — override to amount_minor to force the AMOUNT_REQUIRED
+      // path without touching chain_receipt semantics.
+      const registry = makeRegistry({
+        actions: [
+          {
+            action_key: 'ecosystem_interaction',
+            verification_mode: 'partner_attested',
+            rank_bearing: false,
+            value_kind: 'amount_minor',
+            settlement_hold_hours: 24,
+            per_user_cap: null,
+            enabled: true,
+          },
+        ],
+      });
+      const { service } = await makeService(model, registry, findIdentity);
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-missing-amount',
+            action_key: 'ecosystem_interaction',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            // no amount
+          },
+        ],
+      });
+      expect(result.outcomes[0]!.rejection_code).toBe('AMOUNT_REQUIRED');
+    });
+  });
+
+  describe('POST /partner/v1/events > given a replayed occurred_at > then REPLAY_WINDOW_EXCEEDED', () => {
+    it('rejects an event whose occurred_at is older than the partner replay window', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const twoDaysAgo = new Date(Date.now() - 48 * 3_600_000).toISOString();
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-stale',
+            action_key: 'signup',
+            occurred_at: twoDaysAgo,
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+      expect(result.outcomes[0]!.rejection_code).toBe('REPLAY_WINDOW_EXCEEDED');
+    });
+  });
+
+  describe('POST /partner/v1/events > given no identity string > then IDENTITY_MISSING', () => {
+    it('rejects a wallet-primary partner event that carries neither wallet nor external_user_id', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(async () => null as never);
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-no-id',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+          },
+        ],
+      });
+      expect(result.outcomes[0]!.rejection_code).toBe('IDENTITY_MISSING');
+    });
+  });
+
+  // #1060 Phase 8 — LIVE outbox emission + circuit-breaker gating. The
+  // scenarios below are the R0 money-path receipts: they prove that an
+  // accepted live event durably queues a QuestOutbox row (with settlement
+  // hold honored) and that a tripped breaker parks the event as a
+  // quarantine receipt with NO outbox side-effect.
+  describe('POST /partner/v1/events > given a LIVE accepted event > then a QuestOutbox row is emitted', () => {
+    it('writes a partner_action outbox row with the honored settlement_hold_hours and rank_bearing flag from the frozen registry', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      // occurred_at must be inside the 24h replay window; capture it here so
+      // we can pin `available_at` = occurred_at + settlement_hold_hours.
+      const occurredIso = nowIso();
+      const occurredMs = new Date(occurredIso).getTime();
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-live-outbox',
+            action_key: 'ecosystem_interaction',
+            occurred_at: occurredIso,
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(outboxModel.rows).toHaveLength(1);
+      const outbox = outboxModel.rows[0]!;
+      expect(outbox.source_type).toBe('partner_action');
+      // Deterministic source_event_id shape: `partner:<key>:<event>:v<rev>`.
+      // The quest-task engine's effectForEvent 'partner_action' branch is
+      // fenced on the same string prefix.
+      expect(outbox.source_event_id).toBe(
+        `partner:minipay:evt-live-outbox:v${3}`,
+      );
+      expect(outbox.aggregate_id).toBe(RESOLVED_USER_ID.toHexString());
+      expect(outbox.event_type).toBe('partner_action_recorded');
+      // ecosystem_interaction is settlement_hold_hours=24 in the fixture, so
+      // available_at MUST be occurred_at + 24h. A 0 here would mean the
+      // outbox worker could mint before the partner's own hold window.
+      expect((outbox.occurred_at as Date).toISOString()).toBe(occurredIso);
+      expect((outbox.available_at as Date).getTime()).toBe(
+        occurredMs + 24 * 3_600_000,
+      );
+      // rank_bearing false → downstream routes ledger via `partnersoft:`
+      // (display-only) prefix, keeping this off the leaderboard scan.
+      const payload = outbox.payload as Record<string, unknown>;
+      expect(payload.rank_bearing).toBe(false);
+      expect(payload.partner_key).toBe('minipay');
+      expect(payload.action_key).toBe('ecosystem_interaction');
+      expect(payload.user_id).toBe(RESOLVED_USER_ID.toHexString());
+    });
+
+    it('does not double-emit the outbox row on retry of the same event_id (uniq_quest_outbox_source_event dedup path)', async () => {
+      // The receipt model E11000s on duplicate (partner_key, event_id); the
+      // outbox model E11000s on duplicate (source_type, source_event_id).
+      // A partner retrying with the same event_id must land at most one
+      // outbox row — otherwise the money-path processes the same event
+      // twice.
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      const events = {
+        event_id: 'evt-live-dedup',
+        action_key: 'signup',
+        occurred_at: nowIso(),
+        wallet: KNOWN_WALLET,
+      };
+      const first = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [events],
+      });
+      const second = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [events],
+      });
+
+      expect(first.outcomes[0]!.outcome).toBe('accepted');
+      // The receipt fast-path returns `duplicate` on the second attempt
+      // (already-seen check), so the outbox emitter must not run twice.
+      expect(second.outcomes[0]!.outcome).toBe('duplicate');
+      expect(outboxModel.rows).toHaveLength(1);
+    });
+
+    it('is display-only for a non-rank-bearing action so the quest engine does not route it to the leaderboard namespace', async () => {
+      // Not asserting the ledger row itself here — that lives in the
+      // quest-task-engine spec. What we CAN pin at ingest is that the outbox
+      // payload carries `rank_bearing: false` for a partner_attested action,
+      // which is the flag the quest engine reads to pick the ledger
+      // idempotency prefix. If this field flips to `true`, a display-only
+      // action starts landing under `quest:` — and onto the leaderboard.
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-display-only',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(outboxModel.rows).toHaveLength(1);
+      const payload = outboxModel.rows[0]!.payload as Record<string, unknown>;
+      expect(payload.rank_bearing).toBe(false);
+      expect(payload.verification_mode).toBe('first_party');
+    });
+  });
+
+  describe('POST /partner/v1/events > given a LIVE event with the kill switch tripped > then the event is quarantined with no outbox', () => {
+    it('records PARTNER_KILL_SWITCH_TRIPPED and does not enqueue a QuestOutbox row', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const trippingBreaker = {
+        evaluate: jest.fn().mockResolvedValue({
+          outcome: 'quarantine' as const,
+          reason: 'kill_switch',
+          breaker_event_id: '507f1f77bcf86cd799439011',
+        }),
+      } as unknown as PartnerCircuitBreakerService;
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { breaker: trippingBreaker },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-killed',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('quarantined');
+      expect(result.outcomes[0]!.quarantine_reason).toBe(
+        'PARTNER_KILL_SWITCH_TRIPPED',
+      );
+      // Receipt exists so ops can replay when the kill switch clears; outbox
+      // stays untouched so no partial money-path write happens in the
+      // meantime.
+      expect(model.rows).toHaveLength(1);
+      expect(outboxModel.rows).toHaveLength(0);
+    });
+
+    it('records PARTNER_DAILY_CAP_EXHAUSTED when the breaker returns daily_point_cap_exhausted', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const trippingBreaker = {
+        evaluate: jest.fn().mockResolvedValue({
+          outcome: 'quarantine' as const,
+          reason: 'daily_point_cap_exhausted',
+          breaker_event_id: '507f1f77bcf86cd799439022',
+        }),
+      } as unknown as PartnerCircuitBreakerService;
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { breaker: trippingBreaker },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-capped',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('quarantined');
+      expect(result.outcomes[0]!.quarantine_reason).toBe(
+        'PARTNER_DAILY_CAP_EXHAUSTED',
+      );
+      expect(outboxModel.rows).toHaveLength(0);
+    });
+  });
+});
