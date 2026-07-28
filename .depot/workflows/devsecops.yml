@@ -5,6 +5,8 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main, preview, production]
   schedule:
     # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
     - cron: "0 4 * * 1"

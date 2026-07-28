@@ -100,6 +100,22 @@ test("mongo-r2-backup.sh > captures the replica-set oplog for point-in-time cons
   );
 });
 
+test("mongo-r2-backup.sh > streams SHA-256 and promotes its sidecar before the archive", () => {
+  assert.match(script, /sha256sum < "\$checksum_fifo"/);
+  assert.match(script, /tmp_checksum_key="\$\{tmp_key\}\.sha256"/);
+  assert.match(script, /final_checksum_key="\$\{final_key\}\.sha256"/);
+  const checksumPromote = script.indexOf(
+    '"s3://${bucket}/${final_checksum_key}"',
+  );
+  const archivePromote = script.indexOf('"s3://${bucket}/${final_key}"');
+  assert.ok(
+    checksumPromote >= 0 &&
+      archivePromote >= 0 &&
+      checksumPromote < archivePromote,
+    "checksum must become visible before the matching archive is restore-selectable",
+  );
+});
+
 // The grep above passed while the script emitted an unusable URI: appending
 // `?authSource=...` to a Railway MONGO_URL (no path component) yields
 // `mongodb://host:27017?...`, which mongodump rejects outright —
@@ -176,6 +192,11 @@ test("local restore proof > is immutable, isolated, exact, and self-cleaning", (
     /mongo\/railway-2026-07-28T044029Z\.archive\.gz/,
   );
   assert.match(localRestoreProof, /expected_size=194561472/);
+  assert.match(
+    localRestoreProof,
+    /expected_sha=c64cf53b98d1e79b84eaa73970b494de999b2a64ea33b9cc623c6b3830c7693e/,
+  );
+  assert.match(localRestoreProof, /\[ "\$archive_sha" != "\$expected_sha" \]/);
   assert.match(localRestoreProof, /mongo:8\.3\.7/);
   assert.match(localRestoreProof, /--stopOnError/);
   assert.match(localRestoreProof, /users:\s*760/);

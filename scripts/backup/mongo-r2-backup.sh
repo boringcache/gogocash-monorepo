@@ -127,8 +127,28 @@ label="${BACKUP_LABEL:-railway}"
 stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
 tmp_key="mongo/.incoming/${label}-${stamp}.archive.gz"
 final_key="mongo/${label}-${stamp}.archive.gz"
+tmp_checksum_key="${tmp_key}.sha256"
+final_checksum_key="${final_key}.sha256"
 endpoint="https://${MONGO_BACKUP_R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
 bucket="$MONGO_BACKUP_R2_BUCKET"
+checksum_dir="$(mktemp -d)"
+checksum_fifo="${checksum_dir}/archive.fifo"
+checksum_file="${checksum_dir}/archive.sha256"
+checksum_pid=''
+
+cleanup_checksum() {
+  cleanup_exit=$?
+  trap - EXIT INT TERM
+  if [ -n "$checksum_pid" ]; then
+    kill "$checksum_pid" >/dev/null 2>&1 || true
+    wait "$checksum_pid" >/dev/null 2>&1 || true
+  fi
+  rm -f "$checksum_fifo" "$checksum_file"
+  rmdir "$checksum_dir" 2>/dev/null || true
+  exit "$cleanup_exit"
+}
+trap cleanup_checksum EXIT INT TERM
+mkfifo "$checksum_fifo"
 
 # --- 2. Dump -> gzip -> R2 quarantine prefix ----------------------------------
 # Stream to mongo/.incoming/ first. If mongodump dies mid-stream, aws still
@@ -138,8 +158,20 @@ bucket="$MONGO_BACKUP_R2_BUCKET"
 # Nothing hits local disk, so no PII sits in a container layer. `set -o pipefail`
 # means a mongodump failure fails the script even though it is upstream of the pipe.
 log "dumping to s3://${bucket}/${tmp_key}"
+sha256sum < "$checksum_fifo" > "$checksum_file" &
+checksum_pid=$!
 mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog \
+  | tee "$checksum_fifo" \
   | aws s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
+wait "$checksum_pid"
+checksum_pid=''
+archive_sha="$(awk '{print $1}' "$checksum_file")"
+if ! printf '%s' "$archive_sha" | grep -Eq '^[0-9a-f]{64}$'; then
+  die 'streamed archive checksum is malformed'
+fi
+printf '%s\n' "$archive_sha" > "$checksum_file"
+aws s3 cp "$checksum_file" "s3://${bucket}/${tmp_checksum_key}" \
+  --endpoint-url "$endpoint" --no-progress
 
 # --- 3. Verify staged object --------------------------------------------------
 # An upload that "succeeded" with a truncated body is the failure mode that
@@ -154,7 +186,7 @@ if [ -z "$size" ] || [ "$size" = "None" ] || [ "$size" -lt 1024 ]; then
   die "staged backup missing or suspiciously small (${size} bytes)"
 fi
 
-# --- 4. Promote ---------------------------------------------------------------
+# --- 4. Promote checksum first, then archive ----------------------------------
 # --copy-props none is REQUIRED on R2, not a tweak. aws-cli v2 defaults to
 # copying tags+metadata on a server-side move, which makes it call
 # GetObjectTagging on the source — an API Cloudflare R2 does not implement:
@@ -165,11 +197,16 @@ fi
 # (production, 2026-07-28). We set no tags or user metadata on the staged
 # object, so copying none of them loses nothing.
 aws s3 mv \
+  "s3://${bucket}/${tmp_checksum_key}" \
+  "s3://${bucket}/${final_checksum_key}" \
+  --endpoint-url "$endpoint" \
+  --copy-props none
+aws s3 mv \
   "s3://${bucket}/${tmp_key}" \
   "s3://${bucket}/${final_key}" \
   --endpoint-url "$endpoint" \
   --copy-props none
-log "promoted ${final_key}"
+log "promoted ${final_key} with SHA-256 sidecar"
 
 # --- 5. Sweep abandoned partials ----------------------------------------------
 # Partials from FAILED past runs linger under .incoming/. Single cron, so

@@ -241,6 +241,12 @@ test("restore drill is scheduled and accepts an exact manual archive key", () =>
   assert.match(w, /offer_id/);
   assert.match(w, /offer_name/);
   assert.match(w, /RESTORE_DRILL_DEADMAN_URL/);
+  assert.match(w, /--publish 127\.0\.0\.1:27017:27017/);
+  assert.match(w, /MONGO_INITDB_ROOT_USERNAME/);
+  assert.match(w, /MONGO_INITDB_ROOT_PASSWORD/);
+  assert.doesNotMatch(w, /--network host/);
+  assert.match(w, /backup\.archive\.gz\.sha256/);
+  assert.match(w, /archive SHA-256 does not match producer sidecar/);
 });
 
 test("devsecops.yml scans secrets history and runs Semgrep + Trivy wiring", () => {
@@ -258,6 +264,11 @@ test("devsecops.yml scans secrets history and runs Semgrep + Trivy wiring", () =
   );
   assert.match(w, /schedule:/, "devsecops must have a weekly schedule");
   assert.match(w, /pull_request:/, "devsecops must also gate PRs");
+  assert.match(
+    w,
+    /push:[\s\S]*branches:\s*\[main,\s*preview,\s*production\]/,
+    "direct deploy-branch pushes must also receive exact-SHA security results",
+  );
 });
 
 test("devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline", () => {
@@ -407,8 +418,13 @@ for (const [name, file] of [["restore-drill", DRILL]]) {
     );
     assert.doesNotMatch(
       w,
-      /mongodb:\/\/[^\s"'/]*@/,
-      `${name} must not inline a credentialed Mongo URI`,
+      /mongodb:\/\/[A-Za-z0-9_.-]+:[^$\s"'/]+@/,
+      `${name} must not inline a literal credentialed Mongo URI`,
+    );
+    assert.match(
+      w,
+      /mongo_password="\$\(openssl rand -hex 32\)"/,
+      `${name} must generate its throwaway Mongo credential per run`,
     );
     assert.match(
       w,

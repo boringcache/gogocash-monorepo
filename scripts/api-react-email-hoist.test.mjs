@@ -37,6 +37,7 @@ test("API Dockerfile > keeps symlink fallback when react is nested under apps/ap
 test("API Dockerfile > runtime drops root while keeping uploads writable", () => {
   const dockerfile = readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
   assert.match(dockerfile, /chown -R node:node \/app\/apps\/api\/uploads/);
+  assert.match(dockerfile, /mkdir -p \/app\/apps\/api\/\.e2e/);
   assert.match(dockerfile, /^USER node$/m);
   assert.ok(
     dockerfile.indexOf("USER node") < dockerfile.lastIndexOf("CMD "),

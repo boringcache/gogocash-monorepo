@@ -144,6 +144,12 @@ That legacy archive has no oplog and proves **physical recovery only**. Close
 point-in-time recovery only after a new `mongodump --oplog` archive restores in
 the recurring Depot drill with `--oplogReplay`.
 
+For new backups, the producer calculates SHA-256 while streaming the dump, so
+no database archive is written to local disk. It promotes the `.sha256`
+sidecar before the matching archive. The recurring drill will not restore an
+archive without an exact sidecar match, and its authenticated Mongo container
+is exposed only on runner loopback.
+
 ## Step 8 — Wire the dead-man's switch
 
 Create a BetterStack heartbeat with period **1 day**, grace **2 hours**, connect

@@ -48,6 +48,12 @@ SHA-256
 `failed=0`, all six exact collection counts matched, and the value-free Offer
 schema probe passed. This proves physical recovery only.
 
+New Railway archives publish a matching `.sha256` sidecar from the streamed
+dump. The recurring drill selects only `railway-*.archive.gz`, downloads the
+sidecar with its read-only R2 credential, and fails before restore when the
+digest differs. Throwaway Mongo is authenticated and bound to
+`127.0.0.1`; restored production data is never exposed on the runner network.
+
 **Gap stays open** until a newly produced oplog-backed archive restores with
 `--oplogReplay`, the Railway-only 24h/2h backup dead-man has pinged, the
 restore-only 7d/2h dead-man has pinged, and a controlled alert reaches a real

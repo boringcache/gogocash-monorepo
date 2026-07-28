@@ -24,7 +24,6 @@ concurrency:
 env:
   MONGO_TOOLS_VERSION: "100.17.0"
   AWS_DEFAULT_REGION: auto
-  TARGET_URI: mongodb://localhost:27017
   BACKUP_LABEL: railway
   MAX_ARCHIVE_AGE_HOURS: "36"
 
@@ -33,14 +32,6 @@ jobs:
     name: Restore Railway backup into throwaway Mongo
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 45
-    services:
-      mongo:
-        image: mongo:8.3.7
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' localhost:27017"
-          --health-interval 10s --health-timeout 5s --health-retries 12
     steps:
       - name: Guard required read-only R2 secrets
         env:
@@ -58,6 +49,48 @@ jobs:
             fi
           done
           [ "$missing" -eq 0 ] || exit 1
+
+      - name: Start authenticated throwaway Mongo on loopback
+        run: |
+          set -euo pipefail
+          mongo_container="gogocash-restore-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mongo_user=restore
+          mongo_password="$(openssl rand -hex 32)"
+          target_uri="mongodb://${mongo_user}:${mongo_password}@127.0.0.1:27017/?authSource=admin"
+          target_db_uri="mongodb://${mongo_user}:${mongo_password}@127.0.0.1:27017/gogocash?authSource=admin"
+          echo "::add-mask::$mongo_password"
+          echo "::add-mask::$target_uri"
+          echo "::add-mask::$target_db_uri"
+
+          printf 'MONGO_CONTAINER_NAME=%s\n' "$mongo_container" >> "$GITHUB_ENV"
+          printf 'TARGET_URI=%s\n' "$target_uri" >> "$GITHUB_ENV"
+          printf 'TARGET_DB_URI=%s\n' "$target_db_uri" >> "$GITHUB_ENV"
+
+          docker run -d \
+            --name "$mongo_container" \
+            --publish 127.0.0.1:27017:27017 \
+            --env "MONGO_INITDB_ROOT_USERNAME=$mongo_user" \
+            --env "MONGO_INITDB_ROOT_PASSWORD=$mongo_password" \
+            mongo:8.3.7 >/dev/null
+
+          ready=0
+          for _ in $(seq 1 30); do
+            if docker exec "$mongo_container" \
+              mongosh --quiet \
+                --username "$mongo_user" \
+                --password "$mongo_password" \
+                --authenticationDatabase admin \
+                --eval 'db.runCommand({ ping: 1 }).ok' \
+              | grep -Fxq 1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "::error::Authenticated throwaway Mongo did not become ready"
+            exit 1
+          fi
 
       - name: Install MongoDB Database Tools
         run: |
@@ -92,7 +125,7 @@ jobs:
                 --bucket "$R2_BUCKET" \
                 --prefix "mongo/${BACKUP_LABEL}-" \
                 --endpoint-url "$endpoint" \
-                --query 'sort_by(Contents,&LastModified)[-1].Key' \
+                --query 'sort_by(Contents[?ends_with(Key, `.archive.gz`)],&LastModified)[-1].Key' \
                 --output text
             )"
           fi
@@ -135,6 +168,9 @@ jobs:
           umask 077
           aws s3 cp "s3://${R2_BUCKET}/${archive_key}" /tmp/backup.archive.gz \
             --endpoint-url "$endpoint" --no-progress
+          checksum_key="${archive_key}.sha256"
+          aws s3 cp "s3://${R2_BUCKET}/${checksum_key}" /tmp/backup.archive.gz.sha256 \
+            --endpoint-url "$endpoint" --no-progress
           actual_size="$(wc -c < /tmp/backup.archive.gz | tr -d ' ')"
           if [ "$actual_size" -ne "$archive_size" ]; then
             echo "::error::Downloaded archive size does not match R2 metadata"
@@ -142,6 +178,15 @@ jobs:
           fi
 
           archive_sha="$(sha256sum /tmp/backup.archive.gz | awk '{print $1}')"
+          expected_sha="$(tr -d '[:space:]' < /tmp/backup.archive.gz.sha256)"
+          if ! printf '%s' "$expected_sha" | grep -Eq '^[0-9a-f]{64}$'; then
+            echo "::error::Archive checksum sidecar is malformed"
+            exit 1
+          fi
+          if [ "$archive_sha" != "$expected_sha" ]; then
+            echo "::error::Downloaded archive SHA-256 does not match producer sidecar"
+            exit 1
+          fi
           echo "archive=$archive_key" >> "$GITHUB_OUTPUT"
           echo "archive_size=$archive_size" >> "$GITHUB_OUTPUT"
           echo "archive_sha=$archive_sha" >> "$GITHUB_OUTPUT"
@@ -151,7 +196,7 @@ jobs:
         id: restore
         run: |
           set -euo pipefail
-          docker run --rm --network host mongo:8.3.7 \
+          docker exec "$MONGO_CONTAINER_NAME" \
             mongosh "$TARGET_URI" --quiet --eval 'if (db.runCommand({ ping: 1 }).ok !== 1) quit(1)'
 
           set +e
@@ -197,8 +242,8 @@ jobs:
         run: |
           set -euo pipefail
           counts="$(
-            docker run --rm --network host mongo:8.3.7 \
-              mongosh "$TARGET_URI/gogocash" --quiet --eval '
+            docker exec "$MONGO_CONTAINER_NAME" \
+              mongosh "$TARGET_DB_URI" --quiet --eval '
                 const floors = {
                   users: 500,
                   conversions: 10000,
@@ -272,4 +317,8 @@ jobs:
         run: |
           if [ -f /tmp/backup.archive.gz ]; then
             shred -u /tmp/backup.archive.gz
+          fi
+          rm -f /tmp/backup.archive.gz.sha256 /tmp/restore.log
+          if [ -n "${MONGO_CONTAINER_NAME:-}" ]; then
+            docker rm -f "$MONGO_CONTAINER_NAME" >/dev/null 2>&1 || true
           fi

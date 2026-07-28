@@ -6,6 +6,7 @@ set -euo pipefail
 
 archive_key="${1:-mongo/railway-2026-07-28T044029Z.archive.gz}"
 expected_size=194561472
+expected_sha=c64cf53b98d1e79b84eaa73970b494de999b2a64ea33b9cc623c6b3830c7693e
 restore_port="${RESTORE_PROOF_PORT:-27099}"
 
 case "$archive_key" in
@@ -94,6 +95,10 @@ if [ "$actual_size" -ne "$expected_size" ]; then
   exit 1
 fi
 archive_sha="$(shasum -a 256 "$archive_path" | awk '{print $1}')"
+if [ "$archive_sha" != "$expected_sha" ]; then
+  printf '[restore-proof] ERROR: archive SHA-256 does not match audited receipt\n' >&2
+  exit 1
+fi
 printf '[restore-proof] archive=%s bytes=%s sha256=%s\n' \
   "$archive_key" "$actual_size" "$archive_sha"
 

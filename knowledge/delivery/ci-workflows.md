@@ -21,7 +21,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | Workflow                             | When                                        | What                                                                                                                                            |
 | ------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`                             | PR → `main`                                 | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
-| `devsecops.yml`                      | PR → `main` + weekly                        | Gitleaks `8.30.1` on checked-out `HEAD` history, Semgrep `1.171.0`, Trivy `0.72.0`, and one always-running blocking aggregation gate.           |
+| `devsecops.yml`                      | PR → `main` + deploy-branch push + weekly   | Gitleaks `8.30.1` on checked-out `HEAD` history, Semgrep `1.171.0`, Trivy `0.72.0`, and one always-running blocking aggregation gate.           |
 | `docker-cache.yml`                   | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry.                                                                                        |
 | `images.yml`                         | push → `preview` / `production`             | Bake env group → `ghcr.io/mygogocash/*` → Trivy image scan.                                                                                     |
 | `pre-deploy-verify.yml`              | push → `preview` / `production`             | Waits for Railway, then `scripts/railway-acceptance.sh`.                                                                                        |
@@ -32,6 +32,12 @@ The DevSecOps workflow itself fails unless Gitleaks, Semgrep, and Trivy all
 succeed; skipped scanner jobs are failures. GitHub Free still cannot enforce the
 workflow as protected branch policy, so `.githooks/` remain load-bearing.
 Contract: `scripts/ci-workflows.test.mjs`.
+
+Exact SHAs pushed directly to `main`, `preview`, or `production` are scanned
+too. Because Railway still watches deploy branches, that post-push result is
+detection rather than a pre-deploy barrier. The safe release path remains a
+green PR into `main`, followed by deliberate promotion of the already-scanned
+SHA.
 
 ⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
 `mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The
