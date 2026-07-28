@@ -15,8 +15,13 @@
         "EXPO_PUBLIC_APP_ENV": "dev",
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE": "backend",
         "EXPO_PUBLIC_FRONTEND_URL": "http://localhost:8081",
-        "SENTRY_DISABLE_AUTO_UPLOAD": "true"
-      }
+        "SENTRY_DISABLE_AUTO_UPLOAD": "true",
+        "EAS_USE_CACHE": "1",
+        "EAS_GRADLE_CACHE": "1",
+        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+        "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
+      },
+      "node": "26.5.0"
     },
     "preview": {
       "autoIncrement": true,
@@ -31,8 +36,13 @@
         "EXPO_PUBLIC_FRONTEND_URL": "https://app-staging.gogocash.co",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
-        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true"
-      }
+        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
+        "EAS_USE_CACHE": "1",
+        "EAS_GRADLE_CACHE": "1",
+        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+        "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
+      },
+      "node": "26.5.0"
     },
     "closedtest": {
       "autoIncrement": true,
@@ -46,12 +56,19 @@
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
-        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true"
-      }
+        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
+        "EAS_USE_CACHE": "1",
+        "EAS_GRADLE_CACHE": "1",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
+        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+        "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
+      },
+      "node": "26.5.0"
     },
     "beta": {
       "autoIncrement": true,
       "channel": "beta",
+      "resourceClass": "large",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
         "EXPO_PUBLIC_API_URL": "https://api-beta.gogocash.co",
@@ -64,12 +81,19 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
-        "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0"
-      }
+        "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
+        "EAS_USE_CACHE": "1",
+        "EAS_GRADLE_CACHE": "1",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
+        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+        "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
+      },
+      "node": "26.5.0"
     },
     "production": {
       "autoIncrement": true,
       "channel": "production",
+      "resourceClass": "large",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
         "EXPO_PUBLIC_API_URL": "https://api.gogocash.co",
@@ -81,8 +105,14 @@
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
-        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true"
-      }
+        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
+        "EAS_USE_CACHE": "1",
+        "EAS_GRADLE_CACHE": "1",
+        "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
+        "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
+        "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
+      },
+      "node": "26.5.0"
     }
   },
   "submit": {
