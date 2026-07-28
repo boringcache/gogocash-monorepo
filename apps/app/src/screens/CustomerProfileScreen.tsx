@@ -97,7 +97,24 @@ export function CustomerProfileScreen() {
   }
 
   return (
-    <AccountPageShell activeRouteId="profile" showProfileRail showTitle={false} title={tc("Profile")}>
+    <AccountPageShell
+      activeRouteId="profile"
+      // Sibling of the ScrollView, not scroll content: RNW's ScrollView sets
+      // transform: translateZ(0), which would anchor the dialog's position:fixed
+      // overlay to the scroll content box (invisible until the user scrolls up).
+      overlay={
+        logoutConfirmOpen ? (
+          <LogoutConfirmCard
+            onCancel={() => setLogoutConfirmOpen(false)}
+            onConfirm={handleLogout}
+            pending={logoutPending}
+          />
+        ) : null
+      }
+      showProfileRail
+      showTitle={false}
+      title={tc("Profile")}
+    >
       {isDesktop ? (
         <ProfileInfoPanel session={session ?? {}} />
       ) : (
@@ -162,13 +179,6 @@ export function CustomerProfileScreen() {
         </View>
       </View>
       )}
-      {logoutConfirmOpen ? (
-        <LogoutConfirmCard
-          onCancel={() => setLogoutConfirmOpen(false)}
-          onConfirm={handleLogout}
-          pending={logoutPending}
-        />
-      ) : null}
     </AccountPageShell>
   );
 }

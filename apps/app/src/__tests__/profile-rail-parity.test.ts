@@ -19,7 +19,10 @@ describe("desktop profile rail parity", () => {
     expect(shell).toContain("isProfileSectionPath");
     expect(shell).toContain("usePathname");
     expect(shell).toContain("showDesktopRail");
-    expect(shell).toContain("<DesktopProfileRail />");
+    // The rail takes an onLogoutPress callback: the shell owns the confirm state so
+    // the dialog can render in the overlay slot, outside the ScrollView.
+    expect(shell).toContain("<DesktopProfileRail");
+    expect(shell).toContain("onLogoutPress");
   });
 
   it("rail > given the menu > then it renders the full web menu, the Profile accordion, and Log Out", () => {

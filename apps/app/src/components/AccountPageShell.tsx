@@ -67,6 +67,7 @@ const walletHeroGlassGradientStyle = {
 export function AccountPageShell({
   activeRouteId,
   children,
+  overlay,
   showProfileRail = false,
   showTitle = true,
   tabletContentMode = "capped",
@@ -74,6 +75,15 @@ export function AccountPageShell({
 }: {
   activeRouteId: AccountRouteId;
   children: ReactNode;
+  /**
+   * Full-screen layer (confirm dialogs, sheets) rendered as a SIBLING of the
+   * ScrollView rather than inside it. react-native-web's ScrollView sets
+   * `transform: translateZ(0)`, which makes it the containing block for any
+   * `position: fixed` descendant — so an overlay passed as `children` anchors to
+   * the scroll content box and lands off-screen for a scrolled user. Anything
+   * that must cover the viewport belongs here, not in `children`.
+   */
+  overlay?: ReactNode;
   showProfileRail?: boolean;
   showTitle?: boolean;
   /**
@@ -89,6 +99,11 @@ export function AccountPageShell({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
+  // Owned here (not in DesktopProfileRail) so the confirm card can render in the
+  // overlay slot below, outside the ScrollView. Only the boolean lives here —
+  // useMobileLogout needs a QueryClientProvider, so it stays inside
+  // DesktopRailLogoutConfirm, which mounts only once the user opens the dialog.
+  const [railLogoutOpen, setRailLogoutOpen] = useState(false);
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const showBottomNav = !isDesktop;
   const pathname = normalizePathname(usePathname() ?? "/");
@@ -119,7 +134,9 @@ export function AccountPageShell({
         isDesktop ? styles.profileSurfaceDesktop : styles.profileSurfaceMobile,
       ]}
     >
-      {showDesktopRail ? <DesktopProfileRail /> : null}
+      {showDesktopRail ? (
+        <DesktopProfileRail onLogoutPress={() => setRailLogoutOpen(true)} />
+      ) : null}
       <View
         style={[
           styles.profileContent,
@@ -219,9 +236,24 @@ export function AccountPageShell({
             onGoLinkPress={() => setGoLinkSheetOpen(true)}
           />
         ) : null}
+        {/* Overlay layer: sibling of the ScrollView (never inside it) and last in
+            DOM order so it paints above the bottom nav. */}
+        {railLogoutOpen ? (
+          <DesktopRailLogoutConfirm onCancel={() => setRailLogoutOpen(false)} />
+        ) : null}
+        {overlay}
       </View>
     </View>
   );
+}
+
+/**
+ * Mounted only while the desktop rail's logout dialog is open, so `useMobileLogout`
+ * (which needs a QueryClientProvider) is never called on a plain shell render.
+ */
+function DesktopRailLogoutConfirm({ onCancel }: { onCancel: () => void }) {
+  const { logout, pending } = useMobileLogout();
+  return <LogoutConfirmCard onCancel={onCancel} onConfirm={logout} pending={pending} />;
 }
 
 /**
@@ -229,14 +261,12 @@ export function AccountPageShell({
  * full menu, the "Profile" accordion sub-nav, external links (new tab), and Log
  * Out. Active state is derived from the current route via `usePathname`.
  */
-function DesktopProfileRail() {
+function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   const styles = useAccountPageShellStyles();
   const { colors } = useTheme();
   const tc = useCopy();
   const pathname = normalizePathname(usePathname() ?? "/");
   const [profileSubOpen, setProfileSubOpen] = useState(() => shouldAutoExpandProfileSubNav(pathname));
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const { logout, pending: logoutPending } = useMobileLogout();
 
   return (
     <View style={styles.desktopRail}>
@@ -331,21 +361,16 @@ function DesktopProfileRail() {
       <MotionPressable
         accessibilityLabel={tc("Log Out")}
         accessibilityRole="button"
-        onPress={() => setLogoutConfirmOpen(true)}
+        onPress={onLogoutPress}
         pressScale={0.98}
         style={styles.railRow}
       >
         <LogOutIcon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.railLabel}>{tc("Log Out")}</Text>
       </MotionPressable>
-      {/* Portal sibling of the rail (not nested under Log Out) so web fixed overlay covers the shell. */}
-      {logoutConfirmOpen ? (
-        <LogoutConfirmCard
-          onCancel={() => setLogoutConfirmOpen(false)}
-          onConfirm={logout}
-          pending={logoutPending}
-        />
-      ) : null}
+      {/* The confirm card is NOT rendered here: the rail sits inside the ScrollView,
+          whose translateZ(0) would trap the dialog's position:fixed. The shell renders
+          it in the overlay slot instead. */}
     </View>
   );
 }
