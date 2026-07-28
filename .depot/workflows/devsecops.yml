@@ -1,0 +1,84 @@
+# Native Depot CI — DevSecOps lane (kept out of ci.yml so the PR gate stays lean).
+# CodeQL stays dormant (needs GHAS); Semgrep covers JS/TS SAST without it.
+name: DevSecOps
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: devsecops-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  gitleaks:
+    name: gitleaks · full history
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          VERSION=8.30.1
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Secret scan (full git history)
+        run: gitleaks git --redact --verbose --config .gitleaks.toml
+
+  semgrep:
+    name: semgrep · JS/TS
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 25
+    # Advisory until the first baseline is triaged — do not brick every PR.
+    # Flip continue-on-error to false after a clean weekly schedule run.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run Semgrep (owasp + typescript)
+        run: |
+          set -euo pipefail
+          pipx install semgrep
+          semgrep scan \
+            --config=p/typescript \
+            --config=p/javascript \
+            --config=p/nodejs \
+            --config=p/owasp-top-ten \
+            --error \
+            --metrics=off \
+            apps packages
+
+  trivy-fs:
+    name: trivy · filesystem
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    # Advisory until the first baseline is triaged (image Trivy in images.yml stays blocking).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.58.1
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+      - name: Trivy filesystem scan
+        run: |
+          set -euo pipefail
+          trivy fs --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+            --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
+            --skip-dirs dist --skip-dirs .turbo \
+            .

@@ -1,16 +1,16 @@
 # Depot — maximize the subscription
 
-GoGoCash pays for Depot. Use it for **compute + cache**, not GitHub-hosted
-minutes (those are billing-blocked anyway).
+GoGoCash pays for Depot. The private monorepo runs **native Depot CI** only —
+no active `.github/workflows/*.yml` (retired under `_retired/`).
 
 ## What's wired
 
 | Surface | Where | What you get |
 | --- | --- | --- |
-| GitHub Actions runners | `.github/workflows/*` `runs-on: depot-ubuntu-24.04*` | Depot Cache for `actions/cache` / setup-node; faster CPUs |
-| Native Depot CI | `.depot/workflows/*` | Same workflows, Depot CI engine |
-| Container builds | `docker-bake.hcl` + `docker-cache.yml` | Persistent NVMe Docker layer cache for Railway Dockerfiles |
+| Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, backup break-glass |
+| Container builds | `docker-bake.hcl` | `cache-warm` + `preview` + `production` groups |
 | Project link | `depot.json` → `8jr212srbj` | Local `depot build` / bake share the same cache |
+| Deploy registry | `ghcr.io/mygogocash/*` | Durable tags Railway can pull (Depot Registry stays the build cache) |
 
 ## Local builds (warm the same cache)
 
@@ -19,39 +19,36 @@ minutes (those are billing-blocked anyway).
 # registry.depot.dev/8jr212srbj:<save-tag>
 depot build -f apps/api/Dockerfile --project 8jr212srbj --save --save-tag gogocash-api-local .
 
-# Everything in docker-bake.hcl
-depot bake -f docker-bake.hcl --project 8jr212srbj --save
+# Cache-warm group
+depot bake -f docker-bake.hcl --project 8jr212srbj --save cache-warm
+
+# Preview deploy tags (needs docker login ghcr.io)
+COMMIT_SHA=$(git rev-parse HEAD) depot bake -f docker-bake.hcl --project 8jr212srbj --push preview
 
 # Or npm aliases
 npm run depot:build:api
 npm run depot:bake
 ```
 
-Optional: `depot configure-docker` so plain `docker build` routes through Depot
-on your machine (modifies local Docker config — do it yourself if you want).
-
 ## Runner sizing
 
 | Job class | Label | Why |
 | --- | --- | --- |
 | Heavy (api / app / admin / repo-wide) | `depot-ubuntu-24.04-8` | Jest + tsc + knip want RAM/CPU |
-| Medium (mcp / knowledge / delivery / secrets / docker bake) | `depot-ubuntu-24.04-4` | Install + scan |
+| Medium (mcp / knowledge / delivery / secrets / docker bake / scans) | `depot-ubuntu-24.04-4` | Install + scan |
 | Light (changes / workflows / ci-gate) | `depot-ubuntu-24.04` | Cheap fan-out |
 
-Billed minutes = elapsed × multiplier (8-CPU = 4×). Still cheaper wall-clock
-than thrashing a 2-CPU box, and it burns the plan we already pay for.
+## Auth
 
-## Auth for CI container builds
+- **OIDC** for Depot builds: project `8jr212srbj` → trust GitHub `mygogocash` / `gogocash-monorepo`.
+- **GHCR push**: Depot CI `packages:write` + optional `GHCR_TOKEN` secret.
+- **Depot CI secrets**: `depot ci secrets list` — backup must use `MONGO_BACKUP_R2_*`, not app `R2_*`.
 
-`docker-cache.yml` uses OIDC (`id-token: write`). In Depot → project
-`8jr212srbj` → Settings → **Add trust relationship** → GitHub →
-`mygogocash` / `gogocash-monorepo`.
+## Railway image cutover
 
-## Not yet (needs an explicit yes)
-
-**Railway pulling prebuilt Depot images** instead of Railpack/`docker build` on
-Railway. That changes the production deploy path (R1). Cache-warm today;
-cutover later if we want.
+Bake + GHCR publish is live on push to `preview` / `production`. Railway still
+builds from Dockerfiles until each service Source is flipped to the GHCR image.
+Founder runbook: [depot-railway-image-cutover.md](./depot-railway-image-cutover.md).
 
 ## Related
 

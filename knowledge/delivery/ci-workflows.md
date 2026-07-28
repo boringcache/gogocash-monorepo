@@ -1,89 +1,61 @@
 ---
 type: Runbook
 title: CI workflows
-description: Lean CI on Depot runners + Docker layer cache, and what the retired lanes did.
+description: Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes.
 tags: [audience:internal, delivery, testing]
 timestamp: 2026-07-28T00:00:00Z
 ---
 
 # CI workflows
 
-## Current — lean on Depot (2026-07-28)
+## Current — native Depot CI (2026-07-28)
 
-After the 2026-07-25 Actions retirement and the 2026-07-26 lean reintroduction,
-compute moved onto the **Depot** subscription: GitHub-hosted runners are out;
-Depot runners + Depot container builds are in. See [docs/depot.md](../../docs/depot.md).
+The private monorepo schedules **native Depot CI** only (`.depot/workflows/*`,
+project `8jr212srbj`). Active `.github/workflows/*.yml` files are retired under
+`.github/workflows/_retired/`. See [docs/depot.md](../../docs/depot.md).
 
 None of the heavy *product* jobs that got CI deleted returned inside `ci.yml`
 (no Mongo e2e, no `next build` / `expo export` / EAS / macOS). Docker image
-builds live in a **separate** `docker-cache.yml` lane so the PR gate stays lean
-while still burning Depot's NVMe layer cache.
+builds and DevSecOps live in separate lanes so the PR gate stays lean.
 
 | Workflow | When | What |
 | --- | --- | --- |
 | `ci.yml` | PR → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
-| `docker-cache.yml` | Dockerfile / bake / lockfile changes + `workflow_dispatch` | `depot/bake-action` over `docker-bake.hcl` — warms api/admin/app-web/backup layers; saves to Depot Registry. |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for the Railway deploy, then runs the read-only `scripts/railway-acceptance.sh` smoke. |
-| `mongo-r2-backup.yml` | manual break-glass | Operator-triggered offsite `mongodump` → Cloudflare R2. Railway is the sole scheduled producer. |
-| `mongo-restore-drill.yml` | weekly | Restores the latest archive into a throwaway Mongo to prove backups are restorable. |
-| `.depot/workflows/*` | Depot CI | Synced copies for the native Depot CI engine. |
-| `.github/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching (Depot Cache when on Depot runners). |
+| `devsecops.yml` | PR → `main` + weekly | Full-history gitleaks, Semgrep JS/TS, Trivy filesystem. |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
+| `images.yml` | push → `preview` / `production` | Bake env group → `ghcr.io/mygogocash/*` → Trivy image scan. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for Railway, then `scripts/railway-acceptance.sh`. |
+| `mongo-r2-backup.yml` | manual break-glass | Offsite `mongodump` → private R2. Railway is the sole scheduled producer. |
+| `mongo-restore-drill.yml` | weekly | Restore proof into throwaway Mongo. |
+| `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
 
-Advisory only — branch protection needs GitHub Pro or a public repo, so `ci.yml`
-cannot block a merge; the `.githooks/` gates remain load-bearing. A dependency-free
-contract test (`scripts/ci-workflows.test.mjs`, wired into `pre-push`) keeps
-`ci.yml` lean, Depot-sized, and its secrets referenced by name. Full detail:
-`.github/workflows/README.md`.
+Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
+load-bearing. Contract: `scripts/ci-workflows.test.mjs`.
 
 ⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
 `mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The
-GitHub and Depot copies are manual break-glass only; scheduling either would
-violate single scheduler ownership. The backup + restore-drill
-require **dedicated** `MONGO_BACKUP_R2_*` secrets pointed at a **private** bucket,
-and `MONGO_BACKUP_URI` must target the **canonical production DB (Railway Mongo
-`rs0`)**, not a staging/dev URI and not the parked Atlas rollback copy unless you
-are intentionally drilling rollback. Never reuse the app's `R2_BUCKET` /
-`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — those name the **public**
-catalog/media bucket, so an archive written there would leak user PII.
+Depot copy is manual break-glass only. Require dedicated `MONGO_BACKUP_R2_*`
+and `MONGO_BACKUP_URI` → Railway prod `rs0`. Never reuse app `R2_*`.
 
-⚠️ **GitHub-hosted Actions minutes stay billing-blocked.** **Maximize the Depot
-subscription** — prefer Depot runners, Depot CI, and `depot build` / bake cache
-whenever a path exists. Railway still builds its own images today — Depot bake
-is cache-warm only until an explicit image-cutover yes.
+⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
+builds from Dockerfiles until each service Source is flipped — see
+[depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
 
 ## Retired lanes (deleted 2026-07-25, recoverable at `e80ee652`)
 
 ⚠️ See [GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md).
-Recorded because restore is an expected future action, not a hypothetical. Some of
-these are the ancestors of the reintroduced lanes above.
-
-### What each lane actually did
 
 | Workflow | Role |
 | --- | --- |
-| `ci.yml` | CI gate only — **never** a staging deploy |
-| `build-staging.yml` | CI gate only |
-| `codeql.yml` | Static analysis — see [codeql](../testing/codeql.md) |
-| `ci-staging.yml` | Ran on pushes to `staging`; published **only** runtime payload changes that did not trip the native-compatibility filter |
-| `deploy-app-native-eas.yml` | Reusable lane; verified the exact app CI gate and the remote `preview` environment |
-| `app-ota-staging.yml` | Standalone OTA publisher — **intentionally removed**, do not reinstate |
-| `release-staging.yml`, `deploy-*-staging.yml` | Legacy GCP Cloud Run rollback, not day-to-day Railway |
-
-Railway auto-deploy on push to `staging` was the actual deploy mechanism, never
-Actions. See [deploy-lanes](./deploy-lanes.md).
+| `ci.yml` (Actions) | CI gate only — **never** a staging deploy |
+| `codeql.yml` | Static analysis — replaced by Semgrep in `devsecops.yml`; traps in [codeql](../testing/codeql.md) |
+| `app-ota-staging.yml` | Standalone OTA publisher — **intentionally removed** |
+| `release-staging.yml`, `deploy-*-staging.yml` | Legacy GCP Cloud Run rollback |
 
 ## The native-compatibility filter
 
-`ci-staging.yml` classified each change: JS-only payloads published over the
-air, while native-sensitive changes produced a **build-required handoff**
-instead of a broken OTA. Any replacement CI must reproduce that split — see
-[ota-vs-native](./ota-vs-native.md).
-
-## Secrets supply
-
-The GitHub **`staging` environment** supplied `EXPO_PUBLIC_FIREBASE_*`. There
-was **no separate `dev` GitHub environment** — dev builds reused staging's
-values.
+Any OTA replacement CI must reproduce the JS-only vs native-sensitive split —
+see [ota-vs-native](./ota-vs-native.md).
 
 ## Branch protection
 

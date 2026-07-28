@@ -48,7 +48,7 @@
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",
-    "depot:bake": "depot bake -f docker-bake.hcl --project 8jr212srbj --save",
+    "depot:bake": "depot bake -f docker-bake.hcl --project 8jr212srbj --save cache-warm",
     "depot:build:api": "depot build -f apps/api/Dockerfile --project 8jr212srbj --save --save-tag gogocash-api-local .",
     "depot:build:admin": "depot build -f apps/admin/Dockerfile --project 8jr212srbj --save --save-tag gogocash-admin-local .",
     "depot:build:app-web": "depot build -f apps/app/Dockerfile.web.railway --project 8jr212srbj --save --save-tag gogocash-app-web-local .",

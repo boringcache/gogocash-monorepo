@@ -15,9 +15,11 @@ on:
       - "scripts/backup/Dockerfile"
       - "docker-bake.hcl"
       - "package-lock.json"
-      - ".github/workflows/docker-cache.yml"
+      - ".depot/workflows/docker-cache.yml"
   push:
-    branches: [main, preview, production]
+    # preview/production image publish lives in images.yml — keep this lane
+    # cache-warm only on main + PRs so we do not double-bake deploy tags.
+    branches: [main]
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
@@ -25,7 +27,7 @@ on:
       - "scripts/backup/Dockerfile"
       - "docker-bake.hcl"
       - "package-lock.json"
-      - ".github/workflows/docker-cache.yml"
+      - ".depot/workflows/docker-cache.yml"
   workflow_dispatch:
 
 concurrency:
@@ -44,10 +46,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: depot/setup-action@v1
-      - name: Bake api + admin + app-web + backup
+      - name: Bake cache-warm group
         uses: depot/bake-action@v1
         with:
           project: 8jr212srbj
           files: docker-bake.hcl
+          targets: cache-warm
           # Persist images in Depot Registry so layers stay hot across runs.
           save: true

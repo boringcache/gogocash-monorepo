@@ -95,10 +95,12 @@ touched '^scripts/knowledge/' && KNOWLEDGE=1
 touched '^AGENTS\.md$' && KNOWLEDGE=1
 touched '^CLAUDE\.md$' && KNOWLEDGE=1
 
-# The reintroduced GitHub Actions workflows have no CI behind them either — this
-# contract test is their only drift guard (keeps ci.yml lean + secrets by name).
+# Native Depot CI contract — keeps .depot/workflows lean + GH Actions retired.
 CI_WORKFLOWS=0
+touched '^\.depot/' && CI_WORKFLOWS=1
 touched '^\.github/' && CI_WORKFLOWS=1
+touched '^docker-bake\.hcl$' && CI_WORKFLOWS=1
+touched '^depot\.json$' && CI_WORKFLOWS=1
 touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
 
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
@@ -178,4 +180,4 @@ run 'repo · dead code'    npx knip --no-progress
 run 'repo · md links'     npm run check:links
 
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
-printf "${YELLOW}[pre-push] reminder: no CI runs after this — this was the only gate.${OFF}\n" >&2
+printf "${YELLOW}[pre-push] reminder: server-side gate is native Depot CI (.depot/workflows).${OFF}\n" >&2
