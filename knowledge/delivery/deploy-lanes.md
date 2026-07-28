@@ -15,13 +15,14 @@ Depot runners, then cut over to **native Depot CI** so the private repo does not
 burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 [ci-workflows](./ci-workflows.md) and [docs/depot.md](../../docs/depot.md).
 
-| Workflow                  | When                            | What                                                                                     |
-| ------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `ci.yml`                  | PR → `main`                     | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check.                |
-| `devsecops.yml`           | PR + weekly                     | Pinned Gitleaks/Semgrep/Trivy scanners; all three must succeed through `devsecops-gate`. |
-| `images.yml`              | push → `preview` / `production` | Bake → GHCR → Trivy image scan.                                                          |
-| `pre-deploy-verify.yml`   | push → `preview` / `production` | Railway acceptance smoke.                                                                |
-| `mongo-restore-drill.yml` | weekly                          | Proves the backups restore.                                                              |
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
+| `devsecops.yml` | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA. |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates → scan exact digests → publish GHCR lane tags. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke bound to exact deployment identity. |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest and restore proof; Depot never produces dumps. |
+| `posthog-control-plane.yml` | manual | Protected analytics plan/apply/re-plan; personal keys never enter Railway. |
 
 **Advisory only** on GitHub Free (no branch protection). Hooks remain
 load-bearing:
@@ -71,8 +72,18 @@ production by design.
 `npm run promote:production`. Both use `git merge --ff-only`. Scripts never
 push — they print the `git push` for a deliberate founder action.
 
+New commits also require successful `CI gate` and
+`Release readiness · DevSecOps` GitHub checks plus a current independent
+GitHub approval covering the PR's final head SHA. Local review ledgers and
+unavailable GitHub evidence fail closed. See
+[release-readiness](../../docs/release-readiness.md).
+
 If `promote:check` reports NOT PROMOTABLE, reconcile through `main` — never
 force-overwrite a money-path branch.
+
+Every build, deploy, acceptance result, and incident must use the correlation
+contract in [release-evidence](./release-evidence.md). A Slack message or a
+Railway health endpoint alone is not a release receipt.
 
 ## Runbooks
 

@@ -165,6 +165,45 @@ describe("applyManifest", () => {
     expect(JSON.parse(tileAttachCall!.body!)).toEqual({ dashboards: [dashboardId] });
   });
 
+  it("given one insight shared by two dashboards > then preserves both memberships in one PATCH", async () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "weekly_activated_shoppers",
+      name: "Weekly Activated Shoppers",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "affiliate_link_opened" }],
+      interval: "week",
+    });
+    for (const [key, name] of [
+      ["founder_north_star", "Founder North Star"],
+      ["acquisition_authentication", "Acquisition & Authentication"],
+    ]) {
+      manifest.dashboards.push({
+        key,
+        name,
+        owner: "cto",
+        description: "d",
+        sourceEvents: ["affiliate_link_opened"],
+        freshness: "weekly",
+        insightKeys: ["weekly_activated_shoppers"],
+      });
+    }
+    const { fetchImpl, store, calls } = fakeProject();
+    const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
+
+    await applyManifest(manifest, client);
+
+    const insightId = store.insights[0].id;
+    const dashboardIds = store.dashboards.map((dashboard) => dashboard.id);
+    const membershipCalls = calls.filter(
+      (call) => call.method === "PATCH" && call.url.includes(`/insights/${insightId}/`),
+    );
+    expect(membershipCalls).toHaveLength(1);
+    expect(JSON.parse(membershipCalls[0].body!)).toEqual({ dashboards: dashboardIds });
+    expect(store.insights[0].dashboards).toEqual(dashboardIds);
+  });
+
   it("only applies alerts with syncTarget=posthog, and resolves the underlying insight id", async () => {
     const manifest = emptyManifest();
     manifest.insights.push({

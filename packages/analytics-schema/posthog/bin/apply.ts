@@ -4,10 +4,12 @@
  *
  * Mutates the live PostHog project: creates/updates Actions, Cohorts,
  * Insights, Dashboards, and posthog-synced Alerts to match `manifest.ts`.
- * Refuses to run unless `CONFIRM_POSTHOG_APPLY=1` is set (see `env.ts`).
+ * Refuses to run unless `CONFIRM_POSTHOG_APPLY=1` and an exact project-id
+ * confirmation are set (see `env.ts`).
  *
  * Usage:
- *   POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... CONFIRM_POSTHOG_APPLY=1 \
+ *   POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... \
+ *   CONFIRM_POSTHOG_APPLY=1 CONFIRM_POSTHOG_PROJECT_ID=... \
  *     npm run analytics:posthog:apply
  */
 

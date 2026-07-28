@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -14,12 +15,13 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
-  readAndValidateGitleaksBaseline,
-  validateGitleaksBaseline,
+  readAndValidateGitleaksIgnore,
+  validateGitleaksIgnore,
 } from "./gitleaks-baseline-validate.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const baselinePath = resolve(repoRoot, ".gitleaks-baseline.json");
+const ignorePath = resolve(repoRoot, ".gitleaksignore");
+const unsafeReportPath = resolve(repoRoot, ".gitleaks-baseline.json");
 const metadataPath = resolve(repoRoot, ".gitleaks-baseline-metadata.json");
 const configPath = resolve(repoRoot, ".gitleaks.toml");
 const temporaryRoots = [];
@@ -46,21 +48,25 @@ test.after(() => {
   }
 });
 
-test("baseline > committed report is fully redacted and fingerprinted", () => {
-  const summary = readAndValidateGitleaksBaseline(baselinePath);
+test("baseline > committed ignore contains only exact immutable fingerprints", () => {
+  const summary = readAndValidateGitleaksIgnore(ignorePath);
 
-  assert.ok(summary.findingCount > 0);
   assert.ok(summary.fingerprintCount > 0);
-  assert.ok(summary.fingerprintCount <= summary.findingCount);
+  assert.equal(
+    existsSync(unsafeReportPath),
+    false,
+    "raw Gitleaks JSON reports duplicate contributor PII and must not be committed",
+  );
 });
 
-test("baseline > metadata is complete, value-free, and matches the report", () => {
-  const findings = JSON.parse(readFileSync(baselinePath, "utf8"));
+test("baseline > metadata is complete, value-free, and matches the ignore", () => {
+  const ignoredFingerprints = readFileSync(ignorePath, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .sort();
   const metadataText = readFileSync(metadataPath, "utf8");
   const metadata = JSON.parse(metadataText);
-  const reportFingerprints = [
-    ...new Set(findings.map((item) => item.Fingerprint)),
-  ].sort();
   const metadataFingerprints = metadata.fingerprints
     .map((item) => item.fingerprint)
     .sort();
@@ -77,9 +83,9 @@ test("baseline > metadata is complete, value-free, and matches the report", () =
     createHash("sha256").update(readFileSync(configPath)).digest("hex"),
   );
   assert.equal(metadata.scanner.version, "8.30.1");
-  assert.equal(metadata.finding_count, findings.length);
-  assert.equal(metadata.fingerprint_count, reportFingerprints.length);
-  assert.deepEqual(metadataFingerprints, reportFingerprints);
+  assert.ok(metadata.finding_count >= ignoredFingerprints.length);
+  assert.equal(metadata.fingerprint_count, ignoredFingerprints.length);
+  assert.deepEqual(metadataFingerprints, ignoredFingerprints);
   assert.ok(
     metadata.fingerprints.every((item) =>
       ["rotate", "restrict", "revoke", "justified false positive"].includes(
@@ -90,31 +96,18 @@ test("baseline > metadata is complete, value-free, and matches the report", () =
   assert.doesNotMatch(metadataText, /"Secret"|"Match"|"Author"|"Email"/);
 });
 
-test("baseline > unsafe Secret or Match fields fail validation", () => {
-  const safeFinding = {
-    Fingerprint: "commit:file:rule:1",
-    Secret: "REDACTED",
-    Match: "JWT_SECRET=REDACTED",
-    RuleID: "rule",
-    File: "file",
-    Commit: "commit",
-    Date: "2026-07-28T00:00:00Z",
-  };
-
+test("baseline > broad, duplicate, or unsorted ignores fail validation", () => {
+  const first = "0000000000000000000000000000000000000000:file:rule:1";
+  const second = "1111111111111111111111111111111111111111:file:rule:2";
   assert.throws(
-    () =>
-      validateGitleaksBaseline([
-        { ...safeFinding, Secret: ["fresh", "fake", "credential"].join("-") },
-      ]),
-    /unsafe Secret/,
+    () => validateGitleaksIgnore(["file:rule"]),
+    /not an exact/,
   );
   assert.throws(
-    () =>
-      validateGitleaksBaseline([
-        { ...safeFinding, Match: ["JWT_SECRET", "=", "unsafe"].join("") },
-      ]),
-    /unsafe Match/,
+    () => validateGitleaksIgnore([first, first]),
+    /duplicated/,
   );
+  assert.throws(() => validateGitleaksIgnore([second, first]), /must be sorted/);
 });
 
 test("baseline > current HEAD history passes against the committed baseline", () => {
@@ -126,8 +119,6 @@ test("baseline > current HEAD history passes against the committed baseline", ()
       "--redact=100",
       "--config",
       configPath,
-      "--baseline-path",
-      baselinePath,
       "--log-opts=HEAD",
     ],
     { cwd: repoRoot, encoding: "utf8" },

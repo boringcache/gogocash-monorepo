@@ -83,10 +83,9 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
     workflow,
     /POSTHOG_CLI_HOST:\s*\$\{\{\s*secrets\.POSTHOG_CLI_HOST\s*\}\}/,
   );
-  assert.match(
-    workflow,
-    /requested lane '\$requested' requires ref '\$requested'/,
-  );
+  assert.match(workflow, /INPUT_LANE:\s*\$\{\{\s*inputs\.lane\s*\}\}/);
+  assert.match(workflow, /lane="\$INPUT_LANE"/);
+  assert.match(workflow, /\[\s*"\$REF"\s*!=\s*"refs\/heads\/\$lane"\s*\]/);
   assert.match(
     workflow,
     /POSTHOG_SOURCEMAP_CACHE_BUST:\s*\$\{\{\s*github\.run_id\s*\}\}-\$\{\{\s*github\.run_attempt\s*\}\}/,

@@ -18,7 +18,7 @@
 #   - It never moves a local branch that has drifted from its remote.
 #
 # USAGE
-#   ./scripts/promote.sh <preview|production|all> [--dry-run]
+#   ./scripts/promote.sh <preview|production|all> [--dry-run] \
 #   npm run promote:preview
 #   npm run promote:production
 #   npm run promote:check                  # both lanes, read-only
@@ -26,7 +26,7 @@
 #
 # EXIT CODES
 #   0  promoted, or (in --dry-run) the lane is promotable
-#   1  NOT promotable — the fast-forward would be refused
+#   1  NOT promotable — branch, required checks, or trusted review blocked
 #   2  usage error or unmet precondition (dirty tree, drifted local branch)
 #
 # See knowledge/delivery/deploy-lanes.md.
@@ -34,10 +34,11 @@
 set -euo pipefail
 
 REMOTE="${PROMOTE_REMOTE:-origin}"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/promote.sh <lane> [--dry-run]
+Usage: ./scripts/promote.sh <lane> [options]
 
 Lanes (the promote chain is main -> preview -> production):
   preview       fast-forward preview    to main
@@ -48,28 +49,34 @@ Options:
   --dry-run, --check   report promotability, merge nothing
   -h, --help           this message
 
-This script never pushes and never forces.
+This script never pushes and never forces. New commits require release-readiness
+evidence; see docs/release-readiness.md.
 EOF
 }
 
 # ── argument parsing ────────────────────────────────────────────────────────
 LANE=""
 DRY_RUN=0
-
-for arg in "$@"; do
-  case "$arg" in
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
     preview | production | all)
-      LANE="$arg"
+      if [[ -n "$LANE" ]]; then
+        echo "ERROR: multiple lanes given ('$LANE' and '$1')." >&2
+        exit 2
+      fi
+      LANE="$1"
+      shift
       ;;
     --dry-run | --check)
       DRY_RUN=1
+      shift
       ;;
     -h | --help)
       usage
       exit 0
       ;;
     *)
-      echo "ERROR: unknown argument '$arg'." >&2
+      echo "ERROR: unknown argument '$1'." >&2
       echo >&2
       usage >&2
       exit 2
@@ -118,6 +125,26 @@ require_remote_branch() {
   fi
 }
 
+check_release_readiness() {
+  local source="$1"
+  local commit
+  commit="$(g rev-parse "$REMOTE/$source")"
+
+  local readiness_args=(
+    "$SCRIPT_DIR/release-readiness.mjs"
+    --commit "$commit"
+    --remote "$REMOTE"
+  )
+  echo
+  echo "   checking release readiness for $commit ..."
+  if ! node "${readiness_args[@]}"; then
+    echo
+    echo "   NOT PROMOTABLE: release-readiness evidence did not pass."
+    return 1
+  fi
+  return 0
+}
+
 # Prints the lane report. Returns 0 if promotable, 1 if not.
 check_lane() {
   local target="$1"
@@ -154,6 +181,8 @@ check_lane() {
   if [[ "$source_only" -eq 0 ]]; then
     echo "   PROMOTABLE: already up to date — $target matches $source."
   else
+    check_release_readiness "$source" || return 1
+    echo
     echo "   PROMOTABLE: fast-forward of $source_only commit(s), $target -> $source."
   fi
   return 0

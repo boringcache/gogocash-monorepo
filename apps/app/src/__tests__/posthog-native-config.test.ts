@@ -157,6 +157,24 @@ describe("posthog native config > env and dependencies", () => {
     expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
   });
 
+  it.each(["Dockerfile.web", "Dockerfile.web.railway"])(
+    "%s creates nginx runtime directories before dropping root",
+    (dockerfileName) => {
+      const dockerfile = readMobileFile(dockerfileName);
+      const mkdir = dockerfile.indexOf(
+        "mkdir -p /etc/nginx/templates /var/cache/nginx /var/run",
+      );
+      const chown = dockerfile.indexOf(
+        "chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run",
+      );
+      const user = dockerfile.indexOf("USER nginx");
+
+      expect(mkdir).toBeGreaterThan(-1);
+      expect(chown).toBeGreaterThan(mkdir);
+      expect(user).toBeGreaterThan(chown);
+    },
+  );
+
   it("caps /ingest body size at 1m and rate-limits per IP for SDK batching (PH-0.2)", () => {
     const nginx = readMobileFile("nginx.conf.template");
 

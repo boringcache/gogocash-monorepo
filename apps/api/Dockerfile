@@ -13,6 +13,10 @@ WORKDIR /app
 # nest-build heap ceiling no longer applies, but keep headroom for npm ci.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@11.18.0
+
 # Install deps from the root lockfile. .npmrc carries legacy-peer-deps=true
 # (NestJS v10/v11 peer mix), so npm ci resolves without a manual flag — but we
 # pass it explicitly too as a guard against an unread .npmrc. Ignore lifecycle
@@ -27,8 +31,7 @@ COPY apps/api/package.json ./apps/api/package.json
 # contracts is types-only for the api — nothing from packages/ is loaded at
 # runtime, so the runtime stage deliberately does not copy it.
 COPY packages ./packages
-RUN npm install --global npm@11.18.0 \
- && npm ci --legacy-peer-deps --ignore-scripts --include=dev
+RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
 # Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
 # build; type-checking is a separate native `tsc --noEmit` gate in CI).
@@ -72,7 +75,7 @@ COPY --from=build /app/packages ./packages
 
 # Compiled output and the runtime uploads target directory.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
-COPY apps/api/uploads ./apps/api/uploads
+COPY --chown=node:node apps/api/uploads ./apps/api/uploads
 
 # Operational scripts (migrations, audits). The runtime image previously shipped
 # only `dist`, so a migration could not be run where the database actually is:
@@ -141,4 +144,5 @@ EXPOSE 8080
 # Preload PostHog OTLP tracing bootstrap before Nest so HTTP auto-instrumentation
 # patches correctly. Fail-closed unless POSTHOG_TRACING_ENABLED=true.
 WORKDIR /app/apps/api
+USER node
 CMD ["node", "-r", "./dist/analytics/tracing.bootstrap.js", "dist/main"]

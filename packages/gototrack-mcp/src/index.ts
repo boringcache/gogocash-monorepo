@@ -6,6 +6,7 @@ import {
 } from './client.js';
 import { loadPublicConcepts } from './resources.js';
 import { createGototrackMcpServer } from './server.js';
+import { setupGototrackMcpAnalytics } from './telemetry.js';
 
 const config = resolveGototrackMcpConfig();
 const client = createGototrackClient(config);
@@ -23,13 +24,43 @@ const server = createGototrackMcpServer({
   authToken: config.authToken,
   concepts,
 });
+const analytics = setupGototrackMcpAnalytics(server);
 
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }
 
+let shutdownPromise: Promise<void> | null = null;
+
+function shutdown(): Promise<void> {
+  shutdownPromise ??= Promise.allSettled([
+    server.close(),
+    analytics?.shutdown() ?? Promise.resolve(),
+  ]).then((results) => {
+    const failures = results.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    );
+    if (failures.length > 0) {
+      throw new AggregateError(failures, 'GoGoTrack MCP shutdown failed');
+    }
+  });
+  return shutdownPromise;
+}
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => {
+    void shutdown().catch((error: unknown) => {
+      console.error('GoGoTrack MCP shutdown failed:', error);
+      process.exitCode = 1;
+    });
+  });
+}
+
 main().catch((error) => {
   console.error('GoGoTrack MCP server failed:', error);
-  process.exit(1);
+  process.exitCode = 1;
+  void shutdown().catch((shutdownError: unknown) => {
+    console.error('GoGoTrack MCP shutdown failed:', shutdownError);
+  });
 });

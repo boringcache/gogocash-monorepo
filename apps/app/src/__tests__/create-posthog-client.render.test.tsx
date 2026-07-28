@@ -17,6 +17,7 @@ type StubPostHog = {
   resetInstances: () => void;
   instances: StubPostHog[];
   lastInstance: StubPostHog | null;
+  notifyFeatureFlags: () => void;
 };
 
 async function loadNativeFactory() {
@@ -139,6 +140,28 @@ describe("createPostHogClient (native)", () => {
     expect(createPostHogClient({ posthogKey: "" })).toBe(noOpPostHogClient);
   });
 
+  it("binds a pre-consent flag subscription after native consent is granted", async () => {
+    const { createPostHogClient, posthogAnalytics, PostHog } =
+      await loadNativeFactory();
+    const callback = vi.fn();
+    const unsubscribe = posthogAnalytics.onFeatureFlags(callback);
+
+    createPostHogClient(
+      { posthogKey: "phc_deferred_native" },
+      { analyticsConsentGranted: false },
+    );
+    expect(PostHog.instances).toHaveLength(0);
+
+    posthogAnalytics.setConsent(true);
+    expect(PostHog.lastInstance).toBeTruthy();
+    PostHog.lastInstance?.notifyFeatureFlags();
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    PostHog.lastInstance?.notifyFeatureFlags();
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
   it("no-op client methods are safe to call", async () => {
     const { noOpPostHogClient } = await loadNativeFactory();
     const c = noOpPostHogClient as unknown as {
@@ -213,6 +236,7 @@ describe("createPostHogClient (web / posthog-js)", () => {
             calls: Array<{ method: string; args: unknown[] }>;
             options: unknown;
           };
+          __notifyFeatureFlags: () => void;
           init: (...args: unknown[]) => void;
         };
       }
@@ -327,5 +351,28 @@ describe("createPostHogClient (web / posthog-js)", () => {
     expect(methods.indexOf("reset")).toBeLessThan(
       methods.indexOf("opt_out_capturing"),
     );
+  });
+
+  it("binds a pre-consent flag subscription after web consent is granted", async () => {
+    const { createPostHogClient, posthogAnalytics, posthog } =
+      await loadWebFactory();
+    const callback = vi.fn();
+    const unsubscribe = posthogAnalytics.onFeatureFlags(callback);
+
+    createPostHogClient(
+      { posthogKey: "phc_deferred_web" },
+      { analyticsConsentGranted: false },
+    );
+    expect(
+      posthog.__getState().calls.some((call) => call.method === "onFeatureFlags"),
+    ).toBe(false);
+
+    posthogAnalytics.setConsent(true);
+    posthog.__notifyFeatureFlags();
+    expect(callback).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    posthog.__notifyFeatureFlags();
+    expect(callback).toHaveBeenCalledTimes(1);
   });
 });

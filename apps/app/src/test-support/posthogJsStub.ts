@@ -11,6 +11,7 @@ const state = {
   apiKey: "" as string,
   options: null as unknown,
   featureFlags: {} as Record<string, string | boolean | undefined>,
+  featureFlagCallbacks: new Set<() => void>(),
 };
 
 function record(method: string, args: unknown[]): void {
@@ -66,6 +67,17 @@ const posthog = {
     record("getFeatureFlag", args);
     return state.featureFlags[args[0] as string];
   },
+  onFeatureFlags(callback: () => void): () => void {
+    record("onFeatureFlags", [callback]);
+    state.featureFlagCallbacks.add(callback);
+    return () => {
+      record("unsubscribeFeatureFlags", [callback]);
+      state.featureFlagCallbacks.delete(callback);
+    };
+  },
+  __notifyFeatureFlags(): void {
+    for (const callback of state.featureFlagCallbacks) callback();
+  },
   /** Test helpers */
   __reset(): void {
     state.initialized = false;
@@ -75,6 +87,7 @@ const posthog = {
     state.apiKey = "";
     state.options = null;
     state.featureFlags = {};
+    state.featureFlagCallbacks = new Set();
   },
   __getState() {
     return state;

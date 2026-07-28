@@ -3,70 +3,48 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const REDACTED = "REDACTED";
+const EXACT_FINGERPRINT =
+  /^[0-9a-f]{40}:[^:*?\s]+:[a-z0-9][a-z0-9-]*:\d+$/;
 
-export function validateGitleaksBaseline(findings) {
-  if (!Array.isArray(findings) || findings.length === 0) {
-    throw new Error("Gitleaks baseline must be a non-empty JSON array");
+export function validateGitleaksIgnore(fingerprints) {
+  if (!Array.isArray(fingerprints) || fingerprints.length === 0) {
+    throw new Error("Gitleaks ignore must contain exact fingerprints");
   }
 
-  const fingerprints = new Set();
-  const rules = new Set();
+  const unique = new Set();
+  for (const [index, fingerprint] of fingerprints.entries()) {
+    if (typeof fingerprint !== "string" || !EXACT_FINGERPRINT.test(fingerprint)) {
+      throw new Error(
+        `Gitleaks ignore entry ${index} is not an exact commit:path:rule:line fingerprint`,
+      );
+    }
+    if (unique.has(fingerprint)) {
+      throw new Error(`Gitleaks ignore entry ${index} is duplicated`);
+    }
+    unique.add(fingerprint);
+  }
 
-  findings.forEach((finding, index) => {
-    if (!finding || typeof finding !== "object" || Array.isArray(finding)) {
-      throw new Error(`Baseline finding ${index} is not an object`);
-    }
-    if (
-      typeof finding.Fingerprint !== "string" ||
-      finding.Fingerprint.length === 0
-    ) {
-      throw new Error(`Baseline finding ${index} has no fingerprint`);
-    }
-    if (finding.Secret !== REDACTED) {
-      throw new Error(`Baseline finding ${index} has an unsafe Secret field`);
-    }
-    if (
-      typeof finding.Match !== "string" ||
-      !finding.Match.includes(REDACTED)
-    ) {
-      throw new Error(`Baseline finding ${index} has an unsafe Match field`);
-    }
-    if (
-      typeof finding.RuleID !== "string" ||
-      typeof finding.File !== "string" ||
-      typeof finding.Commit !== "string" ||
-      typeof finding.Date !== "string"
-    ) {
-      throw new Error(`Baseline finding ${index} is missing triage metadata`);
-    }
+  const sorted = [...fingerprints].sort();
+  if (sorted.some((fingerprint, index) => fingerprint !== fingerprints[index])) {
+    throw new Error("Gitleaks ignore fingerprints must be sorted");
+  }
 
-    fingerprints.add(finding.Fingerprint);
-    rules.add(finding.RuleID);
-  });
-
-  return {
-    findingCount: findings.length,
-    fingerprintCount: fingerprints.size,
-    rules: [...rules].sort(),
-  };
+  return { fingerprintCount: unique.size };
 }
 
-export function readAndValidateGitleaksBaseline(path) {
-  let parsed;
-  try {
-    parsed = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    throw new Error("Gitleaks baseline is not valid JSON");
-  }
-  return validateGitleaksBaseline(parsed);
+export function readAndValidateGitleaksIgnore(path) {
+  const fingerprints = readFileSync(path, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  return validateGitleaksIgnore(fingerprints);
 }
 
 function main() {
-  const baselinePath = process.argv[2] ?? ".gitleaks-baseline.json";
-  const summary = readAndValidateGitleaksBaseline(baselinePath);
+  const ignorePath = process.argv[2] ?? ".gitleaksignore";
+  const summary = readAndValidateGitleaksIgnore(ignorePath);
   process.stdout.write(
-    `[gitleaks-baseline] findings=${summary.findingCount} fingerprints=${summary.fingerprintCount} rules=${summary.rules.join(",")}\n`,
+    `[gitleaks-baseline] fingerprints=${summary.fingerprintCount}\n`,
   );
 }
 

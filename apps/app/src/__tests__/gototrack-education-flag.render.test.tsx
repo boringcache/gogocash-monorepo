@@ -6,10 +6,10 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
-const getUiFlag = vi.fn();
+const useUiFlag = vi.fn();
 
 vi.mock("@mobile/analytics/uiFlags", () => ({
-  getUiFlag: (...args: unknown[]) => getUiFlag(...args),
+  useUiFlag: (...args: unknown[]) => useUiFlag(...args),
 }));
 
 import { CustomerGoGoTrackScreen } from "@mobile/screens/CustomerGoGoTrackScreen";
@@ -27,13 +27,17 @@ function renderOnboarding() {
 
 describe("CustomerGoGoTrackScreen > gototrack-education-v1", () => {
   beforeEach(() => {
-    getUiFlag.mockReset();
+    useUiFlag.mockReset();
   });
 
   it("given control variant > then does not show expanded education card", () => {
-    getUiFlag.mockReturnValue("control");
+    useUiFlag.mockReturnValue("control");
     renderOnboarding();
-    expect(getUiFlag).toHaveBeenCalledWith("gototrack-education-v1", "control");
+    expect(useUiFlag).toHaveBeenCalledWith(
+      "gototrack-education-v1",
+      "control",
+      ["control", "test"],
+    );
     expect(
       screen.queryByText(
         /Why GoGoTrack needs Usage Access before it can detect supported stores/i,
@@ -42,9 +46,13 @@ describe("CustomerGoGoTrackScreen > gototrack-education-v1", () => {
   });
 
   it("given test variant > then shows expanded why-we-need-this education card", () => {
-    getUiFlag.mockReturnValue("test");
+    useUiFlag.mockReturnValue("test");
     renderOnboarding();
-    expect(getUiFlag).toHaveBeenCalledWith("gototrack-education-v1", "control");
+    expect(useUiFlag).toHaveBeenCalledWith(
+      "gototrack-education-v1",
+      "control",
+      ["control", "test"],
+    );
     expect(
       screen.getByText(
         /Why GoGoTrack needs Usage Access before it can detect supported stores/i,
