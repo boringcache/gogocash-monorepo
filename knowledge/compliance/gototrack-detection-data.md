@@ -44,7 +44,7 @@ each row 90 days after the observation it records.
 > ⚠️ **Rows written BEFORE #973 do not expire until the backfill has run in that
 > environment.** A TTL index only deletes documents that actually have the indexed
 > field, and pre-#973 rows have no `expires_at` — so the historical log is immortal
-> until `npm run backfill:gototrack-detection-retention:apply` is run there. Limit 3
+> until the backfill has been applied there (in-container — see below). Limit 3
 > is not true of an environment where that has not happened. See
 > [Retrofitting the historical log](#retrofitting-the-historical-log-backfill)
 > below, and check before answering a retention question or filing a form.
@@ -60,10 +60,31 @@ time, so a delayed upload cannot buy extra lifetime.
 `apps/api/scripts/backfill-gototrack-detection-retention.ts` applies both limits
 to rows that predate #973. Run it once per environment.
 
+### Run it IN-CONTAINER — it cannot work from a laptop
+
+`MONGO_URI` is `mongodb.railway.internal` in both `preview` and `production`, so a
+local process cannot resolve it. `railway run` does not help either: it injects the
+variables into a **local** command, and the host is private-network only.
+
+The api image exists for this — the Dockerfile copies `apps/api/scripts` and
+`apps/api/src` into the runtime stage on purpose ("they just make the documented
+commands real"), and pins in-container npm to 11.18.0, which satisfies the repo's
+`devEngines` range that fails on a dev machine running npm 12.
+
+`WORKDIR` is `/app/apps/api`, so invoke node directly and skip workspace
+resolution entirely:
+
+```bash
+railway ssh --environment production --service gogocash-api -- 'node -r ./scripts/register-swc-runtime.cjs scripts/backfill-gototrack-detection-retention.ts --dry-run'
 ```
-npm run backfill:gototrack-detection-retention:dry     # counts only, writes nothing
-npm run backfill:gototrack-detection-retention:apply    # writes
-```
+
+Swap `--dry-run` for `--apply` to write. Pass the whole command as **one quoted
+argument** — `railway ssh` re-parses args, so no `sh -c` and no stdin. SSH to
+`ssh.railway.com` times out roughly one attempt in three; just retry.
+
+The equivalent npm scripts also work in-container
+(`npm run backfill:gototrack-detection-retention:dry`), but the direct node form
+avoids both the workspace flag and the npm-version pin.
 
 **Dry run is the default** — the opposite of `backfill-conversion-userid`, because
 this script removes fields and arms a delete rather than populating a field.
