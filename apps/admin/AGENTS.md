@@ -87,6 +87,8 @@ Backend and mobile app contracts may live in sibling repos (see README **Related
 - Surface **real API error messages** in admin forms/toasts via `getApiErrorMessage()` — avoid generic “Save failed” when the API returns a specific reason.
 - Stay on **MongoDB Atlas** for database infrastructure — do not plan GCP Cloud SQL/Firestore migration unless explicitly requested.
 - Involve Asia postback URL in the affiliate portal must be a **plain HTTPS URL** with `{macros}` — never paste a `curl` command or shell syntax into the postback field.
+- **Maximize Depot** (subscribed) — prefer Depot runners, Depot CI, and Depot container bake/cache over GitHub-hosted Actions; Railway→Depot image cutover still needs an explicit yes.
+- **Maximize the PostHog startup grant** on product surfaces (flags, experiments, surveys, controlled replay soak, declarative dashboards) — not scaffolding alone.
 
 ## Learned Workspace Facts
 

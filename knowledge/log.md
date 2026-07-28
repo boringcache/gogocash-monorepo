@@ -8,6 +8,10 @@ timestamp: 2026-07-26T00:00:00Z
 
 # Change log
 
+- **2026-07-28** — Added [posthog-telemetry](./platform/posthog-telemetry.md).
+  Updated [working-with-the-founder](./practice/working-with-the-founder.md) and
+  [cost-budget](./practice/cost-budget.md) for Depot + PostHog grant maximize;
+  reinforced Depot maximize in [ci-workflows](./delivery/ci-workflows.md).
 - **2026-07-27** — Added [golink](./cashback/golink.md) (3-state rollout, client
   matcher vs API preview allowlist). Reconciled stale GoGoLink sheet-overlay
   claim in [bottom-nav-duplication](./surfaces/bottom-nav-duplication.md).

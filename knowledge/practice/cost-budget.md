@@ -1,9 +1,9 @@
 ---
 type: Policy
 title: Cost budget
-description: Pillar 5 — lean compute, preserved build quota, cached third-party calls.
+description: Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls.
 tags: [audience:internal, practice, cost]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Cost budget
@@ -28,8 +28,9 @@ EAS free-tier Android quota can block cloud builds entirely; OTA keeps shipping
 while it is exhausted, which is exactly why the distinction is a cost concern
 and not just a mechanics one.
 
-When CI exists, cache runs effectively. Today the lean gate is git hooks — see
-precedent below.
+**Depot is subscribed** — maximize runners, Depot CI, and container bake/cache
+rather than burning blocked GitHub-hosted Actions minutes. Local git hooks remain
+load-bearing; see [ci-workflows](../delivery/ci-workflows.md).
 
 ## Third-party API caching
 
@@ -38,6 +39,7 @@ calls — to prevent pay-per-call billing spikes.
 
 ## Precedent: GitHub Actions
 
-CI was **deleted for cost** on 2026-07-25. That is the scale of cost pressure
-this pillar is responding to, and it is why the only gates left are git hooks.
-See [deploy-lanes](../delivery/deploy-lanes.md).
+CI was **deleted for cost** on 2026-07-25, then lean-reintroduced and moved onto
+**Depot** so Actions minutes stay off the blocked GitHub-hosted pool. That
+pressure is why we maximize the Depot subscription and keep hooks as the
+always-on gate. See [deploy-lanes](../delivery/deploy-lanes.md).

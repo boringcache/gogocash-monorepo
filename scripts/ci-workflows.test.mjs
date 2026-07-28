@@ -22,9 +22,13 @@ const SETUP = '.github/actions/setup-node-monorepo/action.yml';
 const VERIFY = '.github/workflows/pre-deploy-verify.yml';
 const BACKUP = '.github/workflows/mongo-r2-backup.yml';
 const DRILL = '.github/workflows/mongo-restore-drill.yml';
+const DEPOT_BACKUP = '.depot/workflows/mongo-r2-backup.yml';
+const DOCKER_CACHE = '.github/workflows/docker-cache.yml';
+const DEPOT_JSON = 'depot.json';
+const DOCKER_BAKE = 'docker-bake.hcl';
 
 test('all reintroduced workflow files exist', () => {
-  for (const f of [CI, SETUP, VERIFY, BACKUP, DRILL]) {
+  for (const f of [CI, SETUP, VERIFY, BACKUP, DRILL, DOCKER_CACHE, DEPOT_JSON, DOCKER_BAKE]) {
     assert.ok(exists(f), `missing workflow file: ${f}`);
   }
 });
@@ -80,24 +84,43 @@ test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', 
 });
 
 test('reintroduced workflows run on Depot GitHub Actions runners', () => {
-  // Depot Getting Started: swap GitHub-hosted ubuntu-24.04 for depot-ubuntu-24.04
-  // so Actions minutes hit Depot instead of GitHub's billing-blocked runners.
-  for (const file of [CI, VERIFY, BACKUP, DRILL]) {
+  // Sized Depot runners (e.g. depot-ubuntu-24.04-8) are allowed; plain
+  // GitHub-hosted ubuntu-24.04 is not.
+  const depotRunner = /runs-on:\s*depot-ubuntu-24\.04(?:-\d+)?\b/;
+  for (const file of [CI, VERIFY, BACKUP, DRILL, DOCKER_CACHE]) {
     const body = read(file)
       .split('\n')
       .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
       .join('\n');
-    assert.match(
-      body,
-      /runs-on:\s*depot-ubuntu-24\.04/,
-      `${file} must use depot-ubuntu-24.04`,
-    );
+    assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
     assert.doesNotMatch(
       body,
       /runs-on:\s*ubuntu-24\.04\b/,
       `${file} must not use GitHub-hosted ubuntu-24.04`,
     );
   }
+});
+
+test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
+  const ci = read(CI)
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+    .join('\n');
+  for (const job of ['api', 'app', 'admin', 'repo-wide']) {
+    assert.match(
+      ci,
+      new RegExp(`^\\s{2}${job}:[\\s\\S]*?runs-on:\\s*depot-ubuntu-24\\.04-8`, 'm'),
+      `${job} must run on depot-ubuntu-24.04-8`,
+    );
+  }
+  const bake = read(DOCKER_CACHE)
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+    .join('\n');
+  assert.match(bake, /depot\/bake-action@/, 'docker-cache must use depot/bake-action');
+  assert.match(bake, /docker-bake\.hcl/, 'docker-cache must bake docker-bake.hcl');
+  assert.match(bake, /id-token:\s*write/, 'docker-cache needs OIDC for Depot');
+  assert.match(read(DEPOT_JSON), /"id"\s*:\s*"8jr212srbj"/, 'depot.json must pin project 8jr212srbj');
 });
 
 test('setup-node composite pins Node 26 and installs with npm ci', () => {
@@ -138,13 +161,24 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
   );
 });
 
+test('Railway stays the sole scheduled backup producer', () => {
+  for (const file of [BACKUP, DEPOT_BACKUP]) {
+    const w = read(file);
+    assert.match(w, /workflow_dispatch:/, `${file} must stay available for break-glass runs`);
+    assert.doesNotMatch(w, /schedule:/, `${file} must not compete with the Railway cron`);
+  }
+});
+
+test('restore drill stays scheduled', () => {
+  assert.match(read(DRILL), /schedule:/, 'restore drill must stay scheduled');
+});
+
 for (const [name, file] of [
   ['backup', BACKUP],
   ['restore-drill', DRILL],
 ]) {
-  test(`${name} workflow is scheduled and never inlines a real Mongo credential`, () => {
+  test(`${name} workflow never inlines a real Mongo credential`, () => {
     const w = read(file);
-    assert.match(w, /schedule:/, `${name} must be scheduled`);
     assert.match(w, /\$\{\{\s*secrets\./, `${name} must reference repository secrets by name`);
     // Secret-leak guards: no Atlas srv URI, and no credentialed mongodb URI
     // (user:pass@host). A bare mongodb://localhost target is allowed.

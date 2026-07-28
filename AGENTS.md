@@ -66,7 +66,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **CI workflows** — The reintroduced lean CI + offsite backups, and what the retired lanes did. `knowledge/delivery/ci-workflows.md`
+- **CI workflows** — Lean CI on Depot runners + Docker layer cache, and what the retired lanes did. `knowledge/delivery/ci-workflows.md`
 - **Deploy lanes** — What actually deploys what, and the lean CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
@@ -105,6 +105,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
+- **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`
 
@@ -113,7 +114,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
 - **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
-- **Cost budget** — Pillar 5 — lean compute, preserved build quota, cached third-party calls. `knowledge/practice/cost-budget.md`
+- **Cost budget** — Pillar 5 — lean compute, Depot subscription maximize, preserved EAS quota, cached third-party calls. `knowledge/practice/cost-budget.md`
 - **Continuous discovery** — What to check before building anything. Real API responses or it didn't happen. `knowledge/practice/discovery.md`
 - **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
@@ -122,7 +123,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
 - **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
-- **Working with the founder** — How feedback arrives, how wide a diff should be, and which environment to prefer. `knowledge/practice/working-with-the-founder.md`
+- **Working with the founder** — How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant. `knowledge/practice/working-with-the-founder.md`
 
 ## rewards
 

@@ -1,8 +1,9 @@
 name: Mongo -> R2 Backup
 
-# Offsite disaster-recovery backup of the production MongoDB to Cloudflare R2 (#546).
-# Volume snapshots (#545) protect against volume loss; this protects against a
-# project wipe / regional failure by streaming a gzip archive offsite daily.
+# Manual break-glass offsite backup of production MongoDB to Cloudflare R2 (#546).
+# Railway's mongo-backup service is the sole scheduled producer (00:00 Bangkok).
+# Keep this workflow available for operator-triggered recovery without creating
+# a second scheduled writer.
 #
 # UNVERIFIED until first run: this workflow cannot be tested in CI without the
 # secrets below and network access to the DB. After adding the secrets, run it
@@ -15,10 +16,9 @@ name: Mongo -> R2 Backup
 # dropped there would expose user PII on a public origin.
 #   MONGO_BACKUP_URI                   mongodb+srv/mongodb URI for a DEDICATED read-only
 #                                      backup user (role: readAnyDatabase). Point it at
-#                                      the CANONICAL PRODUCTION database, MongoDB Atlas.
-#                                      Real balances live in Atlas; Railway `production`
-#                                      is beta (knowledge/delivery/production-cutover-status.md),
-#                                      so the Railway proxy backs up the WRONG data.
+#                                      the CANONICAL PRODUCTION Railway `rs0`
+#                                      (knowledge/delivery/production-cutover-status.md).
+#                                      Atlas is rollback only.
 #                                      NEVER the root user.
 #   MONGO_BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint subdomain).
 #   MONGO_BACKUP_R2_ACCESS_KEY_ID      R2 access key scoped to the PRIVATE backup bucket.
@@ -31,8 +31,6 @@ name: Mongo -> R2 Backup
 #   BACKUP_RETENTION_DAYS   if set, prune archives older than N days after upload.
 
 on:
-  schedule:
-    - cron: "0 3 * * *" # daily 03:00 UTC
   workflow_dispatch:
 
 permissions:
@@ -49,7 +47,7 @@ env:
 jobs:
   backup:
     name: Dump and upload
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
       - name: Guard required secrets
