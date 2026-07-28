@@ -121,7 +121,7 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
   it("shop detail wraps its section chrome", () => {
     const s = read("screens/CustomerShopDetailScreen.tsx");
     for (const needle of [
-      'tc("Cashback upto")',
+      'tc("Cashback up to")',
       'tc("Extra Cashback")',
       'tc("Cashback starting from")',
       'tc("up to")',

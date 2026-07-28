@@ -132,7 +132,10 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   const compactLogoSource =
     props.size === "S" ? resolveCompactLogoSource(props) : null;
   const cashbackCaption =
-    props.size === "S" ? props.cashbackCaption ?? "Cashback upto" : "Cashback upto";
+    // #1090 — one wording everywhere ("Cashback up to", per the reference design).
+    // Search already passed this string explicitly while every other surface said
+    // "Cashback upto", so the same grid showed two spellings depending on route.
+    props.size === "S" ? props.cashbackCaption ?? "Cashback up to" : "Cashback up to";
 
   const largeMetrics =
     props.size === "L" ? getScaledLargeBrandCardMetrics(props.cardWidth) : null;

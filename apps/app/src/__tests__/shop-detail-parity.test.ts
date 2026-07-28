@@ -142,7 +142,7 @@ describe("Shop detail parity", () => {
     expect(shopFile).toContain("activeRouteId={undefined}");
     expect(shopFile).toContain("home-side-watch");
     expect(shopFile).not.toContain("logoBadge");
-    expect(shopFile).toContain("Cashback upto");
+    expect(shopFile).toContain("Cashback up to");
     expect(shopFile).toContain("Extra Cashback");
     expect(shopFile).toContain("Cashback starting from");
     expect(shopFile).toContain("Cashback Tracking Period");
@@ -343,33 +343,23 @@ describe("Shop detail parity", () => {
     expect(shopFile).not.toContain("relatedVisual");
   });
 
-  it("mobile hero > given the reference cover overlay > then a floating circular back button is present", () => {
-    // Founder 2026-07-13 (competitor reference): brand pages need a top-left
-    // back control on mobile; the bottom nav was the only way out.
+  it("mobile hero > given the #1090 reference > then NO back control sits on the cover", () => {
+    // REVERSAL of the 2026-07-13 competitor-reference call. Founder review of the
+    // #1090 reference design (2026-07-28) removed the floating circle: the
+    // reference has no back affordance on this screen, web has browser back, and
+    // native has the OS gesture plus the bottom nav.
     const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
 
-    // canGoBack-guarded handler — same contract as CustomerSearchScreen.
-    expect(shopFile).toContain("router.canGoBack()");
-    expect(shopFile).toContain('router.replace("/" as never)');
-    expect(shopFile).toContain("onBack={handleBack}");
-    // Mobile-only overlay control with the shared translated label.
-    expect(shopFile).toContain('accessibilityLabel={tc("Back")}');
-    expect(shopFile).toContain("ChevronLeft as ChevronLeftIcon");
-    expect(shopFile).toMatch(/\{!isDesktop \? \(\s*<MotionPressable/);
+    // The control, its handler, its icon import and its style are all gone —
+    // not merely unrendered.
+    expect(shopFile).not.toContain("router.canGoBack()");
+    expect(shopFile).not.toContain("onBack");
+    expect(shopFile).not.toContain('accessibilityLabel={tc("Back")}');
+    expect(shopFile).not.toContain("ChevronLeft as ChevronLeftIcon");
+    expect(shopFile).not.toContain("heroBackButton");
 
-    // Style pins (presence checks); the pinned heroBanner block stays untouched.
-    const backBlock = shopFile.match(/heroBackButton:\s*\{[\s\S]*?\},/)?.[0];
-    expect(backBlock, "heroBackButton style block").toBeDefined();
-    for (const snippet of [
-      'position: "absolute"',
-      "backgroundColor: colors.card",
-      "borderRadius: radii.chip",
-      "height: 40",
-      "width: 40",
-      "left: 12",
-      "top: 12",
-    ]) {
-      expect(backBlock).toContain(snippet);
-    }
+    // The hero itself must survive the removal.
+    expect(shopFile).toContain("styles.heroBanner");
+    expect(shopFile).toContain("ShopHeroSummaryCard");
   });
 });
