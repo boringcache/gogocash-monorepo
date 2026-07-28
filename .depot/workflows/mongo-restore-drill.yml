@@ -1,10 +1,8 @@
-# Depot CI Migration
-# Source: .github/workflows/mongo-restore-drill.yml
-#
-# Changes made:
-# - Changed GitHub runs-on labels to their Depot equivalents
+# Depot CI workflow (synced from .github/workflows/mongo-restore-drill.yml).
+# Prefer editing .github/workflows then re-sync; runners + bake live there.
 
 name: Mongo Restore Drill
+
 # Weekly proof that the R2 backups (#546) are actually restorable — a backup you
 # have never restored is not a backup. Pulls the latest archive from R2, restores
 # it into a THROWAWAY mongo:7 service container, and asserts documents came back.
@@ -23,23 +21,28 @@ name: Mongo Restore Drill
 #   MONGO_BACKUP_R2_SECRET_ACCESS_KEY, MONGO_BACKUP_R2_BUCKET
 # Optional:
 #   RESTORE_DRILL_DEADMAN_URL   pinged on SUCCESS only.
+
 on:
   schedule:
     - cron: "0 5 * * 1" # weekly, Monday 05:00 UTC
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: mongo-restore-drill
   cancel-in-progress: true
+
 env:
   MONGO_TOOLS_VERSION: "100.10.0"
   AWS_DEFAULT_REGION: auto
   TARGET_URI: mongodb://localhost:27017
+
 jobs:
   restore-drill:
     name: Restore latest backup into a throwaway Mongo
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     services:
       mongo:
@@ -47,7 +50,8 @@ jobs:
         ports:
           - 27017:27017
         options: >-
-          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' localhost:27017" --health-interval 10s --health-timeout 5s --health-retries 10
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 }).ok' localhost:27017"
+          --health-interval 10s --health-timeout 5s --health-retries 10
     steps:
       - name: Guard required secrets
         env:
@@ -62,6 +66,7 @@ jobs:
             if [ -z "${!v:-}" ]; then echo "::error::Missing required secret: $v"; missing=1; fi
           done
           [ "$missing" -eq 0 ] || exit 1
+
       - name: Install mongodb-database-tools (mongorestore)
         run: |
           set -euo pipefail
@@ -70,6 +75,7 @@ jobs:
           tar -xzf /tmp/mdbtools.tgz -C /tmp
           sudo cp /tmp/mongodb-database-tools-*/bin/* /usr/local/bin/
           mongorestore --version | head -1
+
       - name: Download the latest backup archive from R2
         id: fetch
         env:
@@ -88,6 +94,7 @@ jobs:
           aws s3 cp "s3://${R2_BUCKET}/mongo/${latest}" /tmp/backup.archive.gz \
             --endpoint-url "$endpoint" --no-progress
           echo "archive=$latest" >> "$GITHUB_OUTPUT"
+
       - name: Restore into the throwaway Mongo (no --drop)
         run: |
           set -euo pipefail
@@ -99,6 +106,7 @@ jobs:
           echo "restored=${restored} failed=${failed}"
           if [ "${failed:-0}" -ne 0 ]; then echo "::error::${failed} documents failed to restore"; exit 1; fi
           if [ "${restored:-0}" -lt 1 ]; then echo "::error::Restore produced 0 documents — backup is empty or corrupt"; exit 1; fi
+
       - name: Per-database document counts (parity summary)
         run: |
           set -euo pipefail
@@ -116,6 +124,7 @@ jobs:
             print(out.length ? out.join("\n") : "NO USER COLLECTIONS RESTORED");
             if (!out.length) quit(1);
           '
+
       - name: Ping dead-man's switch (success only)
         if: ${{ success() }}
         env:
@@ -127,6 +136,7 @@ jobs:
           else
             echo "RESTORE_DRILL_DEADMAN_URL unset — skipping ping."
           fi
+
       - name: Drill summary
         if: ${{ always() }}
         run: |

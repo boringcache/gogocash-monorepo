@@ -3,7 +3,7 @@ type: Policy
 title: Deploy lanes
 description: What actually deploys what, and the lean CI gate that guards it.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Deploy lanes
@@ -20,7 +20,7 @@ the heavy per-PR jobs that got CI deleted returned.
 | --- | --- | --- |
 | `ci.yml` | PR → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check. No Docker/Mongo/build/EAS. |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for the Railway deploy, then runs the read-only acceptance smoke. |
-| `mongo-r2-backup.yml` | daily | Offsite `mongodump` → Cloudflare R2. |
+| `mongo-r2-backup.yml` | manual break-glass | Operator-triggered offsite `mongodump` → Cloudflare R2; Railway owns the daily schedule. |
 | `mongo-restore-drill.yml` | weekly | Proves the backups restore. |
 
 **Advisory only** — branch protection needs GitHub Pro or a public repo, so

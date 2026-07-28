@@ -17,3 +17,4 @@ underneath everything.
 - [workspaces](./workspaces.md) — npm hoisting and module-resolution failures
 - [typescript](./typescript.md) — TypeScript versions differ per workspace
 - [backups](./backups.md) — what each backup layer covers, and the offsite gap
+- [posthog-telemetry](./posthog-telemetry.md) — analytics-only PostHog rules, consent/replay/tracing gates, startup-grant maximize

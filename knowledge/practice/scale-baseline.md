@@ -19,7 +19,8 @@ the unit of that boundary — keep money-path modules (`point`, `withdraw`,
 
 Structured error logging, metrics, and crash reporting wired in so production
 issues are instantly traceable without a repro. Sentry for crashes, PostHog for
-product telemetry.
+product telemetry — see [posthog-telemetry](../platform/posthog-telemetry.md)
+for consent, replay, tracing, and analytics-only boundaries.
 
 ## ⚠️ Stateless — with a documented exception
 

@@ -3,7 +3,7 @@ type: Policy
 title: Backup coverage
 description: What each backup layer actually protects against, and the offsite R2 status.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Backup coverage
@@ -34,6 +34,9 @@ The Railway cron port lives in [`scripts/backup/`](../../scripts/backup/README.m
 - Uses **namespaced** `MONGO_BACKUP_R2_*` variables — never the public media
   `R2_*` names on `gogocash-api`.
 - Schedule: `0 17 * * *` UTC (= 00:00 Bangkok), `restartPolicyType: NEVER`.
+- The GitHub and Depot `mongo-r2-backup.yml` copies are **manual break-glass
+  only**. Do not add a schedule there: two producers can race, duplicate cost,
+  and make failure ownership ambiguous.
 
 **Gap stays open until all three are true:** a successful cron run, a
 `BACKUP_DEADMAN_URL` that has pinged, and a proven restore. A deployed job

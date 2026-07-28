@@ -1,9 +1,9 @@
 ---
 type: Directive
 title: Working with the founder
-description: How feedback arrives, how wide a diff should be, and which environment to prefer.
+description: How feedback arrives, how wide a diff should be, which env to prefer, and maximize Depot + PostHog grant.
 tags: [audience:internal, practice]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Working with the founder
@@ -34,6 +34,20 @@ For mobile, Android, and GoGoTrack work, prefer **Railway dev**
 (`api.dev.gogocash.co`) over staging. Preflight already defaults there — see
 [device-acceptance](../gototrack/device-acceptance.md).
 
+## Maximize paid platform credits
+
+We **subscribe to Depot** — prefer Depot runners, Depot CI, and Depot container
+builds / bake cache over GitHub-hosted Actions. Do not leave subscription capacity
+idle when a Depot path exists. Cutting Railway deploys over to Depot-built images
+is still an explicit founder yes (deploy-path R1). See
+[ci-workflows](../delivery/ci-workflows.md).
+
+We also have a PostHog **startup program grant** — maximize high-leverage product
+surfaces (flags, experiments, surveys, controlled replay soak, declarative
+dashboards), not scaffolding alone. See
+[posthog-telemetry](../platform/posthog-telemetry.md).
+
 ## Related
 
-[role](./role.md), [alternative-mining](./alternative-mining.md)
+[role](./role.md), [alternative-mining](./alternative-mining.md),
+[cost-budget](./cost-budget.md)

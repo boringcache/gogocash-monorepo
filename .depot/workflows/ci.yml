@@ -1,11 +1,8 @@
-# Depot CI Migration
-# Source: .github/workflows/ci.yml
-#
-# Changes made:
-# - Rewrote .github/ path references to .depot/
-# - Changed GitHub runs-on labels to their Depot equivalents
+# Depot CI workflow (synced from .github/workflows/ci.yml).
+# Prefer editing .github/workflows then re-sync; runners + bake live there.
 
 name: CI
+
 # Cost-lean server-side gate, reintroduced after GitHub Actions was retired for
 # cost on 2026-07-25 (docs/GITHUB-ACTIONS-RETIREMENT.md).
 #
@@ -24,21 +21,25 @@ name: CI
 # public repo). `ci-gate` is the single status check to require once protection is
 # enabled. Third-party action refs use version tags — SHA-pin them to match the
 # repo convention when convenient (see .depot/workflows/README.md).
+
 on:
   pull_request:
     branches: [main]
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
   # dorny/paths-filter reads the PR's changed files via the GitHub API; the explicit
   # block above sets every unlisted scope to none, so it needs this or it 403s.
   pull-requests: read
+
 jobs:
   changes:
     name: Detect changed areas
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04
     outputs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
@@ -59,6 +60,8 @@ jobs:
           filters: |
             root:
               - 'package.json'
+              - 'depot.json'
+              - 'docker-bake.hcl'
               - 'package-lock.json'
               - 'turbo.json'
               - 'knip.json'
@@ -85,12 +88,14 @@ jobs:
               - '.env.railway.production.example'
             workflows:
               - '.github/**'
+              - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
+
   api:
     name: api · typecheck + lint:ci + tests
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -99,11 +104,12 @@ jobs:
       - run: npx tsc -p apps/api/tsconfig.json --noEmit
       - run: npm run lint:ci -w gogocash-api
       - run: npm run test:cov -w gogocash-api
+
   app:
     name: app · typecheck + tests
     needs: changes
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -111,11 +117,12 @@ jobs:
       - run: npm run typecheck -w @gogocash/mobile
       # test:coverage covers the unit AND render projects (plain `test` does not).
       - run: npm run test:coverage -w @gogocash/mobile
+
   admin:
     name: admin · typecheck + lint:ci + tests
     needs: changes
     if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -123,21 +130,23 @@ jobs:
       - run: npx turbo run typecheck --filter=gogocash-admin
       - run: npm run lint:ci -w gogocash-admin
       - run: npm run test:coverage -w gogocash-admin
+
   mcp:
     name: gototrack-mcp · tests
     needs: changes
     if: needs.changes.outputs.mcp == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
+
   knowledge:
     name: knowledge · drift guard
     needs: changes
     if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -145,21 +154,23 @@ jobs:
       - run: npm run test:knowledge
       - run: npm run knowledge:validate
       - run: npm run knowledge:check
+
   delivery:
     name: delivery scripts · guards
     needs: changes
     if: needs.changes.outputs.delivery == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
+
   workflows:
     name: workflow contract · drift guard
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -168,10 +179,11 @@ jobs:
           node-version: "26"
       # Dependency-free (node:test / node:fs only) — no install needed.
       - run: node --test scripts/ci-workflows.test.mjs
+
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -179,10 +191,11 @@ jobs:
       - run: npm run knip
       - run: npm run test:dependency-hygiene
       - run: npm run check:links
+
   secrets:
     name: secret scan · gitleaks (clean tree)
     needs: changes
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -204,12 +217,13 @@ jobs:
           gitleaks version
       - name: Secret scan (clean working tree — same config as the pre-commit hook)
         run: npm run secret-scan
+
   ci-gate:
     name: CI gate
     # Runs even when a dependency failed, so the aggregate status is always reported.
     if: always()
     needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide, secrets]
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04
     steps:
       - name: Require every gate job to have passed (or been skipped)
         run: |

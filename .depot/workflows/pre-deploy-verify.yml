@@ -1,10 +1,8 @@
-# Depot CI Migration
-# Source: .github/workflows/pre-deploy-verify.yml
-#
-# Changes made:
-# - Changed GitHub runs-on labels to their Depot equivalents
+# Depot CI workflow (synced from .github/workflows/pre-deploy-verify.yml).
+# Prefer editing .github/workflows then re-sync; runners + bake live there.
 
 name: Pre-deploy verify
+
 # Post-push verification for the promote chain (knowledge/delivery/deploy-lanes.md).
 # Deploys are triggered by Railway's GitHub integration on branch push, NOT by this
 # workflow — this runs ALONGSIDE the Railway deploy, waits for it to go live, then
@@ -25,23 +23,28 @@ name: Pre-deploy verify
 #
 # No secrets: every probe is an unauthenticated GET. Advisory — it surfaces red but
 # cannot block the human `git push` that drives the promote.
+
 on:
   push:
     branches:
       - preview
       - production
+
 concurrency:
   group: pre-deploy-verify-${{ github.ref }}
   cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   verify:
     name: Verify deploy is healthy
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+
       - name: Detect whether this push redeploys the API
         id: filter
         uses: dorny/paths-filter@v4
@@ -53,6 +56,7 @@ jobs:
               - 'apps/api/**'
               - 'package.json'
               - 'package-lock.json'
+
       - name: Resolve target environment
         id: env
         env:
@@ -83,6 +87,7 @@ jobs:
               echo "proof=0"
             } >> "$GITHUB_OUTPUT"
           fi
+
       - name: Wait for the deployed build to match this commit (staging, API redeployed)
         if: steps.env.outputs.proof == '1' && steps.filter.outputs.api == 'true'
         env:
@@ -103,6 +108,7 @@ jobs:
           done
           echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
           exit 1
+
       - name: Wait for staging /health (staging, API not in this push)
         if: steps.env.outputs.proof == '1' && steps.filter.outputs.api != 'true'
         env:
@@ -122,6 +128,7 @@ jobs:
           done
           echo "::error::$API_URL/health never returned 200 within ~10m"
           exit 1
+
       - name: Wait for /health (production lane)
         if: steps.env.outputs.proof == '0'
         env:
@@ -150,6 +157,7 @@ jobs:
           done
           echo "::error::$API_URL/health never returned 200 within ~15m"
           exit 1
+
       - name: Acceptance smoke (read-only)
         env:
           API_URL: ${{ steps.env.outputs.api_url }}

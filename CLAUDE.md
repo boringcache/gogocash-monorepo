@@ -39,7 +39,7 @@ working-style rules in the same bucket as domain truth.
 - [alternative-mining](knowledge/practice/alternative-mining.md) — pitch the better path
 - [session-startup](knowledge/practice/session-startup.md) — the opening move
 - [context-headroom](knowledge/practice/context-headroom.md) — pillars 6 & 7 (headroom + multi-agent)
-- [working-with-the-founder](knowledge/practice/working-with-the-founder.md) — how feedback arrives, how wide a diff should be
+- [working-with-the-founder](knowledge/practice/working-with-the-founder.md) — feedback, scoped diffs, env preference, maximize Depot + PostHog grant
 - [loop-reconciliation](knowledge/practice/loop-reconciliation.md) — how this squares with the TDD workrules
 
 ## Policies — pillars 1–5 (measurable system half)
@@ -231,9 +231,23 @@ For mobile, Android, and GoGoTrack work, prefer **Railway dev**
 (`api.dev.gogocash.co`) over staging. Preflight already defaults there — see
 [device-acceptance](knowledge/gototrack/device-acceptance.md).
 
+## Maximize paid platform credits
+
+We **subscribe to Depot** — prefer Depot runners, Depot CI, and Depot container
+builds / bake cache over GitHub-hosted Actions. Do not leave subscription capacity
+idle when a Depot path exists. Cutting Railway deploys over to Depot-built images
+is still an explicit founder yes (deploy-path R1). See
+[ci-workflows](knowledge/delivery/ci-workflows.md).
+
+We also have a PostHog **startup program grant** — maximize high-leverage product
+surfaces (flags, experiments, surveys, controlled replay soak, declarative
+dashboards), not scaffolding alone. See
+[posthog-telemetry](knowledge/platform/posthog-telemetry.md).
+
 ## Related
 
-[role](knowledge/practice/role.md), [alternative-mining](knowledge/practice/alternative-mining.md)
+[role](knowledge/practice/role.md), [alternative-mining](knowledge/practice/alternative-mining.md),
+[cost-budget](knowledge/practice/cost-budget.md)
 
 ---
 
@@ -320,8 +334,9 @@ EAS free-tier Android quota can block cloud builds entirely; OTA keeps shipping
 while it is exhausted, which is exactly why the distinction is a cost concern
 and not just a mechanics one.
 
-When CI exists, cache runs effectively. Today the lean gate is git hooks — see
-precedent below.
+**Depot is subscribed** — maximize runners, Depot CI, and container bake/cache
+rather than burning blocked GitHub-hosted Actions minutes. Local git hooks remain
+load-bearing; see [ci-workflows](knowledge/delivery/ci-workflows.md).
 
 ## Third-party API caching
 
@@ -330,9 +345,10 @@ calls — to prevent pay-per-call billing spikes.
 
 ## Precedent: GitHub Actions
 
-CI was **deleted for cost** on 2026-07-25. That is the scale of cost pressure
-this pillar is responding to, and it is why the only gates left are git hooks.
-See [deploy-lanes](knowledge/delivery/deploy-lanes.md).
+CI was **deleted for cost** on 2026-07-25, then lean-reintroduced and moved onto
+**Depot** so Actions minutes stay off the blocked GitHub-hosted pool. That
+pressure is why we maximize the Depot subscription and keep hooks as the
+always-on gate. See [deploy-lanes](knowledge/delivery/deploy-lanes.md).
 
 ---
 
@@ -378,7 +394,8 @@ the unit of that boundary — keep money-path modules (`point`, `withdraw`,
 
 Structured error logging, metrics, and crash reporting wired in so production
 issues are instantly traceable without a repro. Sentry for crashes, PostHog for
-product telemetry.
+product telemetry — see [posthog-telemetry](knowledge/platform/posthog-telemetry.md)
+for consent, replay, tracing, and analytics-only boundaries.
 
 ## ⚠️ Stateless — with a documented exception
 

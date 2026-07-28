@@ -1,13 +1,12 @@
-# Depot CI Migration
-# Source: .github/workflows/mongo-r2-backup.yml
-#
-# Changes made:
-# - Changed GitHub runs-on labels to their Depot equivalents
+# Depot CI workflow (synced from .github/workflows/mongo-r2-backup.yml).
+# Prefer editing .github/workflows then re-sync; runners + bake live there.
 
 name: Mongo -> R2 Backup
-# Offsite disaster-recovery backup of the production MongoDB to Cloudflare R2 (#546).
-# Volume snapshots (#545) protect against volume loss; this protects against a
-# project wipe / regional failure by streaming a gzip archive offsite daily.
+
+# Manual break-glass offsite backup of production MongoDB to Cloudflare R2 (#546).
+# Railway's mongo-backup service is the sole scheduled producer (00:00 Bangkok).
+# Keep this workflow available for operator-triggered recovery without creating
+# a second scheduled writer.
 #
 # UNVERIFIED until first run: this workflow cannot be tested in CI without the
 # secrets below and network access to the DB. After adding the secrets, run it
@@ -20,10 +19,9 @@ name: Mongo -> R2 Backup
 # dropped there would expose user PII on a public origin.
 #   MONGO_BACKUP_URI                   mongodb+srv/mongodb URI for a DEDICATED read-only
 #                                      backup user (role: readAnyDatabase). Point it at
-#                                      the CANONICAL PRODUCTION database, MongoDB Atlas.
-#                                      Real balances live in Atlas; Railway `production`
-#                                      is beta (knowledge/delivery/production-cutover-status.md),
-#                                      so the Railway proxy backs up the WRONG data.
+#                                      the CANONICAL PRODUCTION Railway `rs0`
+#                                      (knowledge/delivery/production-cutover-status.md).
+#                                      Atlas is rollback only.
 #                                      NEVER the root user.
 #   MONGO_BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint subdomain).
 #   MONGO_BACKUP_R2_ACCESS_KEY_ID      R2 access key scoped to the PRIVATE backup bucket.
@@ -34,22 +32,25 @@ name: Mongo -> R2 Backup
 #   BACKUP_DEADMAN_URL      healthchecks.io (or similar) ping URL — hit on SUCCESS
 #                           only, so a silent failure trips the dead-man's switch.
 #   BACKUP_RETENTION_DAYS   if set, prune archives older than N days after upload.
+
 on:
-  schedule:
-    - cron: "0 3 * * *" # daily 03:00 UTC
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: mongo-r2-backup
   cancel-in-progress: false # never interrupt an in-flight backup
+
 env:
   MONGO_TOOLS_VERSION: "100.10.0"
   AWS_DEFAULT_REGION: auto # R2 ignores region but the aws cli requires one
+
 jobs:
   backup:
     name: Dump and upload
-    runs-on: depot-ubuntu-24.04 # was: ubuntu-24.04. Mapped standard GitHub runner to Depot equivalent.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     steps:
       - name: Guard required secrets
@@ -66,6 +67,7 @@ jobs:
             if [ -z "${!v:-}" ]; then echo "::error::Missing required secret: $v"; missing=1; fi
           done
           [ "$missing" -eq 0 ] || exit 1
+
       - name: Install mongodb-database-tools
         run: |
           set -euo pipefail
@@ -74,6 +76,7 @@ jobs:
           tar -xzf /tmp/mdbtools.tgz -C /tmp
           sudo cp /tmp/mongodb-database-tools-*/bin/* /usr/local/bin/
           mongodump --version | head -1
+
       - name: Dump -> gzip -> R2 (streamed, no PII on disk)
         id: dump
         env:
@@ -101,6 +104,7 @@ jobs:
           echo "final_key=$final_key" >> "$GITHUB_OUTPUT"
           echo "tmp_key=$tmp_key" >> "$GITHUB_OUTPUT"
           echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
+
       - name: Verify the staged archive is present and non-trivial
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
@@ -116,6 +120,7 @@ jobs:
           if [ -z "$size" ] || [ "$size" -lt 1024 ]; then
             echo "::error::Staged backup is missing or suspiciously small (${size} bytes)"; exit 1
           fi
+
       - name: Publish the verified archive to the final key
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
@@ -131,6 +136,7 @@ jobs:
             "s3://${R2_BUCKET}/${{ steps.dump.outputs.final_key }}" \
             --endpoint-url "${{ steps.dump.outputs.endpoint }}"
           echo "Published ${{ steps.dump.outputs.final_key }}"
+
       - name: Sweep abandoned partial uploads
         if: ${{ success() }}
         env:
@@ -144,6 +150,7 @@ jobs:
           aws s3 rm "s3://${R2_BUCKET}/mongo/.incoming/" --recursive \
             --endpoint-url "${{ steps.dump.outputs.endpoint }}" || true
           echo "Swept mongo/.incoming/ leftovers."
+
       - name: Prune old archives (opt-in)
         if: ${{ success() }}
         env:
@@ -165,6 +172,7 @@ jobs:
                   aws s3 rm "s3://${R2_BUCKET}/mongo/${name}" --endpoint-url "${{ steps.dump.outputs.endpoint }}"
                 fi
               done
+
       - name: Ping dead-man's switch (success only)
         if: ${{ success() }}
         env:

@@ -37,7 +37,7 @@ permissions:
 jobs:
   verify:
     name: Verify deploy is healthy
-    runs-on: depot-ubuntu-24.04
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

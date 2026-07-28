@@ -1,34 +1,44 @@
 ---
 type: Runbook
 title: CI workflows
-description: The reintroduced lean CI + offsite backups, and what the retired lanes did.
+description: Lean CI on Depot runners + Docker layer cache, and what the retired lanes did.
 tags: [audience:internal, delivery, testing]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # CI workflows
 
-## Current — reintroduced lean, 2026-07-26 (PR #946)
+## Current — lean on Depot (2026-07-28)
 
-After the 2026-07-25 retirement, CI came back in a **cost-lean, advisory** form.
-None of the heavy per-PR jobs that got CI deleted returned (no Docker image build,
-no Mongo e2e, no `next build`, no `expo export`, no EAS, no macOS).
+After the 2026-07-25 Actions retirement and the 2026-07-26 lean reintroduction,
+compute moved onto the **Depot** subscription: GitHub-hosted runners are out;
+Depot runners + Depot container builds are in. See [docs/depot.md](../../docs/depot.md).
+
+None of the heavy *product* jobs that got CI deleted returned inside `ci.yml`
+(no Mongo e2e, no `next build` / `expo export` / EAS / macOS). Docker image
+builds live in a **separate** `docker-cache.yml` lane so the PR gate stays lean
+while still burning Depot's NVMe layer cache.
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | PR → `main` | Path-filtered fast gate mirroring `.githooks/pre-push` (per-workspace typecheck / lint:ci / unit coverage; repo-wide knip / dependency-hygiene / check:links / gitleaks). Single `ci-gate` status check. |
+| `ci.yml` | PR → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
+| `docker-cache.yml` | Dockerfile / bake / lockfile changes + `workflow_dispatch` | `depot/bake-action` over `docker-bake.hcl` — warms api/admin/app-web/backup layers; saves to Depot Registry. |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for the Railway deploy, then runs the read-only `scripts/railway-acceptance.sh` smoke. |
-| `mongo-r2-backup.yml` | daily | Offsite `mongodump` → Cloudflare R2 — the disaster-recovery layer the retirement removed. |
+| `mongo-r2-backup.yml` | manual break-glass | Operator-triggered offsite `mongodump` → Cloudflare R2. Railway is the sole scheduled producer. |
 | `mongo-restore-drill.yml` | weekly | Restores the latest archive into a throwaway Mongo to prove backups are restorable. |
-| `.github/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
+| `.depot/workflows/*` | Depot CI | Synced copies for the native Depot CI engine. |
+| `.github/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching (Depot Cache when on Depot runners). |
 
 Advisory only — branch protection needs GitHub Pro or a public repo, so `ci.yml`
 cannot block a merge; the `.githooks/` gates remain load-bearing. A dependency-free
 contract test (`scripts/ci-workflows.test.mjs`, wired into `pre-push`) keeps
-`ci.yml` lean and its secrets referenced by name. Full detail:
+`ci.yml` lean, Depot-sized, and its secrets referenced by name. Full detail:
 `.github/workflows/README.md`.
 
-⚠️ **Backup secret hygiene (money-path PII).** The Mongo backup + restore-drill
+⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
+`mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The
+GitHub and Depot copies are manual break-glass only; scheduling either would
+violate single scheduler ownership. The backup + restore-drill
 require **dedicated** `MONGO_BACKUP_R2_*` secrets pointed at a **private** bucket,
 and `MONGO_BACKUP_URI` must target the **canonical production DB (Railway Mongo
 `rs0`)**, not a staging/dev URI and not the parked Atlas rollback copy unless you
@@ -36,8 +46,10 @@ are intentionally drilling rollback. Never reuse the app's `R2_BUCKET` /
 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — those name the **public**
 catalog/media bucket, so an archive written there would leak user PII.
 
-⚠️ **As of 2026-07-26 these Actions are billing-blocked** (GitHub spending-limit /
-payment) and do not run until Actions billing is restored.
+⚠️ **GitHub-hosted Actions minutes stay billing-blocked.** **Maximize the Depot
+subscription** — prefer Depot runners, Depot CI, and `depot build` / bake cache
+whenever a path exists. Railway still builds its own images today — Depot bake
+is cache-warm only until an explicit image-cutover yes.
 
 ## Retired lanes (deleted 2026-07-25, recoverable at `e80ee652`)
 

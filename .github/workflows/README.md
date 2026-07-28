@@ -1,19 +1,21 @@
-# GitHub Actions — reintroduced gates
+# GitHub Actions — lean gates on Depot
 
 GitHub Actions was retired for cost on 2026-07-25 (`docs/GITHUB-ACTIONS-RETIREMENT.md`).
-These workflows are the **cost-lean** reintroduction: a fast PR gate, a post-push deploy
-smoke, and the offsite Mongo backup that the retirement removed. The heavy per-PR jobs that
-made CI too expensive (Docker image builds, Mongo e2e, `next build`, `expo export`, EAS,
-macOS CodeQL) are deliberately **not** here — `scripts/ci-workflows.test.mjs` fails if they
-reappear in `ci.yml`.
+These workflows are the **cost-lean** reintroduction, now executed on **Depot** runners
+(see `docs/depot.md`). The heavy per-PR product jobs that made CI too expensive (Mongo e2e,
+`next build`, `expo export`, EAS, macOS CodeQL) stay out of `ci.yml` —
+`scripts/ci-workflows.test.mjs` fails if they reappear there. Docker image builds live in
+the separate `docker-cache.yml` lane so we still burn the Depot subscription for NVMe layer
+cache without bloating the PR gate.
 
 ## Workflows
 
 | File | Trigger | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | PR → `main` | Path-filtered FAST gate mirroring `.githooks/pre-push`: per-workspace `typecheck` + `lint:ci` + unit coverage, plus repo-wide `knip` / `test:dependency-hygiene` / `check:links` / gitleaks. Single `ci-gate` status check. | none |
+| `ci.yml` | PR → `main` | Path-filtered FAST gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. | none |
+| `docker-cache.yml` | Dockerfile / bake / lockfile paths + manual | `depot/bake-action` over `docker-bake.hcl` — warms api/admin/app-web/backup layers into Depot Registry. | OIDC → Depot project `8jr212srbj` |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for the Railway deploy to go live (staging: exact commit via `/offer/deployment-proof`; production: `/health`), then runs the read-only `scripts/railway-acceptance.sh` smoke. | none |
-| `mongo-r2-backup.yml` | daily 03:00 UTC + manual | Streams `mongodump --gzip --archive` straight to Cloudflare R2. Verifies object size, optional retention prune + dead-man ping. | R2 + Mongo (below) |
+| `mongo-r2-backup.yml` | manual break-glass | Streams `mongodump --gzip --archive` straight to Cloudflare R2. Railway is the sole scheduled producer at 00:00 Bangkok. | R2 + Mongo (below) |
 | `mongo-restore-drill.yml` | weekly Mon 05:00 UTC + manual | Restores the latest R2 archive into a throwaway `mongo:7` and asserts documents came back — proves the backups are restorable. | R2 (below) |
 
 ## Enforcement
@@ -33,12 +35,12 @@ Every secret is referenced as `${{ secrets.NAME }}`; nothing sensitive lives in 
 > `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` already point at the **public** catalog/media
 > bucket (`media.gogocash.co`, see `apps/api/src/catalog/media.service.ts`). Reusing them would
 > upload the Mongo archive — **user PII — to a public origin.** The backup bucket must be
-> **private**. And `MONGO_BACKUP_URI` must target the **canonical production DB (MongoDB
-> Atlas)** — Railway `production` is beta, so its proxy would back up the wrong data.
+> **private**. And `MONGO_BACKUP_URI` must target the **canonical production Railway
+> `rs0`**. Atlas is retained as the rollback copy, not the scheduled backup source.
 
 | Name | Used by | Notes |
 | --- | --- | --- |
-| `MONGO_BACKUP_URI` | backup | Dedicated **read-only** backup user (`readAnyDatabase`) on **MongoDB Atlas** (canonical prod). **Never the root user; never the Railway beta proxy.** |
+| `MONGO_BACKUP_URI` | manual backup | Dedicated **read-only** backup user (`readAnyDatabase`) on canonical production Railway `rs0`. **Never the root user.** |
 | `MONGO_BACKUP_R2_ACCOUNT_ID` | backup, drill | Cloudflare account id (the R2 endpoint subdomain). |
 | `MONGO_BACKUP_R2_ACCESS_KEY_ID` | backup, drill | R2 access key scoped to the **private** backup bucket (write for backup; read for the drill). |
 | `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | backup, drill | R2 secret for that key. |
@@ -47,8 +49,9 @@ Every secret is referenced as `${{ secrets.NAME }}`; nothing sensitive lives in 
 | `BACKUP_RETENTION_DAYS` | backup (optional) | Prune archives older than N days after upload. |
 | `RESTORE_DRILL_DEADMAN_URL` | drill (optional) | Pinged on drill success only. |
 
-After adding the secrets, run `mongo-r2-backup.yml` once via **workflow_dispatch** and confirm
-a green run plus the object in R2, then do the same for `mongo-restore-drill.yml`.
+After adding the secrets, run `mongo-restore-drill.yml` once via **workflow_dispatch**.
+Use `mongo-r2-backup.yml` only for an intentional break-glass archive; Railway owns the
+daily schedule, so scheduling this workflow would create competing backup producers.
 
 ## Zero-downtime posture (why this is a gate, not a deploy tool)
 
