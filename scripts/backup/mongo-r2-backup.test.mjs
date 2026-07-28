@@ -5,6 +5,7 @@
 // This is NOT an S3 path exercise — the live run + restore drill are the
 // behavioral receipt.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,6 +80,38 @@ test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => 
     script,
     /authSource=admin&replicaSet=rs0/,
     "must append authSource=admin&replicaSet=rs0 for Railway rs0",
+  );
+});
+
+// The grep above passed while the script emitted an unusable URI: appending
+// `?authSource=...` to a Railway MONGO_URL (no path component) yields
+// `mongodb://host:27017?...`, which mongodump rejects outright —
+//   error parsing uri: must have a / before the query ?
+// — so every production cron run crashed on 2026-07-28 with the "fix" in place.
+// Matching source text is not evidence; run the real function.
+test("mongo-r2-backup.sh > --selftest exercises normalize_mongo_uri for real", () => {
+  const result = spawnSync("bash", [resolve(dir, "mongo-r2-backup.sh"), "--selftest"], {
+    encoding: "utf8",
+    // No env is passed: the self-test must run before the secret guard.
+    env: { PATH: process.env.PATH ?? "" },
+  });
+  assert.equal(
+    result.status,
+    0,
+    `normalize_mongo_uri self-test failed:\n${result.stdout}${result.stderr}`,
+  );
+  assert.match(result.stdout, /ok\s+no path \(Railway MONGO_URL\)/);
+  assert.match(result.stdout, /ok\s+srv host, no path/);
+  assert.doesNotMatch(result.stdout, /FAIL/);
+});
+
+test("mongo-r2-backup.sh > never logs the connection string", () => {
+  // The URI carries the backup credential; the old log line was safe only by
+  // accident. Keep it that way.
+  assert.doesNotMatch(
+    script,
+    /log\s+["'][^"']*\$\{?MONGO_BACKUP_URI/,
+    "must not interpolate MONGO_BACKUP_URI into a log line",
   );
 });
 

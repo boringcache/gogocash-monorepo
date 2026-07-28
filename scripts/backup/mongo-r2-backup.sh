@@ -29,6 +29,73 @@ set -euo pipefail
 
 log() { printf '[backup] %s\n' "$1" >&2; }
 die() { printf '[backup] ERROR: %s\n' "$1" >&2; exit 1; }
+# Railway template MONGO_URL has no replicaSet query. keyFile rs0 needs it.
+# Append only when absent so an explicit URI (Atlas, custom user) is untouched.
+#
+# The '/' matters. A connection string with a query but NO path is invalid, and
+# mongodump rejects it outright:
+#   error parsing uri: must have a / before the query ?
+# Railway's MONGO_URL is `mongodb://user:pass@host:27017` with no trailing slash,
+# so appending `?authSource=...` straight onto it produced an unusable URI and
+# every cron run crashed (production, 2026-07-28).
+normalize_mongo_uri() {
+  local uri="$1"
+  if [[ "$uri" == *replicaSet=* ]]; then
+    printf '%s' "$uri"
+    return 0
+  fi
+  local params='authSource=admin&replicaSet=rs0'
+  if [[ "$uri" == *\?* ]]; then
+    printf '%s&%s' "$uri" "$params"
+    return 0
+  fi
+  # Does anything follow the host section? `${uri#*://}` strips the scheme, so a
+  # remaining '/' means a path (possibly empty, e.g. `host:27017/`) is present.
+  local after_scheme="${uri#*://}"
+  if [[ "$after_scheme" == */* ]]; then
+    printf '%s?%s' "$uri" "$params"
+  else
+    printf '%s/?%s' "$uri" "$params"
+  fi
+}
+
+# Fixture-driven self-check. Runs before the env guard and touches no secret —
+# the cases below are literals — so CI can exercise the real function instead of
+# grepping the source for a substring, which is how the bug above shipped green.
+if [ "${1:-}" = '--selftest' ]; then
+  selftest_fail=0
+  check() {
+    local got; got="$(normalize_mongo_uri "$2")"
+    if [ "$got" = "$3" ]; then
+      printf 'ok   %s\n' "$1"
+    else
+      printf 'FAIL %s\n  in:  %s\n  got: %s\n  want:%s\n' "$1" "$2" "$got" "$3"
+      selftest_fail=1
+    fi
+  }
+  # Fixtures carry NO userinfo on purpose: the credential-shaped `user:pass@`
+  # form trips the gitleaks pre-commit hook, and userinfo is irrelevant to the
+  # path/query logic under test (`${uri#*://}` skips it either way).
+  check 'no path (Railway MONGO_URL)' \
+    'mongodb://mongo.railway.internal:27017' \
+    'mongodb://mongo.railway.internal:27017/?authSource=admin&replicaSet=rs0'
+  check 'bare host, trailing slash' \
+    'mongodb://mongo.railway.internal:27017/' \
+    'mongodb://mongo.railway.internal:27017/?authSource=admin&replicaSet=rs0'
+  check 'explicit database path' \
+    'mongodb://mongo.railway.internal:27017/gogocash' \
+    'mongodb://mongo.railway.internal:27017/gogocash?authSource=admin&replicaSet=rs0'
+  check 'existing query string' \
+    'mongodb://mongo.railway.internal:27017/db?tls=true' \
+    'mongodb://mongo.railway.internal:27017/db?tls=true&authSource=admin&replicaSet=rs0'
+  check 'srv host, no path' \
+    'mongodb+srv://cluster.example.net' \
+    'mongodb+srv://cluster.example.net/?authSource=admin&replicaSet=rs0'
+  check 'already has replicaSet — untouched' \
+    'mongodb://mongo.railway.internal:27017/?replicaSet=other' \
+    'mongodb://mongo.railway.internal:27017/?replicaSet=other'
+  exit "$selftest_fail"
+fi
 
 # --- 1. Guard -----------------------------------------------------------------
 missing=0
@@ -46,14 +113,10 @@ do
 done
 [ "$missing" -eq 0 ] || die 'refusing to run with missing configuration'
 
-# Railway template MONGO_URL has no replicaSet query. keyFile rs0 needs it.
-# Append only when absent so an explicit URI (Atlas, custom user) is untouched.
-if [[ "$MONGO_BACKUP_URI" != *replicaSet=* ]]; then
-  if [[ "$MONGO_BACKUP_URI" == *\?* ]]; then
-    MONGO_BACKUP_URI="${MONGO_BACKUP_URI}&authSource=admin&replicaSet=rs0"
-  else
-    MONGO_BACKUP_URI="${MONGO_BACKUP_URI}?authSource=admin&replicaSet=rs0"
-  fi
+# Never log the URI itself — it carries the backup credential.
+uri_before="$MONGO_BACKUP_URI"
+MONGO_BACKUP_URI="$(normalize_mongo_uri "$MONGO_BACKUP_URI")"
+if [ "$MONGO_BACKUP_URI" != "$uri_before" ]; then
   log 'appended authSource=admin&replicaSet=rs0 (absent on MONGO_BACKUP_URI)'
 fi
 
