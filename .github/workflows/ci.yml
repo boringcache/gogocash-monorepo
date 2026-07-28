@@ -36,7 +36,7 @@ permissions:
 jobs:
   changes:
     name: Detect changed areas
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     outputs:
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
@@ -89,7 +89,7 @@ jobs:
     name: api · typecheck + lint:ci + tests
     needs: changes
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -103,7 +103,7 @@ jobs:
     name: app · typecheck + tests
     needs: changes
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -116,7 +116,7 @@ jobs:
     name: admin · typecheck + lint:ci + tests
     needs: changes
     if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -129,7 +129,7 @@ jobs:
     name: gototrack-mcp · tests
     needs: changes
     if: needs.changes.outputs.mcp == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -140,7 +140,7 @@ jobs:
     name: knowledge · drift guard
     needs: changes
     if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -153,7 +153,7 @@ jobs:
     name: delivery scripts · guards
     needs: changes
     if: needs.changes.outputs.delivery == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -164,7 +164,7 @@ jobs:
     name: workflow contract · drift guard
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -177,7 +177,7 @@ jobs:
   repo-wide:
     name: repo-wide · knip + hygiene + links
     needs: changes
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -189,7 +189,7 @@ jobs:
   secrets:
     name: secret scan · gitleaks (clean tree)
     needs: changes
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -217,7 +217,7 @@ jobs:
     # Runs even when a dependency failed, so the aggregate status is always reported.
     if: always()
     needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide, secrets]
-    runs-on: ubuntu-24.04
+    runs-on: depot-ubuntu-24.04
     steps:
       - name: Require every gate job to have passed (or been skipped)
         run: |
