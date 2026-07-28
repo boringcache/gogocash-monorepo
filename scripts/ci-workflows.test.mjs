@@ -191,6 +191,11 @@ test('images.yml publishes env-tagged images to GHCR after bake', () => {
   assert.match(w, /trivy/i, 'images must scan with Trivy before/with publish');
   assert.match(
     w,
+    /VERSION=0\.72\.0/,
+    'images must pin a live Trivy release (0.58.x 404s)',
+  );
+  assert.match(
+    w,
     /branches:\s*\[preview,\s*production\]|-\s*preview/,
     'images must trigger on preview',
   );
@@ -208,6 +213,22 @@ test('docker-bake.hcl exposes cache-warm and deploy groups', () => {
   assert.match(bake, /group\s+"preview"/, 'bake must define preview deploy group');
   assert.match(bake, /group\s+"production"/, 'bake must define production deploy group');
   assert.match(bake, /ghcr\.io\/mygogocash/, 'deploy targets must tag ghcr.io/mygogocash/*');
+});
+
+test('docker-bake.hcl app-web uses backend account data source for hosted export', () => {
+  // webExportEnvGuard refuses EXPO_PUBLIC_WEB_BUILD_HOSTED builds unless
+  // ACCOUNT_DATA_SOURCE is exactly "backend" (fixtures/api silent-ship bugs).
+  const bake = stripComments(read(DOCKER_BAKE));
+  assert.match(
+    bake,
+    /EXPO_PUBLIC_ACCOUNT_DATA_SOURCE\s*=\s*"backend"/,
+    'bake must set EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend',
+  );
+  assert.doesNotMatch(
+    bake,
+    /EXPO_PUBLIC_ACCOUNT_DATA_SOURCE\s*=\s*"api"/,
+    'bake must not use the illegal "api" data-source value',
+  );
 });
 
 for (const [name, file] of [

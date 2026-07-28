@@ -83,13 +83,18 @@ jobs:
           LANE: ${{ steps.lane.outputs.group }}
         run: |
           set -euo pipefail
-          VERSION=0.58.1
+          # Pin to a release that still hosts Linux-64bit.tar.gz (0.58.x 404s).
+          VERSION=0.72.0
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
+          # Private GHCR packages need auth for the scan pull (bake-action logs out).
+          echo "${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}" \
+            | docker login ghcr.io -u "${{ github.repository_owner }}" --password-stdin
           for img in gogocash-api gogocash-admin gogocash-app-web gogocash-mongo-backup; do
             ref="ghcr.io/mygogocash/${img}:${LANE}"
             echo "::group::trivy ${ref}"
             trivy image --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed "${ref}"
             echo "::endgroup::"
           done
+          docker logout ghcr.io || true

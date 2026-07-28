@@ -71,7 +71,7 @@ jobs:
       - name: Install Trivy
         run: |
           set -euo pipefail
-          VERSION=0.58.1
+          VERSION=0.72.0
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
