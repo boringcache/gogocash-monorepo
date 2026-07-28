@@ -81,9 +81,14 @@ POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... npm run analytics:posthog:pl
 # Dashboards, and PostHog-synced Alerts to match the manifest.
 # Requires the above plus the explicit confirmation gate:
 POSTHOG_PERSONAL_API_KEY=... POSTHOG_PROJECT_ID=... CONFIRM_POSTHOG_APPLY=1 \
+  CONFIRM_POSTHOG_PROJECT_ID=... \
   npm run analytics:posthog:apply
 ```
 
 Optional: `POSTHOG_HOST` overrides the default `https://us.posthog.com` (accepts either the ingestion host or the API host — both resolve correctly).
 
-`analytics:posthog:apply` refuses to run without `CONFIRM_POSTHOG_APPLY=1` — this is deliberate friction against running it by accident in the wrong terminal. Always run `plan` first and read the diff before `apply`.
+`analytics:posthog:apply` refuses to run without
+`CONFIRM_POSTHOG_APPLY=1` **and** an exact
+`CONFIRM_POSTHOG_PROJECT_ID` match. Prefer the protected manual Depot lane in
+`.depot/workflows/posthog-control-plane.yml`; keep personal API keys out of
+Railway services. Always run `plan` first and read the diff before `apply`.

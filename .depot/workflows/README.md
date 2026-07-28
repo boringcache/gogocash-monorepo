@@ -6,14 +6,15 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 ## Workflows
 
-| File                      | Trigger                                     | What it does                                                                                                                                                       | Secrets                                                                 |
-| ------------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `ci.yml`                  | PR → `main`                                 | Path-filtered FAST gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check.                    | none                                                                    |
-| `devsecops.yml`           | PR → `main` + deploy-branch push + weekly   | Pinned Gitleaks on immutable `HEAD` history, pinned Semgrep, Trivy vulnerability scan, and a blocking aggregate gate.                                              | none                                                                    |
-| `docker-cache.yml`        | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group — NVMe layer cache into Depot Registry.                                                                                     | OIDC → Depot                                                            |
-| `images.yml`              | push → `preview` / `production`             | Bake env group → inject/upload private PostHog web maps → push map-free `ghcr.io/mygogocash/*` → Trivy. Railway pulls these only after the explicit image cutover. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`                             |
-| `pre-deploy-verify.yml`   | push → `preview` / `production`             | Waits for Railway, then `scripts/railway-acceptance.sh`.                                                                                                           | none                                                                    |
-| `mongo-restore-drill.yml` | weekly + exact-key manual                   | Read-only restore proof of Railway archives into throwaway Mongo.                                                                                                  | four read-only `MONGO_BACKUP_R2_*` values + `RESTORE_DRILL_DEADMAN_URL` |
+| File | Trigger | What it does | Secrets |
+| --- | --- | --- | --- |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA. | none |
+| `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. | none |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*` |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, then run acceptance smoke. | environment-scoped Railway read token |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
+| `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
 
 ## Runner sizing
 
@@ -36,6 +37,14 @@ container exposed only on runner loopback.
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.
 
+PostHog control plane: create protected Depot/GitHub environments named
+`posthog-preview-plan`, `posthog-production-plan`, `posthog-preview-apply`, and
+`posthog-production-apply`. Set `POSTHOG_PROJECT_ID` as an environment
+variable; the reviewed workflow pins GoGoCash to PostHog US so a personal key
+cannot be redirected. Use a read-only personal key for plan and a scoped write
+key for apply. Require reviewer approval on both apply environments.
+Never copy either personal key into Railway runtime variables.
+
 Web source maps: set branch-scoped variants of `POSTHOG_CLI_API_KEY`,
 `POSTHOG_CLI_PROJECT_ID`, and `POSTHOG_CLI_HOST`, restricted to this repository
 and `images.yml`. Preview and production must target distinct PostHog projects.
@@ -47,7 +56,9 @@ Import from GitHub once: `depot ci migrate secrets-and-vars`.
 ## Contract
 
 `scripts/ci-workflows.test.mjs` (pre-push + workflows job) keeps this tree lean,
-Depot-only, and secret-safe.
+Depot-only, and secret-safe. Promotion separately requires the `CI gate` and
+`Release readiness · DevSecOps` checks; see
+[`docs/release-readiness.md`](../../docs/release-readiness.md).
 
 ## Related
 

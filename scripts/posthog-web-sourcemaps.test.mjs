@@ -66,7 +66,9 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
   assert.match(workflow, /POSTHOG_CLI_API_KEY:\s*\$\{\{\s*secrets\.POSTHOG_CLI_API_KEY\s*\}\}/);
   assert.match(workflow, /POSTHOG_CLI_PROJECT_ID:\s*\$\{\{\s*secrets\.POSTHOG_CLI_PROJECT_ID\s*\}\}/);
   assert.match(workflow, /POSTHOG_CLI_HOST:\s*\$\{\{\s*secrets\.POSTHOG_CLI_HOST\s*\}\}/);
-  assert.match(workflow, /requested lane '\$requested' requires ref '\$requested'/);
+  assert.match(workflow, /INPUT_LANE:\s*\$\{\{\s*inputs\.lane\s*\}\}/);
+  assert.match(workflow, /lane="\$INPUT_LANE"/);
+  assert.match(workflow, /\[\s*"\$REF"\s*!=\s*"refs\/heads\/\$lane"\s*\]/);
   assert.doesNotMatch(workflow, /POSTHOG_CLI_API_KEY.*build-args/);
 });
 

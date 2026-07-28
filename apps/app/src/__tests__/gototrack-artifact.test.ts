@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import {
+  chmod,
   mkdtemp,
   mkdir,
   readFile,
@@ -12,6 +14,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 const artifact = await import("../../scripts/gototrack-artifact.mjs");
+const rootManifest = JSON.parse(
+  await readFile(new URL("../../../../package.json", import.meta.url), "utf8"),
+);
+const repositoryPackageManager = rootManifest.packageManager as string;
 
 const tempDirs: string[] = [];
 
@@ -104,8 +110,7 @@ describe("GoGoTrack artifact helper", () => {
       "nested",
       "gototrack-preflight-command.sh",
     );
-    const preflightCommand =
-      "PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/npx npm@11.18.0 run gototrack:preflight -w @gogocash/mobile -- --require-auth";
+    const preflightCommand = `PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/npx ${repositoryPackageManager} run gototrack:preflight -w @gogocash/mobile -- --require-auth`;
 
     expect(
       artifact.writePreflightCommandFile(commandFile, preflightCommand),
@@ -119,6 +124,45 @@ ${preflightCommand}
 `,
     );
     expect((await stat(commandFile)).mode & 0o111).toBeGreaterThan(0);
+  });
+
+  it("bootstraps pinned npm outside the devEngines-gated checkout", async () => {
+    const sandbox = await tempDir();
+    const bootstrapDir = join(sandbox, "bootstrap");
+    const fakeRepo = join(sandbox, "repo with space");
+    const fakeNpx = join(sandbox, "fake-npx");
+    await Promise.all([
+      mkdir(bootstrapDir, { recursive: true }),
+      mkdir(fakeRepo, { recursive: true }),
+    ]);
+    await writeFile(
+      fakeNpx,
+      `#!/usr/bin/env bash
+printf 'cwd=%s\\n' "$PWD"
+printf 'arg=%s\\n' "$@"
+`,
+      "utf8",
+    );
+    await chmod(fakeNpx, 0o755);
+
+    const command = artifact.buildPinnedNpmCommand(["run", "safe-check"], {
+      bootstrapDir,
+      npxPath: fakeNpx,
+      prefix: fakeRepo,
+    });
+    const result = spawnSync(command, {
+      encoding: "utf8",
+      shell: "/bin/bash",
+    });
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`cwd=${bootstrapDir}`);
+    expect(result.stdout).toContain("arg=--yes");
+    expect(result.stdout).toContain(`arg=${repositoryPackageManager}`);
+    expect(result.stdout).toContain("arg=--prefix");
+    expect(result.stdout).toContain(`arg=${fakeRepo}`);
+    expect(result.stdout).toContain("arg=run");
+    expect(result.stdout).toContain("arg=safe-check");
   });
 
   it("builds the gcloud download plan for a mirrored native artifact", () => {
@@ -213,6 +257,10 @@ ${preflightCommand}
         "5bdad05fe54f21e7b583966a2204f67b0029856d73b01c702585eaa71d909e7a",
     });
 
+    expect(command).toContain(
+      `'/opt/homebrew/bin/npx' --yes ${repositoryPackageManager} --prefix`,
+    );
+    expect(command).toContain("' && PATH=/opt/homebrew/bin:$PATH");
     expect(command).toContain("run gototrack:preflight -w @gogocash/mobile --");
     expect(command).toContain('--auth-token "$GOGOTRACK_AUTH_TOKEN"');
     expect(command).toContain("--require-auth");

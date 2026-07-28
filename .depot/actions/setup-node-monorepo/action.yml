@@ -37,13 +37,13 @@ runs:
         # Key on the lockfile AND the admin postinstall patch scripts + manifest:
         # those patches write INTO node_modules, so a patch change without a lockfile
         # change must invalidate the cache or CI tests a stale, differently-patched tree.
-        key: nm-${{ runner.os }}-node26-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+        key: nm-${{ runner.os }}-node26-npm11.18.0-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
-    # Only on a cache miss: pin the repo npm, then install. On a hit the restored
-    # node_modules already carries the postinstall patches, so both are skipped.
+    # Pin npm even on a node_modules cache hit: later workflow steps may invoke
+    # npm, and npm 10 does not enforce the repository's min-release-age policy.
     - name: Use repository npm version
-      if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: npm install --global npm@11.18.0
 
     - name: Install (root, workspace-aware)

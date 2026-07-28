@@ -49,7 +49,6 @@ jobs:
             --redact=100 \
             --verbose \
             --config .gitleaks.toml \
-            --baseline-path .gitleaks-baseline.json \
             --log-opts=HEAD
 
   semgrep:
@@ -87,14 +86,17 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          trivy fs --scanners vuln --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+          # Block every HIGH/CRITICAL finding except the one exact, expiring
+          # package/version/CVE acceptance shared with immutable image scans.
+          trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format table --no-progress \
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
             .
 
   devsecops-gate:
-    name: DevSecOps gate
+    name: Release readiness · DevSecOps
     if: always()
     needs: [gitleaks, semgrep, trivy-fs]
     runs-on: depot-ubuntu-24.04

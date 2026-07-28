@@ -18,20 +18,22 @@ None of the heavy _product_ jobs that got CI deleted returned inside `ci.yml`
 (no Mongo e2e, no `next build` / `expo export` / EAS / macOS). Docker image
 builds and DevSecOps live in separate lanes so the PR gate stays lean.
 
-| Workflow                             | When                                        | What                                                                                                                                            |
-| ------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`                             | PR → `main`                                 | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
-| `devsecops.yml`                      | PR → `main` + deploy-branch push + weekly   | Gitleaks `8.30.1` on immutable checked-out `HEAD` history, Semgrep `1.171.0`, Trivy `0.72.0`, and one always-running blocking aggregation gate. |
-| `docker-cache.yml`                   | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry.                                                                                        |
-| `images.yml`                         | push → `preview` / `production`             | Bake env group → private PostHog web source-map inject/upload → map-free `ghcr.io/mygogocash/*` → Trivy image scan.                             |
-| `pre-deploy-verify.yml`              | push → `preview` / `production`             | Waits for Railway, then `scripts/railway-acceptance.sh`.                                                                                        |
-| `mongo-restore-drill.yml`            | weekly + exact-key manual                   | Restore newest Railway archive into throwaway Mongo with oplog replay, freshness, floors, and value-free schema checks.                         |
-| `.depot/actions/setup-node-monorepo` | —                                           | Composite: Node 26 + node_modules/turbo caching.                                                                                                |
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. The push run attaches evidence to the exact merge SHA used by promotion. |
+| `devsecops.yml` | PR → `main`, push → deploy branches, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, exact-policy Trivy vulnerability + misconfiguration scan, and a blocking release-readiness aggregate. |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
+| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, then runs `scripts/railway-acceptance.sh`. |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
+| `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
+| `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
 
-The DevSecOps workflow itself fails unless Gitleaks, Semgrep, and Trivy all
-succeed; skipped scanner jobs are failures. GitHub Free still cannot enforce the
-workflow as protected branch policy, so `.githooks/` remain load-bearing.
-Contract: `scripts/ci-workflows.test.mjs`.
+Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
+load-bearing. Promotion fails closed unless the exact source SHA has successful
+`CI gate` and `Release readiness · DevSecOps` checks plus a current independent
+GitHub approval covering the final PR head. Contract:
+`scripts/ci-workflows.test.mjs`; evidence schema: `docs/release-readiness.md`.
 
 Exact SHAs pushed directly to `main`, `preview`, or `production` are scanned
 too. Because Railway still watches deploy branches, that post-push result is

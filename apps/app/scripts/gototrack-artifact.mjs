@@ -19,6 +19,16 @@ const defaultPlatform = "android";
 const defaultAuthTokenEnv = "GOGOTRACK_AUTH_TOKEN";
 const defaultSource = "github";
 const defaultApiUrl = "https://api.dev.gogocash.co";
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+export const repositoryPackageManager = JSON.parse(
+  readFileSync(resolve(repoRoot, "package.json"), "utf8"),
+).packageManager;
+
+if (!/^npm@\d+\.\d+\.\d+$/.test(repositoryPackageManager)) {
+  throw new Error(
+    `root packageManager must be an exact npm version, got ${JSON.stringify(repositoryPackageManager)}`,
+  );
+}
 
 function nextValue(argv, index, flag) {
   const value = argv[index + 1];
@@ -225,6 +235,29 @@ function appendOptionalFlag(command, flag, value, { quote = true } = {}) {
   command.push(flag, quote ? shellQuote(value) : String(value));
 }
 
+export function buildPinnedNpmCommand(
+  args,
+  {
+    bootstrapDir = "/tmp",
+    npxPath = "/opt/homebrew/bin/npx",
+    prefix = repoRoot,
+  } = {},
+) {
+  return [
+    "(cd",
+    shellQuote(bootstrapDir),
+    "&&",
+    "PATH=/opt/homebrew/bin:$PATH",
+    shellQuote(npxPath),
+    "--yes",
+    repositoryPackageManager,
+    "--prefix",
+    shellQuote(prefix),
+    ...args,
+    ")",
+  ].join(" ");
+}
+
 export function buildPreflightCommand({
   apiUrl,
   apkPath,
@@ -239,9 +272,6 @@ export function buildPreflightCommand({
   sha256,
 }) {
   const command = [
-    "PATH=/opt/homebrew/bin:$PATH",
-    "/opt/homebrew/bin/npx",
-    "npm@11.18.0",
     "run",
     "gototrack:preflight",
     "-w",
@@ -286,7 +316,7 @@ export function buildPreflightCommand({
     quote: false,
   });
 
-  return command.join(" ");
+  return buildPinnedNpmCommand(command);
 }
 
 export function writePreflightCommandFile(commandFile, preflightCommand) {

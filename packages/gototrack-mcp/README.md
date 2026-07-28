@@ -19,6 +19,22 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 | `GOGOTRACK_AUTH_TOKEN` | For auth tools | — |
 | `GOGOCASH_OKF_RESOURCES` | No | unset — resources **disabled**. Set to `1` to expose `audience:public` OKF concepts. |
 | `GOGOCASH_OKF_ROOT` | No | `knowledge` |
+| `GOGOCASH_MCP_ANALYTICS_ENABLED` | No | unset — MCP Analytics **disabled**. Only the literal `1` enables it. |
+| `POSTHOG_PROJECT_TOKEN` | When MCP Analytics is enabled | — project ingestion token only (`phc_…`), never a personal API key. |
+| `POSTHOG_HOST` | No | `https://us.i.posthog.com` |
+
+## Privacy-safe MCP Analytics
+
+`@posthog/mcp` is pinned to an exact `0.x` beta version. When explicitly
+enabled, GoGoTrack keeps only coarse tool/session metadata (tool name,
+duration, error boolean/type, SDK/client/server versions, protocol, and random
+session id). Its final `beforeSend` allowlist removes tool parameters, tool
+responses, user intent, resource names, error messages, and person properties.
+Exception sibling events are disabled.
+
+The runtime accepts only an ingestion project token. Keep PostHog personal API
+keys in a local operator shell or the protected PostHog control-plane
+environment; never put one in this MCP process or any Railway service.
 
 ## Resources
 

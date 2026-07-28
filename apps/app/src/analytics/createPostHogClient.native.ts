@@ -30,6 +30,49 @@ export {
 let liveClient: PostHog | null = null;
 let lastConfig: PostHogClientConfig | null = null;
 let currentRoute: string | null = null;
+type FeatureFlagSubscription = {
+  callback: () => void;
+  unsubscribe?: () => void;
+};
+const featureFlagSubscriptions = new Set<FeatureFlagSubscription>();
+
+function detachFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  try {
+    subscription.unsubscribe?.();
+  } catch (error) {
+    console.warn("[analytics] onFeatureFlags unsubscribe failed", error);
+  } finally {
+    subscription.unsubscribe = undefined;
+  }
+}
+
+function detachFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    detachFeatureFlagSubscription(subscription);
+  }
+}
+
+function bindFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  detachFeatureFlagSubscription(subscription);
+  if (!liveClient) return;
+  subscription.unsubscribe = liveClient.onFeatureFlags(() => {
+    try {
+      subscription.callback();
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags callback failed", error);
+    }
+  });
+}
+
+function rebindFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    bindFeatureFlagSubscription(subscription);
+  }
+}
 
 /** SDK persisted-property keys (string form of PostHogPersistedProperty). */
 const PERSISTED_QUEUE = "queue";
@@ -68,6 +111,7 @@ function settlePromise(
 function teardownLiveClient(): void {
   const client = liveClient;
   liveClient = null;
+  detachFeatureFlagSubscriptions();
   if (!client) return;
 
   // Consent-withdraw wiring: drop the adapter before any SDK side effects so
@@ -158,6 +202,7 @@ export function createPostHogClient(
       setPersistedProperty: ph.setPersistedProperty?.bind(ph),
     };
     registerAnalyticsAdapter(createPostHogAdapter(surface));
+    rebindFeatureFlagSubscriptions();
     return surface;
   } catch (error) {
     console.warn(
@@ -193,13 +238,21 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
   reset(): void {
     liveClient?.reset();
   },
-  getFeatureFlag(key: string): string | boolean | undefined {
+  getFeatureFlag(
+    key: string,
+    options?: { sendEvent?: boolean },
+  ): string | boolean | undefined {
     if (!liveClient) return undefined;
     try {
       const client = liveClient as unknown as {
-        getFeatureFlag?: (flagKey: string) => string | boolean | undefined;
+        getFeatureFlag?: (
+          flagKey: string,
+          lookupOptions?: { sendEvent?: boolean },
+        ) => string | boolean | undefined;
       };
-      const value = client.getFeatureFlag?.(key);
+      const value = client.getFeatureFlag?.(key, {
+        sendEvent: options?.sendEvent,
+      });
       if (typeof value === "string" || typeof value === "boolean") {
         return value;
       }
@@ -208,6 +261,19 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
       console.warn("[analytics] getFeatureFlag failed", error);
       return undefined;
     }
+  },
+  onFeatureFlags(callback: () => void): () => void {
+    const subscription: FeatureFlagSubscription = { callback };
+    featureFlagSubscriptions.add(subscription);
+    try {
+      bindFeatureFlagSubscription(subscription);
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags failed", error);
+    }
+    return () => {
+      detachFeatureFlagSubscription(subscription);
+      featureFlagSubscriptions.delete(subscription);
+    };
   },
 };
 

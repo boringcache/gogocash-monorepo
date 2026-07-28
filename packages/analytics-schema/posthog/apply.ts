@@ -7,16 +7,16 @@
  *   2. Cohorts   (no dependencies on the other kinds)
  *   3. Insights  (series may reference an Action — needs its real id)
  *   4. Dashboards (no dependencies to *create*, but...)
- *   5. Attach each dashboard's insights (needs both ids to exist)
+ *   5. Set each insight's aggregated dashboard memberships (needs both ids)
  *   6. Alerts    (posthog-synced only — needs the underlying Insight's real id)
  *
  * Idempotency: every create/update decision is `diffEntities`'s output
  * (`diff.ts`), matched by live PostHog *name*. Re-running `applyManifest`
  * against a project already in the desired state issues zero POST/PATCH
  * calls for the diffed fields — see `apply.test.ts`'s "fully idempotent"
- * case. The one deliberate exception is dashboard-tile attachment (step 5):
+ * case. The one deliberate exception is dashboard membership (step 5):
  * it PATCHes the insight's `dashboards` list on every run rather than first
- * reading the insight's current tiles to check — harmless (PostHog treats
+ * reading the insight's current memberships to check — harmless (PostHog treats
  * setting the same list as a no-op) but not diff-checked; a future pass
  * could read-before-write there too.
  */
@@ -145,14 +145,20 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     (id, payload) => client.updateDashboard(id, payload),
   );
 
+  const dashboardIdsByInsightKey = new Map<string, Set<number | string>>();
   for (const dashboard of manifest.dashboards) {
     const dashboardId = dashboardsApply.idsByKey.get(dashboard.key);
     if (dashboardId === undefined) continue;
     for (const insightKey of dashboard.insightKeys) {
-      const insightId = insightsApply.idsByKey.get(insightKey);
-      if (insightId === undefined) continue;
-      await client.addInsightToDashboard(dashboardId, insightId);
+      const dashboardIds = dashboardIdsByInsightKey.get(insightKey) ?? new Set();
+      dashboardIds.add(dashboardId);
+      dashboardIdsByInsightKey.set(insightKey, dashboardIds);
     }
+  }
+  for (const [insightKey, dashboardIds] of dashboardIdsByInsightKey) {
+    const insightId = insightsApply.idsByKey.get(insightKey);
+    if (insightId === undefined) continue;
+    await client.setInsightDashboards(insightId, [...dashboardIds]);
   }
 
   const insightIdsByKey = toNumericIdMap(insightsApply.idsByKey);

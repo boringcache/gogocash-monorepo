@@ -20,7 +20,15 @@ test("Depot DevSecOps blocks deploy branches against the redacted HEAD baseline"
     workflow,
     /ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\|\|\s*github\.sha\s*\}\}/,
   );
-  assert.match(workflow, /--baseline-path\s+\.gitleaks-baseline\.json/);
+  assert.doesNotMatch(
+    workflow,
+    /--baseline-path/,
+    "raw JSON baselines retain contributor PII; exact .gitleaksignore fingerprints are auto-loaded",
+  );
+  assert.match(
+    read(".gitleaksignore"),
+    /^[0-9a-f]{40}:[^:*?\s]+:[a-z0-9][a-z0-9-]*:\d+$/m,
+  );
   assert.match(workflow, /--log-opts=HEAD/);
   assert.match(workflow, /--redact=100/);
   assert.match(workflow, /^\s{2}devsecops-gate:/m);

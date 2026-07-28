@@ -5,7 +5,9 @@ Design record for UI-only flags and the first GoGoTrack experiment.
 PostHog project 214303 and wired through `getUiFlag` on GoGoTrack onboarding.
 See [`docs/posthog-grant-maximize.md`](./posthog-grant-maximize.md).
 `packages/analytics-schema/posthog/` still has no `experiment` entity in the
-declarative apply path — experiments stay MCP/UI-managed.
+declarative apply path — experiment mutations stay human-reviewed. The app
+uses a flag-readiness subscription and then calls `getFeatureFlag()`, so first
+visits do not get stuck on an unmeasured control fallback.
 
 ## `getUiFlag` — the only sanctioned flag entry point
 
@@ -83,3 +85,10 @@ inactive reserved flags for later one-line call sites.
 `apps/app/src/__tests__/analytics-flag-money-path-ban.test.ts` — proves the
 money-path ban is live and would actually catch a violation (includes a
 synthetic-source sanity check, not just an absence-of-matches assertion).
+
+`apps/app/src/__tests__/ui-flags-exposure.render.test.tsx` proves the
+first-visit safe default re-renders through the SDK's exposure-producing
+getter when flags become ready. `AnalyticsIdentityBridge` identifies with the
+same Mongo user id used by server analytics, allowing the later
+server-authoritative completion event to correlate to that exposed person;
+metric events do not need a client-supplied variant property.

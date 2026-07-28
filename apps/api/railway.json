@@ -5,13 +5,16 @@
     "dockerfilePath": "apps/api/Dockerfile",
     "watchPatterns": [
       "apps/api/**",
+      "packages/**",
       "package.json",
       "package-lock.json",
+      ".npmrc",
       "apps/api/railway.json"
     ]
   },
   "deploy": {
     "numReplicas": 1,
+    "sleepApplication": false,
     "startCommand": "node /app/apps/api/dist/main",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,
