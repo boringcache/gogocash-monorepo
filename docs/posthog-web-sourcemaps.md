@@ -8,8 +8,8 @@ variable, or repository secret.
 
 `.depot/workflows/images.yml` builds the exact injected GHCR image:
 
-1. `apps/app/Dockerfile.web.railway` runs the guarded production Expo export
-   with `--source-maps`.
+1. `apps/app/Dockerfile.web.depot` runs the guarded production Expo export
+   with `--source-maps` (Depot/BuildKit only).
 2. Depot passes PostHog credentials to BuildKit secret mounts for the
    `app-web-preview` or `app-web-production` target.
 3. PostHog CLI `0.7.14` injects `chunkId` metadata into the generated JavaScript
@@ -19,10 +19,25 @@ variable, or repository secret.
    Source maps must not be public, while the served JavaScript must retain the
    injected `chunkId`.
 
-The cache-warm target receives no PostHog credential. A direct Railway
-Dockerfile build also receives no credential and strips maps without uploading.
-This is deliberate: Railway currently exposes Dockerfile build variables only
-through `ARG`, which is not acceptable for a personal API key.
+The cache-warm bake target also uses `Dockerfile.web.depot` but receives no
+PostHog credential, so it logs that the upload was skipped and strips maps.
+
+## Railway delivery boundary (BuildKit-free)
+
+Railway currently builds `@gogocash/mobile` from
+`apps/app/Dockerfile.web.railway`. That file **must not** use
+`RUN --mount=type=secret` or `# syntax=docker/dockerfile:…` — Railway's
+Dockerfile builder does not enable BuildKit, and classic `docker build` fails
+with `the --mount option requires BuildKit`.
+
+The Railway Dockerfile exports without `--source-maps` and still deletes any
+`.map` files before the nginx stage. It never receives the PostHog personal API
+key. This is deliberate: Railway currently exposes Dockerfile build variables
+only through `ARG`, which is not acceptable for a personal API key.
+
+Keep the `EXPO_PUBLIC_*` / `RAILWAY_GIT_COMMIT_SHA` ARG lists in sync between
+`Dockerfile.web.railway` and `Dockerfile.web.depot` —
+`scripts/posthog-web-sourcemaps.test.mjs` asserts they match.
 
 ## One-time provider setup
 
@@ -49,7 +64,7 @@ targets. BuildKit excludes secret values from cache keys, so this nonce ensures
 every deploy attempt rechecks the credential state and performs any configured
 upload instead of reusing an earlier skipped layer.
 
-## Railway delivery boundary
+## Railway ← GHCR cutover
 
 Railway is canonical production; Cloud Run is rollback only. Railway currently
 builds app-web from the GitHub Dockerfile, so a successful Depot upload alone
