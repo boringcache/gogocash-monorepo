@@ -160,17 +160,17 @@ describe("PostHogClient", () => {
     expect((caught as Error).message).not.toContain("super-secret-value");
   });
 
-  it("given addInsightToDashboard > then PATCHes the dashboard's tiles", async () => {
+  it("given setInsightDashboards > then PATCHes every dashboard membership once", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ id: 1 }));
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    await client.addInsightToDashboard(1, 42);
+    await client.setInsightDashboards(42, [1, 2]);
 
     expect(fetchImpl).toHaveBeenCalledWith(
       "https://us.posthog.com/api/projects/1/insights/42/",
       expect.objectContaining({
         method: "PATCH",
-        body: JSON.stringify({ dashboards: [1] }),
+        body: JSON.stringify({ dashboards: [1, 2] }),
       }),
     );
   });

@@ -33,7 +33,7 @@ const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
 const DEVSECOPS = '.depot/workflows/devsecops.yml';
-const GITLEAKS_BASELINE = '.gitleaks-baseline.json';
+const GITLEAKS_BASELINE = '.gitleaksignore';
 const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
@@ -270,6 +270,26 @@ test('pre-deploy acceptance binds passes to exact Railway deployment identity', 
   );
 });
 
+test('pre-deploy verifies production backup deployments without inventing a preview service', () => {
+  const v = stripComments(read(VERIFY));
+  assert.match(
+    v,
+    /backup:\s*\n\s*-\s*['"]scripts\/backup\/\*\*['"]/,
+    'the filter must mirror scripts/backup/railway.json watchPatterns',
+  );
+  assert.match(v, /BACKUP_CHANGED:\s*\$\{\{\s*steps\.filter\.outputs\.backup\s*\}\}/);
+  assert.match(
+    v,
+    /\[\s*"\$ENVIRONMENT"\s*=\s*"production"\s*\]\s*&&\s*\[\s*"\$BACKUP_CHANGED"\s*=\s*"true"\s*\]/,
+    'backup deployment evidence is production-only',
+  );
+  assert.match(
+    v,
+    /contracts\+=\("mongo-backup\|mongo-backup"\)/,
+    'backup deployment id, status, and commit must enter the release envelope',
+  );
+});
+
 test('Railway stays the sole backup producer — Depot dump workflow is retired', () => {
   assert.equal(
     exists(BACKUP),
@@ -322,11 +342,15 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
     /ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\|\|\s*github\.sha\s*\}\}/,
     'PR history scans must use the real head SHA, not GitHub synthetic merge SHA',
   );
-  assert.match(w, /--baseline-path\s+\.gitleaks-baseline\.json/);
+  assert.doesNotMatch(
+    w,
+    /--baseline-path/,
+    'PII-bearing JSON reports must not be committed as scanner baselines',
+  );
   assert.match(w, /--log-opts=HEAD/, 'history scope must be commits reachable from HEAD');
   assert.match(w, /--redact=100/, 'history findings must be fully redacted');
   assert.match(w, /gitleaks-baseline\.test\.mjs/, 'baseline validator and canary must run');
-  assert.ok(exists(GITLEAKS_BASELINE), 'redacted gitleaks baseline must be committed');
+  assert.ok(exists(GITLEAKS_BASELINE), 'exact fingerprint baseline must be committed');
 });
 
 test('Trivy has one exact, expiring no-fix exception', () => {

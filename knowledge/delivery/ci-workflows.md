@@ -24,7 +24,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `devsecops.yml` | PR → `main`, push → deploy branches, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, exact-policy Trivy vulnerability + misconfiguration scan, and a blocking release-readiness aggregate. |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
 | `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → Trivy scan → exact-digest `ghcr.io/mygogocash/*` lane tags. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for Railway, then `scripts/railway-acceptance.sh`. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, then runs `scripts/railway-acceptance.sh`. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
 | `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |

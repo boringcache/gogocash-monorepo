@@ -69,6 +69,8 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - '.npmrc'
+            backup:
+              - 'scripts/backup/**'
 
       - name: Resolve target environment
         id: env
@@ -109,6 +111,7 @@ jobs:
           API_CHANGED: ${{ steps.filter.outputs.api }}
           ADMIN_CHANGED: ${{ steps.filter.outputs.admin }}
           APP_CHANGED: ${{ steps.filter.outputs.app }}
+          BACKUP_CHANGED: ${{ steps.filter.outputs.backup }}
           RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
           RAILWAY_TOKEN: ${{ steps.env.outputs.lane == 'production' && secrets.RAILWAY_PRODUCTION_READ_TOKEN || secrets.RAILWAY_PREVIEW_READ_TOKEN }}
         run: |
@@ -117,6 +120,9 @@ jobs:
           [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api")
           [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin")
           [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|@gogocash/mobile")
+          if [ "$ENVIRONMENT" = "production" ] && [ "$BACKUP_CHANGED" = "true" ]; then
+            contracts+=("mongo-backup|mongo-backup")
+          fi
 
           mkdir -p release-evidence
           evidence="release-evidence/railway-deployments.tsv"

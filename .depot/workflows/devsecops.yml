@@ -49,7 +49,6 @@ jobs:
             --redact=100 \
             --verbose \
             --config .gitleaks.toml \
-            --baseline-path .gitleaks-baseline.json \
             --log-opts=HEAD
 
   semgrep:

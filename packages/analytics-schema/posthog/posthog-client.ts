@@ -129,9 +129,12 @@ export class PostHogClient {
     return this.update("alerts", id, payload);
   }
 
-  /** Attaches an existing insight to a dashboard by patching the insight's `dashboards` list. */
-  addInsightToDashboard(dashboardId: number | string, insightId: number | string): Promise<RemoteEntity> {
-    return this.update("insights", insightId, { dashboards: [dashboardId] });
+  /** Replaces an existing insight's managed dashboard memberships in one PATCH. */
+  setInsightDashboards(
+    insightId: number | string,
+    dashboardIds: Array<number | string>,
+  ): Promise<RemoteEntity> {
+    return this.update("insights", insightId, { dashboards: dashboardIds });
   }
 
   private async listAll(resource: ResourcePath): Promise<RemoteEntity[]> {
