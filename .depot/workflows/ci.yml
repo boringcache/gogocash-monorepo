@@ -83,10 +83,20 @@ jobs:
               - 'AGENTS.md'
               - 'CLAUDE.md'
             delivery:
+              - 'package.json'
+              - '.githooks/pre-push'
+              - '.depot/workflows/ci.yml'
               - 'scripts/promote*'
               - 'scripts/railway-apply-secrets*'
+              - 'scripts/posthog-web-sourcemaps.test.mjs'
               - '.env.railway.production.example'
+              - 'apps/app/Dockerfile.web.railway'
+              - 'docker-bake.hcl'
+              - '.depot/workflows/images.yml'
+              - 'docs/posthog-web-sourcemaps.md'
             workflows:
+              - 'package.json'
+              - '.githooks/pre-push'
               - '.github/**'
               - '.depot/**'
               - 'scripts/ci-workflows.test.mjs'
@@ -222,7 +232,19 @@ jobs:
     name: CI gate
     # Runs even when a dependency failed, so the aggregate status is always reported.
     if: always()
-    needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide, secrets]
+    needs:
+      [
+        changes,
+        api,
+        app,
+        admin,
+        mcp,
+        knowledge,
+        delivery,
+        workflows,
+        repo-wide,
+        secrets,
+      ]
     runs-on: depot-ubuntu-24.04
     steps:
       - name: Require every gate job to have passed (or been skipped)

@@ -14,18 +14,19 @@ test("web image generates, injects, uploads, then removes exact source maps", ()
     dockerfile,
     /npm run export:web -w @gogocash\/mobile -- --source-maps/,
   );
-  assert.match(
-    dockerfile,
-    /--mount=type=secret,id=POSTHOG_CLI_API_KEY/,
-  );
-  assert.match(
-    dockerfile,
-    /--mount=type=secret,id=POSTHOG_CLI_PROJECT_ID/,
-  );
+  assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_API_KEY/);
+  assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_PROJECT_ID/);
   assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap inject/);
   assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap upload/);
   assert.match(dockerfile, /--release-name gogocash-app-web/);
   assert.match(dockerfile, /--release-version "\$RAILWAY_GIT_COMMIT_SHA"/);
+  assert.match(dockerfile, /secret_count=0/);
+  assert.match(dockerfile, /ARG POSTHOG_SOURCEMAP_CACHE_BUST=direct-build/);
+  assert.match(dockerfile, /test -n "\$POSTHOG_SOURCEMAP_CACHE_BUST"/);
+  assert.match(dockerfile, /if \[ "\$secret_count" -eq 3 \]/);
+  assert.match(dockerfile, /elif \[ "\$secret_count" -ne 0 \]/);
+  assert.match(dockerfile, /credential mounts are partially configured/);
+  assert.match(dockerfile, /credentials are not configured for this lane/);
   assert.match(dockerfile, /find .* -name '\*\.map' -delete/);
   assert.match(
     dockerfile,
@@ -55,19 +56,104 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
       "POSTHOG_CLI_PROJECT_ID",
       "POSTHOG_CLI_HOST",
     ]) {
-      assert.match(block, new RegExp(`type\\s*=\\s*"env"[\\s\\S]*id\\s*=\\s*"${id}"`));
+      assert.match(
+        block,
+        new RegExp(`type\\s*=\\s*"env"[\\s\\S]*id\\s*=\\s*"${id}"`),
+      );
     }
+    assert.match(
+      block,
+      /POSTHOG_SOURCEMAP_CACHE_BUST\s*=\s*"\$\{POSTHOG_SOURCEMAP_CACHE_BUST\}"/,
+    );
   }
 
   const cacheStart = bake.indexOf('target "app-web"');
   const cacheEnd = bake.indexOf("\ntarget ", cacheStart + 1);
   assert.doesNotMatch(bake.slice(cacheStart, cacheEnd), /POSTHOG_CLI_API_KEY/);
 
-  assert.match(workflow, /POSTHOG_CLI_API_KEY:\s*\$\{\{\s*secrets\.POSTHOG_CLI_API_KEY\s*\}\}/);
-  assert.match(workflow, /POSTHOG_CLI_PROJECT_ID:\s*\$\{\{\s*secrets\.POSTHOG_CLI_PROJECT_ID\s*\}\}/);
-  assert.match(workflow, /POSTHOG_CLI_HOST:\s*\$\{\{\s*secrets\.POSTHOG_CLI_HOST\s*\}\}/);
-  assert.match(workflow, /requested lane '\$requested' requires ref '\$requested'/);
+  assert.match(
+    workflow,
+    /POSTHOG_CLI_API_KEY:\s*\$\{\{\s*secrets\.POSTHOG_CLI_API_KEY\s*\}\}/,
+  );
+  assert.match(
+    workflow,
+    /POSTHOG_CLI_PROJECT_ID:\s*\$\{\{\s*secrets\.POSTHOG_CLI_PROJECT_ID\s*\}\}/,
+  );
+  assert.match(
+    workflow,
+    /POSTHOG_CLI_HOST:\s*\$\{\{\s*secrets\.POSTHOG_CLI_HOST\s*\}\}/,
+  );
+  assert.match(
+    workflow,
+    /requested lane '\$requested' requires ref '\$requested'/,
+  );
+  assert.match(
+    workflow,
+    /POSTHOG_SOURCEMAP_CACHE_BUST:\s*\$\{\{\s*github\.run_id\s*\}\}-\$\{\{\s*github\.run_attempt\s*\}\}/,
+  );
   assert.doesNotMatch(workflow, /POSTHOG_CLI_API_KEY.*build-args/);
+});
+
+test("source-map contracts are part of the local and Depot delivery gates", () => {
+  const packageJson = JSON.parse(read("package.json"));
+  const workflow = read(".depot/workflows/ci.yml");
+  const prePush = read(".githooks/pre-push");
+  const workflowDeliveryStart = workflow.indexOf("\n            delivery:");
+  const workflowDeliveryEnd = workflow.indexOf(
+    "\n            workflows:",
+    workflowDeliveryStart,
+  );
+  const workflowDelivery = workflow.slice(
+    workflowDeliveryStart,
+    workflowDeliveryEnd,
+  );
+  const prePushDeliveryStart = prePush.indexOf("\nDELIVERY_SCRIPTS=0");
+  const prePushDeliveryEnd = prePush.indexOf(
+    "\n\nKNOWLEDGE=0",
+    prePushDeliveryStart,
+  );
+  const prePushDelivery = prePush.slice(
+    prePushDeliveryStart,
+    prePushDeliveryEnd,
+  );
+
+  assert.match(
+    packageJson.scripts["test:delivery-scripts"],
+    /scripts\/posthog-web-sourcemaps\.test\.mjs/,
+  );
+  for (const expectedPath of [
+    "package.json",
+    ".githooks/pre-push",
+    ".depot/workflows/ci.yml",
+    "scripts/posthog-web-sourcemaps.test.mjs",
+    "apps/app/Dockerfile.web.railway",
+    "docker-bake.hcl",
+    ".depot/workflows/images.yml",
+    "docs/posthog-web-sourcemaps.md",
+  ]) {
+    assert.match(
+      workflowDelivery,
+      new RegExp(`^\\s+- '${expectedPath.replaceAll(".", "\\.")}'\\s*$`, "m"),
+    );
+  }
+  for (const expectedPattern of [
+    String.raw`\^package\\\.json\$`,
+    String.raw`\^\\\.githooks/pre-push\$`,
+    String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
+    String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
+    String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
+    String.raw`\^docker-bake\\\.hcl\$`,
+    String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
+    String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
+  ]) {
+    assert.match(
+      prePushDelivery,
+      new RegExp(
+        `^touched '${expectedPattern}' && DELIVERY_SCRIPTS=1\\s*$`,
+        "m",
+      ),
+    );
+  }
 });
 
 test("runbook pins the exact-artifact and provider-console acceptance boundary", () => {
@@ -77,6 +163,9 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
   assert.match(runbook, /Railway.*Docker Image/i);
   assert.match(runbook, /error_tracking:write/);
   assert.match(runbook, /organization:read/);
+  assert.match(runbook, /all three variants are absent/i);
+  assert.match(runbook, /partial configuration fails\s+closed/i);
+  assert.match(runbook, /workflow-attempt nonce/i);
   assert.match(runbook, /symbol sets/i);
   assert.match(runbook, /chunkId/);
   assert.match(runbook, /must not be public/i);

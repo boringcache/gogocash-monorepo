@@ -45,6 +45,9 @@ jobs:
     env:
       # docker-bake.hcl `variable "COMMIT_SHA"` reads this from the environment.
       COMMIT_SHA: ${{ github.sha }}
+      # BuildKit secret contents do not invalidate cache. This non-secret nonce
+      # forces the source-map credential state to be checked on every attempt.
+      POSTHOG_SOURCEMAP_CACHE_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
 

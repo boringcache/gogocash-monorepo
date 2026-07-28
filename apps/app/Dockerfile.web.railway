@@ -115,6 +115,11 @@ RUN npm install --global npm@11.18.0 \
 COPY apps/app ./apps/app
 RUN npm run export:web -w @gogocash/mobile -- --source-maps
 
+# BuildKit intentionally excludes secret values from cache keys. Depot deploy
+# targets replace this non-secret nonce on every workflow attempt so the
+# credential state and upload are always re-evaluated.
+ARG POSTHOG_SOURCEMAP_CACHE_BUST=direct-build
+
 # Depot deploy targets provide these as BuildKit secrets. Railway's direct
 # Dockerfile builder does not have a supported secret mount, so it takes the
 # safe no-upload branch and still strips maps. Never replace these mounts with
@@ -123,12 +128,17 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
     --mount=type=secret,id=POSTHOG_CLI_PROJECT_ID \
     --mount=type=secret,id=POSTHOG_CLI_HOST \
     set -eu; \
+    test -n "$POSTHOG_SOURCEMAP_CACHE_BUST"; \
     map_count="$(find /app/apps/app/dist -type f -name '*.map' | wc -l | tr -d ' ')"; \
     test "$map_count" -gt 0; \
-    if [ -e /run/secrets/POSTHOG_CLI_API_KEY ]; then \
-      test -s /run/secrets/POSTHOG_CLI_API_KEY; \
-      test -s /run/secrets/POSTHOG_CLI_PROJECT_ID; \
-      test -s /run/secrets/POSTHOG_CLI_HOST; \
+    secret_count=0; \
+    for secret_file in \
+      /run/secrets/POSTHOG_CLI_API_KEY \
+      /run/secrets/POSTHOG_CLI_PROJECT_ID \
+      /run/secrets/POSTHOG_CLI_HOST; do \
+      if [ -s "$secret_file" ]; then secret_count=$((secret_count + 1)); fi; \
+    done; \
+    if [ "$secret_count" -eq 3 ]; then \
       test -n "$RAILWAY_GIT_COMMIT_SHA"; \
       export POSTHOG_CLI_API_KEY="$(cat /run/secrets/POSTHOG_CLI_API_KEY)"; \
       export POSTHOG_CLI_PROJECT_ID="$(cat /run/secrets/POSTHOG_CLI_PROJECT_ID)"; \
@@ -140,8 +150,11 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
         --directory /app/apps/app/dist \
         --release-name gogocash-app-web \
         --release-version "$RAILWAY_GIT_COMMIT_SHA"; \
+    elif [ "$secret_count" -ne 0 ]; then \
+      echo "PostHog source-map upload failed: credential mounts are partially configured." >&2; \
+      exit 1; \
     else \
-      echo "PostHog source-map upload skipped: no BuildKit credential mount."; \
+      echo "PostHog source-map upload skipped: credentials are not configured for this lane."; \
     fi; \
     find /app/apps/app/dist -type f -name '*.map' -delete; \
     test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"

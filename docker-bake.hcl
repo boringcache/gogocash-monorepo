@@ -11,6 +11,10 @@ variable "GHCR_PREFIX" {
   default = "ghcr.io/mygogocash"
 }
 
+variable "POSTHOG_SOURCEMAP_CACHE_BUST" {
+  default = "cache-warm"
+}
+
 group "default" {
   targets = ["api", "admin", "app-web", "backup"]
 }
@@ -84,6 +88,7 @@ target "app-web" {
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
     EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }
@@ -171,6 +176,7 @@ target "app-web-preview" {
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
     EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }
@@ -255,6 +261,7 @@ target "app-web-production" {
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
     EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
     RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }

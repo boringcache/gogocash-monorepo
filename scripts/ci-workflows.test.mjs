@@ -31,6 +31,7 @@ const IMAGES = ".depot/workflows/images.yml";
 const DEPOT_JSON = "depot.json";
 const DOCKER_BAKE = "docker-bake.hcl";
 const GH_WORKFLOWS_DIR = ".github/workflows";
+const PRE_PUSH = ".githooks/pre-push";
 
 const ACTIVE_DEPOT = [
   CI,
@@ -46,6 +47,79 @@ test("all native Depot workflow files exist", () => {
   for (const f of [...ACTIVE_DEPOT, DEPOT_JSON, DOCKER_BAKE]) {
     assert.ok(exists(f), `missing workflow file: ${f}`);
   }
+});
+
+test("delivery source-map contract stays registered in the delivery suite", () => {
+  const manifest = JSON.parse(read("package.json"));
+  const ci = stripComments(read(CI));
+  const deliveryFilterStart = ci.indexOf("\n            delivery:");
+  const deliveryFilterEnd = ci.indexOf(
+    "\n            workflows:",
+    deliveryFilterStart,
+  );
+  const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
+  const workflowFilterStart = ci.indexOf("\n            workflows:");
+  const workflowFilterEnd = ci.indexOf("\n\n  api:", workflowFilterStart);
+  const workflowFilter = ci.slice(workflowFilterStart, workflowFilterEnd);
+  const prePush = stripComments(read(PRE_PUSH));
+  const prePushDeliveryStart = prePush.indexOf("\nDELIVERY_SCRIPTS=0");
+  const prePushDeliveryEnd = prePush.indexOf(
+    "\n\nKNOWLEDGE=0",
+    prePushDeliveryStart,
+  );
+  const prePushDelivery = prePush.slice(
+    prePushDeliveryStart,
+    prePushDeliveryEnd,
+  );
+
+  assert.match(
+    manifest.scripts["test:delivery-scripts"],
+    /scripts\/posthog-web-sourcemaps\.test\.mjs/,
+  );
+  for (const path of [
+    "package.json",
+    ".githooks/pre-push",
+    ".depot/workflows/ci.yml",
+    "scripts/posthog-web-sourcemaps.test.mjs",
+    "apps/app/Dockerfile.web.railway",
+    "docker-bake.hcl",
+    ".depot/workflows/images.yml",
+    "docs/posthog-web-sourcemaps.md",
+  ]) {
+    assert.match(
+      deliveryFilter,
+      new RegExp(`^\\s+- '${path.replaceAll(".", "\\.")}'\\s*$`, "m"),
+      `${path} must trigger the Depot delivery contract`,
+    );
+  }
+  for (const pattern of [
+    String.raw`\^package\\\.json\$`,
+    String.raw`\^\\\.githooks/pre-push\$`,
+    String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
+    String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
+    String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
+    String.raw`\^docker-bake\\\.hcl\$`,
+    String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
+    String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
+  ]) {
+    assert.match(
+      prePushDelivery,
+      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1\\s*$`, "m"),
+      `${pattern} must trigger the local delivery contract`,
+    );
+  }
+  for (const path of ["package.json", ".githooks/pre-push"]) {
+    assert.match(
+      workflowFilter,
+      new RegExp(`^\\s+- '${path.replaceAll(".", "\\.")}'\\s*$`, "m"),
+      `${path} must trigger the independent workflow contract`,
+    );
+  }
+  assert.match(
+    prePush,
+    /^touched '\^package\\\.json\$' && CI_WORKFLOWS=1\s*$/m,
+    "package.json must trigger the independent local workflow contract",
+  );
 });
 
 test("GitHub Actions workflows are retired — no active pull_request/push/schedule", () => {

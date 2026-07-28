@@ -39,6 +39,16 @@ Create three Depot CI secrets with variants scoped to this repository,
 Do not use the public ingestion key as the CLI key. Do not make the production
 variant available to pull requests, `main`, or `preview`.
 
+When all three variants are absent for a lane, the image build logs that the
+upload was skipped, deletes the maps, and continues publishing the map-free
+image. This keeps API, admin, app-web, and backup image delivery available
+before the one-time PostHog setup is complete. A partial configuration fails
+closed: configure all three matching variants or none of them.
+Depot also supplies a non-secret workflow-attempt nonce to the app-web deploy
+targets. BuildKit excludes secret values from cache keys, so this nonce ensures
+every deploy attempt rechecks the credential state and performs any configured
+upload instead of reusing an earlier skipped layer.
+
 ## Railway delivery boundary
 
 Railway is canonical production; Cloud Run is rollback only. Railway currently
