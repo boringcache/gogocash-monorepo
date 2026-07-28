@@ -21,9 +21,9 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | Workflow                             | When                                        | What                                                                                                                                            |
 | ------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ci.yml`                             | PR → `main`                                 | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. |
-| `devsecops.yml`                      | PR → `main` + deploy-branch push + weekly   | Gitleaks `8.30.1` on checked-out `HEAD` history, Semgrep `1.171.0`, Trivy `0.72.0`, and one always-running blocking aggregation gate.           |
+| `devsecops.yml`                      | PR → `main` + deploy-branch push + weekly   | Gitleaks `8.30.1` on immutable checked-out `HEAD` history, Semgrep `1.171.0`, Trivy `0.72.0`, and one always-running blocking aggregation gate. |
 | `docker-cache.yml`                   | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry.                                                                                        |
-| `images.yml`                         | push → `preview` / `production`             | Bake env group → `ghcr.io/mygogocash/*` → Trivy image scan.                                                                                     |
+| `images.yml`                         | push → `preview` / `production`             | Bake env group → private PostHog web source-map inject/upload → map-free `ghcr.io/mygogocash/*` → Trivy image scan.                             |
 | `pre-deploy-verify.yml`              | push → `preview` / `production`             | Waits for Railway, then `scripts/railway-acceptance.sh`.                                                                                        |
 | `mongo-restore-drill.yml`            | weekly + exact-key manual                   | Restore newest Railway archive into throwaway Mongo with oplog replay, freshness, floors, and value-free schema checks.                         |
 | `.depot/actions/setup-node-monorepo` | —                                           | Composite: Node 26 + node_modules/turbo caching.                                                                                                |
@@ -49,6 +49,9 @@ workflow-scoped, read-only `MONGO_BACKUP_R2_*` values. Railway alone holds
 ⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
 builds from Dockerfiles until each service Source is flipped — see
 [depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
+The PostHog web symbol set matches the served bundle only after Railway pulls
+that exact injected app-web image; see
+[posthog-web-sourcemaps.md](../../docs/posthog-web-sourcemaps.md).
 
 ## Retired lanes (deleted 2026-07-25, recoverable at `e80ee652`)
 

@@ -1,4 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const sharedClientMocks = vi.hoisted(() => ({
+  getSharedMobileApiClient: vi.fn(),
+  post: vi.fn(),
+}));
+
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: sharedClientMocks.getSharedMobileApiClient,
+}));
 
 import {
   appendUserAffSub,
@@ -42,6 +51,43 @@ describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
 });
 
 describe("mintUserTrackingLink", () => {
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("#1056 > uses the shared authenticated client so session refresh and 401 cleanup are not bypassed", async () => {
+    sharedClientMocks.post.mockResolvedValue({
+      deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aabc",
+    });
+
+    await expect(
+      mintUserTrackingLink({
+        apiUrl: BASE.apiUrl,
+        deeplink: BASE.deeplink,
+        merchantId: BASE.merchantId,
+        offerId: BASE.offerId,
+      }),
+    ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
+
+    expect(sharedClientMocks.getSharedMobileApiClient).toHaveBeenCalledWith(
+      BASE.apiUrl,
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/involve/create-affiliate",
+      {
+        deeplink: "",
+        merchant_id: 103877,
+        offer_id: 5031,
+      },
+      undefined,
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
   it("given a successful create-affiliate response > then returns the per-user tracking link", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({
@@ -219,14 +265,107 @@ describe("mintUserTrackingLink", () => {
       expect(fetchImpl).not.toHaveBeenCalled();
     });
 
-    it("given a non-ok response > reports http_error", async () => {
+    it.each([
+      [401, "unauthorized"],
+      [429, "rate_limited"],
+      [500, "server_error"],
+      [503, "server_error"],
+      [400, "http_error"],
+    ])(
+      "given HTTP %i > reports the typed %s reason",
+      async (status, expectedReason) => {
+        const reasons: string[] = [];
+        await mintUserTrackingLink({
+          ...base,
+          fetchImpl: vi.fn().mockResolvedValue({ ok: false, status }),
+          onFallback: (reason) => reasons.push(reason),
+        });
+        expect(reasons).toEqual([expectedReason]);
+      },
+    );
+
+    it.each([
+      [401, "unauthorized"],
+      [429, "rate_limited"],
+      [502, "server_error"],
+    ])(
+      "given the shared client rejects HTTP %i > preserves the typed %s reason",
+      async (status, expectedReason) => {
+        const reasons: string[] = [];
+        sharedClientMocks.post.mockRejectedValue(
+          Object.assign(new Error(`HTTP ${status}`), { status }),
+        );
+
+        await mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason) => reasons.push(reason),
+        });
+
+        expect(reasons).toEqual([expectedReason]);
+      },
+    );
+
+    it("given the shared client classifies a status-0 failure > reports network_error", async () => {
       const reasons: string[] = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("Network request failed"), {
+          code: "NETWORK_ERROR",
+          status: 0,
+        }),
+      );
+
       await mintUserTrackingLink({
-        ...base,
-        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 500 }),
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
         onFallback: (reason) => reasons.push(reason),
       });
-      expect(reasons).toEqual(["http_error"]);
+
+      expect(reasons).toEqual(["network_error"]);
+    });
+
+    it("given the shared authenticated request stalls > reports timeout", async () => {
+      vi.useFakeTimers();
+      try {
+        const reasons: string[] = [];
+        let runtimeSignal: AbortSignal | undefined;
+        sharedClientMocks.post.mockImplementation(
+          (
+            _path: string,
+            _body: unknown,
+            _headers: unknown,
+            requestOptions?: { signal?: AbortSignal },
+          ) =>
+            new Promise((_resolve, reject) => {
+              runtimeSignal = requestOptions?.signal;
+              runtimeSignal?.addEventListener("abort", () => {
+                reject(
+                  new DOMException("The operation was aborted.", "AbortError"),
+                );
+              });
+            }),
+        );
+
+        const pending = mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason) => reasons.push(reason),
+          timeoutMs: 2500,
+        });
+        await vi.advanceTimersByTimeAsync(2500);
+
+        await expect(pending).resolves.toBeNull();
+        expect(reasons).toEqual(["timeout"]);
+        expect(runtimeSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("given a rejected fetch > reports network_error", async () => {

@@ -27,7 +27,11 @@ import { sanitiseLogUrl } from './sanitise-log-url';
  */
 
 /** App-authored error codes whose `code` may reach the client. */
-const ALLOWED_ERROR_CODES = new Set<string>(['POLICY_CATEGORY_REFERENCED']);
+const ALLOWED_ERROR_CODES = new Set<string>([
+  'POLICY_CATEGORY_REFERENCED',
+  'RATE_LIMITED',
+  'WITHDRAW_METHOD_DUPLICATE',
+]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
 function safeReferenceCounts(
@@ -43,6 +47,14 @@ function safeReferenceCounts(
     out[key] = raw;
   }
   return out;
+}
+
+/** A rate-limit retry hint is integer seconds, bounded by the guard's 1h max. */
+function safeRetryAfterSeconds(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  return Math.min(Math.ceil(value), 60 * 60);
 }
 
 @Catch()
@@ -84,12 +96,24 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
       if (typeof body !== 'object' || body === null) return {};
       const code = (body as { code?: unknown }).code;
       if (typeof code !== 'string' || !ALLOWED_ERROR_CODES.has(code)) return {};
-      const referenceCounts = safeReferenceCounts(
-        (body as { reference_counts?: unknown }).reference_counts,
-      );
+      const referenceCounts =
+        code === 'POLICY_CATEGORY_REFERENCED'
+          ? safeReferenceCounts(
+              (body as { reference_counts?: unknown }).reference_counts,
+            )
+          : undefined;
+      const retryAfterSeconds =
+        code === 'RATE_LIMITED'
+          ? safeRetryAfterSeconds(
+              (body as { retry_after_seconds?: unknown }).retry_after_seconds,
+            )
+          : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
+        ...(retryAfterSeconds
+          ? { retry_after_seconds: retryAfterSeconds }
+          : {}),
       };
     })();
 

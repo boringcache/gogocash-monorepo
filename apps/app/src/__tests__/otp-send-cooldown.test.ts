@@ -30,8 +30,8 @@ describe("otpSendCooldown", () => {
     expect(
       canAttemptPhoneOtpSend({
         cooldownSecondsRemaining: 10,
+        phoneIsValid: true,
         privacyAccepted: true,
-        phoneDigitCount: 9,
       }),
     ).toBe(false);
   });
@@ -40,8 +40,8 @@ describe("otpSendCooldown", () => {
     expect(
       canAttemptPhoneOtpSend({
         cooldownSecondsRemaining: 0,
+        phoneIsValid: true,
         privacyAccepted: true,
-        phoneDigitCount: 9,
       }),
     ).toBe(true);
   });
@@ -51,8 +51,8 @@ describe("otpSendCooldown", () => {
       canAttemptPhoneOtpSend({
         ageAttested: false,
         cooldownSecondsRemaining: 0,
+        phoneIsValid: true,
         privacyAccepted: true,
-        phoneDigitCount: 9,
       }),
     ).toBe(false);
   });
@@ -62,9 +62,19 @@ describe("otpSendCooldown", () => {
       canAttemptPhoneOtpSend({
         ageAttested: true,
         cooldownSecondsRemaining: 0,
+        phoneIsValid: true,
         privacyAccepted: true,
-        phoneDigitCount: 9,
       }),
     ).toBe(true);
+  });
+
+  it("canAttemptPhoneOtpSend > given an invalid country-aware phone > then false", () => {
+    expect(
+      canAttemptPhoneOtpSend({
+        cooldownSecondsRemaining: 0,
+        phoneIsValid: false,
+        privacyAccepted: true,
+      }),
+    ).toBe(false);
   });
 });

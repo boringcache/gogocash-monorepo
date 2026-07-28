@@ -53,6 +53,7 @@ import {
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
+  type MintFallbackReason,
 } from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
@@ -67,7 +68,6 @@ import {
   trackCashbackActivationAbandoned,
   trackCashbackActivationStarted,
 } from "@mobile/analytics/events";
-import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
 import { useReferralBonusPercent } from "@mobile/api/referralBonus";
@@ -174,6 +174,7 @@ export function CustomerShopDetailScreen({
   const showBottomNav = !isDesktop;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
+  const [redirectFailed, setRedirectFailed] = useState(false);
   const merchantResource = useCustomerAccountResource({
     fixtureData: fixtureShop,
     merchantId: shopId ?? fixtureShop.id,
@@ -228,34 +229,28 @@ export function CustomerShopDetailScreen({
     void haptics.success();
   };
 
-  // Mint the per-user tracked link WHILE the redirect overlay plays (~2.5s):
+  // Mint the per-user tracked link while the redirect overlay plays:
   // the raw tracking_link carries no aff_sub, so conversions through it cannot
-  // credit the buyer. Any minting failure falls back to the raw link — losing
-  // attribution is bad, losing the sale is worse.
+  // credit the buyer. Mint failures stay closed until the member explicitly
+  // chooses whether to continue without cashback.
   const session = useMobileSessionSnapshot();
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
+  const clickoutInFlightRef = useRef(false);
   const redirectFallbackRef = useRef<string | undefined>(undefined);
   const allowSearchFallbackRef = useRef(true);
-  // Guards a double-open when the awaited mint and a manual "Tap here" race.
+  // Guards a double-open when the awaited mint and an explicit fallback race.
   // Reset at the start of every redirect.
   const redirectOpenedRef = useRef(false);
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
 
-  // Open the merchant exactly once + hide the overlay. `minted` is the per-user
-  // tracked link when ready; null falls back to the raw tracking link (or a
-  // brand search when allowed).
-  const openDestination = (minted: string | null) => {
+  // Open one already-resolved destination exactly once + hide the overlay.
+  const openDestination = (destination: string | null) => {
     if (redirectOpenedRef.current) return;
+    if (!destination) return;
     redirectOpenedRef.current = true;
     setRedirecting(false);
-    const destination =
-      minted ||
-      redirectFallbackRef.current ||
-      (allowSearchFallbackRef.current
-        ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
-        : null);
-    if (!destination) return;
+    setRedirectFailed(false);
     const timeToOpenMs =
       activationStartedAtRef.current == null
         ? undefined
@@ -274,31 +269,38 @@ export function CustomerShopDetailScreen({
           failureStage: "open",
           failureReason: "open_url_failed",
         });
+      })
+      .finally(() => {
+        clickoutInFlightRef.current = false;
       });
   };
 
-  // Redirect the MOMENT the mint resolves — a ready link opens instantly; a slow
-  // one is capped by mintUserTrackingLink's AbortController, then falls back to
-  // the raw link. No fixed minimum wait.
+  // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
+  // in its disclosed fail-closed state; it never opens the raw link by default.
   const openMerchantUrl = async () => {
     const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
-    openDestination(minted);
+    if (minted) {
+      openDestination(minted);
+      return;
+    }
+    if (!redirectOpenedRef.current) {
+      setRedirectFailed(true);
+    }
   };
 
-  const reportMintFallback = (reason: string) => {
+  const reportMintFallback = (reason: MintFallbackReason) => {
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
       failureStage: "mint",
       failureReason: reason,
     });
-    captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
-      offerId: shop.offerId,
-      merchantId: shop.merchantId,
-    });
   };
 
   const beginShopNowRedirect = () => {
+    if (clickoutInFlightRef.current) return;
+    clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
+    setRedirectFailed(false);
     allowSearchFallbackRef.current = true;
     // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
     // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
@@ -324,8 +326,10 @@ export function CustomerShopDetailScreen({
         offerId: shop.offerId,
       }).then((recorded) => {
         if (!recorded) {
-          captureHandledException(new Error("xtra_click_register_failed"), {
-            offerId: shop.offerId,
+          trackAffiliateLinkFailed(null, {
+            brandId: shop.id,
+            failureStage: "register",
+            failureReason: "xtra_click_registration_failed",
           });
         }
       });
@@ -337,10 +341,6 @@ export function CustomerShopDetailScreen({
     }
     redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
-      accessToken:
-        typeof session?.access_token === "string"
-          ? session.access_token
-          : undefined,
       apiUrl: getMobileEnv().apiUrl,
       deeplink: "",
       merchantId: shop.merchantId,
@@ -353,14 +353,13 @@ export function CustomerShopDetailScreen({
 
   const beginCouponRedirect = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
+    if (clickoutInFlightRef.current) return;
+    clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
+    setRedirectFailed(false);
     redirectFallbackRef.current = coupon.destinationUrl;
     allowSearchFallbackRef.current = false;
     mintedLinkRef.current = mintUserTrackingLink({
-      accessToken:
-        typeof session?.access_token === "string"
-          ? session.access_token
-          : undefined,
       apiUrl: getMobileEnv().apiUrl,
       deeplink: coupon.destinationUrl,
       merchantId: shop.merchantId,
@@ -372,7 +371,7 @@ export function CustomerShopDetailScreen({
   };
 
   const handleShopNow = () => {
-    if (!authReady) {
+    if (!authReady || clickoutInFlightRef.current) {
       return;
     }
 
@@ -406,13 +405,42 @@ export function CustomerShopDetailScreen({
 
   const handleUseCoupon = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
-    if (!authReady) return;
+    if (!authReady || clickoutInFlightRef.current) return;
     if (!isAuthed) {
       setPendingShopNowIntent(shop.id, { couponId: coupon.id });
       router.push(buildLoginRedirectWithCallback(`/shop/${shop.id}`) as never);
       return;
     }
     beginCouponRedirect(coupon);
+  };
+
+  const cancelFailedRedirect = () => {
+    setRedirecting(false);
+    setRedirectFailed(false);
+    clickoutInFlightRef.current = false;
+    if (activationStartedAtRef.current !== null) {
+      trackCashbackActivationAbandoned(null, {
+        brandId: shop.id,
+        lastStage: "mint_failed",
+        elapsedMs: Date.now() - activationStartedAtRef.current,
+      });
+    }
+  };
+
+  const continueWithoutCashback = () => {
+    const destination =
+      redirectFallbackRef.current ||
+      (allowSearchFallbackRef.current
+        ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
+        : null);
+    if (activationStartedAtRef.current !== null) {
+      trackCashbackActivationAbandoned(null, {
+        brandId: shop.id,
+        lastStage: "continued_without_cashback",
+        elapsedMs: Date.now() - activationStartedAtRef.current,
+      });
+    }
+    openDestination(destination);
   };
 
   useEffect(() => {
@@ -581,8 +609,10 @@ export function CustomerShopDetailScreen({
         {redirecting ? (
           <ShopRedirectOverlay
             brand={shop.brand}
+            failed={redirectFailed}
             logoUri={shop.logoUri}
-            onComplete={() => openDestination(null)}
+            onCancel={cancelFailedRedirect}
+            onContinueWithoutCashback={continueWithoutCashback}
           />
         ) : null}
       </View>
@@ -624,8 +654,10 @@ export function CustomerShopDetailScreen({
       {redirecting ? (
         <ShopRedirectOverlay
           brand={shop.brand}
+          failed={redirectFailed}
           logoUri={shop.logoUri}
-          onComplete={() => openDestination(null)}
+          onCancel={cancelFailedRedirect}
+          onContinueWithoutCashback={continueWithoutCashback}
         />
       ) : null}
     </View>

@@ -19,19 +19,20 @@ export function nextOtpSendCooldownSeconds(
 export function canAttemptPhoneOtpSend({
   ageAttested = true,
   cooldownSecondsRemaining,
+  phoneIsValid,
   privacyAccepted,
-  phoneDigitCount,
 }: {
   /** Phone create/login surfaces must pass the Thai majority checkbox. */
   ageAttested?: boolean;
   cooldownSecondsRemaining: number;
+  /** Result of country-aware E.164 validation, not a local digit-count guess. */
+  phoneIsValid: boolean;
   privacyAccepted: boolean;
-  phoneDigitCount: number;
 }): boolean {
   return (
     cooldownSecondsRemaining <= 0 &&
     privacyAccepted &&
     ageAttested &&
-    phoneDigitCount >= 9
+    phoneIsValid
   );
 }

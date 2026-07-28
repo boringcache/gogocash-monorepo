@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # GoGoCash Expo Web export — self-contained build for Railway.
 #
 # BUILD CONTEXT = monorepo ROOT (Railway service Root Directory = "/").
@@ -108,9 +109,42 @@ COPY packages ./packages
 RUN npm install --global npm@11.18.0 \
  && npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
-# Build only the mobile workspace's web export → apps/app/dist.
+# Build only the mobile workspace's web export → apps/app/dist. External maps
+# are generated for private PostHog symbolication and removed before the runtime
+# stage; they are never part of the public nginx image.
 COPY apps/app ./apps/app
-RUN npm run export:web -w @gogocash/mobile
+RUN npm run export:web -w @gogocash/mobile -- --source-maps
+
+# Depot deploy targets provide these as BuildKit secrets. Railway's direct
+# Dockerfile builder does not have a supported secret mount, so it takes the
+# safe no-upload branch and still strips maps. Never replace these mounts with
+# ARG/ENV: that would put the personal API key in build metadata or layers.
+RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
+    --mount=type=secret,id=POSTHOG_CLI_PROJECT_ID \
+    --mount=type=secret,id=POSTHOG_CLI_HOST \
+    set -eu; \
+    map_count="$(find /app/apps/app/dist -type f -name '*.map' | wc -l | tr -d ' ')"; \
+    test "$map_count" -gt 0; \
+    if [ -e /run/secrets/POSTHOG_CLI_API_KEY ]; then \
+      test -s /run/secrets/POSTHOG_CLI_API_KEY; \
+      test -s /run/secrets/POSTHOG_CLI_PROJECT_ID; \
+      test -s /run/secrets/POSTHOG_CLI_HOST; \
+      test -n "$RAILWAY_GIT_COMMIT_SHA"; \
+      export POSTHOG_CLI_API_KEY="$(cat /run/secrets/POSTHOG_CLI_API_KEY)"; \
+      export POSTHOG_CLI_PROJECT_ID="$(cat /run/secrets/POSTHOG_CLI_PROJECT_ID)"; \
+      export POSTHOG_CLI_HOST="$(cat /run/secrets/POSTHOG_CLI_HOST)"; \
+      npx --yes @posthog/cli@0.7.14 sourcemap inject \
+        --directory /app/apps/app/dist; \
+      grep -Rql '//# chunkId=' /app/apps/app/dist; \
+      npx --yes @posthog/cli@0.7.14 sourcemap upload \
+        --directory /app/apps/app/dist \
+        --release-name gogocash-app-web \
+        --release-version "$RAILWAY_GIT_COMMIT_SHA"; \
+    else \
+      echo "PostHog source-map upload skipped: no BuildKit credential mount."; \
+    fi; \
+    find /app/apps/app/dist -type f -name '*.map' -delete; \
+    test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
 # ── Stage 2: static runtime (nginx) ──────────────────────────────────────────
 FROM nginx:alpine

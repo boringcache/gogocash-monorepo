@@ -22,8 +22,11 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
   beforeAll(async () => {
     const authenticated = {
       canActivate: (context: any) => {
-        context.switchToHttp().getRequest().user = {
-          sub: '507f1f77bcf86cd799439011',
+        const req = context.switchToHttp().getRequest();
+        req.user = {
+          sub:
+            String(req.headers['x-test-user'] ?? '').trim() ||
+            '507f1f77bcf86cd799439011',
         };
         return true;
       },
@@ -82,12 +85,13 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       const response = await request(app.getHttpServer())
         .post('/involve/create-affiliate')
         .set('CF-Connecting-IP', `203.0.113.${deeplink ? 10 : 11}`)
+        .set('X-Test-User', `destination-${deeplink ? 'coupon' : 'general'}`)
         .send(validBody(deeplink));
 
       expect(response.status).toBe(201);
       expect(createAffiliate).toHaveBeenCalledWith(
         expect.objectContaining({ deeplink }),
-        '507f1f77bcf86cd799439011',
+        `destination-${deeplink ? 'coupon' : 'general'}`,
       );
     },
   );
@@ -96,6 +100,7 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
     const response = await request(app.getHttpServer())
       .post('/involve/create-affiliate')
       .set('CF-Connecting-IP', '203.0.113.12')
+      .set('X-Test-User', 'oversized-destination')
       .send(validBody(`https://merchant.example/?q=${'a'.repeat(2021)}`));
 
     expect(response.status).toBe(400);
@@ -108,6 +113,7 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       const response = await request(app.getHttpServer())
         .post('/involve/create-affiliate')
         .set('CF-Connecting-IP', '203.0.113.13')
+        .set('X-Test-User', 'rate-limit-member')
         .send(validBody());
       expect({
         attempt: attempt + 1,
@@ -125,9 +131,14 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
     const blocked = await request(app.getHttpServer())
       .post('/involve/create-affiliate')
       .set('CF-Connecting-IP', '203.0.113.13')
+      .set('X-Test-User', 'rate-limit-member')
       .send(validBody());
 
     expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({
+      code: 'RATE_LIMITED',
+      retry_after_seconds: expect.any(Number),
+    });
     expect(createAffiliate).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
   });

@@ -37,7 +37,7 @@ describe("createMobileApiClient auth token selection", () => {
 
     const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
     expect((init.headers as Record<string, string>).Authorization).toBe(
-      "Bearer firebase-id-token"
+      "Bearer firebase-id-token",
     );
   });
 
@@ -61,19 +61,26 @@ describe("createMobileApiClient auth token selection", () => {
     await client.get("/offer");
 
     const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer stored-jwt");
+    expect((init.headers as Record<string, string>).Authorization).toBe(
+      "Bearer stored-jwt",
+    );
   });
 
   it("given Firebase token returns 401 > then retries once with the backend JWT", async () => {
     const fetchImpl = vi.fn(
-      async (_url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      async (
+        _url: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
 
         if (auth === "Bearer firebase-id-token") {
           return {
             ok: false,
             status: 401,
-            text: async () => JSON.stringify({ message: "Invalid Firebase token" }),
+            text: async () =>
+              JSON.stringify({ message: "Invalid Firebase token" }),
           } as Response;
         }
 
@@ -100,14 +107,19 @@ describe("createMobileApiClient auth token selection", () => {
 
   it("given Firebase token returns 401 on a multipart upload > then retries once with the backend JWT", async () => {
     const fetchImpl = vi.fn(
-      async (_url: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+      async (
+        _url: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
 
         if (auth === "Bearer firebase-id-token") {
           return {
             ok: false,
             status: 401,
-            text: async () => JSON.stringify({ message: "Invalid Firebase token" }),
+            text: async () =>
+              JSON.stringify({ message: "Invalid Firebase token" }),
           } as Response;
         }
 
@@ -128,7 +140,9 @@ describe("createMobileApiClient auth token selection", () => {
     });
 
     const formData = { append: () => {} } as unknown as FormData;
-    await expect(client.postFormData("/user/profile/avatar", formData)).resolves.toEqual({
+    await expect(
+      client.postFormData("/user/profile/avatar", formData),
+    ).resolves.toEqual({
       ok: true,
     });
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -163,5 +177,75 @@ describe("createMobileApiClient auth token selection", () => {
     ).rejects.toMatchObject({ status: 401 });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(sessionStore.clearSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a multipart domain conflict > then preserves the safe server error code", async () => {
+    const fetchImpl = vi.fn(
+      async (): Promise<Response> =>
+        ({
+          ok: false,
+          status: 409,
+          text: async () =>
+            JSON.stringify({
+              code: "WITHDRAW_METHOD_DUPLICATE",
+              message: "Account number already exists",
+            }),
+        }) as Response,
+    );
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      sessionStore: makeStore(),
+    });
+
+    const formData = { append: () => {} } as unknown as FormData;
+    await expect(
+      client.postFormData("/withdraw/method", formData),
+    ).rejects.toMatchObject({
+      code: "WITHDRAW_METHOD_DUPLICATE",
+      message: "Account number already exists",
+      status: 409,
+    });
+  });
+
+  it("given an aborted JSON request after an auth retry > then cancels the fetch without clearing the session", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ message: "preferred token expired" }, { status: 401 }),
+      )
+      .mockImplementationOnce(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            });
+          }),
+      );
+    const sessionStore = makeStore("backend-jwt");
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getPreferredAuthToken: async () => "preferred-token",
+      sessionStore,
+    });
+
+    const pending = client.post(
+      "/involve/create-affiliate",
+      { offer_id: 1 },
+      undefined,
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(sessionStore.clearSession).not.toHaveBeenCalled();
+    for (const call of fetchImpl.mock.calls) {
+      expect((call[1] as RequestInit).signal).toBe(controller.signal);
+    }
   });
 });

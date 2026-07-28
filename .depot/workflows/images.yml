@@ -53,7 +53,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "group=${{ inputs.lane }}" >> "$GITHUB_OUTPUT"
+            requested="${{ inputs.lane }}"
+            if [ "$requested" != "${{ github.ref_name }}" ]; then
+              echo "::error::requested lane '$requested' requires ref '$requested'"
+              exit 1
+            fi
+            echo "group=$requested" >> "$GITHUB_OUTPUT"
           else
             echo "group=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
           fi
@@ -70,6 +75,13 @@ jobs:
 
       - name: Bake deploy group (save + push + lint)
         uses: depot/bake-action@v1
+        env:
+          # Depot CI resolves branch-scoped secret variants. Preview must point
+          # at its distinct PostHog project; production uses the production
+          # project. BuildKit mounts them only into the app-web deploy target.
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_PROJECT_ID: ${{ secrets.POSTHOG_CLI_PROJECT_ID }}
+          POSTHOG_CLI_HOST: ${{ secrets.POSTHOG_CLI_HOST }}
         with:
           project: 8jr212srbj
           files: docker-bake.hcl

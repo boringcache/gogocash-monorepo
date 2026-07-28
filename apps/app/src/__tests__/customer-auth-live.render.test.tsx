@@ -207,6 +207,27 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(readStoredSession()).toBeNull();
   });
 
+  it("#1057 > a too-short Thai national number never reaches Firebase", () => {
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+
+    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
+      target: { value: "081234678" },
+    });
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "I have read and understand" }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+      }),
+    );
+    const submitButton = screen.getByRole("button", { name: "Sign in" });
+
+    expectButtonDisabled(submitButton, true);
+    fireEvent.click(submitButton);
+    expect(sendPhoneOtp).not.toHaveBeenCalled();
+  });
+
   it("login > unknown phone with age attestation > sends OTP and registers the verified token", async () => {
     checkPhoneLoginEligibility.mockResolvedValue(false);
     const confirmation = { confirm: vi.fn() };

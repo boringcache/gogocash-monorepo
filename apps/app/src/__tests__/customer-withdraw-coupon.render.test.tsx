@@ -18,6 +18,7 @@ const auth = vi.hoisted(() => ({
   },
 }));
 const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
+const payoutMethods = vi.hoisted(() => ({ saveMethod: vi.fn() }));
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -72,7 +73,7 @@ vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
         type: "bank",
       },
     ],
-    saveMethod: vi.fn(),
+    saveMethod: payoutMethods.saveMethod,
     status: "ready",
   }),
 }));
@@ -81,6 +82,7 @@ vi.mock("@mobile/account/invalidateCustomerWalletQueries", () => ({
   invalidateCustomerWalletQueries: vi.fn().mockResolvedValue(undefined),
 }));
 
+import { ApiError } from "@mobile/api/client";
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
 import { withdrawCommandStorageKey } from "@mobile/withdraw/withdrawCommandStorage";
 
@@ -97,6 +99,32 @@ function renderWithdrawScreen() {
   );
 }
 
+function renderMethodCreateScreen() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(CustomerMoneyActionScreen, { mode: "methodCreate" }),
+    ),
+  );
+}
+
+function enterValidBankMethod() {
+  fireEvent.change(
+    screen.getByPlaceholderText("Select bank (e.g. SCB, Kasikorn)"),
+    { target: { value: "Bangkok Bank" } },
+  );
+  fireEvent.change(screen.getByPlaceholderText("Account Number"), {
+    target: { value: "1234567890" },
+  });
+  fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+    target: { value: "Ada Lovelace" },
+  });
+}
+
 function enterValidWithdrawal() {
   fireEvent.change(screen.getByPlaceholderText("0.00"), {
     target: { value: "1000" },
@@ -111,7 +139,45 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
+    payoutMethods.saveMethod.mockReset();
     globalThis.localStorage.clear();
+  });
+
+  it("shows a duplicate payout method conflict inline without reporting it as an exception", async () => {
+    payoutMethods.saveMethod.mockRejectedValue(
+      new ApiError(
+        "Account number already exists",
+        409,
+        "WITHDRAW_METHOD_DUPLICATE",
+      ),
+    );
+
+    renderMethodCreateScreen();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save Payout Method"));
+
+    expect(
+      await screen.findByText(
+        /This withdrawal method is already saved\. Edit the existing method or use a different account\./,
+      ),
+    ).toBeTruthy();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+  });
+
+  it("continues reporting unexpected payout method save failures", async () => {
+    const unexpectedError = new ApiError("Service unavailable", 503);
+    payoutMethods.saveMethod.mockRejectedValue(unexpectedError);
+
+    renderMethodCreateScreen();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save Payout Method"));
+
+    await waitFor(() =>
+      expect(observability.captureHandledException).toHaveBeenCalledWith(
+        unexpectedError,
+        { surface: "CustomerMoneyActionScreen.saveMethod" },
+      ),
+    );
   });
 
   it("locks coupon input in flight, renders the authoritative quote, and submits its canonical code", async () => {

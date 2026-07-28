@@ -2557,19 +2557,69 @@ describe('WithdrawService', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
 
-    it('createWithdrawMethod > given an account number already on file > then rejects with HTTP 400 and does not create a duplicate', async () => {
+    it('createWithdrawMethod > given an account number already on file > then returns the stable duplicate conflict and does not create', async () => {
       mocks.userModel.findOne.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
       });
       mocks.withdrawMethodModel.findOne.mockResolvedValue({ _id: 'dup' });
 
+      const result = mocks.service.createWithdrawMethod(
+        { account_no: '123' } as never,
+        VALID_USER_ID,
+      );
+
+      await expect(result).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'WITHDRAW_METHOD_DUPLICATE',
+          message: 'This payout method is already saved.',
+        },
+      });
+      expect(mocks.withdrawMethodModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createWithdrawMethod > given a concurrent duplicate-key insert > then returns the same stable conflict without leaking Mongo details', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawMethodModel.findOne.mockResolvedValue(null);
+      mocks.withdrawMethodModel.create.mockRejectedValue(
+        Object.assign(
+          new Error(
+            'E11000 duplicate key collection: production.withdrawmethods account_no: 00123999',
+          ),
+          { code: 11000 },
+        ),
+      );
+
       await expect(
         mocks.service.createWithdrawMethod(
-          { account_no: '123' } as never,
+          { account_no: '00123999' } as never,
           VALID_USER_ID,
         ),
-      ).rejects.toMatchObject({ status: 400 });
-      expect(mocks.withdrawMethodModel.create).not.toHaveBeenCalled();
+      ).rejects.toMatchObject({
+        status: 409,
+        response: {
+          code: 'WITHDRAW_METHOD_DUPLICATE',
+          message: 'This payout method is already saved.',
+        },
+      });
+    });
+
+    it('createWithdrawMethod > given a non-duplicate persistence failure > then preserves the original failure for server logging', async () => {
+      const failure = new Error('database unavailable');
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawMethodModel.findOne.mockResolvedValue(null);
+      mocks.withdrawMethodModel.create.mockRejectedValue(failure);
+
+      await expect(
+        mocks.service.createWithdrawMethod(
+          { account_no: '00123999' } as never,
+          VALID_USER_ID,
+        ),
+      ).rejects.toBe(failure);
     });
 
     it('createWithdrawMethod > given a new leading-zero account number > then preserves it while stamping the owner user_id', async () => {
@@ -2656,6 +2706,21 @@ describe('WithdrawService', () => {
         mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0][1].$set
           .account_no,
       ).toBe('00123');
+    });
+
+    it('updateMethodData > given a duplicate-key race > then returns the stable duplicate conflict', async () => {
+      mocks.withdrawMethodModel.findOneAndUpdate.mockRejectedValue({
+        code: 11000,
+      });
+
+      await expect(
+        mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+          account_no: '00123',
+        } as never),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'WITHDRAW_METHOD_DUPLICATE' },
+      });
     });
 
     it('getMethodId > given a malformed method id > then returns null without a query (no CastError / no unscoped read)', async () => {

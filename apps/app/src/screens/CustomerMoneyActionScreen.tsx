@@ -27,6 +27,7 @@ import {
   resolvePayoutMethodTabs,
   type PayoutMethodTab,
 } from "@mobile/api/backendIntegrationScope";
+import { ApiError } from "@mobile/api/client";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 import {
   trackWithdrawBlocked,
@@ -162,6 +163,15 @@ export function evaluateWithdraw(
 }
 
 const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
+const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
+const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
+  "This withdrawal method is already saved. Edit the existing method or use a different account.";
+
+function isDuplicateWithdrawMethodError(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError && error.code === WITHDRAW_METHOD_DUPLICATE_CODE
+  );
+}
 
 /** Single source of truth for the withdraw form's available balance. */
 export function resolveWithdrawAvailableBalance(
@@ -542,15 +552,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         }, 1000);
       } catch (error) {
         haptics.error();
-        captureHandledException(error, {
-          surface: "CustomerMoneyActionScreen.saveMethod",
-        });
+        const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
+        if (!isDuplicateMethod) {
+          captureHandledException(error, {
+            surface: "CustomerMoneyActionScreen.saveMethod",
+          });
+        }
         setErrors([
           tc(
-            userErrorMessageFromUnknown(
-              error,
-              toastErrorMessages.saveWithdrawalMethodFailed,
-            ),
+            isDuplicateMethod
+              ? WITHDRAW_METHOD_DUPLICATE_MESSAGE
+              : userErrorMessageFromUnknown(
+                  error,
+                  toastErrorMessages.saveWithdrawalMethodFailed,
+                ),
           ),
         ]);
       }
