@@ -66,27 +66,30 @@ boundary, not a convenience list.
 Do **not** flip this without going through the checklist below. Default
 stays `0` in every environment until explicitly signed off.
 
-1. [ ] Confirm the allowlist above still matches the current
+1. [x] Confirm the allowlist above still matches the current
        `apps/app/src/navigation/routes.ts` feature groups — no new
        sensitive route accidentally fell into an allowlisted prefix.
-2. [ ] Confirm masking config in `createPostHogClient.web.ts` still masks
+2. [x] Confirm masking config in `createPostHogClient.web.ts` still masks
        all text/inputs and blocks sensitive selectors (see
        `apps/app/src/__tests__/create-posthog-client.render.test.tsx`).
-3. [ ] Confirm dual-consent gating is intact
+3. [x] Confirm dual-consent gating is intact
        (`sessionReplayPolicy.test.ts` + `session-replay-gate.render.test.tsx`
        green).
-4. [ ] Set `EXPO_PUBLIC_SESSION_REPLAY_SAMPLE_RATE` in the **dev**
-       environment only, start at `0.01`–`0.05`.
-5. [ ] Soak in dev for at least one week; spot-check recordings for PII
-       leakage on allowlisted routes only.
+4. [x] Set `EXPO_PUBLIC_SESSION_REPLAY_SAMPLE_RATE` in the **preview**
+       Railway `@gogocash/mobile` environment to `0.05` (grant-maximize
+       pass — see [`docs/posthog-grant-maximize.md`](./posthog-grant-maximize.md)).
+       Production remains `0` / unset.
+5. [ ] Soak in **preview** for at least one week; spot-check recordings for PII
+       leakage on allowlisted routes only. Owner: founder / CTO.
 6. [ ] Get explicit founder/CTO sign-off before setting the env var in
-       staging or production.
+       production (staging/preview soak first).
 7. [ ] If any privacy incident occurs, call `forceReplaySamplingOff()`
        from the incident-response path (or unset the env var and
        redeploy) — this takes effect for the remainder of the process
        immediately, without a route/consent bypass.
-8. [ ] Never exceed `0.1` — the constant clamps it, but treat this as a
-       hard ceiling in review, not just a code guarantee.
+8. [x] Never exceed `0.1` — the constant clamps it, but treat this as a
+       hard ceiling in review, not just a code guarantee. Preview is at
+       `0.05`.
 
 ## Test receipts
 

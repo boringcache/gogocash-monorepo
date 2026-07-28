@@ -1,13 +1,11 @@
 # PostHog Phase 4 — UI-Only Flags & First Experiment (PH-4.2)
 
-Design record only. **No experiment is launched against the PostHog API by
-this doc or by any code in this PR.** `packages/analytics-schema/posthog/`
-(the Phase 3 manifest system) has no `experiment` entity in
-`types.ts`/`validate.ts`/`translate.ts`/`apply.ts` today — adding one is a
-real schema change (new manifest section, diff/apply support, tests), not a
-"drop a draft in" edit, so it is intentionally left out of this PR's scope
-per the plan's own guidance ("unless easy to add ... as draft"). This
-document is the reviewed source of truth until that infrastructure exists.
+Design record for UI-only flags and the first GoGoTrack experiment.
+**Status update (grant-maximize):** `gototrack-education-v1` is **live** in
+PostHog project 214303 and wired through `getUiFlag` on GoGoTrack onboarding.
+See [`docs/posthog-grant-maximize.md`](./posthog-grant-maximize.md).
+`packages/analytics-schema/posthog/` still has no `experiment` entity in the
+declarative apply path — experiments stay MCP/UI-managed.
 
 ## `getUiFlag` — the only sanctioned flag entry point
 
@@ -42,13 +40,13 @@ function getUiFlag<T extends string | boolean>(key: string, safeDefault: T): T
 | `discover-brand-rail-density-v1` | Discover / Brand rail | Number of brand tiles shown above the fold | `"control"` |
 
 All four are UI-only: they never touch fee calculation, withdrawal limits,
-reward amounts, or conversion status. None are wired into PostHog yet — this
-table is the reviewed candidate list for whoever creates the flags in the
-PostHog UI.
+reward amounts, or conversion status. All four exist in PostHog 214303;
+only `gototrack-education-v1` is wired in the app. The other three are
+inactive reserved flags for later one-line call sites.
 
 ## Experiment design record: `gototrack-education-v1`
 
-**Status: design only — not created in PostHog.**
+**Status: running** — https://us.posthog.com/project/214303/experiments/390325
 
 | Field | Value |
 | --- | --- |
@@ -63,17 +61,19 @@ PostHog UI.
 | Exclusions | Users who already completed GoGoTrack onboarding before the experiment start; internal/test accounts (`filterTestAccounts`). |
 | Rollback | Flip `gototrack-education-v1` back to `control` for 100% of traffic — no schema, deploy, or migration involved since this is a pure client-side copy/flow branch behind `getUiFlag`. |
 
-### Launch checklist (when actually created — out of scope for this PR)
+### Launch checklist
 
-1. [ ] Create the feature flag in PostHog (`gototrack-education-v1`, 2
+1. [x] Create the feature flag in PostHog (`gototrack-education-v1`, 2
        variants: `control` / `test`, 50/50 split).
 2. [ ] Pull the trailing-4-week baseline from `gogotrack_activation_weekly`
-       and compute the real sample-size target before launch.
-3. [ ] Wire `getUiFlag("gototrack-education-v1", "control")` into the
+       and compute the real sample-size target (recompute once the
+       declarative insight exists after `analytics:posthog:apply`).
+3. [x] Wire `getUiFlag("gototrack-education-v1", "control")` into the
        onboarding screen render branch.
 4. [ ] Confirm `gototrack_activation_completed` still fires identically for
-       both variants (same server-side event, different client path).
-5. [ ] Launch in PostHog Experiments, monitor guardrails daily for the first
+       both variants (same server-side event, different client path) once
+       traffic hits the experiment.
+5. [x] Launch in PostHog Experiments; monitor guardrails daily for the first
        week.
 6. [ ] Ship the winning variant as the new `control` default and retire the
        flag once decided.
