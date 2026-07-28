@@ -35,12 +35,14 @@ export function createGA4Adapter(
     identify: (distinctId: string) => {
       if (!canUseGtag() || !measurementId) return;
       window.gtag!("config", measurementId, {
+        send_page_view: false,
         user_id: distinctId,
       });
     },
     reset: () => {
       if (!canUseGtag() || !measurementId) return;
       window.gtag!("config", measurementId, {
+        send_page_view: false,
         user_id: null,
       });
     },

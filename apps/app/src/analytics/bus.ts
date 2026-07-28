@@ -32,7 +32,7 @@ import {
 import {
   getRegisteredAnalyticsAdapter,
   getRegisteredAnalyticsAdapters,
-  registerAnalyticsAdapter,
+  registerAnalyticsAdapter as registerAdapter,
   unregisterAnalyticsAdapter,
   type AnalyticsDestinationAdapter,
 } from "./adapters";
@@ -41,7 +41,6 @@ import {
 
 export type { AnalyticsDestinationAdapter, AnalyticsLocale, AnalyticsLoginState };
 export {
-  registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
   setAnalyticsLocale,
   setAnalyticsLoginState,
@@ -49,6 +48,49 @@ export {
   getAnalyticsLoginState,
   _resetAnalyticsAmbientForTesting,
 };
+
+let currentClientIdentity: {
+  distinctId: string;
+  traits?: Record<string, unknown>;
+} | null = null;
+
+function identifyAdapter(
+  adapter: AnalyticsDestinationAdapter,
+  distinctId: string,
+  traits?: Record<string, unknown>,
+): void {
+  try {
+    adapter.identify?.(distinctId, traits);
+  } catch (error) {
+    console.warn(
+      `[analytics-bus] Adapter ${adapter.name} threw on identify`,
+      error,
+    );
+  }
+}
+
+/**
+ * Register a destination and immediately synchronize the signed-in identity.
+ * Consent-gated adapters such as GA can disappear and return while the active
+ * account changes, so late registration must not inherit a stale vendor ID.
+ */
+export function registerAnalyticsAdapter(
+  adapter: AnalyticsDestinationAdapter,
+): void {
+  registerAdapter(adapter);
+  if (currentClientIdentity) {
+    identifyAdapter(
+      adapter,
+      currentClientIdentity.distinctId,
+      currentClientIdentity.traits,
+    );
+  }
+}
+
+/** Test-only — prevents identity state leaking between isolated bus suites. */
+export function _resetAnalyticsIdentityForTesting(): void {
+  currentClientIdentity = null;
+}
 
 /** Rotate the session after this much wall-clock idle time (PH-1.1 item 4). */
 const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -251,15 +293,12 @@ export function identifyClientUser(
   traits?: Record<string, unknown>,
 ): void {
   try {
+    currentClientIdentity = {
+      distinctId,
+      traits: traits ? { ...traits } : undefined,
+    };
     for (const adapter of getRegisteredAnalyticsAdapters()) {
-      try {
-        adapter.identify?.(distinctId, traits);
-      } catch (e) {
-        console.warn(
-          `[analytics-bus] Adapter ${adapter.name} threw on identify`,
-          e,
-        );
-      }
+      identifyAdapter(adapter, distinctId, traits);
     }
   } catch (err) {
     console.warn("[analytics-bus] Identify failed", err);
@@ -268,6 +307,7 @@ export function identifyClientUser(
 
 export function resetClientUser(): void {
   try {
+    currentClientIdentity = null;
     resetAnalyticsSessionId();
     for (const adapter of getRegisteredAnalyticsAdapters()) {
       try {

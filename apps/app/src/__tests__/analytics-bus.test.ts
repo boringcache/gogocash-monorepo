@@ -12,7 +12,9 @@ vi.mock("expo-constants", () => ({
 
 import {
   _resetAnalyticsAmbientForTesting,
+  _resetAnalyticsIdentityForTesting,
   getGlobalSuperProperties,
+  identifyClientUser,
   registerAnalyticsAdapter,
   resetAnalyticsSessionId,
   setAnalyticsLocale,
@@ -30,6 +32,7 @@ describe("Analytics Event Bus (bus.ts)", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
     _resetAnalyticsAmbientForTesting();
+    _resetAnalyticsIdentityForTesting();
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
     vi.stubGlobal(
@@ -184,6 +187,21 @@ describe("Analytics Event Bus (bus.ts)", () => {
     }).not.toThrow();
 
     expect(capturedGA.length).toBe(1);
+  });
+
+  it("registerAnalyticsAdapter > given account changed while adapter absent > syncs only the current identity", () => {
+    identifyClientUser("user-a", { region: "TH" });
+    identifyClientUser("user-b", { region: "SG" });
+
+    const identify = vi.fn();
+    registerAnalyticsAdapter({
+      name: "GA",
+      track: vi.fn(),
+      identify,
+    });
+
+    expect(identify).toHaveBeenCalledTimes(1);
+    expect(identify).toHaveBeenCalledWith("user-b", { region: "SG" });
   });
 
   it("trackClientEvent > given lifecycle=planned event > no-ops instead of calling adapters (PH-1.2)", async () => {
