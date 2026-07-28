@@ -5,10 +5,7 @@ import { resolveSearchSuggestionItem } from "@mobile/account/searchSuggestionRes
 import { BrandCard } from "@mobile/components/BrandCard";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
-import {
-  getScaledCompactBrandCardMetrics,
-  mobileShellLayout,
-} from "@mobile/design/webDesignParity";
+import { getScaledCompactBrandCardMetrics } from "@mobile/design/webDesignParity";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { spacing } from "@mobile/theme/tokens";
@@ -18,7 +15,6 @@ import { motion } from "@mobile/theme/motion";
 import { createSearchScreenStyles } from "./createSearchScreenStyles";
 
 const SEARCH_SUGGESTION_LOGO_MAX_HEIGHT = 132;
-const COMPACT_CARD_VERTICAL_PADDING = 16;
 
 type SearchSuggestionsGridProps = {
   readonly columnCount: number;
@@ -48,14 +44,13 @@ export function SearchSuggestionsGrid({
   const cardWidth = (contentWidth - gap * (columnCount - 1)) / columnCount;
   const scaledCard = getScaledCompactBrandCardMetrics(cardWidth);
   // Search columns can grow wider than the fixed compact cards used elsewhere.
-  // Cap only this screen's logo stage, then recompute the card height so the
-  // shared title/cashback metadata keeps its full reserved space.
+  // Cap only this screen's logo stage; padding + meta stay on the #1052 scale.
   const logoVisualHeight = Math.min(
     scaledCard.logoVisualHeight,
     SEARCH_SUGGESTION_LOGO_MAX_HEIGHT,
   );
   const cardHeight =
-    COMPACT_CARD_VERTICAL_PADDING + logoVisualHeight + mobileShellLayout.compactBrandMetaHeight;
+    scaledCard.cardHeight - scaledCard.logoVisualHeight + logoVisualHeight;
   const fallbackTint = pickThemed(colors, colors.fieldMuted, colors.field);
   const sectionTitle = title ?? tc("Popular brands");
 

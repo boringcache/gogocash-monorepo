@@ -1016,16 +1016,16 @@ describe("GoGoCash web design parity", () => {
     expect(paritySource).not.toContain("simpleicons.org/amazon/");
   });
 
-  it("scaled compact brand cards > given a narrower grid column > then card height reserves fixed meta typography", () => {
+  it("scaled compact brand cards > given a narrower grid column > then chrome and meta scale with width (#1052)", () => {
     const atDesignWidth = getScaledCompactBrandCardMetrics(144);
-    expect(atDesignWidth).toEqual({
-      cardHeight: 176,
-      logoVisualHeight: 117,
-    });
+    expect(atDesignWidth.cardHeight).toBe(176);
+    expect(atDesignWidth.logoVisualHeight).toBe(117);
+    expect(atDesignWidth.titleFontSize).toBe(14);
+    expect(atDesignWidth.cashbackValueFontSize).toBe(16);
 
     const at135 = getScaledCompactBrandCardMetrics(135);
-    expect(at135.logoVisualHeight).toBe(110);
-    expect(at135.cardHeight).toBe(169);
-    expect(at135.cardHeight).toBeGreaterThan(Math.round(176 * (135 / 144)));
+    expect(at135.logoVisualHeight).toBe(Math.round(117 * (135 / 144)));
+    expect(at135.titleFontSize).toBeLessThan(atDesignWidth.titleFontSize);
+    expect(at135.cardHeight).toBeLessThan(atDesignWidth.cardHeight);
   });
 });
