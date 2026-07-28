@@ -110,7 +110,7 @@ export function updateGtagAnalyticsConsent(
   return true;
 }
 
-/** Start automatic GA4 page measurement after consent and identity are synced. */
+/** Start GA4 page measurement after consent and identity are synced. */
 export function configureGtagMeasurement(measurementId: string): boolean {
   const id = measurementId.trim();
   if (
@@ -124,6 +124,11 @@ export function configureGtagMeasurement(measurementId: string): boolean {
   window.gtag("config", id, {
     allow_ad_personalization_signals: false,
     allow_google_signals: false,
+    send_page_view: false,
   });
+  // RouteAnalyticsTracker's landing event runs before this parent effect, while
+  // the GA adapter is still unregistered. Emit exactly one vendor page view
+  // here; later route changes continue through the typed analytics bus.
+  window.gtag("event", "page_view");
   return true;
 }

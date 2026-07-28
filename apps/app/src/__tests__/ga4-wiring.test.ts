@@ -15,6 +15,7 @@ describe("GA4 client restore wiring", () => {
     expect(appProviders).toContain("ensureGtagLoaded");
     expect(appProviders).toContain("updateGtagAnalyticsConsent");
     expect(appProviders).toContain("configureGtagMeasurement");
+    expect(appProviders).toContain("if (!appReady)");
     expect(appProviders).toContain("consent.marketing_analytics");
     expect(appProviders).toContain("gaMeasurementId");
     expect(appProviders).toContain('unregisterAnalyticsAdapter("GA")');
