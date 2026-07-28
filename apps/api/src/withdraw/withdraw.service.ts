@@ -117,6 +117,24 @@ const MAX_UINT256 = (1n << 256n) - 1n;
 const CHAIN_RECORD_LEASE_MS = 10 * 60 * 1000;
 const SIGNATURE_RESERVATION_METHOD = 'on_chain_signature';
 const SIGNATURE_RECONCILIATION_GRACE_MS = 10 * 60 * 1000;
+const WITHDRAW_METHOD_DUPLICATE_CODE = 'WITHDRAW_METHOD_DUPLICATE';
+const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
+  'This payout method is already saved.';
+
+function isMongoDuplicateKeyError(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === 'object' &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+function withdrawMethodDuplicateConflict(): ConflictException {
+  return new ConflictException({
+    code: WITHDRAW_METHOD_DUPLICATE_CODE,
+    message: WITHDRAW_METHOD_DUPLICATE_MESSAGE,
+  });
+}
 
 function canonicalUint256(value: unknown): string | null {
   const raw = String(value ?? '').trim();
@@ -4569,19 +4587,26 @@ export class WithdrawService {
       user_id: ownerId,
     });
     if (checkDup) {
-      throw new HttpException(
-        { message: 'Account number already exists' },
-        400,
-      );
+      throw withdrawMethodDuplicateConflict();
     }
-    const dt = await this.withdrawMethodModel.create({
-      account_no: accountNo,
-      account_name: createWithdrawMethod.account_name,
-      bank_name: createWithdrawMethod.bank_name,
-      bank_code: createWithdrawMethod.bank_code,
-      is_default: createWithdrawMethod.is_default,
-      user_id: ownerId,
-    });
+    let dt: unknown;
+    try {
+      dt = await this.withdrawMethodModel.create({
+        account_no: accountNo,
+        account_name: createWithdrawMethod.account_name,
+        bank_name: createWithdrawMethod.bank_name,
+        bank_code: createWithdrawMethod.bank_code,
+        is_default: createWithdrawMethod.is_default,
+        user_id: ownerId,
+      });
+    } catch (error) {
+      // The pre-check keeps the common response cheap, while the compound
+      // unique index is the authority for concurrent writers.
+      if (isMongoDuplicateKeyError(error)) {
+        throw withdrawMethodDuplicateConflict();
+      }
+      throw error;
+    }
     return {
       message: 'Withdraw method created',
       data: dt,
@@ -4627,7 +4652,7 @@ export class WithdrawService {
 
   // V-3: scope the update to the owner so a member cannot overwrite another
   // user's bank details (payout-redirect) by guessing its _id.
-  updateMethodData(
+  async updateMethodData(
     id: string,
     userId: string,
     updateData: Partial<CreateWithdrawMethod>,
@@ -4649,14 +4674,21 @@ export class WithdrawService {
     if (updateData.is_default !== undefined) {
       patch.is_default = updateData.is_default;
     }
-    return this.withdrawMethodModel.findOneAndUpdate(
-      mongoFilter({
-        _id: requireObjectId(id),
-        user_id: requireObjectId(userId, 'user id'),
-      }),
-      mongoSetUpdate(patch),
-      { new: true },
-    );
+    try {
+      return await this.withdrawMethodModel.findOneAndUpdate(
+        mongoFilter({
+          _id: requireObjectId(id),
+          user_id: requireObjectId(userId, 'user id'),
+        }),
+        mongoSetUpdate(patch),
+        { new: true },
+      );
+    } catch (error) {
+      if (isMongoDuplicateKeyError(error)) {
+        throw withdrawMethodDuplicateConflict();
+      }
+      throw error;
+    }
   }
 
   private async assertLegacyRankPayoutWinner(

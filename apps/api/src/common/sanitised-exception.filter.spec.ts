@@ -1,6 +1,7 @@
 import {
   ArgumentsHost,
   ConflictException,
+  HttpException,
   InternalServerErrorException,
   Logger,
   UnauthorizedException,
@@ -98,6 +99,44 @@ describe('SanitisedExceptionFilter', () => {
     );
     expect(body.code).toBe('POLICY_CATEGORY_REFERENCED');
     expect(body.reference_counts).toBeUndefined();
+  });
+
+  it('given a duplicate withdrawal method conflict > then surfaces only its stable allowlisted code', () => {
+    const { status, body } = invoke(
+      new ConflictException({
+        code: 'WITHDRAW_METHOD_DUPLICATE',
+        message: 'This payout method is already saved.',
+        account_no: '00123999',
+        reference_counts: { leaked: 1 },
+        retry_after_seconds: 99,
+      }),
+    );
+
+    expect(status).toBe(409);
+    expect(body.code).toBe('WITHDRAW_METHOD_DUPLICATE');
+    expect(body.message).toBe('This payout method is already saved.');
+    expect((body as Record<string, unknown>).account_no).toBeUndefined();
+    expect(body.reference_counts).toBeUndefined();
+    expect(body.retry_after_seconds).toBeUndefined();
+  });
+
+  it('given a rate-limit response > then surfaces a stable code and positive integer retry metadata only', () => {
+    const { status, body } = invoke(
+      new HttpException(
+        {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests.',
+          retry_after_seconds: 12.4,
+          bucket: 'edge-unverified',
+        },
+        429,
+      ),
+    );
+
+    expect(status).toBe(429);
+    expect(body.code).toBe('RATE_LIMITED');
+    expect(body.retry_after_seconds).toBe(13);
+    expect((body as Record<string, unknown>).bucket).toBeUndefined();
   });
 
   it('given a request url carrying a postback secret > then never logs or echoes the secret value', () => {

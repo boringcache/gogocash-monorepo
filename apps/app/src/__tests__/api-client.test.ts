@@ -179,4 +179,48 @@ describe("GoGoCash mobile API client", () => {
 
     await expect(client.get("/wallet")).rejects.toBeInstanceOf(ApiError);
   });
+
+  it("mobile api client > given a safe server error code > then preserves it on ApiError", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json(
+          {
+            code: "WITHDRAW_METHOD_DUPLICATE",
+            message: "Account number already exists",
+          },
+          { status: 409 },
+        ),
+      ),
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(client.post("/withdraw/method")).rejects.toMatchObject({
+      code: "WITHDRAW_METHOD_DUPLICATE",
+      message: "Account number already exists",
+      status: 409,
+    });
+  });
+
+  it("mobile api client > given an unsafe server error code > then does not expose it", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json(
+          {
+            code: "<script>alert('unsafe')</script>",
+            message: "Request rejected",
+          },
+          { status: 400 },
+        ),
+      ),
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(client.post("/withdraw/method")).rejects.toMatchObject({
+      code: undefined,
+      message: "Request rejected",
+      status: 400,
+    });
+  });
 });

@@ -31,13 +31,18 @@
 #      to be selectable; run from the repo with the Railway CLI logged in.
 #   3. Dry run first (prints which KEY goes to which service, never values):
 #        ./scripts/railway-apply-secrets.sh --dry-run
-#   4. Apply:
+#   4. Rotation preseed (provider overlap + JWT-independent derivation secrets):
+#        ./scripts/railway-apply-secrets.sh --rotation-preseed --dry-run
+#        ./scripts/railway-apply-secrets.sh --rotation-preseed
+#   5. Apply the remaining values only after preseed continuity is verified:
 #        ./scripts/railway-apply-secrets.sh
 #
 # SAFETY
 #   - Only sets keys that are present (non-empty) in the env file.
 #   - Never echoes a value. Logs `KEY -> service` only.
-#   - Skips the non-secret config already applied by the migration.
+#   - Passes values on stdin, never in process arguments or exported env.
+#   - Stages a complete phase with --skip-deploys, then redeploys each changed
+#     service exactly once.
 #
 set -euo pipefail
 
@@ -45,7 +50,17 @@ ENV_FILE="${ENV_FILE:-.env.railway.production}"
 PROJECT="${RAILWAY_PROJECT:-GoGoCash}"
 ENVIRONMENT="${RAILWAY_ENVIRONMENT:-production}"
 DRY_RUN=0
-[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
+ROTATION_PRESEED=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --rotation-preseed) ROTATION_PRESEED=1 ;;
+    *)
+      echo "ERROR: unknown option '$arg'." >&2
+      exit 2
+      ;;
+  esac
+done
 
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "ERROR: env file '$ENV_FILE' not found." >&2
@@ -53,10 +68,12 @@ if [[ ! -f "$ENV_FILE" ]]; then
   exit 1
 fi
 
-set -a
 # shellcheck disable=SC1090
 source "$ENV_FILE"
-set +a
+
+STAGED_GOGOCASH_API=0
+STAGED_GOGOCASH_ADMIN=0
+STAGED_APP_WEB=0
 
 # ───────────────────────────────────────────────────────────────────────────
 # Cross-environment media guard.
@@ -132,29 +149,103 @@ set_var() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
     return 0
   fi
-  railway variables \
+  printf '%s' "$value" | railway variable set \
     --project "$PROJECT" \
     --environment "$ENVIRONMENT" \
     --service "$service" \
-    --set "${key}=${value}"
+    --stdin \
+    --skip-deploys \
+    "$key"
+  case "$service" in
+    gogocash-api) STAGED_GOGOCASH_API=1 ;;
+    gogocash-admin) STAGED_GOGOCASH_ADMIN=1 ;;
+    app-web) STAGED_APP_WEB=1 ;;
+    *)
+      echo "ERROR: unknown Railway service '$service'." >&2
+      exit 2
+      ;;
+  esac
+}
+
+redeploy_staged_services() {
+  [[ "$DRY_RUN" -eq 1 ]] && return 0
+
+  local service staged
+  for service in gogocash-api gogocash-admin app-web; do
+    case "$service" in
+      gogocash-api) staged="$STAGED_GOGOCASH_API" ;;
+      gogocash-admin) staged="$STAGED_GOGOCASH_ADMIN" ;;
+      app-web) staged="$STAGED_APP_WEB" ;;
+    esac
+    [[ "$staged" == "1" ]] || continue
+    echo "deploy staged variables -> $service"
+    railway redeploy \
+      --project "$PROJECT" \
+      --environment "$ENVIRONMENT" \
+      --service "$service" \
+      --yes
+  done
+}
+
+require_rotation_preseed() {
+  local required=(
+    ANALYTICS_ACTOR_HMAC_SECRET
+    MEDIA_UPLOAD_SIGNING_SECRET
+    INVOLVE_SECRET
+    INVOLVE_SECRET_OLD
+  )
+  local missing=()
+  local key
+  for key in "${required[@]}"; do
+    [[ -n "${!key:-}" ]] || missing+=("$key")
+  done
+  if [[ ${#missing[@]} -gt 0 ]]; then
+    echo "ERROR: rotation preseed is missing required key(s): ${missing[*]}" >&2
+    exit 1
+  fi
+  if [[ "$ANALYTICS_ACTOR_HMAC_SECRET" == "$MEDIA_UPLOAD_SIGNING_SECRET" ]]; then
+    echo "ERROR: analytics HMAC and media signing secrets must be independent." >&2
+    exit 1
+  fi
+  if [[ "$INVOLVE_SECRET" == "$INVOLVE_SECRET_OLD" ]]; then
+    echo "ERROR: current and legacy Involve credentials must differ." >&2
+    exit 1
+  fi
 }
 
 echo "== GoGoCash Railway secrets apply =="
-echo "   project=$PROJECT env=$ENVIRONMENT file=$ENV_FILE dry_run=$DRY_RUN"
+echo "   project=$PROJECT env=$ENVIRONMENT file=$ENV_FILE dry_run=$DRY_RUN preseed=$ROTATION_PRESEED"
 echo
 
 # Runs before any write, and in --dry-run too — catching this at apply time
 # would already be too late.
 check_media_env_match
 
+if [[ "$ROTATION_PRESEED" -eq 1 ]]; then
+  require_rotation_preseed
+  set_var gogocash-api ANALYTICS_ACTOR_HMAC_SECRET
+  set_var gogocash-api MEDIA_UPLOAD_SIGNING_SECRET
+  set_var gogocash-api INVOLVE_SECRET_OLD
+  set_var gogocash-api INVOLVE_SECRET
+  redeploy_staged_services
+  echo
+  echo "== rotation preseed done =="
+  echo "Verify analytics continuity, signed media upload, and Involve activation."
+  echo "Rotate JWT_ADMIN_SECRET and JWT_SECRET only after those checks pass."
+  exit 0
+fi
+
 # ───────────────────────────────────────────────────────────────────────────
 # gogocash-api  (NestJS)
 # ───────────────────────────────────────────────────────────────────────────
 set_var gogocash-api MONGO_URI
+set_var gogocash-api ANALYTICS_ACTOR_HMAC_SECRET
+set_var gogocash-api MEDIA_UPLOAD_SIGNING_SECRET
+set_var gogocash-api INVOLVE_SECRET_OLD
+set_var gogocash-api INVOLVE_SECRET
 set_var gogocash-api JWT_SECRET
 set_var gogocash-api JWT_ADMIN_SECRET
 set_var gogocash-api FIREBASE_PROJECT_ID
-set_var gogocash-api INVOLVE_SECRET
 set_var gogocash-api INVOLVE_POSTBACK_SECRET
 set_var gogocash-api INVOLVE_AI_API_KEY
 set_var gogocash-api RESEND_API_KEY
@@ -165,7 +256,6 @@ set_var gogocash-api OPTIMISE_API_KEY
 set_var gogocash-api CORS_EXTRA_ORIGINS
 # optional media (GCS JSON one-liner or R2 — see runbook)
 set_var gogocash-api MEDIA_MAX_UPLOAD_BYTES
-set_var gogocash-api MEDIA_UPLOAD_SIGNING_SECRET
 set_var gogocash-api R2_BUCKET
 set_var gogocash-api R2_ENDPOINT
 set_var gogocash-api R2_PUBLIC_BASE_URL
@@ -195,12 +285,12 @@ set_var app-web EXPO_PUBLIC_POSTHOG_HOST
 set_var app-web EXPO_PUBLIC_SENTRY_DSN
 set_var app-web EXPO_PUBLIC_EAS_PROJECT_ID
 
+redeploy_staged_services
+
 echo
 echo "== done =="
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "(dry run — no variables were written)"
 else
-  echo "Reminder: admin NEXT_PUBLIC_API_URL and every app-web EXPO_PUBLIC_* are"
-  echo "build-time. Trigger a redeploy of those services so the new build inlines"
-  echo "them:  railway redeploy --service gogocash-admin   (and  --service app-web)"
+  echo "Every changed service was redeployed once after its full variable set was staged."
 fi

@@ -1,143 +1,130 @@
-# Secret hygiene & rotation runbook
+# Secret hygiene and rotation runbook
 
-> **Scope:** W1b credential classification, rotation, restriction, and
-> revocation. The deterministic redacted history baseline is containment only.
-> Provider-console work stays open until value-free receipts exist.
+> Scope: issues #539 and #1058. The deterministic redacted history baseline is
+> containment only. Provider work stays open until value-free restriction or
+> revocation receipts exist.
+
+Canonical production is Railway. Google Cloud Run and Atlas are parked rollback
+only; do not treat either as the live production lane and do not re-enable their
+schedulers while Railway owns production.
 
 ## Status at a glance (verified 2026-07-28)
 
-| Item                                                        | State                                            | Owner                        |
-| ----------------------------------------------------------- | ------------------------------------------------ | ---------------------------- |
-| Remove `vars-*.json` / `err-*.txt` dumps                    | ✅ done (none tracked, `.gitignore` blocks them) | —                            |
-| `secret_scanning`                                           | ✅ enabled                                       | —                            |
-| `secret_scanning_push_protection`                           | ✅ enabled                                       | —                            |
-| Gitleaks `8.30.1` HEAD-history baseline + regression canary | ✅ implemented                                   | repository                   |
-| `secret_scanning_non_provider_patterns`                     | ❌ disabled                                      | 👤 org owner / billing       |
-| Rotate exposed credentials                                  | ❌ pending                                       | 👤 human (provider consoles) |
+| Item                                                     | State                                         | Owner                  |
+| -------------------------------------------------------- | --------------------------------------------- | ---------------------- |
+| Remove `vars-*.json` / `err-*.txt` dumps                 | done (none tracked, `.gitignore` blocks them) | repository             |
+| `secret_scanning`                                        | enabled                                       | repository owner       |
+| `secret_scanning_push_protection`                        | enabled                                       | repository owner       |
+| Gitleaks `8.30.1` full-HEAD baseline + regression canary | implemented                                   | repository             |
+| `secret_scanning_non_provider_patterns`                  | disabled; plan entitlement required           | org owner / billing    |
+| Rotate or restrict confirmed provider credentials        | pending provider-side receipts                | provider-console owner |
 
 The repository is private today, but repository visibility does not make a
-committed credential safe. Every confirmed credential is rotated/restricted and
-the old value revoked; scanning is preventive only.
+committed credential safe. Every confirmed credential must be
+rotated/restricted and the old value revoked; scanning is preventive only.
 
-Baseline provenance and the nine value-free classifications live in
-`.gitleaks-baseline-metadata.json`. It records source SHA, config hash, scanner
-version, scan scope, fingerprints, rules, historical paths, owner, and
-disposition without raw matches or author email.
+## Repository controls
 
----
+- `.githooks/pre-commit` blocks newly staged secrets locally.
+- Native Depot `.depot/workflows/devsecops.yml` pins Gitleaks `8.30.1`, checks
+  out the immutable PR head, validates `.gitleaks-baseline.json`, runs a
+  fake-credential canary, and scans every commit reachable from that `HEAD`.
+- The same blocking gate requires pinned Semgrep and Trivy to succeed.
+- `.gitleaks-baseline-metadata.json` owns every value-free fingerprint and
+  records its owner, disposition, and deadline without raw matches or secret
+  values.
 
-## Part A — `non_provider_patterns` (and why gitleaks covers the gap)
+`secret_scanning_non_provider_patterns` catches high-entropy custom keys such
+as `JWT_SECRET`. Enabling it requires a GitHub Secret Protection / Advanced
+Security entitlement on the organization plan. Without that entitlement, the
+API PATCH is accepted but silently no-ops (confirmed on this repository).
 
-`secret_scanning_non_provider_patterns` catches high-entropy **custom** keys
-(e.g. `JWT_SECRET`). Enabling it requires a **GitHub Secret Protection / Advanced
-Security** entitlement on the org plan. Without it, the API PATCH is _accepted
-but silently no-ops_ (confirmed on this repo — see issue history).
+A green scan does not close #1058. Confirmed active provider credentials receive
+same-day treatment; all other confirmed rotations or restrictions are due
+within seven days. Closure requires a value-free provider-side
+restriction/revocation receipt for each confirmed provider credential.
 
-**Two ways to close this:**
+## Rotation order
 
-1. **Preferred (free):** the gitleaks CI job + pre-commit hook added in this PR
-   already detect high-entropy custom keys — including `JWT_SECRET`,
-   `JWT_ADMIN_SECRET`, `MONGO_URI`, `RESEND_API_KEY`, Cloudflare R2 keys, and
-   Involve secrets (see `.gitleaks.toml`). This is the functional equivalent of
-   `non_provider_patterns` and needs no plan upgrade.
-2. **Native (paid):** if the org enables GitHub Secret Protection, also flip the
-   toggle (Settings → Code security → Secret scanning), or:
-   ```bash
-   gh api -X PATCH repos/mygogocash/gogocash-monorepo \
-     -f 'security_and_analysis[secret_scanning_non_provider_patterns][status]=enabled'
-   ```
-   Verify it actually took effect (not a silent no-op):
-   ```bash
-   gh api repos/mygogocash/gogocash-monorepo --jq '.security_and_analysis.secret_scanning_non_provider_patterns'
-   ```
+1. Restrict the historical Firebase browser/API keys in Google Cloud to the
+   intended applications and required APIs. Attach value-free restriction
+   receipts.
+2. Rotate both Involve credentials in the provider portal:
+   `INVOLVE_SECRET` is the current integration and `INVOLVE_SECRET_OLD` is still
+   consumed by legacy conversion methods. They are separate active contracts,
+   not a temporary old-value fallback.
+3. Preseed independent `ANALYTICS_ACTOR_HMAC_SECRET` and
+   `MEDIA_UPLOAD_SIGNING_SECRET` values on every active and rollback API stack.
+4. Verify Involve activation/current and legacy conversion reads, analytics
+   actor continuity, and signed catalog media upload.
+5. Rotate `JWT_ADMIN_SECRET`, verify admin login and old-token rejection, then
+   rotate `JWT_SECRET` and verify customer login and old-token rejection.
+6. Revoke replaced provider values and attach value-free receipts.
 
-If the org will not buy the entitlement, **narrow the ticket** to "covered by
-gitleaks" and close on that basis.
+Never reuse values across keys or environments. Never paste a value, raw match,
+decrypted environment output, or author identity into chat, issues, commits, or
+logs.
 
----
+## Railway preseed contract
 
-## Part B — Credential rotation (👤 human, do NOT skip)
-
-Credentials that were surfaced in the old local plaintext dumps must be rotated.
-Each is rotated in its own provider console, then updated everywhere it is
-consumed, then the service is redeployed and verified.
-
-> **Never paste secret values into chat, issues, commits, or logs.** Rotate in
-> the console; store only in the secret manager (GCP Secret Manager for prod,
-> Railway variables for staging/dev).
-
-### Rotation order
-
-Rotate infra/provider keys first; rotate JWT signing secrets last (they log
-everyone out — see blast radius).
-
-| #   | Credential                               | Rotate in                                           | Update in                                                                                       | Notes                                                                                                              |
-| --- | ---------------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| 1   | **Cloudflare R2** access key id + secret | Cloudflare dashboard → R2 → Manage API tokens       | Media stacks plus Railway `mongo-backup`                                                        | Media and backup tokens remain separate; Depot restore receives a distinct read-only token.                        |
-| 2   | **Cloudflare API token**                 | Cloudflare → My Profile → API Tokens                | wherever consumed (DNS/Workers automation)                                                      | Scope the new token minimally.                                                                                     |
-| 3   | **Resend API key**                       | Resend dashboard → API Keys                         | GCP `gogocash-*-resend-api-key`; Railway API var `RESEND_API_KEY`                               | Transactional email.                                                                                               |
-| 4   | **Involve Asia secret(s)**               | Involve Asia portal                                 | Every active and rollback stack                                                                 | Cover both current and legacy `INVOLVE_SECRET` / `INVOLVE_SECRET_OLD`, plus postback credentials where configured. |
-| 5   | **MongoDB Atlas** root/user password     | Atlas → Database Access → Edit user → Edit password | `MONGO_URI` in GCP `gogocash-*-mongo-uri` + Railway API var                                     | Prefer a **scoped app user** over the root account.                                                                |
-| 6   | **Dedicated derivation secrets**         | generate independent random 32+ byte values         | `ANALYTICS_ACTOR_HMAC_SECRET`, `MEDIA_UPLOAD_SIGNING_SECRET` in every active and rollback stack | Must exist and be verified before either JWT rotation.                                                             |
-| 7   | **`JWT_ADMIN_SECRET`** (admin)           | generate new random 32+ bytes                       | every active and rollback admin trust domain                                                    | Rotate independently; verify admin login and old-token rejection.                                                  |
-| 8   | **`JWT_SECRET`** (customer)              | generate new random 32+ bytes                       | every active and rollback customer trust domain                                                 | Rotate independently; verify customer login, old-token rejection, analytics continuity, and uploads.               |
-
-Generate a fresh signing secret (do not reuse across envs):
+Create a filled, gitignored `.env.railway.production` and run:
 
 ```bash
-openssl rand -base64 48
+./scripts/railway-apply-secrets.sh --rotation-preseed --dry-run
+./scripts/railway-apply-secrets.sh --rotation-preseed
 ```
 
-### Per-credential procedure
+That mode requires and stages only:
 
-1. Create the **new** value in the provider console.
-2. Store it in **GCP Secret Manager** (prod) and **Railway variables**
-   (staging/dev). Bump the Secret Manager version; deploy maps `name:latest`.
-3. **Redeploy** the consuming service (API on Railway; prod via the GCP
-   build/release lane — see `docs/railway-execution-runbook.md`).
-4. **Verify** the service is healthy on the new value.
-5. **Revoke/delete** the old value in the provider console.
+- `ANALYTICS_ACTOR_HMAC_SECRET`
+- `MEDIA_UPLOAD_SIGNING_SECRET`
+- `INVOLVE_SECRET`
+- `INVOLVE_SECRET_OLD`
 
-Confirmed active provider credentials receive same-day treatment. All other
-confirmed rotations/restrictions are due within seven days. No value, raw
-match, or decrypted environment output belongs in the tracking issue.
+The script passes each value through stdin, never process arguments, and stages
+the complete phase with `--skip-deploys`. After every variable succeeds, it
+triggers one explicit `gogocash-api` redeploy. It never applies either JWT.
+Verify continuity before running the normal apply for JWT rotation.
 
-### Blast radius — JWT rotation
+The production target is Railway `gogocash-api`. Also update the parked Cloud
+Run rollback secret versions without sending traffic or enabling schedulers.
 
-Rotating `JWT_SECRET` / `JWT_ADMIN_SECRET` immediately invalidates every issued
-token in that trust domain. Effect:
+## Credential inventory and ownership
 
-- **Customers** must re-authenticate (Firebase phone OTP re-exchange). Native
-  apps holding a stored backend JWT get a 401 and must re-login.
-- **Admins** are logged out and must sign in again.
+| #   | Credential                         | Rotate/restrict in                   | Update in                        | Notes                                                                  |
+| --- | ---------------------------------- | ------------------------------------ | -------------------------------- | ---------------------------------------------------------------------- |
+| 1   | Cloudflare R2 media access key     | Cloudflare R2 token management       | Active and rollback media stacks | Keep separate from backup and restore credentials.                     |
+| 2   | Cloudflare API token               | Cloudflare API Tokens                | DNS/Workers automation consumers | Scope the replacement minimally.                                       |
+| 3   | Resend API key                     | Resend API Keys                      | Active and rollback API stacks   | Verify a transactional email before revocation.                        |
+| 4   | Current and legacy Involve secrets | Involve Asia portal                  | Active and rollback API stacks   | Verify both current activation and legacy conversion reads.            |
+| 5   | MongoDB application credential     | Atlas Database Access                | Active and rollback API stacks   | Prefer a scoped app user over root.                                    |
+| 6   | Analytics/media derivation secrets | Generate independent 32+ byte values | Active and rollback API stacks   | Must exist before either JWT rotation.                                 |
+| 7   | `JWT_ADMIN_SECRET`                 | Generate a fresh 32+ byte value      | Every admin trust domain         | Rotate independently; prove old-token rejection.                       |
+| 8   | `JWT_SECRET`                       | Generate a fresh 32+ byte value      | Every customer trust domain      | Rotate last; prove login, old-token rejection, analytics, and uploads. |
 
-Rotate during a low-traffic window and announce it. The two secrets are
-independent trust domains — rotating one does not affect the other.
+## Per-credential procedure
 
----
+1. Create or rotate the value in its provider or secret manager.
+2. Stage all consuming Railway variables through stdin with deploys suppressed.
+3. Trigger one explicit redeploy only after the complete phase is staged.
+4. Confirm Railway health and the credential's real provider operation.
+5. Update the parked rollback secret store, keeping Cloud Run scaled to zero.
+6. Revoke the replaced provider value only after live and rollback contracts
+   are ready.
+7. Record provider, target, time, operator, restriction/revocation status, and
+   verification result—never the value.
 
-## Also worth doing (surfaced during this work)
+## Acceptance checklist
 
-- **Restrict the Firebase Android API key** (`apps/app/google-services.json`).
-  It legitimately ships in the APK (not a leak), but should be locked down in
-  GCP → APIs & Services → Credentials (Android app package + SHA-1 restriction,
-  API allow-list). Tracked here so the gitleaks allowlist entry has a paper trail.
-- Enable `secret_scanning_validity_checks` if/when the plan allows — it flags
-  which detected secrets are still live.
-
----
-
-## Verification checklist (close #539 when all ✅)
-
-- [ ] `gh api repos/mygogocash/gogocash-monorepo --jq '.security_and_analysis'`
-      shows `push_protection: enabled` (already ✅) and either
-      `non_provider_patterns: enabled` **or** an explicit "covered by gitleaks"
-      note on the issue.
+- [ ] Every metadata fingerprint has an owner and one allowed disposition:
+      rotate, restrict, revoke, or justified false positive.
 - [ ] Native Depot `devsecops-gate` is green with Gitleaks, Semgrep, and Trivy
       each reporting `success`.
-- [ ] `ANALYTICS_ACTOR_HMAC_SECRET` and `MEDIA_UPLOAD_SIGNING_SECRET` are
-      deployed and continuity-verified before JWT rotation.
-- [ ] Each credential in the table rotated, updated in the secret store,
-      redeployed, verified, and the old value revoked.
-- [ ] Firebase Android API key restricted in GCP.
-- [ ] Redacted rotation/entitlement receipt attached to the issue (no values).
+- [ ] Firebase API restrictions are verified in Google Cloud.
+- [ ] Current and legacy Involve paths succeed after rotation.
+- [ ] Analytics actor continuity and signed media upload succeed before JWT
+      rotation.
+- [ ] Admin and customer trust domains are rotated and tested separately.
+- [ ] Replaced provider credentials have value-free revocation receipts.
+- [ ] No secret value, raw match, decrypted environment output, or author email
+      appears in issue #1058.

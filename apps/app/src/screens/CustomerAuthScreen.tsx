@@ -49,7 +49,7 @@ import { authSendErrorMessages, toastErrorMessages } from "@mobile/i18n/toastMes
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
 import { markIntroModalPending } from "@mobile/features/introModal/introModalSession";
-import { toPhoneE164 } from "@mobile/auth/phoneE164";
+import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import {
   canAttemptPhoneOtpSend,
   nextOtpSendCooldownSeconds,
@@ -191,6 +191,7 @@ function getOtpFailureCopy(failure: OtpFailureKind): string {
 function createPhoneOtpAttemptSnapshot(
   country: AuthCountry,
   phoneDigits: string,
+  phoneE164: string,
 ): PhoneOtpAttemptSnapshot {
   const maskedDestination = phoneDigits.length <= 4
     ? `${country.dialCode} ${phoneDigits}`
@@ -201,7 +202,7 @@ function createPhoneOtpAttemptSnapshot(
   return {
     countryCode: country.code,
     maskedDestination: phoneDigits ? maskedDestination : country.dialCode,
-    phoneE164: toPhoneE164(country.dialCode, phoneDigits),
+    phoneE164,
   };
 }
 
@@ -458,6 +459,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
+  const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
   const phoneOtpOperationBusy = otpSendBusy || otpSubmitBusy;
   const authOperationBusy =
     phoneOtpOperationBusy || emailBusy || socialBusyProviderId !== null;
@@ -477,8 +479,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     canAttemptPhoneOtpSend({
       ageAttested,
       cooldownSecondsRemaining: sendCooldownSeconds,
+      phoneIsValid: Boolean(phoneE164),
       privacyAccepted,
-      phoneDigitCount: phoneDigits.length,
     });
   const canResendOtp =
     resendSecondsRemaining <= 0 &&
@@ -513,7 +515,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     setSendError(null);
-    setPhoneLocal(nextValue.replace(/\D/g, "").slice(0, 10));
+    setPhoneLocal(nextValue.replace(/\D/g, "").slice(0, 15));
   };
 
   const handleCountryMenuToggle = () => {
@@ -587,7 +589,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     if (!canSubmitPhone || isAuthOperationInFlight()) {
       return;
     }
-    const attemptSnapshot = createPhoneOtpAttemptSnapshot(selectedCountry, phoneDigits);
+    if (!phoneE164) {
+      return;
+    }
+    const attemptSnapshot = createPhoneOtpAttemptSnapshot(
+      selectedCountry,
+      phoneDigits,
+      phoneE164,
+    );
 
     if (liveAuth) {
       // Real flow: request a Firebase SMS OTP first; only advance once it sent.

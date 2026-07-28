@@ -71,6 +71,7 @@
     "expo-status-bar": "~57.0.1",
     "expo-updates": "~57.0.10",
     "firebase": "^12.16.0",
+    "libphonenumber-js": "^1.13.9",
     "phosphor-react-native": "^3.0.6",
     "posthog-js": "1.407.3",
     "posthog-react-native": "4.61.0",

@@ -11,7 +11,13 @@
 // and the script refuses to apply a contradicting one.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +51,23 @@ function runApply({ file, environment }) {
   return { ...result, output: `${result.stdout}${result.stderr}` };
 }
 
+function runPreseed(file) {
+  const result = spawnSync(
+    "bash",
+    [script, "--rotation-preseed", "--dry-run"],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        ENV_FILE: file,
+        RAILWAY_ENVIRONMENT: "production",
+      },
+    },
+  );
+  return { ...result, output: `${result.stdout}${result.stderr}` };
+}
+
 const PRODUCTION_MEDIA = [
   "R2_BUCKET=gogocash-catalog-production",
   'R2_PUBLIC_BASE_URL="https://media.gogocash.co"',
@@ -60,7 +83,9 @@ const STAGING_MEDIA = [
 test("template > .env.railway.production.example > carries PRODUCTION media values", () => {
   const text = readFileSync(examplePath, "utf8");
   const value = (key) =>
-    new RegExp(`^${key}=(.*)$`, "m").exec(text)?.[1]?.replace(/^["']|["']$/g, "");
+    new RegExp(`^${key}=(.*)$`, "m")
+      .exec(text)?.[1]
+      ?.replace(/^["']|["']$/g, "");
 
   assert.equal(value("R2_BUCKET"), "gogocash-catalog-production");
   assert.equal(value("R2_PUBLIC_BASE_URL"), "https://media.gogocash.co");
@@ -71,7 +96,12 @@ test("template > .env.railway.production.example > is sourceable by the script",
   // unfilled template used to abort with a bogus "No such file or directory".
   const result = spawnSync(
     "bash",
-    ["-c", 'set -euo pipefail; set -a; source "$1"; set +a; echo SOURCED_OK', "_", examplePath],
+    [
+      "-c",
+      'set -euo pipefail; set -a; source "$1"; set +a; echo SOURCED_OK',
+      "_",
+      examplePath,
+    ],
     { cwd: repoRoot, encoding: "utf8" },
   );
 
@@ -85,21 +115,35 @@ test("template > every placeholder > is quoted so sourcing cannot redirect", () 
     .split("\n")
     .filter((line) => /^[A-Z0-9_]+=[^"']*<[A-Z0-9_]+>/.test(line));
 
-  assert.deepEqual(offenders, [], "unquoted <PLACEHOLDER> will be parsed as a redirect");
+  assert.deepEqual(
+    offenders,
+    [],
+    "unquoted <PLACEHOLDER> will be parsed as a redirect",
+  );
 });
 
 // ── the guard ───────────────────────────────────────────────────────────────
 
 test("apply --dry-run > given staging media values targeting production > refuses and names the keys", () => {
-  const result = runApply({ file: envFile(STAGING_MEDIA), environment: "production" });
+  const result = runApply({
+    file: envFile(STAGING_MEDIA),
+    environment: "production",
+  });
 
-  assert.notEqual(result.status, 0, `expected refusal, got 0\n${result.output}`);
+  assert.notEqual(
+    result.status,
+    0,
+    `expected refusal, got 0\n${result.output}`,
+  );
   assert.match(result.output, /R2_BUCKET/);
   assert.match(result.output, /R2_PUBLIC_BASE_URL/);
 });
 
 test("apply --dry-run > given correct production media values > proceeds", () => {
-  const result = runApply({ file: envFile(PRODUCTION_MEDIA), environment: "production" });
+  const result = runApply({
+    file: envFile(PRODUCTION_MEDIA),
+    environment: "production",
+  });
 
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /done/);
@@ -108,15 +152,25 @@ test("apply --dry-run > given correct production media values > proceeds", () =>
 test("apply --dry-run > given staging media values targeting the preview env > proceeds", () => {
   // Staging markers are CORRECT for the preview environment. The guard must
   // compare against the target env, not blanket-ban the string "staging".
-  const result = runApply({ file: envFile(STAGING_MEDIA), environment: "preview" });
+  const result = runApply({
+    file: envFile(STAGING_MEDIA),
+    environment: "preview",
+  });
 
   assert.equal(result.status, 0, result.output);
 });
 
 test("apply --dry-run > given production media values targeting the preview env > refuses", () => {
-  const result = runApply({ file: envFile(PRODUCTION_MEDIA), environment: "preview" });
+  const result = runApply({
+    file: envFile(PRODUCTION_MEDIA),
+    environment: "preview",
+  });
 
-  assert.notEqual(result.status, 0, `expected refusal, got 0\n${result.output}`);
+  assert.notEqual(
+    result.status,
+    0,
+    `expected refusal, got 0\n${result.output}`,
+  );
 });
 
 test("apply --dry-run > given the guard trips > then no VALUE is ever printed", () => {
@@ -151,7 +205,113 @@ test("apply --dry-run > given an explicit override > proceeds despite the mismat
 test("apply --dry-run > given media keys are absent entirely > proceeds", () => {
   // The script skips empty keys; the guard must not invent a failure for a
   // file that simply does not set media at all.
-  const result = runApply({ file: envFile("JWT_SECRET=abc123"), environment: "production" });
+  const result = runApply({
+    file: envFile("JWT_SECRET=abc123"),
+    environment: "production",
+  });
 
   assert.equal(result.status, 0, result.output);
+});
+
+test("rotation preseed > requires and applies JWT-independent dependencies only", () => {
+  const result = runPreseed(
+    envFile(
+      [
+        "ANALYTICS_ACTOR_HMAC_SECRET=analytics-test-only",
+        "MEDIA_UPLOAD_SIGNING_SECRET=media-test-only",
+        "INVOLVE_SECRET=current-test-only",
+        "INVOLVE_SECRET_OLD=rollback-test-only",
+        "JWT_SECRET=must-not-apply",
+        "JWT_ADMIN_SECRET=must-not-apply-either",
+      ].join("\n"),
+    ),
+  );
+
+  assert.equal(result.status, 0, result.output);
+  for (const key of [
+    "ANALYTICS_ACTOR_HMAC_SECRET",
+    "MEDIA_UPLOAD_SIGNING_SECRET",
+    "INVOLVE_SECRET",
+    "INVOLVE_SECRET_OLD",
+  ]) {
+    assert.match(result.output, new RegExp(`set\\s+${key} -> gogocash-api`));
+  }
+  assert.doesNotMatch(result.output, /set\s+JWT_SECRET/);
+  assert.doesNotMatch(result.output, /set\s+JWT_ADMIN_SECRET/);
+  assert.doesNotMatch(result.output, /test-only|must-not-apply/);
+});
+
+test("rotation preseed > missing a dependency fails before writes", () => {
+  const result = runPreseed(
+    envFile(
+      [
+        "ANALYTICS_ACTOR_HMAC_SECRET=analytics-test-only",
+        "MEDIA_UPLOAD_SIGNING_SECRET=media-test-only",
+        "INVOLVE_SECRET=current-test-only",
+      ].join("\n"),
+    ),
+  );
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.output, /INVOLVE_SECRET_OLD/);
+  assert.doesNotMatch(result.output, /set\s+/);
+});
+
+test("rotation preseed > passes values on stdin, suppresses partial deploys, then redeploys once", () => {
+  const root = mkdtempSync(join(tmpdir(), "railway-cli-fake-"));
+  tmpRoots.push(root);
+  const binDir = join(root, "bin");
+  const callLog = join(root, "calls.log");
+  mkdirSync(binDir);
+  writeFileSync(
+    join(binDir, "railway"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+printf 'args' >> "$RAILWAY_FAKE_LOG"
+printf ' <%s>' "$@" >> "$RAILWAY_FAKE_LOG"
+printf '\\n' >> "$RAILWAY_FAKE_LOG"
+if [[ "\${1:-}" == "variable" && "\${2:-}" == "set" ]]; then
+  IFS= read -r value || true
+  printf 'stdin-bytes=%s\\n' "\${#value}" >> "$RAILWAY_FAKE_LOG"
+fi
+`,
+    { mode: 0o700 },
+  );
+  const secretValues = [
+    "analytics-test-only",
+    "media-test-only",
+    "current-test-only",
+    "rollback-test-only",
+  ];
+  const file = envFile(
+    [
+      `ANALYTICS_ACTOR_HMAC_SECRET=${secretValues[0]}`,
+      `MEDIA_UPLOAD_SIGNING_SECRET=${secretValues[1]}`,
+      `INVOLVE_SECRET=${secretValues[2]}`,
+      `INVOLVE_SECRET_OLD=${secretValues[3]}`,
+    ].join("\n"),
+  );
+
+  const result = spawnSync("bash", [script, "--rotation-preseed"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      ENV_FILE: file,
+      PATH: `${binDir}:${process.env.PATH}`,
+      RAILWAY_ENVIRONMENT: "production",
+      RAILWAY_FAKE_LOG: callLog,
+    },
+  });
+  const calls = readFileSync(callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+
+  assert.equal(result.status, 0, output);
+  assert.equal((calls.match(/<variable> <set>/g) ?? []).length, 4);
+  assert.equal((calls.match(/<redeploy>/g) ?? []).length, 1);
+  assert.equal((calls.match(/<--stdin>/g) ?? []).length, 4);
+  assert.equal((calls.match(/<--skip-deploys>/g) ?? []).length, 4);
+  for (const value of secretValues) {
+    assert.doesNotMatch(output, new RegExp(value));
+  }
 });

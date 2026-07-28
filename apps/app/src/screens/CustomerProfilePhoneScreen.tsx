@@ -24,7 +24,7 @@ import {
   PhoneLinkError,
   linkVerifiedPhone,
 } from "@mobile/auth/phoneLink";
-import { toPhoneE164 } from "@mobile/auth/phoneE164";
+import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import {
   clearProfilePhoneAttempt,
   getProfilePhoneAttempt,
@@ -96,7 +96,8 @@ function PhoneNumberScreen() {
   // outline) while the phone field is focused on web.
   const [isInputFocused, setInputFocused] = useState(false);
   const normalizedPhone = phone.replace(/\D/g, "");
-  const isValid = normalizedPhone.length >= 9 && normalizedPhone.length <= 10;
+  const phoneE164 = toValidPhoneE164("TH", normalizedPhone);
+  const isValid = Boolean(phoneE164);
   const isPhoneLinkSupported = isProfilePhoneLinkSupported(Platform.OS);
 
   const helperText = useMemo(() => {
@@ -132,7 +133,9 @@ function PhoneNumberScreen() {
     clearProfilePhoneAttempt();
 
     try {
-      const phoneE164 = toPhoneE164("+66", normalizedPhone);
+      if (!phoneE164) {
+        return;
+      }
       const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
       setProfilePhoneAttempt({
         confirmation,

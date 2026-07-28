@@ -191,6 +191,18 @@ describe("CustomerProfilePhoneScreen (render)", () => {
     );
   });
 
+  it("#1057 > rejects a too-short Thai number before calling Firebase", () => {
+    render(createElement(CustomerProfilePhoneScreen, { mode: "phone" }));
+
+    fireEvent.change(screen.getByPlaceholderText("08x xxx xxxx"), {
+      target: { value: "081234678" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(phoneFlowMocks.sendPhoneOtpWithRecaptcha).not.toHaveBeenCalled();
+    expect(screen.getByText("Invalid phone number")).toBeTruthy();
+  });
+
   it("confirms OTP, links with the stored backend JWT, and preserves the original provider session", async () => {
     const confirmation = { confirm: vi.fn() };
     setProfilePhoneAttempt({
