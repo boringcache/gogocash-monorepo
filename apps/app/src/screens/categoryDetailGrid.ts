@@ -65,7 +65,6 @@ export function getCategoryGridMetrics({
     gap,
     gridWidth,
     layoutGap,
-    logoVisualHeight: compactMetrics?.logoVisualHeight ?? 0,
     sidebarWidth,
   };
 }

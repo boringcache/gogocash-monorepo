@@ -54,19 +54,16 @@ function renderMissingOrders() {
   );
 }
 
+// #1093 — the claim form's brand list comes from GET /offer/claim-brands (every
+// brand, live or not), not the public browse list.
+const CLAIM_BRANDS_PATH = "/offer/claim-brands";
+
 function backendClient({
   catalog = {
     data: [
-      {
-        _id: "live-offer-1",
-        offer_name_display: "Live Merchant",
-        source: "involve",
-      },
+      { id: "live-offer-1", brand: "Live Merchant", live: true },
+      { id: "retired-offer-1", brand: "Retired Merchant", live: false },
     ],
-    limit: 20,
-    page: 1,
-    total: 1,
-    totalPages: 1,
   },
   catalogError,
   catalogPending = false,
@@ -82,7 +79,7 @@ function backendClient({
   claimsPending?: boolean;
 } = {}) {
   const get = vi.fn((path: string) => {
-    if (path.startsWith("/offer?")) {
+    if (path.startsWith(CLAIM_BRANDS_PATH)) {
       if (catalogPending) return new Promise(() => undefined);
       if (catalogError) return Promise.reject(catalogError);
       return Promise.resolve(catalog);
@@ -141,6 +138,68 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lazada" }));
     // The chosen shop now shows in the field.
     expect(screen.getByText("Lazada")).toBeTruthy();
+  });
+
+  // #1093 — the dropdown was a plain scroll list, so users had to scroll the whole
+  // brand catalog to find their merchant.
+  it("store dropdown filters as you type", () => {
+    renderMissingOrders();
+    fireEvent.click(screen.getByText(/^Store or marketplace/));
+
+    expect(screen.getByRole("button", { name: "Lazada" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Shopee" })).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText("Search brands"), {
+      target: { value: "shop" },
+    });
+
+    expect(screen.getByRole("button", { name: "Shopee" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull();
+  });
+
+  it("store dropdown says so when nothing matches, instead of showing a blank menu", () => {
+    renderMissingOrders();
+    fireEvent.click(screen.getByText(/^Store or marketplace/));
+    fireEvent.change(screen.getByPlaceholderText("Search brands"), {
+      target: { value: "zzzz-no-such-brand" },
+    });
+
+    expect(screen.getByText("No brands match your search.")).toBeTruthy();
+  });
+
+  it("store dropdown reopens unfiltered so a stale needle never hides the list", () => {
+    renderMissingOrders();
+    fireEvent.click(screen.getByText(/^Store or marketplace/));
+    fireEvent.change(screen.getByPlaceholderText("Search brands"), {
+      target: { value: "shop" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Shopee" }));
+    fireEvent.click(screen.getByText(/^Store or marketplace/));
+
+    expect(screen.getByRole("button", { name: "Lazada" })).toBeTruthy();
+  });
+
+  it("backend mode lists a retired brand as selectable, labelled No longer live", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    backendClient();
+
+    renderMissingOrders();
+
+    // The select stays disabled until the brand list resolves, so a click before
+    // that is a no-op.
+    await waitFor(() => {
+      expect(screen.queryByText("Loading merchant catalog")).toBeNull();
+    });
+    fireEvent.click(screen.getByText(/^Store or marketplace/));
+    // A claim is filed against a PAST purchase, so a disabled brand must remain
+    // choosable — it just has to say what it is.
+    const retired = await screen.findByRole("button", {
+      name: /Retired Merchant/,
+    });
+    expect(screen.getByText("No longer live")).toBeTruthy();
+
+    fireEvent.click(retired);
+    expect(screen.getByText("Retired Merchant")).toBeTruthy();
   });
 
   it("order id is a real editable text input (web parity), not a static value row", () => {
@@ -204,12 +263,12 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     expect(await screen.findByText("Catalog unavailable")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Lazada" })).toBeNull();
     const callsBeforeRetry = client.get.mock.calls.filter(([path]) =>
-      String(path).startsWith("/offer?"),
+      String(path).startsWith(CLAIM_BRANDS_PATH),
     ).length;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => {
       const callsAfterRetry = client.get.mock.calls.filter(([path]) =>
-        String(path).startsWith("/offer?"),
+        String(path).startsWith(CLAIM_BRANDS_PATH),
       ).length;
       expect(callsAfterRetry).toBeGreaterThan(callsBeforeRetry);
     });
@@ -218,7 +277,7 @@ describe("CustomerMissingOrdersScreen (render)", () => {
   it("backend true-empty catalog and claim history stay empty without fixture rows", async () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     backendClient({
-      catalog: { data: [], limit: 20, page: 1, total: 0, totalPages: 0 },
+      catalog: { data: [] },
       claims: { data: [], limit: 10, page: 1, total: 0, totalPages: 0 },
     });
 

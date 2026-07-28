@@ -74,8 +74,9 @@ describe("brand card chrome scale (#1052)", () => {
     expect(getScaledCompactBrandCardMetrics(144)).toEqual(
       expect.objectContaining({
         scale: 1,
-        logoVisualHeight: 117,
-        cardHeight: 176,
+        // #1091 — square logo stage: 144 - 2*(padding 8 + border 1).
+        logoSquare: 126,
+        cardHeight: 185.5,
         titleFontSize: 14,
         cashbackValueFontSize: 16,
         padding: 8,
@@ -88,7 +89,7 @@ describe("brand card chrome scale (#1052)", () => {
     const atNarrow = getScaledCompactBrandCardMetrics(130);
 
     expect(atNarrow.scale).toBeLessThan(1);
-    expect(atNarrow.logoVisualHeight).toBeLessThan(atCanonical.logoVisualHeight);
+    expect(atNarrow.logoSquare).toBeLessThan(atCanonical.logoSquare);
     expect(atNarrow.titleFontSize).toBeLessThan(atCanonical.titleFontSize);
     expect(atNarrow.cashbackValueFontSize).toBeLessThan(
       atCanonical.cashbackValueFontSize,

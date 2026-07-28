@@ -19,7 +19,6 @@ function renderCompact(extra: Record<string, unknown> = {}) {
       cashback: "4.1%",
       cardHeight: 176,
       cardWidth: 140,
-      logoVisualHeight: 106,
       ...extra,
     } as never),
   );

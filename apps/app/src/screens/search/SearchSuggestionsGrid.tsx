@@ -14,8 +14,6 @@ import { motion } from "@mobile/theme/motion";
 
 import { createSearchScreenStyles } from "./createSearchScreenStyles";
 
-const SEARCH_SUGGESTION_LOGO_MAX_HEIGHT = 132;
-
 type SearchSuggestionsGridProps = {
   readonly columnCount: number;
   readonly contentWidth: number;
@@ -42,15 +40,10 @@ export function SearchSuggestionsGrid({
   const tc = useCopy();
   const gap = spacing.sm;
   const cardWidth = (contentWidth - gap * (columnCount - 1)) / columnCount;
-  const scaledCard = getScaledCompactBrandCardMetrics(cardWidth);
-  // Search columns can grow wider than the fixed compact cards used elsewhere.
-  // Cap only this screen's logo stage; padding + meta stay on the #1052 scale.
-  const logoVisualHeight = Math.min(
-    scaledCard.logoVisualHeight,
-    SEARCH_SUGGESTION_LOGO_MAX_HEIGHT,
-  );
-  const cardHeight =
-    scaledCard.cardHeight - scaledCard.logoVisualHeight + logoVisualHeight;
+  // #1091 — no local logo cap. This screen used to shrink its logo stage to
+  // 132pt, which is exactly why "Popular brands" read smaller than home's
+  // "Top Brands" at the same card width. Geometry comes from the card width.
+  const cardHeight = getScaledCompactBrandCardMetrics(cardWidth).cardHeight;
   const fallbackTint = pickThemed(colors, colors.fieldMuted, colors.field);
   const sectionTitle = title ?? tc("Popular brands");
 
@@ -79,7 +72,6 @@ export function SearchSuggestionsGrid({
               key={`${term}-${index}`}
               logoFallbackText={item.logoUri ? undefined : logoFallbackText}
               logoUri={item.logoUri}
-              logoVisualHeight={logoVisualHeight}
               onPress={() => onSelectTerm(item.brand)}
               size="S"
               tint={item.logoBackground}

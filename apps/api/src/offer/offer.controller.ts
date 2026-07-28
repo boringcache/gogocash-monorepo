@@ -230,6 +230,32 @@ export class OfferController {
     return this.offerService.getFeaturedSearchTerms();
   }
 
+  /**
+   * #1093 — brand options for the Missing Conversions claim form: EVERY brand,
+   * live or not, because a claim is filed against a past purchase and the brand
+   * may have gone offline since. Public browse (`GET /offer`) must keep hiding
+   * non-live offers, so this is its own route with a name-only projection.
+   *
+   * Declared above `@Get(':id')`: Nest matches routes in declaration order, and
+   * the id route would otherwise swallow this path.
+   */
+  @UseGuards(FirebaseAuthGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('claim-brands')
+  @ApiQuery({
+    name: 'country',
+    required: false,
+    type: String,
+    description: 'Country filter, same semantics as the browse list',
+  })
+  listClaimBrandOptions(@Req() request: Request) {
+    const country = request.query.country
+      ? request.query.country.toString()
+      : '';
+    return this.offerService.listClaimBrandOptions(country);
+  }
+
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()

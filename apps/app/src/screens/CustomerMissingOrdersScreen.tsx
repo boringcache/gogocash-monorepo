@@ -9,6 +9,7 @@ import {
   Eye as EyeIcon,
   ImagePlus as ImageIcon,
   MessageCircle as SupportIcon,
+  Search as SearchIcon,
   ShoppingBag as ShoppingIcon,
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
@@ -38,7 +39,7 @@ import {
 } from "@mobile/account/missingOrderResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
-import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
+import { useClaimBrandOptions } from "@mobile/account/useClaimBrandOptions";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isUserProfileResponse } from "@mobile/api/profileTypes";
 import { getMobileEnv } from "@mobile/config/env";
@@ -192,10 +193,13 @@ function MissingOrdersFormPanel() {
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  // #1011 — do not reuse home brandCatalog page-1 (limit=20). Directory browse
-  // loads Active brands via CATEGORY_OFFER_BROWSE_LIMIT (80), same as All Brands.
+  // #1011 — do not reuse home brandCatalog page-1 (limit=20).
+  // #1093 — and do not reuse directory browse either: it lists only Active
+  // brands, and its 80-row page 1 is an arbitrary slice of an unsorted public
+  // query, which is how Shopee and Lazada went missing here. A claim is filed
+  // against a PAST purchase, so the form needs every brand, live or not.
   const liveBackend = env.accountDataSource === "backend";
-  const browseResource = useDirectoryOfferBrowse(liveBackend);
+  const browseResource = useClaimBrandOptions(liveBackend);
   const profileResource = useCustomerAccountResource({
     fixtureData: { _id: MISSING_ORDERS_USER_ID, provider: "fixture" },
     resourceId: "profile",
@@ -208,16 +212,21 @@ function MissingOrdersFormPanel() {
   }, [liveBackend, profileResource.data]);
   const shopOptions = useMemo(() => {
     if (liveBackend) {
-      return browseResource.status === "ready" && browseResource.stores
-        ? browseResource.stores.map((store) => ({
-            label: store.brand,
-            offerId: store.id,
+      return browseResource.status === "ready" && browseResource.brands
+        ? browseResource.brands.map((option) => ({
+            label: option.brand,
+            live: option.live,
+            offerId: option.id,
           }))
         : [];
     }
 
-    return MISSING_ORDERS_SHOPS.map((label) => ({ label, offerId: "" }));
-  }, [browseResource.status, browseResource.stores, liveBackend]);
+    return MISSING_ORDERS_SHOPS.map((label) => ({
+      label,
+      live: true,
+      offerId: "",
+    }));
+  }, [browseResource.brands, browseResource.status, liveBackend]);
   const catalogStateResource = useMemo(() => {
     const base = {
       endpoint: "/offer",
@@ -266,6 +275,18 @@ function MissingOrdersFormPanel() {
   const [note, setNote] = useState("");
   const [shopOpen, setShopOpen] = useState(false);
   const [shopAnchor, setShopAnchor] = useState<LayoutRectangle | null>(null);
+  // #1093 — type-to-filter. The full brand list ships in one response, so the
+  // combobox filters locally instead of a request per keystroke.
+  const [shopQuery, setShopQuery] = useState("");
+  const filteredShopOptions = useMemo(() => {
+    const needle = shopQuery.trim().toLowerCase();
+    if (!needle) {
+      return shopOptions;
+    }
+    return shopOptions.filter((option) =>
+      option.label.toLowerCase().includes(needle),
+    );
+  }, [shopOptions, shopQuery]);
 
   const hasAttachment = attachments.length > 0;
 
@@ -372,7 +393,12 @@ function MissingOrdersFormPanel() {
             helper={purchaseSection.fields[0].helper}
             label={purchaseSection.fields[0].label}
             onMeasure={setShopAnchor}
-            onOpen={() => setShopOpen(true)}
+            onOpen={() => {
+              // Fresh filter each time the menu opens — a stale needle would
+              // hide the list the user came back to browse.
+              setShopQuery("");
+              setShopOpen(true);
+            }}
             open={shopOpen}
             required
             value={shop}
@@ -510,14 +536,40 @@ function MissingOrdersFormPanel() {
                 : styles.dropdownMenuFallback,
             ]}
           >
-            <ScrollView style={styles.dropdownScroll}>
-              {shopOptions.map((option) => {
+            {/* #1093 — combobox: the brand list is long enough that scrolling it
+                was the reported blocker. Autofocused so the keyboard is already
+                up when the menu opens. */}
+            <View style={styles.dropdownSearchRow}>
+              <SearchIcon
+                color={colors.muted}
+                size={18}
+                strokeWidth={typography.iconStrokeWidth}
+              />
+              <TextInput
+                accessibilityLabel={tc("Search brands")}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoFocus
+                onChangeText={setShopQuery}
+                placeholder={tc("Search brands")}
+                placeholderTextColor={colors.muted}
+                style={styles.dropdownSearchInput}
+                value={shopQuery}
+              />
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" style={styles.dropdownScroll}>
+              {filteredShopOptions.length === 0 ? (
+                <Text style={styles.dropdownEmptyText}>
+                  {tc("No brands match your search.")}
+                </Text>
+              ) : null}
+              {filteredShopOptions.map((option) => {
                 const selected = shop === option.label;
                 return (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
-                    key={option.label}
+                    key={option.offerId || option.label}
                     onPress={() => {
                       setShop(option.label);
                       setSelectedOfferId(option.offerId);
@@ -533,6 +585,13 @@ function MissingOrdersFormPanel() {
                     >
                       {option.label}
                     </Text>
+                    {/* A retired brand stays selectable — the claim is about a past
+                        purchase — but says so, so the choice is not a surprise. */}
+                    {option.live ? null : (
+                      <Text style={styles.dropdownOptionHint}>
+                        {tc("No longer live")}
+                      </Text>
+                    )}
                     {selected ? (
                       <CheckIcon
                         color={colors.primaryDark}
@@ -1415,12 +1474,51 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     },
     dropdownOptionText: {
       color: colors.ink,
+      flexShrink: 1,
       fontFamily: typography.family,
       fontSize: 16,
     },
     dropdownOptionTextSelected: {
       color: colors.primaryDark,
       fontWeight: "700",
+    },
+    // #1093 — combobox chrome: search row above the option list, plus the
+    // retired-brand hint and the no-match message.
+    dropdownSearchRow: {
+      alignItems: "center",
+      backgroundColor: colors.field,
+      borderRadius: 10,
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 6,
+      minHeight: 40,
+      paddingHorizontal: 12,
+    },
+    dropdownSearchInput: {
+      backgroundColor: "transparent",
+      borderWidth: 0,
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 15,
+      minWidth: 0,
+      outlineColor: "transparent",
+      outlineWidth: 0,
+      paddingVertical: 8,
+    },
+    dropdownOptionHint: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 11,
+      marginLeft: "auto",
+      paddingLeft: 8,
+    },
+    dropdownEmptyText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
     },
     fieldHelper: {
       color: colors.muted,
