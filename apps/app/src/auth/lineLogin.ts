@@ -21,6 +21,7 @@ type LiffSdk = {
   init: (config: LiffInitConfig) => Promise<void>;
   isLoggedIn: () => boolean;
   login: (config?: { redirectUri?: string }) => void;
+  logout?: () => void;
   getAccessToken: () => string | null;
   getProfile: () => Promise<LineProfilePayload>;
 };
@@ -329,6 +330,63 @@ function clearLineAuthReturnHref(): void {
   }
 }
 
+/** localStorage namespace the LIFF v2 SDK keeps its own token/session under. */
+const LIFF_STORE_KEY_PREFIX = "LIFF_STORE";
+
+/**
+ * Tears down LINE/LIFF client state on logout.
+ *
+ * Without this, `liff.isLoggedIn()` stays true after a GoGoCash logout, so the next
+ * LINE tap silently re-authenticates the SAME account with no consent screen — the
+ * user can never switch LINE accounts. Best-effort: logout must never be blocked by
+ * LINE state, and this deliberately does NOT load the LIFF SDK (a logout should not
+ * make a network request to fetch it).
+ */
+export async function clearLineAuthState(): Promise<void> {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  clearLineAuthReturnHref();
+
+  try {
+    if (window.liff?.isLoggedIn?.()) {
+      await window.liff.logout?.();
+    }
+  } catch {
+    // ignore — fall through to the storage sweep below
+  }
+
+  // liff.logout() only runs when the SDK already happens to be on the page. Sweep
+  // the LIFF_STORE:* entries directly so a logout from a cold page still forgets
+  // the LINE identity.
+  try {
+    const storage = window.localStorage;
+    if (!storage) {
+      return;
+    }
+    const doomed: string[] = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key?.startsWith(LIFF_STORE_KEY_PREFIX)) {
+        doomed.push(key);
+      }
+    }
+    doomed.forEach((key) => storage.removeItem(key));
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Injects (or reuses) the LIFF v2 SDK. Exported as `loadLineSdk` so the Mini App
+ * auto-login can share the same single-instance loader instead of adding a second
+ * script tag.
+ */
+export async function loadLineSdk(): Promise<LiffSdk> {
+  return loadLiffSdk();
+}
+
 async function loadLiffSdk(): Promise<LiffSdk> {
   if (typeof window === "undefined") {
     throw new Error("LINE login currently supports Expo web only.");
@@ -435,6 +493,15 @@ export async function resumeLineLogin(liffId = getLiffId()): Promise<{
   restoreLineAuthReturnHrefIfNeeded();
 
   const liff = await loadLiffSdk();
+  // The snapshot is SINGLE-USE and is spent here, before init.
+  //
+  // liff.init() redeems the one-time `code` and then navigates to liffRedirectUri,
+  // which unloads the page — so anything sequenced after it may never run. Clearing
+  // afterwards left the spent code in sessionStorage, and the next load
+  // history.replaceState'd it back into the address bar, so init tried to redeem an
+  // already-used code and failed. That is what made users log in twice: the second
+  // attempt only worked because LIFF's own storage was warm by then.
+  clearLineAuthReturnHref();
   // Do NOT set withLoginOnExternalBrowser here — a missing session must fail
   // closed instead of starting another login redirect loop.
   await liff.init({ liffId });
@@ -443,7 +510,6 @@ export async function resumeLineLogin(liffId = getLiffId()): Promise<{
     throw new LineLoginSessionMissingError();
   }
 
-  clearLineAuthReturnHref();
   return readLineCredentials(liff);
 }
 

@@ -150,13 +150,18 @@
       You need to enable JavaScript to run this app. | กรุณาเปิด JavaScript เพื่อใช้งาน GoGoCash
     </noscript>
     <!-- Capture LIFF/OAuth return params before the Expo SPA can strip them,
-         and bounce Endpoint-URL returns onto /auth/line-callback. -->
+         and bounce Endpoint-URL returns onto /auth/line-callback.
+         The marker list MUST stay in sync with LINE_AUTH_RETURN_QUERY_KEYS in
+         src/auth/lineLogin.ts (pinned by line-login.test.ts). It previously used a
+         camelCase spelling that is not a real LIFF param — LIFF sends `liff.state`
+         — so genuine Mini App returns were never captured here. Bare `state=` must
+         NOT be listed: Learn SSO uses it and would be misread as a LINE return. -->
     <script>
       (function () {
         try {
           var href = location.href;
           if (
-            !/[?&#](code|liffClientId|liffRedirectUri|liffState|error)=/.test(
+            !/[?&#](code|liffClientId|liffRedirectUri|liff\.state|error|error_description)=/.test(
               href
             )
           ) {

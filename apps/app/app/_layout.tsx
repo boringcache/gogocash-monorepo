@@ -8,6 +8,10 @@ import {
 import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect";
 import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
 import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
+import {
+  startLineMiniAppAutoLogin,
+  startLineMiniAppSessionKeepAlive,
+} from "@mobile/auth/lineMiniApp";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -28,6 +32,13 @@ redirectLineAuthReturnToCallbackRoute();
 // of on the auth screen. No-op (and never throws) outside a Mini App launch; the
 // session store notifies the auth guard, so no reload is needed.
 void startTelegramMiniAppAutoLogin();
+
+// LINE Mini App launches already carry a LIFF session. Trade it for a backend
+// session so opening from LINE lands signed in — and keep doing so on refocus, so
+// the deliberately short-lived JWT never surfaces as a "session timeout". No-op
+// (and never throws) outside the LINE in-app browser.
+void startLineMiniAppAutoLogin();
+startLineMiniAppSessionKeepAlive();
 
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen

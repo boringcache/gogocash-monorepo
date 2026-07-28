@@ -62,12 +62,33 @@ describe("lineLogin", () => {
       "utf8",
     );
 
+    // Must match LIFF's real param name (`liff.state`), not the `liffState` typo
+    // that silently skipped genuine Mini App returns. Bare `state=` stays out —
+    // Learn SSO uses it and would be misread as a LINE return.
     expect(html).toContain(
-      "[?&#](code|liffClientId|liffRedirectUri|liffState|error)=",
+      "[?&#](code|liffClientId|liffRedirectUri|liff\\.state|error|error_description)=",
     );
-    expect(html).not.toContain(
-      "[?&#](code|state|liffClientId|liffRedirectUri|liffState|error)=",
+    expect(html).not.toContain("|state|");
+    expect(html).not.toContain("liffState");
+  });
+
+  it("public bootstrap > marker list stays in sync with the module's canonical keys", () => {
+    const html = readFileSync(
+      new URL("../../public/index.html", import.meta.url),
+      "utf8",
     );
+    const moduleSource = readFileSync(
+      new URL("../auth/lineLogin.ts", import.meta.url),
+      "utf8",
+    );
+    // Two implementations of the same handoff already drifted once; pin the
+    // markers the inline bootstrap and the module must agree on.
+    for (const key of ["code", "liffClientId", "liffRedirectUri", "liff.state"]) {
+      expect(moduleSource, `module should list ${key}`).toContain(`"${key}"`);
+      expect(html, `bootstrap should match ${key}`).toContain(
+        key === "liff.state" ? "liff\\.state" : key,
+      );
+    }
   });
 
   it("captureLineAuthReturnHref > snapshots the provider return URL before the SPA can strip it", () => {
@@ -352,6 +373,55 @@ describe("lineLogin", () => {
       LineLoginSessionMissingError,
     );
     expect(liff.login).not.toHaveBeenCalled();
+  });
+
+  // Regression: the "log in twice" report. liff.init() redeems the `code` and then
+  // redirects to liffRedirectUri, so the page unloads and any post-init cleanup never
+  // runs. If the snapshot survives, the NEXT load replays an already-redeemed code and
+  // the first sign-in appears to fail. The snapshot must be single-use.
+  it("resumeLineLogin > given liff.init consumes the code and redirects > then the code is not replayed on the next load", async () => {
+    const storage = createMemoryStorage();
+    const returnHref =
+      "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet&code=used-once&state=xyz";
+    storage.setItem("gogocash.line.auth.returnHref.v1", returnHref);
+    const liff = createLiffStub({ isLoggedIn: false });
+    // Model the unload/redirect: init does not succeed on this load.
+    liff.init.mockRejectedValue(new Error("liff redirecting"));
+    vi.stubGlobal("window", {
+      liff,
+      history: { replaceState: vi.fn() },
+      location: { href: returnHref },
+      sessionStorage: storage,
+    });
+
+    await expect(resumeLineLogin("line-id")).rejects.toBeTruthy();
+
+    expect(liff.init).toHaveBeenCalled();
+    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toBeNull();
+  });
+
+  it("resumeLineLogin > clears the snapshot before liff.init can redeem the code", async () => {
+    const storage = createMemoryStorage();
+    const returnHref =
+      "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet&code=abc&state=xyz";
+    storage.setItem("gogocash.line.auth.returnHref.v1", returnHref);
+    let storedAtInit: string | null = "not-called";
+    const liff = createLiffStub({ isLoggedIn: true });
+    liff.init.mockImplementation(async () => {
+      storedAtInit = storage.getItem("gogocash.line.auth.returnHref.v1");
+    });
+    vi.stubGlobal("window", {
+      liff,
+      history: { replaceState: vi.fn() },
+      location: { href: returnHref },
+      sessionStorage: storage,
+    });
+
+    await expect(resumeLineLogin("line-id")).resolves.toMatchObject({
+      accessToken: "line-access",
+    });
+    // Already consumed by the time LIFF could redeem the code and unload the page.
+    expect(storedAtInit).toBeNull();
   });
 
   it("isLineLoginConfigured > given EXPO_PUBLIC_LIFF_ID > then true", () => {
