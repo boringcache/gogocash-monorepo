@@ -1,5 +1,4 @@
-# syntax=docker/dockerfile:1.7
-# GoGoCash Expo Web export — self-contained build for Railway.
+# GoGoCash Expo Web export — Railway-safe Dockerfile (no BuildKit required).
 #
 # BUILD CONTEXT = monorepo ROOT (Railway service Root Directory = "/").
 # Unlike apps/app/Dockerfile.web (which serves a PRE-built dist and is built
@@ -10,6 +9,13 @@
 # EXPO_PUBLIC_* are inlined by Expo at export time, so they must be present as
 # build ARGs. Railway injects a service variable as a build arg only when the
 # Dockerfile declares a matching ARG — hence the explicit ARG list below.
+#
+# ⚠️ Do NOT add BuildKit-only RUN secret mounts (or a dockerfile syntax
+# frontend pin) here. Railway's Dockerfile builder does not enable BuildKit,
+# and classic `docker build` fails with:
+#   "the --mount option requires BuildKit"
+# PostHog source-map upload lives in `Dockerfile.web.depot` (Depot/BuildKit
+# only). See docs/posthog-web-sourcemaps.md.
 
 # ── Stage 1: build the web export ────────────────────────────────────────────
 FROM node:26-slim AS build
@@ -112,55 +118,14 @@ COPY apps/app/package.json ./apps/app/package.json
 COPY packages ./packages
 RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
-# Build only the mobile workspace's web export → apps/app/dist. External maps
-# are generated for private PostHog symbolication and removed before the runtime
-# stage; they are never part of the public nginx image.
+# Build only the mobile workspace's web export → apps/app/dist.
+# No --source-maps on Railway: PostHog upload requires BuildKit secret mounts
+# (Dockerfile.web.depot). Still strip any .map that might appear so they never
+# reach the public nginx image.
 COPY apps/app ./apps/app
-RUN npm run export:web -w @gogocash/mobile -- --source-maps
-
-# BuildKit intentionally excludes secret values from cache keys. Depot deploy
-# targets replace this non-secret nonce on every workflow attempt so the
-# credential state and upload are always re-evaluated.
-ARG POSTHOG_SOURCEMAP_CACHE_BUST=direct-build
-
-# Depot deploy targets provide these as BuildKit secrets. Railway's direct
-# Dockerfile builder does not have a supported secret mount, so it takes the
-# safe no-upload branch and still strips maps. Never replace these mounts with
-# ARG/ENV: that would put the personal API key in build metadata or layers.
-RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
-    --mount=type=secret,id=POSTHOG_CLI_PROJECT_ID \
-    --mount=type=secret,id=POSTHOG_CLI_HOST \
-    set -eu; \
-    test -n "$POSTHOG_SOURCEMAP_CACHE_BUST"; \
-    map_count="$(find /app/apps/app/dist -type f -name '*.map' | wc -l | tr -d ' ')"; \
-    test "$map_count" -gt 0; \
-    secret_count=0; \
-    for secret_file in \
-      /run/secrets/POSTHOG_CLI_API_KEY \
-      /run/secrets/POSTHOG_CLI_PROJECT_ID \
-      /run/secrets/POSTHOG_CLI_HOST; do \
-      if [ -s "$secret_file" ]; then secret_count=$((secret_count + 1)); fi; \
-    done; \
-    if [ "$secret_count" -eq 3 ]; then \
-      test -n "$RAILWAY_GIT_COMMIT_SHA"; \
-      export POSTHOG_CLI_API_KEY="$(cat /run/secrets/POSTHOG_CLI_API_KEY)"; \
-      export POSTHOG_CLI_PROJECT_ID="$(cat /run/secrets/POSTHOG_CLI_PROJECT_ID)"; \
-      export POSTHOG_CLI_HOST="$(cat /run/secrets/POSTHOG_CLI_HOST)"; \
-      npx --yes @posthog/cli@0.7.14 sourcemap inject \
-        --directory /app/apps/app/dist; \
-      grep -Rql '//# chunkId=' /app/apps/app/dist; \
-      npx --yes @posthog/cli@0.7.14 sourcemap upload \
-        --directory /app/apps/app/dist \
-        --release-name gogocash-app-web \
-        --release-version "$RAILWAY_GIT_COMMIT_SHA"; \
-    elif [ "$secret_count" -ne 0 ]; then \
-      echo "PostHog source-map upload failed: credential mounts are partially configured." >&2; \
-      exit 1; \
-    else \
-      echo "PostHog source-map upload skipped: credentials are not configured for this lane."; \
-    fi; \
-    find /app/apps/app/dist -type f -name '*.map' -delete; \
-    test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
+RUN npm run export:web -w @gogocash/mobile \
+ && find /app/apps/app/dist -type f -name '*.map' -delete \
+ && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
 # ── Stage 2: static runtime (nginx) ──────────────────────────────────────────
 FROM nginx:alpine

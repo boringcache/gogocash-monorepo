@@ -74,6 +74,10 @@ jobs:
     name: trivy · filesystem
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
+    env:
+      # Pinned so the warm step and the scan step provably share one cache
+      # instead of relying on $HOME resolving identically across steps.
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
       - uses: actions/checkout@v7
       - name: Install Trivy
@@ -83,13 +87,51 @@ jobs:
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # trivy-db is served from mirror.gcr.io, whose artifact cache
+          # intermittently 404s a *layer* mid-download. Trivy's built-in
+          # repository fallback does not cover that error class — it aborts on
+          # the first repository — so retry explicitly here.
+          #
+          # Fetching the DB in its own step is the point: it keeps a registry
+          # outage from being reported as a HIGH/CRITICAL security finding.
+          for attempt in 1 2 3 4; do
+            if trivy image --download-db-only \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
+              echo "trivy-db ready (attempt ${attempt})"
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
+          exit 1
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
           # Block every HIGH/CRITICAL finding except the one exact, expiring
           # package/version/CVE acceptance shared with immutable image scans.
+          #
+          # --skip-db-update pins this to the DB warmed above, so a non-zero
+          # exit is a finding and can never be a download failure.
+          #
+          # NOTE: --scanners misconfig still auto-updates its rego checks bundle
+          # from mirror.gcr.io/aquasec/trivy-checks:1 and carries the same
+          # transient-404 exposure. Trivy exposes no download-only mode for that
+          # bundle, and --skip-check-update without a warmed bundle would scan
+          # with no ruleset, so it is deliberately left on auto-update.
           trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
             --format table --no-progress \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \

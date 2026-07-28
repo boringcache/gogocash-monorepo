@@ -36,9 +36,18 @@ const getRequestUserId = (req: Request) => {
 export class GototrackAgentController {
   constructor(private readonly agentService: GototrackAgentService) {}
 
+  // #972 defect 1 — this route previously declared RateLimitGuard ONLY, which
+  // published the merchant catalogue and its cashback rates to the open
+  // internet and let anonymous callers drive repeated full-collection reads of
+  // `gogosense_merchants` (Atlas M0 = 512 MB). Its sibling
+  // `GET /gototrack/merchants/search` was already authenticated, so the gap was
+  // an accident rather than a decision. Auth first, then the rate limit, per
+  // knowledge/identity/guard-ordering.md.
   @Get('merchants/search')
-  @UseGuards(RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @ApiOperation({
     summary:
       'Agent — search enabled GoGoTrack merchants with structured options cards',

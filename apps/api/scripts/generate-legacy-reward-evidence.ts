@@ -94,6 +94,7 @@ export interface GeneratorQuestDoc {
   start_date?: Date | string | null;
   end_date?: Date | string | null;
   rewards?: GeneratorQuestReward[];
+  provisional_scoring?: unknown;
 }
 
 export interface GeneratorExistingManifestDoc {
@@ -238,6 +239,11 @@ export async function runGenerate(
 
   const quest = await deps.loadQuest(options.questId);
   if (!quest) throw new Error(`Quest ${options.questId} not found`);
+  if (quest.provisional_scoring != null) {
+    throw new Error(
+      'Refuse: legacy reward evidence is disabled for provisional-score Quests. Ranking does not authorize payout; use a separate Finance-approved frozen-manifest workflow.',
+    );
+  }
 
   // Force the quest window (the latest_available fallback is never invoked).
   const startDate = formatQuestWindowDate(quest.start_date);

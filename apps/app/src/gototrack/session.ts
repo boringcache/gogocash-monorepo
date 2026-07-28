@@ -53,6 +53,13 @@ export type GoGoTrackStartResult =
 export type GoGoTrackSessionOptions = {
   api: SessionApi;
   detector: GoGoTrackDetector;
+  /**
+   * #973 — passed straight through to the detection runner, where it decides
+   * whether a foreground package may be uploaded at all. Required here for the
+   * same reason it is required there: broad upload must not be reachable by
+   * forgetting a field.
+   */
+  isMerchantPackage: (packageName: string) => boolean;
   appVersion?: string;
   cooldownMs?: number;
   now?: () => Date;
@@ -78,6 +85,7 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
     appVersion: options.appVersion,
     cooldownMs: options.cooldownMs,
     detector: options.detector,
+    isMerchantPackage: options.isMerchantPackage,
     now: options.now,
     onDetection: (event) => {
       if (event.response.matched) {

@@ -20,6 +20,7 @@ import {
   GototrackActivationEventDocument,
 } from './schemas/gototrack-activation-event.schema';
 import {
+  GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS,
   GototrackDetectionEvent,
   GototrackDetectionEventDocument,
 } from './schemas/gototrack-detection-event.schema';
@@ -431,6 +432,24 @@ export class GototrackService {
         );
       }
     }
+    const observedAt = new Date(request.observedAt);
+    // #973 — only a MATCHED detection may keep what was observed. `package_name`
+    // is a durable record of which app the member opened; `url` and
+    // `notification_text` are the browser and notification equivalents. On an
+    // unmatched row they have no consumer at all — the sole reader of this
+    // collection is the activation-evidence lookup in
+    // `assertDetectionEvidence`, which filters `matched: true` and never reads
+    // any of the three — so persisting them bought nothing and contradicted the
+    // store privacy contract's own non-goals ("No raw UsageEvents timeline
+    // upload", "No broad installed-app inventory upload"), which the Play
+    // restricted-permission declaration is written from.
+    const observation = match.matched
+      ? {
+          package_name: request.packageName,
+          url: detectionRequest.url,
+          notification_text: detectionRequest.notificationText,
+        }
+      : {};
     const event = await this.detectionEventModel.create({
       user_id: userId,
       detection_method: request.method,
@@ -442,11 +461,15 @@ export class GototrackService {
       cashback_rate: match.cashbackRate,
       confidence_score: match.confidenceScore,
       matched: match.matched,
-      package_name: request.packageName,
-      url: detectionRequest.url,
-      notification_text: detectionRequest.notificationText,
+      ...observation,
       screenshot_job_id: detectionRequest.screenshotJobId,
-      observed_at: new Date(request.observedAt),
+      observed_at: observedAt,
+      // Retention is stamped from the observation, not from now, so a delayed
+      // upload cannot buy the row extra lifetime.
+      expires_at: new Date(
+        observedAt.getTime() +
+          GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000,
+      ),
       platform: request.platform,
       app_version: request.appVersion,
       recommended_action: match.recommendedAction,

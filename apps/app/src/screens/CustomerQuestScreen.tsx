@@ -34,6 +34,7 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
+import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -61,6 +62,12 @@ import {
   useQuestLeaderboard,
   useQuestWindow,
 } from "@mobile/quest/questRankResource";
+import type {
+  QuestResourceStatus,
+  QuestScoring,
+  QuestWindow,
+} from "@mobile/quest/questRankResource";
+import { useQuestRouteRefreshActive } from "@mobile/quest/useQuestRouteRefreshActive";
 import type {
   QuestTaskResourceStatus,
   QuestTaskRow,
@@ -93,15 +100,28 @@ const QUEST_DESKTOP_COLUMN_GAP = 96;
 const QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10;
 const QUEST_LEADERBOARD_ROW_MIN_HEIGHT = 72;
 
+function sameQuestWindow(
+  left: QuestWindow | null,
+  right: QuestWindow | null,
+): boolean {
+  return Boolean(
+    left &&
+    right &&
+    left.startPath === right.startPath &&
+    left.endPath === right.endPath,
+  );
+}
+
 export function CustomerQuestScreen({
   history = false,
 }: {
   history?: boolean;
 }) {
+  const liveRefreshActive = useQuestRouteRefreshActive();
   if (history) {
     return <CustomerQuestHistoryScreen />;
   }
-  return <CustomerQuestMainScreen />;
+  return <CustomerQuestMainScreen liveRefreshActive={liveRefreshActive} />;
 }
 
 function CustomerQuestHistoryScreen() {
@@ -118,7 +138,11 @@ function CustomerQuestHistoryScreen() {
   );
 }
 
-function CustomerQuestMainScreen() {
+function CustomerQuestMainScreen({
+  liveRefreshActive,
+}: {
+  liveRefreshActive: boolean;
+}) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
   const { locale } = useLocale();
@@ -136,7 +160,10 @@ function CustomerQuestMainScreen() {
   );
   const heroHeight = contentWidth / (1200 / 675);
   // Equal columns with a fixed 96px gutter (prod reference layout).
-  const desktopSplitInner = Math.max(contentWidth - QUEST_DESKTOP_COLUMN_GAP, 0);
+  const desktopSplitInner = Math.max(
+    contentWidth - QUEST_DESKTOP_COLUMN_GAP,
+    0,
+  );
   const columnWidth = isDesktop
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
@@ -144,7 +171,9 @@ function CustomerQuestMainScreen() {
   const howToEarnHeight = columnWidth / (1216 / 930);
   // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
   // fallbacks when the window is missing or a role has no upload yet.
-  const { window: questWindow } = useQuestWindow();
+  const { window: questWindow } = useQuestWindow({
+    active: liveRefreshActive,
+  });
   const apiUrl = useMemo(() => getMobileEnv().apiUrl, []);
   const questMedia = useMemo(
     () =>
@@ -189,7 +218,10 @@ function CustomerQuestMainScreen() {
                   setActiveTab(tab.id);
                 }}
                 pressScale={0.98}
-                style={[styles.tabButton, active ? styles.tabButtonActive : null]}
+                style={[
+                  styles.tabButton,
+                  active ? styles.tabButtonActive : null,
+                ]}
               >
                 <Text
                   style={[styles.tabText, active ? styles.tabTextActive : null]}
@@ -215,6 +247,7 @@ function CustomerQuestMainScreen() {
           </View>
           <View style={[styles.questColumn, styles.questColumnRail]}>
             <QuestLeaderboardPanel
+              liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={columnWidth}
               promoSource={questMedia.promo}
               scrollable
@@ -242,6 +275,7 @@ function CustomerQuestMainScreen() {
           ) : null}
           {activeTab === "leaderboard" ? (
             <QuestLeaderboardPanel
+              liveRefreshActive={liveRefreshActive}
               mediaColumnWidth={contentWidth}
               promoSource={questMedia.promo}
               scrollable
@@ -495,13 +529,17 @@ type QuestMyRankData = {
 
 function QuestMyRankCard({
   data = webQuestMyRank,
+  status = "fixtures",
 }: {
   data?: QuestMyRankData;
+  status?: QuestResourceStatus;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const [expanded, setExpanded] = useState(false);
+  const waitingForRank = status === "loading" || status === "error";
+  const signedOut = status === "signed-out";
   return (
     <View>
       <View style={styles.myRankCard}>
@@ -510,7 +548,13 @@ function QuestMyRankCard({
             {tc(data.rankLabel)}
           </Text>
           <View style={styles.myRankValueWrap}>
-            <Text style={styles.myRankValue}>{data.rankValue}</Text>
+            {waitingForRank ? (
+              <Skeleton height={40} testID="quest-my-rank-loading" width={72} />
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
+                {signedOut ? "—" : data.rankValue}
+              </Text>
+            )}
           </View>
         </View>
         <View style={styles.myRankColumn}>
@@ -518,11 +562,27 @@ function QuestMyRankCard({
             {tc(data.pointsLabel)}
           </Text>
           <View style={styles.myRankValueWrap}>
-            <Text style={styles.myRankValue}>{data.pointsValue}</Text>
+            {waitingForRank ? (
+              <Skeleton
+                height={40}
+                testID="quest-my-points-loading"
+                width={96}
+              />
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
+                {signedOut ? "—" : data.pointsValue}
+              </Text>
+            )}
           </View>
         </View>
       </View>
+      {signedOut ? (
+        <Text style={styles.questResourceMessage}>
+          {tc("Sign in to see your Quest points and rank.")}
+        </Text>
+      ) : null}
       <MotionPressable
+        accessibilityState={{ disabled: waitingForRank || signedOut }}
         hitSlop={8}
         hoverLift={false}
         onPress={() => {
@@ -531,6 +591,7 @@ function QuestMyRankCard({
         }}
         pressScale={0.98}
         style={styles.viewPointsButton}
+        disabled={waitingForRank || signedOut}
       >
         <Text numberOfLines={1} style={styles.viewPointsText}>
           {tc(data.viewPointsLabel)}
@@ -567,13 +628,121 @@ function QuestMyRankCard({
   );
 }
 
+function QuestScoringNotice({
+  scoring,
+}: {
+  scoring: QuestScoring | null | undefined;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+  if (scoring?.policy !== "tracked_pending_v1") return null;
+  if (scoring.state !== "live" && scoring.state !== "frozen") return null;
+
+  const live = scoring.state === "live";
+  return (
+    <View style={styles.questScoringNotice}>
+      <Text style={styles.questScoringTitle}>
+        {tc(live ? "Provisional Quest points" : "Recorded Quest points")}
+      </Text>
+      <Text style={styles.questScoringBody}>
+        {tc(
+          live
+            ? "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval."
+            : "This Quest score is frozen and no longer changes.",
+        )}
+      </Text>
+    </View>
+  );
+}
+
+function QuestLeaderboardLoading() {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+  return (
+    <View
+      accessibilityLabel={tc("Loading live Quest ranking")}
+      accessibilityRole="progressbar"
+      style={styles.questLeaderboardLoading}
+    >
+      {Array.from({ length: 3 }, (_, index) => (
+        <View key={index} style={styles.questLeaderboardLoadingRow}>
+          <Skeleton height={46} radius={23} width={46} />
+          <Skeleton height={18} width="45%" />
+          <Skeleton height={18} width={72} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function QuestLeaderboardFeedback({
+  emptyMessage = "No points recorded in this Quest yet.",
+  hasRows,
+  onRetry,
+  refreshing,
+  status,
+  updateDelayed,
+}: {
+  emptyMessage?: string;
+  hasRows: boolean;
+  onRetry: () => void;
+  refreshing: boolean;
+  status: QuestResourceStatus;
+  updateDelayed: boolean;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+
+  if (status === "loading" && !hasRows) {
+    return <QuestLeaderboardLoading />;
+  }
+
+  const message =
+    status === "error"
+      ? "We couldn’t load the live Quest ranking."
+      : updateDelayed
+        ? "Live score update is delayed. Your last confirmed view is still shown."
+        : refreshing
+          ? "Updating live Quest points…"
+          : status === "ready" && !hasRows
+            ? emptyMessage
+            : null;
+
+  if (!message) return null;
+
+  const retryable = status === "error" || updateDelayed;
+  return (
+    <View style={styles.questResourceState}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={styles.questResourceMessage}
+      >
+        {tc(message)}
+      </Text>
+      {retryable ? (
+        <MotionPressable
+          accessibilityLabel={tc("Try again")}
+          accessibilityRole="button"
+          onPress={onRetry}
+          pressScale={0.98}
+          style={styles.questRetryButton}
+        >
+          <Text style={styles.questRetryText}>{tc("Try again")}</Text>
+        </MotionPressable>
+      ) : null}
+    </View>
+  );
+}
+
 function QuestLeaderboardPanel({
+  liveRefreshActive,
   mediaColumnWidth,
   // Admin Sub banner (or fixture fallback) resolved by the parent screen.
   promoSource = questPromoImage,
   // Keep the header sticky and scroll the rank list (~20 participants, ~10 visible).
   scrollable = false,
 }: {
+  liveRefreshActive: boolean;
   mediaColumnWidth: number;
   promoSource?: ImageSourcePropType;
   scrollable?: boolean;
@@ -584,8 +753,15 @@ function QuestLeaderboardPanel({
   // these fall back to the designed fixtures; on a backend error the leaderboard shows an
   // honest empty state and My Rank shows zeros rather than fabricated numbers.
   const { window: questWindow } = useQuestWindow();
-  const leaderboard = useQuestLeaderboard(questWindow);
-  const myRank = useMyQuestRank(questWindow);
+  const myRank = useMyQuestRank(questWindow, {
+    active: liveRefreshActive,
+    scoring: questWindow?.scoring,
+  });
+  const scoring = questWindow?.scoring ?? myRank.scoring;
+  const leaderboard = useQuestLeaderboard(questWindow, {
+    active: liveRefreshActive,
+    scoring,
+  });
   const leaderboardPeriod =
     questWindow != null
       ? `${questWindow.startPath}/${questWindow.endPath}`
@@ -601,8 +777,11 @@ function QuestLeaderboardPanel({
     myRank.data.rankValue ?? "-",
   );
   const rows = leaderboard.rows;
-  const rankList = <QuestRankRows rows={rows} />;
+  const rankList = rows.length > 0 ? <QuestRankRows rows={rows} /> : null;
   const promoHeight = mediaColumnWidth / (484 / 320);
+  const retryLiveScore = () => {
+    void Promise.all([leaderboard.retry(), myRank.retry()]);
+  };
   return (
     <View style={styles.leaderboardPanel}>
       <Link asChild href={HOME_TOP_BRANDS_HREF as never}>
@@ -619,7 +798,11 @@ function QuestLeaderboardPanel({
           />
         </MotionPressable>
       </Link>
-      <QuestMyRankCard data={{ ...webQuestMyRank, ...myRank.data }} />
+      <QuestScoringNotice scoring={scoring} />
+      <QuestMyRankCard
+        data={{ ...webQuestMyRank, ...myRank.data }}
+        status={myRank.status}
+      />
       <View style={styles.leaderboardCard}>
         <View style={styles.leaderboardHeader}>
           <View style={styles.leaderboardTitleRow}>
@@ -638,7 +821,14 @@ function QuestLeaderboardPanel({
             </MotionPressable>
           </Link>
         </View>
-        {scrollable ? (
+        <QuestLeaderboardFeedback
+          hasRows={rows.length > 0}
+          onRetry={retryLiveScore}
+          refreshing={leaderboard.refreshing || myRank.refreshing}
+          status={leaderboard.status}
+          updateDelayed={leaderboard.updateDelayed || myRank.updateDelayed}
+        />
+        {rankList && scrollable ? (
           <ScrollView
             nestedScrollEnabled
             showsVerticalScrollIndicator
@@ -646,9 +836,9 @@ function QuestLeaderboardPanel({
           >
             {rankList}
           </ScrollView>
-        ) : (
+        ) : rankList ? (
           rankList
-        )}
+        ) : null}
       </View>
     </View>
   );
@@ -782,8 +972,18 @@ function QuestHistoryLeaderboard() {
   // live round window arrives), so the picker can never end up pointing at nothing.
   const selectedPeriod =
     periods.find((period) => period.id === selectedPeriodId) ?? periods[0];
-  const leaderboard = useQuestLeaderboard(selectedPeriod.window);
-  const myRank = useMyQuestRank(selectedPeriod.window);
+  const selectedIsCurrentRound = sameQuestWindow(
+    selectedPeriod.window,
+    roundWindow,
+  );
+  const currentScoring = selectedIsCurrentRound ? roundWindow?.scoring : null;
+  const myRank = useMyQuestRank(selectedPeriod.window, {
+    scoring: currentScoring,
+  });
+  const scoring = currentScoring ?? myRank.scoring;
+  const leaderboard = useQuestLeaderboard(selectedPeriod.window, {
+    scoring,
+  });
   const [viewPlayer, setViewPlayer] =
     useState<QuestHistoryPlayerSummary | null>(null);
 
@@ -793,14 +993,9 @@ function QuestHistoryLeaderboard() {
     QUEST_HISTORY_RANK_ROW_LIMIT,
   );
   const myRankData = { ...webQuestMyRank, ...myRank.data };
-  // Distinguish "still loading" / "request failed" / "genuinely nothing ranked" instead of showing
-  // a bare empty table that reads like stale data.
-  const emptyRankingCopy =
-    leaderboard.status === "loading"
-      ? "Loading the ranking for this period…"
-      : leaderboard.status === "error"
-        ? "We could not load the ranking for this period."
-        : "No ranking recorded for this period.";
+  const retryLiveScore = () => {
+    void Promise.all([leaderboard.retry(), myRank.retry()]);
+  };
 
   return (
     <View style={styles.historySection}>
@@ -847,8 +1042,17 @@ function QuestHistoryLeaderboard() {
           })}
         </Text>
       </View>
-      <QuestMyRankCard data={myRankData} />
+      {selectedIsCurrentRound ? <QuestScoringNotice scoring={scoring} /> : null}
+      <QuestMyRankCard data={myRankData} status={myRank.status} />
       <View style={styles.leaderboardCard}>
+        <QuestLeaderboardFeedback
+          emptyMessage="No ranking recorded for this period."
+          hasRows={rankRows.length > 0}
+          onRetry={retryLiveScore}
+          refreshing={leaderboard.refreshing || myRank.refreshing}
+          status={leaderboard.status}
+          updateDelayed={leaderboard.updateDelayed || myRank.updateDelayed}
+        />
         {rankRows.length > 0 ? (
           <QuestRankRows
             onView={(index) =>
@@ -861,11 +1065,7 @@ function QuestHistoryLeaderboard() {
             rows={rankRows}
             viewLabel={tc("View")}
           />
-        ) : (
-          <Text style={styles.historyLeaderboardEmpty}>
-            {tc(emptyRankingCopy)}
-          </Text>
-        )}
+        ) : null}
       </View>
       <QuestPlayerSummaryDialog
         onClose={() => setViewPlayer(null)}
@@ -939,12 +1139,13 @@ function QuestHistoryView() {
   const tc = useCopy();
   const auth = useAuthGuardSession();
   const { window: questWindow } = useQuestWindow();
-  const myRank = useMyQuestRank(questWindow);
+  const myRank = useMyQuestRank(questWindow, {
+    scoring: questWindow?.scoring,
+  });
+  const scoring = questWindow?.scoring ?? myRank.scoring;
   const monthly = useMyQuestPointSumMonths();
 
-  const periodRange = questWindow
-    ? formatQuestPeriodRange(questWindow)
-    : "";
+  const periodRange = questWindow ? formatQuestPeriodRange(questWindow) : "";
   const daysLeft = questWindow
     ? formatQuestDaysLeft(questWindow.endPath, new Date())
     : null;
@@ -1039,7 +1240,13 @@ function QuestHistoryView() {
           </View>
           <View style={styles.historyScoreCard}>
             <Text style={styles.historyCampaignLabel}>
-              {tc(webQuestHistory.yourScoreLabel)}
+              {tc(
+                scoring?.state === "live"
+                  ? "Provisional Quest points"
+                  : scoring?.state === "frozen"
+                    ? "Recorded Quest points"
+                    : webQuestHistory.yourScoreLabel,
+              )}
             </Text>
             {!auth.isAuthed ? (
               <Text style={styles.historyScoreFootnote}>
@@ -1553,6 +1760,63 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: spacing.lg,
       width: "100%",
     },
+    questScoringNotice: {
+      backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
+      borderColor: colors.primary,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    questScoringTitle: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    questScoringBody: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    questResourceState: {
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.md,
+    },
+    questResourceMessage: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+      textAlign: "center",
+    },
+    questRetryButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    questRetryText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: "600",
+    },
+    questLeaderboardLoading: {
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    questLeaderboardLoadingRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+      minHeight: QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
+    },
     // Task rows share the leaderboard rank-row size pattern (avatar/name/points).
     taskPanel: {
       gap: 0,
@@ -1659,7 +1923,11 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskPointsPill: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
-      borderColor: pickThemed(colors, "rgba(16, 185, 129, 0.35)", colors.border),
+      borderColor: pickThemed(
+        colors,
+        "rgba(16, 185, 129, 0.35)",
+        colors.border,
+      ),
       borderRadius: radii.chip,
       borderWidth: 1,
       flexDirection: "row",
@@ -1684,7 +1952,8 @@ function createQuestScreenStyles(colors: ThemeColors) {
     // Desktop/mobile leaderboard: ~10 rows visible, scroll through ~20+.
     rankListScroll: {
       maxHeight:
-        QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS * QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
+        QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS *
+        QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
     },
     myRankCard: {
       backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),

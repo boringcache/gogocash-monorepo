@@ -35,7 +35,13 @@ const jobBlock = (body, job) => {
 const gateDependencies = (block) => {
   const match = /^\s+needs:\s*\[([^\]]+)\]\s*$/m.exec(block);
   assert.ok(match, 'gate must declare an inline needs list');
-  return match[1].split(',').map((job) => job.trim());
+  const jobs = match[1].split(',').map((job) => job.trim());
+  if (jobs.at(-1) === '') jobs.pop();
+  assert.ok(
+    jobs.length > 0 && jobs.every(Boolean),
+    'gate needs list must contain only named jobs',
+  );
+  return jobs;
 };
 const gateResultReferences = (block) =>
   [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
@@ -110,6 +116,7 @@ test("delivery source-map contract stays registered in the delivery suite", () =
     ".depot/workflows/ci.yml",
     "scripts/posthog-web-sourcemaps.test.mjs",
     "apps/app/Dockerfile.web.railway",
+    "apps/app/Dockerfile.web.depot",
     "docker-bake.hcl",
     ".depot/workflows/images.yml",
     "docs/posthog-web-sourcemaps.md",
@@ -126,6 +133,7 @@ test("delivery source-map contract stays registered in the delivery suite", () =
     String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
     String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
+    String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
     String.raw`\^docker-bake\\\.hcl\$`,
     String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
     String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
@@ -532,6 +540,56 @@ test('devsecops scanners are pinned, executable, blocking, and do not hide findi
     /--ignore-unfixed/,
     'Trivy must report unfixed HIGH/CRITICAL findings instead of hiding them',
   );
+});
+
+test('trivy DB availability is a retried prerequisite, not a security verdict', () => {
+  // A transient registry/CDN failure while fetching trivy-db used to surface as
+  // a failed security scan, which is indistinguishable from a real
+  // HIGH/CRITICAL finding. Trivy's own multi-repository fallback does not cover
+  // a mid-download layer 404, so the fetch is warmed in its own retried step
+  // and the scan is pinned to that warmed cache.
+  for (const [label, path] of [
+    ['devsecops', DEVSECOPS],
+    ['images', IMAGES],
+  ]) {
+    const w = stripComments(read(path));
+
+    assert.match(
+      w,
+      /--download-db-only/,
+      `${label} must warm the Trivy DB in its own step`,
+    );
+    assert.match(
+      w,
+      /--db-repository\s+mirror\.gcr\.io\/aquasec\/trivy-db:2/,
+      `${label} must declare the primary Trivy DB repository rather than inherit it`,
+    );
+    assert.match(
+      w,
+      /--db-repository\s+ghcr\.io\/aquasecurity\/trivy-db:2/,
+      `${label} must declare the ghcr.io fallback Trivy DB repository`,
+    );
+    assert.match(
+      w,
+      /--cache-dir\s+\S+/,
+      `${label} must pin an explicit cache dir so warm and scan share one cache`,
+    );
+    assert.match(
+      w,
+      /--skip-db-update/,
+      `${label} scans must read the warmed cache so a non-zero exit means findings`,
+    );
+    assert.match(
+      w,
+      /::error::[^\n]*vulnerability database/i,
+      `${label} must report an exhausted DB fetch as an infrastructure error`,
+    );
+    assert.doesNotMatch(
+      w,
+      /continue-on-error:\s*true/,
+      `${label} must not downgrade any step to advisory success`,
+    );
+  }
 });
 
 test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => {

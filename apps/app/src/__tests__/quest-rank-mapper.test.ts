@@ -5,6 +5,9 @@ import {
   mapMyQuestPointSumMonths,
   mapMyQuestRank,
   mapQuestLeaderboardRows,
+  questLiveRankLeaderboardPayload,
+  questLiveRankMyRankPayload,
+  mapQuestScoring,
   mapQuestWindow,
   questLeaderboardEndpoint,
   questMyPointSumEndpoint,
@@ -78,6 +81,20 @@ describe("mapQuestLeaderboardRows", () => {
   });
 });
 
+describe("live rank bundle selectors", () => {
+  it("selects leaderboard and My Rank from one authenticated response", () => {
+    const payload = {
+      leaderboard: leaderboardPayload,
+      my_rank: { ...leaderboardPayload[1], rank: 2 },
+    };
+
+    expect(questLiveRankLeaderboardPayload(payload)).toBe(payload.leaderboard);
+    expect(questLiveRankMyRankPayload(payload)).toBe(payload.my_rank);
+    expect(questLiveRankLeaderboardPayload(null)).toBeUndefined();
+    expect(questLiveRankMyRankPayload([])).toBeUndefined();
+  });
+});
+
 describe("mapMyQuestRank", () => {
   it("computes rank ordinal, points, and the prod spending/special-tasks split", () => {
     // specialTasks = extra_point_received + extra_point_referral + bonus_over_300_received
@@ -99,7 +116,11 @@ describe("mapMyQuestRank", () => {
   });
 
   it("defaults missing breakdown fields to 0", () => {
-    const mapped = mapMyQuestRank({ rank: 4, point: 800, extra_point_received: 50 });
+    const mapped = mapMyQuestRank({
+      rank: 4,
+      point: 800,
+      extra_point_received: 50,
+    });
     expect(mapped).toEqual({
       rankValue: "4th",
       pointsValue: "800",
@@ -129,31 +150,178 @@ describe("mapMyQuestRank", () => {
     // NO point field when the authed user has no qualifying points in the window — i.e. they
     // are unranked. That must map to null (-> honest signed-out zeros), not "0th".
     expect(mapMyQuestRank({ rank: 0 })).toBeNull();
-    expect(mapMyQuestRank({ rank: 0, point: 0, extra_point_received: 0 })).toBeNull();
+    expect(
+      mapMyQuestRank({ rank: 0, point: 0, extra_point_received: 0 }),
+    ).toBeNull();
     expect(mapMyQuestRank({ rank: -1, point: 5 })).toBeNull();
   });
 });
 
 describe("mapQuestWindow", () => {
-  it("extracts UTC YYYY-MM-DD path params + banner ids from get-quest-open", () => {
+  it("derives the inclusive route window from tracked-pending instants in Asia/Bangkok", () => {
     const win = mapQuestWindow({
       _id: "6a43f952106c296bf96389be",
       status: "open",
-      start_date: "2026-07-01T00:00:00.000Z",
+      // Legacy dates are deliberately different: valid scoring metadata is
+      // authoritative for leaderboard and My Rank route parameters.
+      start_date: "2026-06-01T00:00:00.000Z",
       end_date: "2026-07-31T00:00:00.000Z",
       banner_en: "1j5ZVzJtHTAwP0XNrWWU70QxZs7Kld2Ns",
       banner_th: "1Wj9OZaA4lDjrL8LziP-xMLxHsNy_4drV",
       sub_banner_en: "1C0dfMXsu_OENLX1mqA61efAao4vFHlV3",
       sub_banner_th: "1VTiRsCi5Eg-pQvYp49WPrKL0z2M1skfk",
+      scoring: {
+        policy: "tracked_pending_v1",
+        state: "live",
+        projection_version: 7,
+        // July 1 and August 1 at midnight in Asia/Bangkok.
+        window_start_at: "2026-06-30T17:00:00.000Z",
+        window_end_exclusive_at: "2026-07-31T17:00:00.000Z",
+        arrival_grace_end_at: "2026-08-08T00:00:00.000Z",
+        frozen_at: null,
+      },
     });
-    expect(win).toMatchObject({ startPath: "2026-07-01", endPath: "2026-07-31" });
+    expect(win).toMatchObject({
+      startPath: "2026-07-01",
+      endPath: "2026-07-31",
+    });
     expect(win?.bannerEn).toBe("1j5ZVzJtHTAwP0XNrWWU70QxZs7Kld2Ns");
+    expect(win?.scoring).toEqual({
+      policy: "tracked_pending_v1",
+      state: "live",
+      projectionVersion: 7,
+      windowStartAt: "2026-06-30T17:00:00.000Z",
+      windowEndExclusiveAt: "2026-07-31T17:00:00.000Z",
+      arrivalGraceEndAt: "2026-08-08T00:00:00.000Z",
+      frozenAt: null,
+    });
   });
 
   it("returns null when there is no valid open window", () => {
     expect(mapQuestWindow(null)).toBeNull();
     expect(mapQuestWindow({ start_date: "not-a-date" })).toBeNull();
     expect(mapQuestWindow({ start_date: "2026-07-01T00:00:00Z" })).toBeNull(); // no end_date
+  });
+
+  it("falls back to legacy UTC route dates when scoring metadata is malformed", () => {
+    expect(
+      mapQuestWindow({
+        start_date: "2026-07-01T00:00:00.000Z",
+        end_date: "2026-07-31T00:00:00.000Z",
+        scoring: {
+          policy: "tracked_pending_v1",
+          state: "live",
+          projection_version: 3,
+          window_start_at: "not-an-instant",
+          window_end_exclusive_at: "2026-07-31T17:00:00.000Z",
+          arrival_grace_end_at: "2026-08-08T00:00:00.000Z",
+          frozen_at: null,
+        },
+      }),
+    ).toMatchObject({
+      startPath: "2026-07-01",
+      endPath: "2026-07-31",
+      scoring: null,
+    });
+  });
+});
+
+describe("mapQuestScoring", () => {
+  const liveScoring = {
+    policy: "tracked_pending_v1",
+    state: "live",
+    projection_version: 3,
+    window_start_at: "2026-07-01T00:00:00.000Z",
+    window_end_exclusive_at: "2026-08-01T00:00:00.000Z",
+    arrival_grace_end_at: "2026-08-08T00:00:00.000Z",
+    frozen_at: null,
+  };
+
+  it("decodes scoring from an object or the first My Rank array row", () => {
+    expect(mapQuestScoring({ scoring: liveScoring })?.state).toBe("live");
+    expect(
+      mapQuestScoring([{ rank: 1, scoring: liveScoring }])?.projectionVersion,
+    ).toBe(3);
+  });
+
+  it("accepts a fully populated frozen contract", () => {
+    expect(
+      mapQuestScoring({
+        scoring: {
+          ...liveScoring,
+          state: "frozen",
+          frozen_at: "2026-08-08T00:00:00.000Z",
+        },
+      }),
+    ).toMatchObject({
+      policy: "tracked_pending_v1",
+      state: "frozen",
+      frozenAt: "2026-08-08T00:00:00.000Z",
+    });
+  });
+
+  it("fails closed for absent, shadow-compatible-but-invalid, or unknown metadata", () => {
+    expect(mapQuestScoring({ rank: 1 })).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, state: "enabled" },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, policy: "future_policy" },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, projection_version: -1 },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, projection_version: 0 },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, arrival_grace_end_at: null },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, window_start_at: "not-an-instant" },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: {
+          ...liveScoring,
+          window_start_at: "2026-09-01T00:00:00.000Z",
+        },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: {
+          ...liveScoring,
+          arrival_grace_end_at: liveScoring.window_end_exclusive_at,
+        },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: { ...liveScoring, state: "frozen", frozen_at: null },
+      }),
+    ).toBeNull();
+    expect(
+      mapQuestScoring({
+        scoring: {
+          ...liveScoring,
+          state: "live",
+          frozen_at: "2026-08-08T00:00:00.000Z",
+        },
+      }),
+    ).toBeNull();
   });
 });
 

@@ -10,8 +10,14 @@ import { resolveCustomerAccountResourceQueryKey } from "../account/customerAccou
 
 function seedAccountQuery(queryClient: QueryClient) {
   queryClient.setQueryData(
-    ["customer-account-resource", "profile", "/user/profile", "https://api", "user-a"],
-    { name: "cached-user" }
+    [
+      "customer-account-resource",
+      "profile",
+      "/user/profile",
+      "https://api",
+      "user-a",
+    ],
+    { name: "cached-user" },
   );
 }
 
@@ -22,9 +28,30 @@ describe("createSessionQueryCacheBridge", () => {
     queryClient.setQueryData(["gototrack-settings", "https://api", "user-a"], {
       enabled: true,
     });
-    queryClient.setQueryData(["gototrack-merchants", "https://api"], [
-      { id: "shopee", name: "Shopee", enabled: true, androidPackages: [], domains: [] },
-    ]);
+    queryClient.setQueryData(
+      ["gototrack-merchants", "https://api"],
+      [
+        {
+          id: "shopee",
+          name: "Shopee",
+          enabled: true,
+          androidPackages: [],
+          domains: [],
+        },
+      ],
+    );
+    queryClient.setQueryData(
+      ["quest-live-rank", "https://api", "2026-07-01", "2026-07-31", "user-a"],
+      { my_rank: { point: 100 } },
+    );
+    queryClient.setQueryData(
+      ["quest-my-rank", "https://api", "2026-07-01", "2026-07-31", "user-a"],
+      { point: 100 },
+    );
+    queryClient.setQueryData(
+      ["quest-my-point-sum", "https://api", "user-a"],
+      [{ point: 100 }],
+    );
     let listener: (() => void) | undefined;
     const subscribe = vi.fn((fn: () => void) => {
       listener = fn;
@@ -32,18 +59,34 @@ describe("createSessionQueryCacheBridge", () => {
     });
 
     createSessionQueryCacheBridge({ queryClient, subscribe });
-    expect(queryClient.getQueryCache().findAll().length).toBe(3);
+    expect(queryClient.getQueryCache().findAll().length).toBe(6);
 
     listener?.();
 
     expect(
-      queryClient.getQueryCache().findAll({ queryKey: ["customer-account-resource"] }).length,
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["customer-account-resource"] }).length,
     ).toBe(0);
     expect(
-      queryClient.getQueryCache().findAll({ queryKey: ["gototrack-settings"] }).length,
+      queryClient.getQueryCache().findAll({ queryKey: ["gototrack-settings"] })
+        .length,
     ).toBe(0);
     expect(
-      queryClient.getQueryCache().findAll({ queryKey: ["gototrack-merchants"] }).length,
+      queryClient.getQueryCache().findAll({ queryKey: ["gototrack-merchants"] })
+        .length,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["quest-live-rank"] })
+        .length,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["quest-my-rank"] })
+        .length,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["quest-my-point-sum"] })
+        .length,
     ).toBe(0);
   });
 

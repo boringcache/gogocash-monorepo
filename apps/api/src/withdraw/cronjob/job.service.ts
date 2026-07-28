@@ -69,41 +69,49 @@ export class JobService {
     this.logger.log(`done: ${allConversions?.length}`);
   }
 
-  async syncConversionByConversionId(conversion_ids?: string) {
-    const allOffers = await this.involveService.getConversionAll(
-      {
-        page: 1,
-        limit: 100,
-      },
-      conversion_ids ? { conversion_id: conversion_ids } : undefined,
+  async syncConversionByConversionId(conversionId?: string) {
+    const target = String(conversionId ?? '').trim();
+    if (!target) {
+      throw new Error('INVOLVE_CONVERSION_SYNC_ID_REQUIRED');
+    }
+    const filter = { conversion_id: target };
+    const allConversions: Array<Record<string, unknown>> = [];
+    let page = 1;
+    let nextPage = true;
+    while (nextPage && page <= 3) {
+      const response = await this.involveService.getConversionAll(
+        { page, limit: 10 },
+        filter,
+      );
+      const rows = Array.isArray(response?.data?.data)
+        ? response.data.data
+        : [];
+      if (
+        rows.some(
+          (conversion: Record<string, unknown>) =>
+            String(conversion.conversion_id ?? '').trim() !== target,
+        )
+      ) {
+        throw new Error('INVOLVE_CONVERSION_SYNC_IDENTITY_MISMATCH');
+      }
+      allConversions.push(...rows);
+      nextPage = Boolean(response?.data?.nextPage);
+      page += 1;
+    }
+    if (nextPage) {
+      throw new Error('INVOLVE_CONVERSION_SYNC_PAGE_LIMIT_EXCEEDED');
+    }
+    this.logger.log(
+      `involve_conversion_id_sync count=${allConversions.length}`,
     );
 
-    let allConversions = allOffers.data.data;
-    let currentPage = 1;
-
-    while (allOffers.data.nextPage) {
-      currentPage++;
-      const nextConversions = await this.involveService.getConversionRange(
-        {
-          page: currentPage,
-          limit: 100,
-        },
-        {
-          start_date: this.start,
-          end_date: this.end,
-        },
-        conversion_ids ? { conversion_id: conversion_ids } : undefined,
-      );
-      allConversions = allConversions.concat(nextConversions.data.data);
-      allOffers.data.nextPage = nextConversions.data.nextPage;
+    if (allConversions.length !== 1) {
+      throw new Error('INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH');
     }
-    this.logger.log(`allConversions new count: ${allConversions?.length}`);
-
-    if (allConversions?.length === 0) return;
     for (const conversion of allConversions) {
       await this.conversionIngestService.upsertConversion(conversion);
     }
-    this.logger.log(`done: ${allConversions?.length}`);
+    return { fetched: allConversions.length };
   }
 
   async syncConversionOld() {

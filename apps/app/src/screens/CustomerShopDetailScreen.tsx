@@ -1406,7 +1406,16 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       flexDirection: "column",
       gap: 12,
       minHeight: 68,
-      marginTop: -39,
+      // #1090 — straddle the banner's bottom edge by a CONSTANT share of the
+      // banner height, not a constant pixel count. heroBanner is aspectRatio
+      // 1200/410 with no fixed height, so a flat `-39` was 9.5% of the art on
+      // desktop but 33% on a 375px phone, where it covered the brand logo.
+      // Percentage margins resolve against the parent's WIDTH (CSS and Yoga
+      // alike) and heroWrap's width equals the banner's, so -3.25% of width is
+      // 9.51% of banner height everywhere: 0.0951 / (1200 / 410) = 0.0325.
+      // Desktop is unchanged (1200 x 0.0325 = 39px). Pinned by
+      // shop-hero-banner-parity.test.ts.
+      marginTop: "-3.25%",
       paddingHorizontal: 18,
       paddingVertical: 12,
       width: "90%",

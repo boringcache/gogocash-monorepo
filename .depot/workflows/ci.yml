@@ -99,6 +99,7 @@ jobs:
               - 'scripts/posthog-web-sourcemaps.test.mjs'
               - '.env.railway.production.example'
               - 'apps/app/Dockerfile.web.railway'
+              - 'apps/app/Dockerfile.web.depot'
               - 'docker-bake.hcl'
               - '.depot/workflows/images.yml'
               - 'docs/posthog-web-sourcemaps.md'

@@ -45,7 +45,7 @@ describe("Quest desktop two-column layout parity", () => {
     );
     expect(normalized).toContain("<QuestTaskPanel /> </View>");
     expect(normalized).toContain(
-      "<QuestLeaderboardPanel mediaColumnWidth={columnWidth} promoSource={questMedia.promo} scrollable />",
+      "<QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={columnWidth} promoSource={questMedia.promo} scrollable />",
     );
     expect(questScreen).toContain("resolveQuestMediaSources");
     expect(questScreen).toContain("HOME_TOP_BRANDS_HREF");
@@ -63,7 +63,9 @@ describe("Quest desktop two-column layout parity", () => {
   });
 
   it("desktop quest > given two-column layout > then the How to score / Task / Leaderboard tab strip is not rendered", () => {
-    expect(normalized).toContain("{isDesktop ? null : ( <View style={styles.tabStrip}>");
+    expect(normalized).toContain(
+      "{isDesktop ? null : ( <View style={styles.tabStrip}>",
+    );
   });
 
   it("mobile quest tabs > given the mock layout > then How to score is sub-only and Task owns the list", () => {
@@ -75,7 +77,7 @@ describe("Quest desktop two-column layout parity", () => {
       '{activeTab === "tasks" ? ( <View style={styles.questColumn}> <QuestTaskPanel />',
     );
     expect(normalized).toContain(
-      '{activeTab === "leaderboard" ? ( <QuestLeaderboardPanel mediaColumnWidth={contentWidth} promoSource={questMedia.promo} scrollable />',
+      '{activeTab === "leaderboard" ? ( <QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={contentWidth} promoSource={questMedia.promo} scrollable />',
     );
     expect(designFile).toContain('label: "How to score!"');
     expect(designFile).toContain('label: "Task"');
@@ -97,9 +99,11 @@ describe("Quest desktop two-column layout parity", () => {
     const logo = questScreen.match(/taskLogo:\s*\{([^}]*)\}/)?.[1] ?? "";
     const name = questScreen.match(/taskName:\s*\{([^}]*)\}/)?.[1] ?? "";
     const pill = questScreen.match(/taskPointsPill:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const points = questScreen.match(/taskPointsText:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const points =
+      questScreen.match(/taskPointsText:\s*\{([^}]*)\}/)?.[1] ?? "";
     const rankRow = questScreen.match(/rankRow:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const rankAvatar = questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankAvatar =
+      questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
     const rankName = questScreen.match(/rankName:\s*\{([^}]*)\}/)?.[1] ?? "";
 
     expect(title).toContain("fontSize: 18");

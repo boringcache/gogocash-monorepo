@@ -9,7 +9,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Types } from 'mongoose';
 import axios from 'axios';
-import { InvolveService } from './involve.service';
+import { InvolveConversionSyncError, InvolveService } from './involve.service';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import { Offer } from '../offer/schemas/offer.schema';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
@@ -345,6 +345,87 @@ describe('InvolveService', () => {
       expect(cache.set).toHaveBeenCalledWith(
         'access_token_involve_old',
         'tok-old',
+      );
+    });
+  });
+
+  describe('getConversionAll', () => {
+    it('uses the provider timeout and retries authentication only once while preserving the exact filter', async () => {
+      cache.get.mockResolvedValue('token-involve');
+      const unauthorized = {
+        response: { status: 401, data: { status_code: 401 } },
+      };
+      mockedAxios.post
+        .mockRejectedValueOnce(unauthorized)
+        .mockRejectedValueOnce(unauthorized);
+      jest.spyOn(service, 'signIn').mockResolvedValue(undefined);
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.getConversionAll(
+          { page: 1, limit: 10 },
+          { conversion_id: '12345' },
+        ),
+      ).rejects.toMatchObject({
+        code: 'INVOLVE_CONVERSION_SYNC_AUTH_FAILED',
+        statusCode: 401,
+      });
+
+      expect(service.signIn).toHaveBeenCalledTimes(1);
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      for (const call of mockedAxios.post.mock.calls) {
+        expect(call[1]).toEqual({
+          page: 1,
+          limit: 10,
+          filters: { conversion_id: '12345' },
+        });
+        expect(call[2]).toMatchObject({ timeout: 10_000 });
+      }
+      expect(warn).toHaveBeenCalledWith(
+        'involve_conversion_sync_failed code=INVOLVE_CONVERSION_SYNC_AUTH_FAILED status=401',
+      );
+    });
+
+    it('preserves a sanitized 429 and Retry-After without leaking the provider payload', async () => {
+      cache.get.mockResolvedValue('token-involve');
+      const upstream = new Error('raw-provider-message') as Error & {
+        response?: unknown;
+        config?: unknown;
+      };
+      upstream.response = {
+        status: 429,
+        headers: { 'retry-after': '120' },
+        data: {
+          status_code: 429,
+          email: 'private@example.com',
+          token: 'provider-secret',
+        },
+      };
+      upstream.config = { headers: { Authorization: 'Bearer secret' } };
+      mockedAxios.post.mockRejectedValue(upstream);
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      let caught: unknown;
+      try {
+        await service.getConversionAll({ page: 1, limit: 1 });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(InvolveConversionSyncError);
+      expect(caught).toMatchObject({
+        code: 'INVOLVE_CONVERSION_SYNC_RATE_LIMITED',
+        statusCode: 429,
+        retryAfterMs: 120_000,
+      });
+      expect(JSON.stringify(caught)).not.toContain('private@example.com');
+      expect(JSON.stringify(caught)).not.toContain('provider-secret');
+      expect(warn).toHaveBeenCalledWith(
+        'involve_conversion_sync_failed code=INVOLVE_CONVERSION_SYNC_RATE_LIMITED status=429',
       );
     });
   });

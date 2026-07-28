@@ -34,6 +34,99 @@ describe('JobService conversion source writes', () => {
     );
   });
 
+  it('keeps exact-ID reconciliation on the all-conversions endpoint and ingests authoritatively', async () => {
+    const conversion = { conversion_id: 701, conversion_status: 'pending' };
+    const involveService = {
+      getConversionAll: jest
+        .fn()
+        .mockResolvedValueOnce({
+          data: { data: [conversion], nextPage: true },
+        })
+        .mockResolvedValueOnce({
+          data: { data: [], nextPage: false },
+        }),
+    };
+    const conversionIngestService = {
+      upsertConversion: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new JobService(
+      involveService as never,
+      conversionIngestService as never,
+      {} as never,
+    );
+
+    await expect(service.syncConversionByConversionId('701')).resolves.toEqual({
+      fetched: 1,
+    });
+
+    expect(involveService.getConversionAll).toHaveBeenNthCalledWith(
+      1,
+      { page: 1, limit: 10 },
+      { conversion_id: '701' },
+    );
+    expect(involveService.getConversionAll).toHaveBeenNthCalledWith(
+      2,
+      { page: 2, limit: 10 },
+      { conversion_id: '701' },
+    );
+    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
+      conversion,
+    );
+  });
+
+  it('fails closed when the provider ignores the exact conversion filter', async () => {
+    const involveService = {
+      getConversionAll: jest.fn().mockResolvedValue({
+        data: {
+          data: [{ conversion_id: 999 }],
+          nextPage: false,
+        },
+      }),
+    };
+    const conversionIngestService = { upsertConversion: jest.fn() };
+    const service = new JobService(
+      involveService as never,
+      conversionIngestService as never,
+      {} as never,
+    );
+
+    await expect(service.syncConversionByConversionId('701')).rejects.toThrow(
+      'INVOLVE_CONVERSION_SYNC_IDENTITY_MISMATCH',
+    );
+    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no', []],
+    [
+      'duplicate',
+      [
+        { conversion_id: 701, conversion_status: 'pending' },
+        { conversion_id: 701, conversion_status: 'approved' },
+      ],
+    ],
+  ])(
+    'validates exact-one cardinality before ingesting %s provider rows',
+    async (_label, rows) => {
+      const involveService = {
+        getConversionAll: jest.fn().mockResolvedValue({
+          data: { data: rows, nextPage: false },
+        }),
+      };
+      const conversionIngestService = { upsertConversion: jest.fn() };
+      const service = new JobService(
+        involveService as never,
+        conversionIngestService as never,
+        {} as never,
+      );
+
+      await expect(service.syncConversionByConversionId('701')).rejects.toThrow(
+        'INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH',
+      );
+      expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    },
+  );
+
   it('skips syncOptimiseConversions when feature flag is not enabled', async () => {
     delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
     const optimiseService = {
