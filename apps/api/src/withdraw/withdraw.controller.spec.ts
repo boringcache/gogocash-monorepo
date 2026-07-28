@@ -185,11 +185,15 @@ describe('WithdrawController', () => {
       dto,
       'idem-1',
     );
-    await controller.createManualRequest(reqWithUser('user-self'), {
-      amount: 10,
-      currency: 'USDT',
-      address: '0xabc',
-    } as never);
+    await controller.createManualRequest(
+      reqWithUser('user-self'),
+      {
+        amount: 10,
+        currency: 'USDT',
+        address: '0xabc',
+      } as never,
+      'manual-idem-1',
+    );
     expect(service.create).toHaveBeenCalled();
     expect(service.createBankTransfer).toHaveBeenCalled();
     expect(service.createManualWithdrawRequest).toHaveBeenCalled();
@@ -304,18 +308,23 @@ describe('WithdrawController', () => {
     // Manual payout request is balance-gated downstream; the controller must
     // bind the request to the caller's own id so the balance check applies to
     // the right account.
-    it('createManualRequest > given a manual body > then service is called with (body, callerSub)', () => {
+    it('createManualRequest > given a manual body > then service is called with the body, caller, and command key', () => {
       const body: CreateManualWithdrawRequestDto = {
         address: '0x' + 'a'.repeat(40),
         currency: 'USDT',
         amount: 12.5,
       };
 
-      controller.createManualRequest(reqWithUser('owner-1'), body);
+      controller.createManualRequest(
+        reqWithUser('owner-1'),
+        body,
+        'manual-idem-1',
+      );
 
       expect(service.createManualWithdrawRequest).toHaveBeenCalledWith(
         body,
         'owner-1',
+        'manual-idem-1',
       );
     });
   });
@@ -324,7 +333,13 @@ describe('WithdrawController', () => {
     // The admin who confirms a payout is recorded for audit. When the request
     // carries an admin sub it must be forwarded as-is.
     it('markPaid > given an admin sub > then service.markWithdrawPaid records that admin id', () => {
-      const body: MarkWithdrawPaidDto = { tx_hash: '0x' + 'b'.repeat(64) };
+      const body: MarkWithdrawPaidDto = {
+        tx_hash: '0x' + 'b'.repeat(64),
+        acknowledged_chain: 'CELO',
+        acknowledged_currency: 'USDT',
+        acknowledged_amount: 50,
+        acknowledged_recipient: '0x' + 'a'.repeat(40),
+      };
 
       controller.markPaid(reqWithUser('admin-7'), 'withdraw-1', body);
 
@@ -336,7 +351,13 @@ describe('WithdrawController', () => {
     });
 
     it('markPaid > given no admin identity > then it fails closed', () => {
-      const body: MarkWithdrawPaidDto = { tx_hash: '0x' + 'b'.repeat(64) };
+      const body: MarkWithdrawPaidDto = {
+        tx_hash: '0x' + 'b'.repeat(64),
+        acknowledged_chain: 'CELO',
+        acknowledged_currency: 'USDT',
+        acknowledged_amount: 50,
+        acknowledged_recipient: '0x' + 'a'.repeat(40),
+      };
 
       expect(() =>
         controller.markPaid(reqWithUser(undefined), 'withdraw-1', body),

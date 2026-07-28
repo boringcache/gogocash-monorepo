@@ -1308,7 +1308,13 @@ class ApiClient {
    */
   async markWithdrawPaid(
     id: string,
-    tx_hash: string,
+    acknowledgement: {
+      txHash: string;
+      chain: "CELO";
+      currency: "USDT" | "USDC" | "cUSD";
+      amount: number;
+      recipient: string;
+    },
     token?: string,
   ): Promise<{ success: boolean; data: unknown }> {
     const headers: Record<string, string> = {
@@ -1320,7 +1326,13 @@ class ApiClient {
       {
         method: "PATCH",
         headers,
-        body: JSON.stringify({ tx_hash }),
+        body: JSON.stringify({
+          tx_hash: acknowledgement.txHash,
+          acknowledged_chain: acknowledgement.chain,
+          acknowledged_currency: acknowledgement.currency,
+          acknowledged_amount: acknowledgement.amount,
+          acknowledged_recipient: acknowledgement.recipient,
+        }),
       },
     );
   }

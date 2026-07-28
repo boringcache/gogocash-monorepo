@@ -69,6 +69,24 @@ export function parseAccountNumberForApi(accountNo: string | number): string {
   return String(accountNo);
 }
 
+/** Bank/PromptPay stay digits-only; crypto stores a full EVM address. */
+export function parsePayoutAccountForApi(
+  accountNo: string | number,
+  type: PayoutMethod["type"],
+): string {
+  if (type === "crypto") {
+    if (typeof accountNo !== "string") {
+      throw new Error("Crypto payout requires an EVM address string.");
+    }
+    const trimmed = accountNo.trim();
+    if (!/^0x[a-fA-F0-9]{40}$/.test(trimmed)) {
+      throw new Error("Crypto payout requires a valid EVM address.");
+    }
+    return trimmed;
+  }
+  return parseAccountNumberForApi(accountNo);
+}
+
 export function mapWithdrawMethodRecordToPayoutMethod(record: WithdrawMethodRecord): PayoutMethod {
   const accountNo = parseAccountNumberForApi(record.account_no);
   return {

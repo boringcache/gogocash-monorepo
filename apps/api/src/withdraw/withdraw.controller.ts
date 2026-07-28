@@ -30,7 +30,13 @@ import {
   VerifyUserContactOtpDto,
 } from './dto/user-contact-otp.dto';
 import { UserContactOtpService } from './user-contact-otp.service';
-import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiHeader,
+  ApiQuery,
+  ApiSecurity,
+} from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -166,20 +172,31 @@ export class WithdrawController {
   /**
    * MiniPay manual withdraw request. Stores a `withdraw_mode: "manual"`
    * record in `pending`; admin fulfils externally and flips to `paid` via
-   * `PATCH /withdraw/:id/mark-paid`. USDT or USDC on Celo only.
+   * `PATCH /withdraw/:id/mark-paid`. USDT, USDC, or cUSD on Celo.
    */
   @UseGuards(FirebaseAuthGuard)
   @ApiBody({ type: CreateManualWithdrawRequestDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description:
+      'Stable command key; identical retries return the first record',
+  })
   @Post('request-manual')
   createManualRequest(
     @Req() req: Request,
     @Body() body: CreateManualWithdrawRequestDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.createManualWithdrawRequest(body, id);
+    return this.withdrawService.createManualWithdrawRequest(
+      body,
+      id,
+      idempotencyKey,
+    );
   }
 
   /**

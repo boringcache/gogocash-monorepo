@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ServiceUnavailableException,
@@ -214,6 +215,22 @@ const VALID_TX_HASH = '0x' + 'b'.repeat(64);
 const adminActor = (id: string) => ({ id, label: `${id}@gogocash.co` });
 const effectHash = (value: Record<string, unknown>) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const manualPaidDto = (
+  overrides: Partial<{
+    tx_hash: string;
+    acknowledged_chain: 'CELO';
+    acknowledged_currency: 'USDT' | 'USDC' | 'cUSD';
+    acknowledged_amount: number;
+    acknowledged_recipient: string;
+  }> = {},
+) => ({
+  tx_hash: VALID_TX_HASH,
+  acknowledged_chain: 'CELO' as const,
+  acknowledged_currency: 'USDT' as const,
+  acknowledged_amount: 50,
+  acknowledged_recipient: VALID_ADDRESS,
+  ...overrides,
+});
 
 describe('WithdrawService', () => {
   let mocks: Mocks;
@@ -225,6 +242,7 @@ describe('WithdrawService', () => {
     CHAIN_ID_WITHDRAW_CELO: '42220',
     CONTRACT_WITHDRAW_ADDRESS_CELO: `0x${'4'.repeat(40)}`,
     RPC_URL_CELO: 'https://celo.invalid',
+    MINIPAY_ENABLED: 'true',
   };
   const originalChainEnv = Object.fromEntries(
     Object.keys(chainEnv).map((key) => [key, process.env[key]]),
@@ -293,6 +311,23 @@ describe('WithdrawService', () => {
       await expect(
         mocks.service.createRecordOnChain(VALID_USER_ID, 137, [9, 7]),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('createManualWithdrawRequest > given WITHDRAWALS_ENABLED=false > then 503s before any user or insert work', async () => {
+      // MiniPay manual payouts must share the same emergency brake as on-chain
+      // withdraw — otherwise WITHDRAWALS_ENABLED=false leaves a money path open.
+      process.env.WITHDRAWALS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 },
+          VALID_USER_ID,
+          'manual-idem-kill-switch',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
     it('getSign > given the flag is unset > then proceeds past the gate (default enabled)', async () => {
@@ -713,6 +748,108 @@ describe('WithdrawService', () => {
       amount: 50,
     };
 
+    beforeEach(() => {
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+    });
+
+    it('createManualWithdrawRequest > given MiniPay is disabled > then it fails closed before any user or insert work', async () => {
+      process.env.MINIPAY_ENABLED = 'false';
+      try {
+        await expect(
+          mocks.service.createManualWithdrawRequest(
+            dto,
+            VALID_USER_ID,
+            'manual-idem-disabled',
+          ),
+        ).rejects.toBeInstanceOf(ServiceUnavailableException);
+        expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+        expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      } finally {
+        process.env.MINIPAY_ENABLED = 'true';
+      }
+    });
+
+    it('createManualWithdrawRequest > given no Idempotency-Key > then it rejects before user or balance work', async () => {
+      await expect(
+        mocks.service.createManualWithdrawRequest(dto, VALID_USER_ID),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createManualWithdrawRequest > given an identical retry > then it returns the original record without a second reservation or notification', async () => {
+      const existing = {
+        _id: 'manual-existing',
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        amount_net: 50,
+        currency: 'USDT',
+        method: 'minipay_manual',
+        idempotency_effect_hash: effectHash({
+          address: VALID_ADDRESS.toLowerCase(),
+          amount: 50,
+          currency: 'USDT',
+          method: 'minipay_manual',
+        }),
+      };
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(existing));
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          dto,
+          VALID_USER_ID,
+          'manual-idem-retry',
+        ),
+      ).resolves.toEqual({
+        success: true,
+        data: existing,
+        reused: true,
+      });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
+      expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+        'withdraw_requested',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('createManualWithdrawRequest > given key reuse with changed payout inputs > then it returns 409', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      mocks.withdrawModel.findOne.mockReturnValue(
+        queryResult({
+          _id: 'manual-existing',
+          idempotency_effect_hash: effectHash({
+            address: VALID_ADDRESS.toLowerCase(),
+            amount: 50,
+            currency: 'USDT',
+            method: 'minipay_manual',
+          }),
+        }),
+      );
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { ...dto, amount: 51 },
+          VALID_USER_ID,
+          'manual-idem-retry',
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it('createManualWithdrawRequest > given a frozen wallet > then rejects before balance reservation or insert', async () => {
       const frozenUser = {
         _id: new Types.ObjectId(VALID_USER_ID),
@@ -723,7 +860,11 @@ describe('WithdrawService', () => {
       mocks.userModel.findOneAndUpdate.mockResolvedValue(null);
 
       await expect(
-        mocks.service.createManualWithdrawRequest(dto, VALID_USER_ID),
+        mocks.service.createManualWithdrawRequest(
+          dto,
+          VALID_USER_ID,
+          'manual-idem-frozen',
+        ),
       ).rejects.toMatchObject({ status: 403 });
 
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
@@ -739,7 +880,11 @@ describe('WithdrawService', () => {
       mocks.userModel.findOne.mockResolvedValue(null);
 
       await expect(
-        mocks.service.createManualWithdrawRequest(dto, VALID_USER_ID),
+        mocks.service.createManualWithdrawRequest(
+          dto,
+          VALID_USER_ID,
+          'manual-idem-unknown',
+        ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
@@ -751,9 +896,16 @@ describe('WithdrawService', () => {
         _id: new Types.ObjectId(VALID_USER_ID),
         email: '   ',
       });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
 
       await expect(
-        mocks.service.createManualWithdrawRequest(dto, VALID_USER_ID),
+        mocks.service.createManualWithdrawRequest(
+          dto,
+          VALID_USER_ID,
+          'manual-idem-email',
+        ),
       ).rejects.toMatchObject({
         response: { message: 'Email required before requesting a withdrawal' },
         status: 400,
@@ -779,55 +931,72 @@ describe('WithdrawService', () => {
         mocks.service.createManualWithdrawRequest(
           { ...dto, amount: 50 },
           VALID_USER_ID,
+          'manual-idem-balance',
         ),
       ).rejects.toMatchObject({ status: 400 });
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
-    it('createManualWithdrawRequest > given amount within balance > then persists a CELO manual-mode pending record and returns it', async () => {
-      // Happy path: chain is locked to CELO and mode to manual server-side; the
-      // persisted amount_total/amount_net must equal the requested amount.
-      mocks.userModel.findOne.mockResolvedValue({
-        _id: new Types.ObjectId(VALID_USER_ID),
-        email: 'member@gogocash.co',
-        username: 'alice',
-      });
-      mocks.userModel.findOneAndUpdate.mockResolvedValue({
-        _id: new Types.ObjectId(VALID_USER_ID),
-      });
-      jest
-        .spyOn(mocks.service, 'checkWithdraw')
-        .mockResolvedValue({ netAmount: 100 } as never);
-      const created = { _id: 'w1', amount_net: 50 };
-      mocks.withdrawModel.create.mockResolvedValue([created]);
-
-      const result = await mocks.service.createManualWithdrawRequest(
-        { ...dto, amount: 50 },
-        VALID_USER_ID,
-      );
-
-      expect(result).toEqual({ success: true, data: created });
-      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
-      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
-      expect(persisted).toMatchObject({
-        status: 'pending',
-        method: 'minipay_manual',
-        chain: 'CELO',
-        withdraw_mode: 'manual',
-        amount_total: 50,
-        amount_net: 50,
-        currency: 'USDT',
-        address: VALID_ADDRESS,
-      });
-      expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
-        {
+    it.each(['USDT', 'USDC', 'cUSD'] as const)(
+      'createManualWithdrawRequest > given %s within balance > then persists a CELO manual-mode pending record',
+      async (currency) => {
+        // Happy path: chain is locked to CELO and mode to manual server-side; the
+        // persisted amount_total/amount_net must equal the requested amount.
+        // cUSD is MiniPay-native and treated as $1-pegged like USDT/USDC.
+        mocks.userModel.findOne.mockResolvedValue({
           _id: new Types.ObjectId(VALID_USER_ID),
-          wallet_frozen: { $ne: true },
-        },
-        { $inc: { withdraw_lock_seq: 1 } },
-        { session: expect.anything() },
-      );
-    });
+          email: 'member@gogocash.co',
+          username: 'alice',
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({
+          _id: new Types.ObjectId(VALID_USER_ID),
+        });
+        jest
+          .spyOn(mocks.service, 'checkWithdraw')
+          .mockResolvedValue({ netAmount: 100 } as never);
+        const created = { _id: 'w1', amount_net: 50 };
+        mocks.withdrawModel.create.mockResolvedValue([created]);
+
+        const result = await mocks.service.createManualWithdrawRequest(
+          { ...dto, currency, amount: 50 },
+          VALID_USER_ID,
+          `manual-idem-${currency}`,
+        );
+
+        expect(result).toEqual({
+          success: true,
+          data: created,
+          reused: false,
+        });
+        expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+        const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+        expect(persisted).toMatchObject({
+          status: 'pending',
+          method: 'minipay_manual',
+          chain: 'CELO',
+          withdraw_mode: 'manual',
+          amount_total: 50,
+          amount_net: 50,
+          // Persisted UPPERCASE. The wire DTO takes MiniPay's "cUSD" branding,
+          // but every downstream comparison — including the per-currency
+          // reporting reducers — tests the raw stored value against 'CUSD'.
+          // Storing "cUSD" verbatim made those branches unreachable and routed
+          // the row into the fiat FX converter, which 503s on a crypto ticker.
+          currency: currency.toUpperCase(),
+          address: VALID_ADDRESS,
+          idempotency_key: `manual-idem-${currency}`,
+          idempotency_effect_hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
+        expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {
+            _id: new Types.ObjectId(VALID_USER_ID),
+            wallet_frozen: { $ne: true },
+          },
+          { $inc: { withdraw_lock_seq: 1 } },
+          { session: expect.anything() },
+        );
+      },
+    );
 
     it('createManualWithdrawRequest > given a concurrent duplicate (Mongo 11000) > then surfaces HTTP 409 one-at-a-time error', async () => {
       // The partial unique index rejects a second pending manual request; the
@@ -848,6 +1017,7 @@ describe('WithdrawService', () => {
         mocks.service.createManualWithdrawRequest(
           { ...dto, amount: 50 },
           VALID_USER_ID,
+          'manual-idem-concurrent',
         ),
       ).rejects.toMatchObject({ status: 409 });
     });
@@ -864,6 +1034,77 @@ describe('WithdrawService', () => {
   // (currency-aware: THB -> netAmountTHB, USD/USDT/USDC -> netAmount) and
   // refuses anything above it, before any on-chain call or DB write.
   // ---------------------------------------------------------------------------
+  // Regression: the per-currency reporting reducers in listCheckWithdrawNew key
+  // off the RAW stored `withdraw.currency` and branch on 'USD' | 'USDT' | 'USDC'
+  // | 'CUSD'. Anything that misses those branches falls through to
+  // convertCurrencyThb -> fetchRate, which asks exchangerate-api for a fiat base.
+  // "cUSD" is not a fiat code, so the lookup throws 503 and takes the whole
+  // withdraw summary down — for every currency, not just cUSD. That endpoint
+  // backs both the customer withdraw screen and the admin per-user ledger, so a
+  // single mixed-case row was enough to break them.
+  describe('CUSD reporting currency normalisation', () => {
+    it('listCheckWithdrawNew > given a cUSD withdrawal row > then the summary still resolves instead of 503ing', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      // Mixed-case row, as written before currencies were normalised on write.
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: new Types.ObjectId(),
+              status: 'pending',
+              currency: 'cUSD',
+              amount_net: 25,
+              amount_total: 25,
+              method: 'minipay_manual',
+              chain: 'CELO',
+              withdraw_mode: 'manual',
+            },
+          ]),
+        }),
+      });
+
+      // Must RESOLVE. Asserting only "the FX converter was never called with
+      // CUSD" is a false green: if the method rejects before the reducers, the
+      // spy is empty and the assertion passes vacuously. This test did exactly
+      // that on the first attempt.
+      // Before the peg fix this rejected with
+      // "Currency conversion temporarily unavailable (CUSD)" — a 503 that took
+      // the whole summary down, for every currency on the account, not just cUSD.
+      await expect(
+        mocks.service.listCheckWithdrawNew(VALID_USER_ID),
+      ).resolves.toBeDefined();
+    });
+
+    it.each(['USDT', 'USDC', 'CUSD', 'cUSD'] as const)(
+      'convertCurrencyThb > given USD-pegged %s > then resolves the peg locally, never as an upstream FX base',
+      async (currency) => {
+        // Verified against the live provider 2026-07-28: /latest/USDT and
+        // /latest/USDC silently answer with base USD, but /latest/CUSD is a 404
+        // -> fetchRate throws -> 503. Do not rely on that aliasing.
+        const fetchSpy = jest.spyOn(global, 'fetch');
+
+        const result = await mocks.service.convertCurrencyThb(currency, 10);
+
+        expect(result.amount).not.toBeNull();
+        for (const call of fetchSpy.mock.calls) {
+          expect(String(call[0])).not.toMatch(/latest\/(USDT|USDC|CUSD)$/i);
+        }
+      },
+    );
+  });
+
   describe('create / createBankTransfer balance gate (V-2)', () => {
     it('create > given requested amount exceeds available USD balance > then rejects with HTTP 400, no on-chain call, no record', async () => {
       mocks.userModel.findOne.mockResolvedValue({
@@ -2263,7 +2504,7 @@ describe('WithdrawService', () => {
   // markWithdrawPaid — admin settlement, idempotency, terminal-state guards.
   // ---------------------------------------------------------------------------
   describe('markWithdrawPaid', () => {
-    const paidDto = { tx_hash: VALID_TX_HASH };
+    const paidDto = manualPaidDto();
 
     it('markWithdrawPaid > given a malformed withdraw id > then rejects with HTTP 400 without a lookup', async () => {
       await expect(
@@ -2362,37 +2603,79 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('markWithdrawPaid > given a successful Celo receipt but no authoritative stablecoin contract semantics > then keeps the balance reserved for manual review', async () => {
-      const receipt = jest
-        .spyOn(mocks.service, 'requireSuccessfulPayoutReceipt')
-        .mockResolvedValue({
-          hash: VALID_TX_HASH,
-          status: 1,
-          to: `0x${'5'.repeat(40)}`,
-        });
+    it('markWithdrawPaid > given an acknowledgement that does not match the stored payout tuple > then it fails before receipt or write', async () => {
+      const evidence = jest.spyOn(mocks.service, 'assertManualPayoutEvidence');
       mocks.withdrawModel.findById.mockResolvedValue({
         _id: VALID_WITHDRAW_ID,
+        user_id: new Types.ObjectId(VALID_USER_ID),
         address: VALID_ADDRESS,
         amount_net: 50,
         chain: 'CELO',
         currency: 'USDT',
         status: 'pending',
-        user_id: new Types.ObjectId(VALID_USER_ID),
         withdraw_mode: 'manual',
       });
 
       await expect(
         mocks.service.markWithdrawPaid(
           VALID_WITHDRAW_ID,
-          paidDto,
-          adminActor('admin-99'),
+          manualPaidDto({ acknowledged_amount: 51 }),
+          adminActor('admin-1'),
         ),
-      ).rejects.toMatchObject({ status: 503 });
-
-      expect(receipt).toHaveBeenCalledWith(42220, VALID_TX_HASH);
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(evidence).not.toHaveBeenCalled();
       expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
-      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
     });
+
+    it.each(['USDT', 'USDC', 'cUSD'] as const)(
+      'markWithdrawPaid > given a successful Celo receipt for %s > then settles (admin TXID + receipt is the trust model)',
+      async (currency) => {
+        // Manual MiniPay payouts are admin-sent treasury transfers. After a
+        // successful Celo receipt for a complete record, settle — do not 503
+        // on missing ERC-20 contract binding (that gate blocked mark-paid forever).
+        const userId = new Types.ObjectId(VALID_USER_ID);
+        const receipt = jest
+          .spyOn(mocks.service, 'requireSuccessfulPayoutReceipt')
+          .mockResolvedValue({
+            hash: VALID_TX_HASH,
+            status: 1,
+            to: `0x${'5'.repeat(40)}`,
+          });
+        mocks.withdrawModel.findById.mockResolvedValue({
+          _id: VALID_WITHDRAW_ID,
+          address: VALID_ADDRESS,
+          amount_net: 50,
+          chain: 'CELO',
+          currency,
+          status: 'pending',
+          user_id: userId,
+          withdraw_mode: 'manual',
+        });
+        mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+        const updated = {
+          _id: VALID_WITHDRAW_ID,
+          user_id: userId,
+          amount_net: 50,
+          currency,
+          status: 'paid',
+          tx_hash: VALID_TX_HASH,
+        };
+        mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+        mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(updated);
+
+        const result = await mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          manualPaidDto({
+            acknowledged_currency: currency === 'cUSD' ? 'cUSD' : currency,
+          }),
+          adminActor('admin-99'),
+        );
+
+        expect(receipt).toHaveBeenCalledWith(42220, VALID_TX_HASH);
+        expect(result).toEqual({ success: true, data: updated });
+        expect(mocks.adminActivity.appendRequired).toHaveBeenCalled();
+      },
+    );
 
     it('markWithdrawPaid > given semantically verified payout evidence > then sets status paid and writes the audit in the same transaction', async () => {
       const userId = new Types.ObjectId();
@@ -2402,13 +2685,20 @@ describe('WithdrawService', () => {
       const updated = {
         _id: VALID_WITHDRAW_ID,
         user_id: userId,
+        address: VALID_ADDRESS,
         amount_net: 50,
+        chain: 'CELO',
         currency: 'USDT',
         method: 'minipay_manual',
+        paid_at: new Date(),
       };
       mocks.withdrawModel.findById.mockResolvedValue({
         _id: VALID_WITHDRAW_ID,
         user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
         withdraw_mode: 'manual',
         status: 'pending',
       });
@@ -2426,6 +2716,10 @@ describe('WithdrawService', () => {
       const [filter, update] =
         mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
       expect(filter).toMatchObject({
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
         status: 'pending',
         withdraw_mode: 'manual',
       });
@@ -2440,10 +2734,68 @@ describe('WithdrawService', () => {
           action: 'withdraw.marked_paid',
           actor_id: 'admin-99',
           entity_id: VALID_WITHDRAW_ID,
+          metadata: expect.objectContaining({
+            tx_hash: VALID_TX_HASH,
+            chain: 'CELO',
+            currency: 'USDT',
+            amount_net: 50,
+            recipient: VALID_ADDRESS,
+            payout_recorded_at: updated.paid_at,
+          }),
         }),
         expect.anything(),
       );
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('markWithdrawPaid > given the payout tuple changes while receipt verification is in flight > then the tuple-bound CAS refuses settlement', async () => {
+      const userId = new Types.ObjectId();
+      const before = {
+        _id: VALID_WITHDRAW_ID,
+        user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
+        withdraw_mode: 'manual',
+        status: 'pending',
+      };
+      jest
+        .spyOn(mocks.service, 'assertManualPayoutEvidence')
+        .mockResolvedValue(undefined);
+      mocks.withdrawModel.findById
+        .mockResolvedValueOnce(before)
+        .mockResolvedValueOnce({
+          ...before,
+          address: `0x${'b'.repeat(40)}`,
+        });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        mocks.service.markWithdrawPaid(
+          VALID_WITHDRAW_ID,
+          paidDto,
+          adminActor('admin-99'),
+        ),
+      ).rejects.toMatchObject({
+        message:
+          'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+        status: 409,
+      });
+
+      expect(mocks.withdrawModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          address: VALID_ADDRESS,
+          amount_net: 50,
+          chain: 'CELO',
+          currency: 'USDT',
+        }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
     });
 
     it('markWithdrawPaid > given a duplicate tx_hash (Mongo 11000) on update > then rejects with HTTP 409', async () => {
@@ -2455,6 +2807,10 @@ describe('WithdrawService', () => {
       mocks.withdrawModel.findById.mockResolvedValue({
         _id: VALID_WITHDRAW_ID,
         user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
         withdraw_mode: 'manual',
         status: 'pending',
       });
@@ -2479,6 +2835,10 @@ describe('WithdrawService', () => {
       mocks.withdrawModel.findById.mockResolvedValue({
         _id: VALID_WITHDRAW_ID,
         user_id: userId,
+        address: VALID_ADDRESS,
+        amount_net: 50,
+        chain: 'CELO',
+        currency: 'USDT',
         withdraw_mode: 'manual',
         status: 'pending',
       });
@@ -2486,8 +2846,11 @@ describe('WithdrawService', () => {
       mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
       mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
         _id: VALID_WITHDRAW_ID,
+        address: VALID_ADDRESS,
         amount_net: 50,
+        chain: 'CELO',
         currency: 'USDT',
+        paid_at: new Date(),
       });
       mocks.adminActivity.appendRequired.mockRejectedValue(
         new Error('audit unavailable'),
@@ -3718,7 +4081,7 @@ describe('WithdrawService', () => {
 // -----------------------------------------------------------------------------
 describe('WithdrawService notification dispatch', () => {
   let mocks: Mocks;
-  const paidDto = { tx_hash: VALID_TX_HASH };
+  const paidDto = manualPaidDto();
   // The main suite installs these in its own beforeAll and restores them in
   // afterAll, so by the time this sibling suite runs, chain 137 is unconfigured
   // again. The rejection case below drives create() through resolveWithdrawChainConfig,
@@ -3728,6 +4091,7 @@ describe('WithdrawService notification dispatch', () => {
     CONTRACT_WITHDRAW_ADDRESS_POLYGON: `0x${'1'.repeat(40)}`,
     PRIVATE_KEY_WITHDRAW: `0x${'2'.repeat(64)}`,
     RPC_URL_POLYGON: 'https://polygon.invalid',
+    MINIPAY_ENABLED: 'true',
   };
   const originalChainEnv = Object.fromEntries(
     Object.keys(chainEnv).map((key) => [key, process.env[key]]),
@@ -3746,6 +4110,7 @@ describe('WithdrawService notification dispatch', () => {
 
   beforeEach(async () => {
     mocks = await buildService();
+    mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
     mocks.userModel.findOneAndUpdate.mockResolvedValue({
       _id: new Types.ObjectId(VALID_USER_ID),
     });
@@ -3781,6 +4146,7 @@ describe('WithdrawService notification dispatch', () => {
     await mocks.service.createManualWithdrawRequest(
       { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
       VALID_USER_ID,
+      'manual-idem-notification',
     );
 
     expect(mocks.notifications.dispatch).toHaveBeenCalledWith({
@@ -3809,6 +4175,7 @@ describe('WithdrawService notification dispatch', () => {
       mocks.service.createManualWithdrawRequest(
         { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
         VALID_USER_ID,
+        'manual-idem-blocked-notification',
       ),
     ).rejects.toMatchObject({ status: 400 });
     expect(mocks.notifications.dispatch).not.toHaveBeenCalled();
@@ -3934,6 +4301,10 @@ describe('WithdrawService notification dispatch', () => {
     mocks.withdrawModel.findById.mockResolvedValue({
       _id: VALID_WITHDRAW_ID,
       user_id: userId,
+      address: VALID_ADDRESS,
+      amount_net: 50,
+      chain: 'CELO',
+      currency: 'USDT',
       withdraw_mode: 'manual',
       status: 'pending',
     });
@@ -3941,9 +4312,12 @@ describe('WithdrawService notification dispatch', () => {
     mocks.withdrawModel.findOneAndUpdate.mockResolvedValue({
       _id: VALID_WITHDRAW_ID,
       user_id: userId,
+      address: VALID_ADDRESS,
       amount_net: 50,
+      chain: 'CELO',
       currency: 'USDT',
       method: 'minipay_manual',
+      paid_at: new Date(),
     });
 
     await mocks.service.markWithdrawPaid(
@@ -3975,6 +4349,10 @@ describe('WithdrawService notification dispatch', () => {
     mocks.withdrawModel.findById.mockResolvedValue({
       _id: VALID_WITHDRAW_ID,
       user_id: userId,
+      address: VALID_ADDRESS,
+      amount_net: 50,
+      chain: 'CELO',
+      currency: 'USDT',
       withdraw_mode: 'manual',
       status: 'pending',
     });
@@ -3982,9 +4360,12 @@ describe('WithdrawService notification dispatch', () => {
     const updated = {
       _id: VALID_WITHDRAW_ID,
       user_id: userId,
+      address: VALID_ADDRESS,
       amount_net: 50,
+      chain: 'CELO',
       currency: 'USDT',
       method: 'minipay_manual',
+      paid_at: new Date(),
     };
     mocks.withdrawModel.findOneAndUpdate.mockResolvedValue(updated);
     mocks.notifications.dispatch.mockRejectedValue(new Error('mail exploded'));

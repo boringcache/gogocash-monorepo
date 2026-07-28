@@ -11,6 +11,7 @@ import {
   mapWithdrawMethodRecordToPayoutMethod,
   mergePayoutMethodSave,
   parseAccountNumberForApi,
+  parsePayoutAccountForApi,
   resolveBankCode,
   type PayoutMethod,
   type PayoutMethodDraft,
@@ -78,6 +79,19 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
 
       if (!useBackend) {
         const { methods: nextMethods, saved } = mergePayoutMethodSave(current, draft, existingId);
+        queryClient.setQueryData(queryKey, nextMethods);
+        return saved;
+      }
+
+      // Nest /withdraw/methods only accepts digit account numbers. MiniPay
+      // crypto addresses stay session-local in the query cache (#951).
+      if (draft.type === "crypto") {
+        const accountNo = parsePayoutAccountForApi(draft.accountNo, "crypto");
+        const { methods: nextMethods, saved } = mergePayoutMethodSave(
+          current,
+          { ...draft, accountNo },
+          existingId,
+        );
         queryClient.setQueryData(queryKey, nextMethods);
         return saved;
       }

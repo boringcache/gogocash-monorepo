@@ -115,7 +115,11 @@ Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separat
 origins merged into the API CORS allow-list at runtime — use for Railway preview hosts
 `*.up.railway.app` or new custom domains without a code deploy; no wildcards), e.g.
 `https://admin-staging.gogocash.co,https://app-staging.gogocash.co,https://gogocash-admin-production.up.railway.app`,
-`INVOLVE_SECRET_OLD`, `SIWE_EXPECTED_DOMAIN`,
+`INVOLVE_SECRET_OLD`, MiniPay (`MINIPAY_ENABLED=false` by default;
+production `SIWE_EXPECTED_DOMAIN=app.gogocash.co,beta.gogocash.co,gogocash.co,www.gogocash.co`;
+preview `SIWE_EXPECTED_DOMAIN=preview.gogocash.co,app-staging.gogocash.co`;
+plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
+`CONTRACT_WITHDRAW_ADDRESS_CELO` before enabling),
 `OPTIMISE_API_KEY`/`OPTIMISE_AGENCY_ID`, `STRIPE_SECRET_KEY` +
 `STRIPE_COMMERCE_WEBHOOK_SECRET` + `STRIPE_PRICE_*`, `TG_OPS_WITHDRAWALS_CHAT_ID`/`TG_ALERTS_CHAT_ID`,
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
@@ -253,10 +257,10 @@ The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be prese
 
 `apps/app/nginx.conf.template` reverse-proxies:
 
-| Path | Upstream |
-| --- | --- |
+| Path              | Upstream                                  |
+| ----------------- | ----------------------------------------- |
 | `/ingest/static/` | `https://us-assets.i.posthog.com/static/` |
-| `/ingest/` | `https://us.i.posthog.com/` |
+| `/ingest/`        | `https://us.i.posthog.com/`               |
 
 Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy on `gogocash-api` — that would turn the authenticated Nest API into an open relay.
 

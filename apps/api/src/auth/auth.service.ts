@@ -21,13 +21,19 @@ import {
   TelegramAuthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
+import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Point, PointDocument } from 'src/point/schemas/point.schema';
 import { getAdminAuth, verifyFirebaseIdToken } from './firebase-admin.provider';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
-import { SiweNonce, SiweNonceDocument } from './schemas/siwe-nonce.schema';
+import {
+  SIWE_NONCE_TTL_SECONDS,
+  SiweNonce,
+  SiweNonceDocument,
+} from './schemas/siwe-nonce.schema';
 import {
   TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS,
   TelegramAuthReplay,
@@ -1182,6 +1188,7 @@ export class AuthService {
    * verification. TTL on the collection prunes unused nonces after 5 min.
    */
   async issueSiweNonce(): Promise<{ nonce: string }> {
+    assertMiniPayEnabled();
     // 16 random bytes → 32-char hex. EIP-4361 says nonce >= 8 chars alphanum.
     const nonce = crypto.randomBytes(16).toString('hex');
     await this.siweNonceModel.create({ nonce });
@@ -1310,6 +1317,7 @@ export class AuthService {
    * NextAuth `minipay_siwe` branch consumes it uniformly.
    */
   async signInMiniPaySiwe(payload: MiniPaySiweDto) {
+    assertMiniPayEnabled();
     const { address, message, signature, referral_id } = payload;
 
     let recovered: string;
@@ -1325,65 +1333,69 @@ export class AuthService {
     }
 
     // EIP-4361 domain binding: a SIWE signature is only valid for the domain it
-    // was issued for. Without this, a message the wallet signed for ANOTHER
-    // site could be replayed here to authenticate that wallet. Enforced when
-    // SIWE_EXPECTED_DOMAIN is configured (e.g. 'api.gogocash.co') so the control
-    // ships without breaking the current MiniPay flow until the value is set.
-    const expectedDomain = process.env.SIWE_EXPECTED_DOMAIN;
-    if (expectedDomain) {
-      const domainMatch = /^(\S+) wants you to sign in/m.exec(message);
-      if (!domainMatch || domainMatch[1] !== expectedDomain) {
-        throw new UnauthorizedException(
-          "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
-        );
-      }
-      const uriMatch = /^URI:\s*(\S+)/m.exec(message);
-      let uriHost: string | null = null;
-      try {
-        uriHost = uriMatch ? new URL(uriMatch[1]).host : null;
-      } catch {
-        uriHost = null;
-      }
-      if (uriHost !== expectedDomain) {
-        throw new UnauthorizedException('SIWE URI mismatch');
-      }
-    }
-
-    // Pull `Issued At` out of the SIWE message (EIP-4361 field order is stable).
-    const issuedAtMatch = /^Issued At:\s*(\S+)/m.exec(message.slice(0, 4096));
-    if (!issuedAtMatch) {
-      throw new UnauthorizedException('Missing Issued At in SIWE message');
-    }
-    const issuedAt = new Date(issuedAtMatch[1].trim());
-    if (Number.isNaN(issuedAt.getTime())) {
-      throw new UnauthorizedException('Malformed Issued At in SIWE message');
-    }
-    const ageMs = Date.now() - issuedAt.getTime();
-    // Accept 60 s of client clock skew; 5 min freshness window past that.
-    if (ageMs < -60_000 || ageMs > 5 * 60_000) {
-      throw new UnauthorizedException(
-        'Your wallet sign-in request expired. Please reconnect your wallet and try again.',
+    // was issued for. Without this, a message the wallet already signed for
+    // ANOTHER site can be replayed here to authenticate that wallet — account
+    // takeover, not a degraded feature.
+    //
+    // FAIL CLOSED. This used to be `if (expectedDomain) { ... }`, so an unset
+    // SIWE_EXPECTED_DOMAIN silently disabled the only anti-replay control on
+    // this endpoint, leaving a deploy checklist as the sole thing standing
+    // between MiniPay and that hole. A missing value is a misconfiguration and
+    // must be loud, per the security baseline (validate required env at the
+    // boundary rather than degrading silently).
+    //
+    // Accepts a comma-separated allow-list because ONE Railway service answers
+    // on several customer hostnames (app / beta / apex / www), the client binds
+    // the message to `location.host`, and the alias->canonical redirect only
+    // fires on /login, /register and /auth/line-callback — while MiniPay
+    // auto-login runs on every route. A single exact host would 401 every
+    // sign-in that starts anywhere but app.gogocash.co.
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (expectedDomains.length === 0) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
       );
     }
-
-    // Single-use nonce — atomically consume so replay of the same message
-    // body+signature within the freshness window fails the second time.
-    const nonceMatch = /^Nonce:\s*(\S+)/m.exec(message);
-    if (!nonceMatch) {
-      throw new UnauthorizedException('Missing Nonce in SIWE message');
-    }
-    const nonce = nonceMatch[1];
-    const consumed = await this.siweNonceModel.findOneAndDelete({ nonce });
-    if (!consumed) {
-      throw new UnauthorizedException(
-        'Nonce invalid, expired, or already used',
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
       );
     }
+    const { nonce } = validateMiniPaySiweMessage({
+      address,
+      expectedChainId,
+      expectedDomains,
+      message,
+    });
 
     const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
     const existing = (await this.userService.findOne({
       id_firebase: syntheticFirebaseId,
     })) as UserDocument | null;
+    if (!existing) {
+      assertAgeAttestedForRegistration(payload.age_attested);
+    }
+
+    // Single-use nonce — atomically consume so replay of the same message
+    // body+signature within the freshness window fails the second time. The
+    // createdAt predicate is required because Mongo TTL deletion is
+    // asynchronous; a stale row can remain briefly after its five-minute TTL.
+    // The new-account age gate runs first so an auto-login attempt cannot burn
+    // the nonce before the member reaches the explicit consent surface.
+    const oldestAcceptedNonce = new Date(
+      Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
+    );
+    const consumed = await this.siweNonceModel.findOneAndDelete({
+      nonce,
+      createdAt: { $gte: oldestAcceptedNonce },
+    });
+    if (!consumed) {
+      throw new UnauthorizedException('Your wallet sign-in request expired.');
+    }
 
     let user: UserDocument;
     let isNewUser: boolean;
@@ -1401,36 +1413,31 @@ export class AuthService {
       user = updated;
       isNewUser = false;
     } else {
-      assertRegistrationSourceEnabled('minipay_siwe');
-      const created = (await this.userService.createFromFirebase({
-        address: address.toLowerCase(),
-        id_crossmint: '',
-        email: '',
-        username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
-        id_twitter: '',
-        id_firebase: syntheticFirebaseId,
-        country: '',
-        provider: 'minipay',
-      })) as UserDocument | null;
-      if (!created) {
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'minipay_siwe',
+        user: {
+          address: address.toLowerCase(),
+          id_crossmint: '',
+          email: '',
+          username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
+          id_twitter: '',
+          id_firebase: syntheticFirebaseId,
+          country: '',
+          provider: 'minipay',
+          age_attested_at: new Date(),
+          terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
+        },
+        referral_id,
+      });
+      const registered = registration.user as UserDocument | null;
+      if (!registered) {
         throw new UnauthorizedException('Failed to provision wallet session');
       }
-      if (created.disabled) {
+      if (registered.disabled) {
         throw new UnauthorizedException('Your account has been disabled');
       }
-      user = created;
-      if (referral_id && referral_id !== 'undefined') {
-        const ref = await this.userService.findOne({
-          _id: new Types.ObjectId(referral_id),
-        });
-        if (ref && user._id?.toString() !== referral_id) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id,
-          });
-        }
-      }
-      isNewUser = true;
+      user = registered;
+      isNewUser = registration.created;
     }
 
     const token = await this.generateToken({

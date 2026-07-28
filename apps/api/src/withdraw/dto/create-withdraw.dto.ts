@@ -16,6 +16,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import type { ManualWithdrawCurrency } from '@gogocash/contracts';
 
 /**
  * Body for POST /withdraw (on-chain) and /withdraw/bank-transfer. Every field is
@@ -173,10 +174,10 @@ export class CreateManualWithdrawRequestDto {
   })
   address: string;
 
-  @ApiProperty({ enum: ['USDT', 'USDC'] })
+  @ApiProperty({ enum: ['USDT', 'USDC', 'cUSD'] })
   @IsString()
-  @IsIn(['USDT', 'USDC'])
-  currency: 'USDT' | 'USDC';
+  @IsIn(['USDT', 'USDC', 'cUSD'])
+  currency: ManualWithdrawCurrency;
 
   /**
    * Cap at 1_000_000 USD-equiv to avoid obviously nonsensical requests. The
@@ -207,6 +208,37 @@ export class MarkWithdrawPaidDto {
     message: 'tx_hash must be a 0x-prefixed 64-char hex string',
   })
   tx_hash: string;
+
+  @ApiProperty({ enum: ['CELO'] })
+  @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(['CELO'])
+  acknowledged_chain: 'CELO';
+
+  @ApiProperty({ enum: ['USDT', 'USDC', 'cUSD'] })
+  @IsString()
+  @IsIn(['USDT', 'USDC', 'cUSD'])
+  acknowledged_currency: ManualWithdrawCurrency;
+
+  @ApiProperty({
+    description: 'Exact net token amount shown in the payout tuple',
+    minimum: 0.01,
+  })
+  @IsNumber({ maxDecimalPlaces: 6 })
+  @Min(0.01)
+  acknowledged_amount: number;
+
+  @ApiProperty({ description: 'Exact recipient shown in the payout tuple' })
+  @IsString()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @Matches(/^0x[0-9a-fA-F]{40}$/, {
+    message: 'acknowledged_recipient must be a valid EVM address',
+  })
+  acknowledged_recipient: string;
 }
 
 export class GETSignDTO {

@@ -12,6 +12,7 @@ import {
   startLineMiniAppAutoLogin,
   startLineMiniAppSessionKeepAlive,
 } from "@mobile/auth/lineMiniApp";
+import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
@@ -39,6 +40,11 @@ void startTelegramMiniAppAutoLogin();
 // (and never throws) outside the LINE in-app browser.
 void startLineMiniAppAutoLogin();
 startLineMiniAppSessionKeepAlive();
+
+// MiniPay injects ethereum.isMiniPay. Trade a SIWE signature for a GoGoCash
+// session so opening the app inside MiniPay lands signed in. No-op outside
+// MiniPay; never clobbers an existing session.
+void startMiniPaySiweAutoLogin();
 
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen

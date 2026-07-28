@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -250,6 +251,7 @@ export class MiniPaySiweDto {
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(4096)
   message: string;
 
   @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
@@ -261,7 +263,13 @@ export class MiniPaySiweDto {
   signature: string;
 
   @ApiProperty({ required: false })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
+
+  @ApiProperty({ required: false })
   @IsString()
+  @IsMongoId()
   @IsOptional()
   referral_id?: string;
 }

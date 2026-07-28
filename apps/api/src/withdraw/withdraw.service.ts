@@ -30,6 +30,7 @@ import {
 } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
 import { assertWithdrawalsEnabled } from './withdraw-gate';
+import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
   normalizeWithdrawFeeCouponCode,
   resolveWithdrawFeePreview,
@@ -1399,7 +1400,12 @@ export class WithdrawService {
     });
     const adjustmentInUSD = await Promise.all(
       adjustmentAmounts.map(async ({ amount, currency }) => {
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           return amount;
         }
         return (await this.convertCurrencyUsd(currency, amount)).usdAmount || 0;
@@ -1616,7 +1622,12 @@ export class WithdrawService {
       ?.filter((item) => item.status === 'approved')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -1633,7 +1644,12 @@ export class WithdrawService {
       .filter((item) => item.status === 'pending')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -1658,7 +1674,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -1678,7 +1695,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -1706,7 +1728,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -1726,7 +1749,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2144,7 +2172,12 @@ export class WithdrawService {
       ?.filter((item) => item.status === 'approved')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -2161,7 +2194,12 @@ export class WithdrawService {
       .filter((item) => item.status === 'pending')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -2186,7 +2224,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -2206,7 +2245,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2234,7 +2278,8 @@ export class WithdrawService {
         } else if (
           currency === 'USD' ||
           currency === 'USDT' ||
-          currency === 'USDC'
+          currency === 'USDC' ||
+          currency === 'CUSD'
         ) {
           const toThb = await this.convertCurrencyThb(currency, item.netAmount);
           acc.netAmount += toThb.amount || 0;
@@ -2254,7 +2299,12 @@ export class WithdrawService {
     ).reduce(
       async (accPromise, [currency, item]) => {
         const acc = await accPromise;
-        if (currency === 'USD' || currency === 'USDT' || currency === 'USDC') {
+        if (
+          currency === 'USD' ||
+          currency === 'USDT' ||
+          currency === 'USDC' ||
+          currency === 'CUSD'
+        ) {
           acc.netAmount += item.netAmount || 0;
           acc.count += item.count || 0;
         } else if (currency === 'THB') {
@@ -2632,11 +2682,35 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * USD-pegged stablecoin tickers are not ISO 4217 codes, and the upstream FX
+   * provider is a fiat service. It happens to alias USDT/USDC to `base: USD`,
+   * which is the only reason those have worked — it 404s on cUSD, and fetchRate
+   * turns that into a 503 that takes the entire withdraw summary down with it
+   * (that endpoint backs both the customer withdraw screen and the admin
+   * per-user ledger). Resolve the peg ourselves at the FX seam instead of
+   * depending on a third party's undocumented aliasing.
+   */
+  private static readonly USD_PEGGED_FX_CODES = new Set([
+    'USD',
+    'USDT',
+    'USDC',
+    'CUSD',
+  ]);
+
+  private normalizeFxBase(currency: string): string {
+    return WithdrawService.USD_PEGGED_FX_CODES.has(
+      String(currency ?? '').toUpperCase(),
+    )
+      ? 'USD'
+      : currency;
+  }
+
   async convertCurrencyUsd(
     currency: string,
     amount: number,
   ): Promise<{ usdAmount: number | null; exchangeRate: number | null }> {
-    if (currency === 'USD') {
+    if (this.normalizeFxBase(currency) === 'USD') {
       return { usdAmount: amount, exchangeRate: 1 };
     }
     const exchangeRate = await this.fetchRate(currency, 'USD');
@@ -2650,7 +2724,12 @@ export class WithdrawService {
     if (currency === 'THB') {
       return { amount: amount, exchangeRate: 1 };
     }
-    const exchangeRate = await this.fetchRate(currency, 'THB');
+    // See normalizeFxBase: cUSD 404s upstream, and USDT/USDC only resolve
+    // because the provider silently aliases them to USD.
+    const exchangeRate = await this.fetchRate(
+      this.normalizeFxBase(currency),
+      'THB',
+    );
     return { amount: amount * exchangeRate, exchangeRate };
   }
 
@@ -2975,7 +3054,7 @@ export class WithdrawService {
           const submittedCurrency = String(
             createWithdrawDto.currency || 'USD',
           ).toUpperCase();
-          if (!['USD', 'USDT', 'USDC'].includes(submittedCurrency)) {
+          if (!['USD', 'USDT', 'USDC', 'CUSD'].includes(submittedCurrency)) {
             throw new ConflictException(
               'The submitted currency does not match the signed USD authorization.',
             );
@@ -3548,25 +3627,77 @@ export class WithdrawService {
   async createManualWithdrawRequest(
     dto: CreateManualWithdrawRequestDto,
     userId: string,
+    idempotencyKeyRaw?: string,
   ) {
+    assertMiniPayEnabled();
+    assertWithdrawalsEnabled();
+    // Persist the currency UPPERCASE. Every downstream comparison in this
+    // service tests against 'USD' | 'USDT' | 'USDC' | 'CUSD' on the raw stored
+    // value, and the per-currency reporting reducers key off `withdraw.currency`
+    // without normalising. USDT/USDC happen to be uppercase already, but the DTO
+    // takes MiniPay's "cUSD" branding on the wire, so storing it verbatim made
+    // every CUSD branch unreachable and pushed cUSD rows into the fiat FX
+    // converter — which 503s, because "cUSD" is not an exchangerate-api base.
+    const currency = dto.currency.toUpperCase();
+    const idempotencyKey = idempotencyKeyRaw?.trim()
+      ? requireTrimmedString(idempotencyKeyRaw, 128, 'Idempotency-Key header')
+      : null;
+    if (!idempotencyKey) {
+      throw new BadRequestException(
+        'Idempotency-Key header is required for a MiniPay withdrawal.',
+      );
+    }
+    if (!/^[A-Za-z0-9._:-]+$/.test(idempotencyKey)) {
+      throw new BadRequestException(
+        'The Idempotency-Key header you provided is not valid.',
+      );
+    }
+    const canonicalAddress = dto.address.trim().toLowerCase();
+    const idempotencyEffectHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          address: canonicalAddress,
+          amount: dto.amount,
+          currency,
+          method: 'minipay_manual',
+        }),
+      )
+      .digest('hex');
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
     if (!user) {
       throw new UnauthorizedException({ message: 'User not found' });
     }
-    if (!user.email || user.email.trim().length === 0) {
-      throw new HttpException(
-        { message: 'Email required before requesting a withdrawal' },
-        400,
-      );
-    }
     await this.reconcileExpiredSignatureReservations(userId);
 
     try {
-      const record = await this.runSerializedWithdraw(
+      const command = await this.runSerializedWithdraw(
         userId,
         async (session) => {
+          const existingCommand = await this.withdrawModel
+            .findOne({
+              user_id: new Types.ObjectId(user._id),
+              idempotency_key: idempotencyKey,
+            })
+            .session(session)
+            .exec();
+          if (existingCommand) {
+            if (
+              existingCommand.idempotency_effect_hash !== idempotencyEffectHash
+            ) {
+              throw new ConflictException(
+                'This Idempotency-Key is already bound to a different withdrawal.',
+              );
+            }
+            return { record: existingCommand, replayed: true };
+          }
+          if (!user.email || user.email.trim().length === 0) {
+            throw new HttpException(
+              { message: 'Email required before requesting a withdrawal' },
+              400,
+            );
+          }
           // USDT/USDC are $1-pegged. This read occurs only after acquiring the
           // shared user lock, so every withdrawal mode sees prior reservations.
           const balance = await this.checkWithdraw(userId);
@@ -3587,7 +3718,7 @@ export class WithdrawService {
               {
                 user_id: user._id,
                 status: 'pending',
-                address: dto.address,
+                address: canonicalAddress,
                 account_name: user.username || '',
                 bank_name: '',
                 account_number: '',
@@ -3597,36 +3728,42 @@ export class WithdrawService {
                 amount_total: dto.amount,
                 amount_net: dto.amount,
                 method: 'minipay_manual',
-                currency: dto.currency,
+                currency,
                 chain: 'CELO',
                 conversion_id: [],
                 mycashback_id: [],
                 rate: 0,
                 withdraw_mode: 'manual',
+                idempotency_key: idempotencyKey,
+                idempotency_effect_hash: idempotencyEffectHash,
               },
             ],
             { session },
           );
-          return created;
+          return { record: created, replayed: false };
         },
       );
-      // After commit — unique index makes a second pending insert impossible,
-      // so this path is never an idempotent replay of the same request.
-      this.captureWithdrawRequested({
-        userId,
-        withdrawMethod: 'minipay_manual',
-        amount: dto.amount,
-        currency: dto.currency,
-        withdrawalId: String(record._id),
-      });
-      await this.notifyWithdrawTransition('withdrawal.requested', {
-        _id: record._id,
-        user_id: user._id,
-        amount_net: record.amount_net,
-        currency: record.currency,
-        method: record.method,
-      });
-      return { success: true, data: record };
+      if (!command.replayed) {
+        this.captureWithdrawRequested({
+          userId,
+          withdrawMethod: 'minipay_manual',
+          amount: dto.amount,
+          currency,
+          withdrawalId: String(command.record._id),
+        });
+        await this.notifyWithdrawTransition('withdrawal.requested', {
+          _id: command.record._id,
+          user_id: user._id,
+          amount_net: command.record.amount_net,
+          currency: command.record.currency,
+          method: command.record.method,
+        });
+      }
+      return {
+        success: true,
+        data: command.record,
+        reused: command.replayed,
+      };
     } catch (err: unknown) {
       if (err instanceof WithdrawBlockedError) {
         this.captureWithdrawBlocked({
@@ -3750,17 +3887,19 @@ export class WithdrawService {
   }
 
   /**
-   * MiniPay payouts are external USDT/USDC transfers. The repository has the
-   * expected Celo recipient and amount but no authoritative stablecoin contract
-   * addresses or sender identity, so a successful receipt alone is ambiguous.
+   * MiniPay payouts are admin-sent USDT/USDC/cUSD treasury transfers on Celo.
+   * Trust model: complete request fields + a successful on-chain receipt for the
+   * attached TXID. We do not bind ERC-20 Transfer logs (no authoritative
+   * contract addresses in-repo); admin review + TXID is the settlement gate.
    */
   async assertManualPayoutEvidence(
     record: WithdrawDocument,
     transactionHash: string,
   ): Promise<void> {
+    const currency = String(record.currency ?? '').toUpperCase();
     if (
       String(record.chain ?? '').toUpperCase() !== 'CELO' ||
-      !['USDT', 'USDC'].includes(String(record.currency ?? '').toUpperCase()) ||
+      !['USDT', 'USDC', 'CUSD'].includes(currency) ||
       !record.address ||
       !ethers.isAddress(record.address) ||
       !Number.isFinite(Number(record.amount_net)) ||
@@ -3776,13 +3915,6 @@ export class WithdrawService {
     }
     const celoChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
     await this.requireSuccessfulPayoutReceipt(celoChainId, transactionHash);
-    throw new HttpException(
-      {
-        message:
-          'The Celo receipt is successful, but this service cannot safely bind it to the expected stablecoin contract, recipient, and amount because authoritative USDT/USDC contract configuration is not present in this repository. The withdrawal remains pending for manual review.',
-      },
-      503,
-    );
   }
 
   /**
@@ -3827,6 +3959,22 @@ export class WithdrawService {
         409,
       );
     }
+    const acknowledgedCurrency = dto.acknowledged_currency.toUpperCase();
+    const acknowledgedRecipient = dto.acknowledged_recipient.toLowerCase();
+    const expectedCurrency = String(before.currency ?? '').toUpperCase();
+    const expectedRecipient = String(before.address ?? '').toLowerCase();
+    const expectedAmount = Number(before.amount_net);
+    if (
+      dto.acknowledged_chain !== String(before.chain ?? '').toUpperCase() ||
+      acknowledgedCurrency !== expectedCurrency ||
+      acknowledgedRecipient !== expectedRecipient ||
+      !Number.isFinite(expectedAmount) ||
+      Math.abs(dto.acknowledged_amount - expectedAmount) > 1e-9
+    ) {
+      throw new ConflictException(
+        'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+      );
+    }
     await this.assertManualPayoutEvidence(before, canonicalTxHash);
 
     let updated: WithdrawDocument | null;
@@ -3852,6 +4000,10 @@ export class WithdrawService {
               user_id: before.user_id,
               status: 'pending',
               withdraw_mode: 'manual',
+              chain: before.chain,
+              currency: before.currency,
+              amount_net: before.amount_net,
+              address: before.address,
             },
             {
               $set: {
@@ -3875,8 +4027,11 @@ export class WithdrawService {
               summary: 'Marked manual withdrawal paid',
               metadata: {
                 tx_hash: canonicalTxHash,
+                chain: paid.chain,
                 amount_net: paid.amount_net,
                 currency: paid.currency,
+                recipient: paid.address,
+                payout_recorded_at: paid.paid_at,
               },
             },
             session,
@@ -3930,6 +4085,17 @@ export class WithdrawService {
       String(existing.tx_hash ?? '').toLowerCase() === canonicalTxHash
     ) {
       return { success: true, data: existing };
+    }
+    if (
+      existing.status === 'pending' &&
+      (existing.chain !== before.chain ||
+        existing.currency !== before.currency ||
+        existing.amount_net !== before.amount_net ||
+        existing.address !== before.address)
+    ) {
+      throw new ConflictException(
+        'The acknowledged payout details no longer match this withdrawal. Refresh and verify the full payout tuple before continuing.',
+      );
     }
     throw new HttpException(
       {

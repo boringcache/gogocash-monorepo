@@ -1,4 +1,9 @@
 import type { CheckWithdrawResponse } from "@mobile/api/walletTypes";
+import {
+  isManualWithdrawCurrency,
+  MANUAL_WITHDRAW_CURRENCIES,
+  type ManualWithdrawCurrency,
+} from "@gogocash/contracts";
 
 export type WithdrawMethodRecord = {
   _id: string;
@@ -30,6 +35,18 @@ export type WithdrawBankTransferRequest = {
   bankName: string;
   currency?: "THB" | "USD";
   couponCode?: string;
+};
+
+export {
+  isManualWithdrawCurrency,
+  MANUAL_WITHDRAW_CURRENCIES,
+  type ManualWithdrawCurrency,
+};
+
+export type ManualWithdrawRequest = {
+  address: string;
+  amount: number;
+  currency: ManualWithdrawCurrency;
 };
 
 export type WithdrawFeePreviewResponse = {
@@ -148,6 +165,60 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
           "Idempotency-Key": idempotencyKey,
         },
       );
+    },
+    /** MiniPay manual withdraw with a durable caller-generated command key. */
+    async requestManual(
+      request: ManualWithdrawRequest,
+      idempotencyKey: string,
+    ) {
+      if (!idempotencyKey) {
+        throw new Error("requestManual requires an Idempotency-Key");
+      }
+      const address = request.address.trim();
+      if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+        throw new Error("requestManual requires a valid EVM address");
+      }
+      if (!isManualWithdrawCurrency(request.currency)) {
+        throw new Error("requestManual requires USDT, USDC, or cUSD");
+      }
+      if (!(request.amount > 0)) {
+        throw new Error("requestManual requires a positive amount");
+      }
+
+      const response = await client.post<
+        {
+          success?: boolean;
+          data?: WithdrawBankTransferRecord;
+          reused?: boolean;
+        } & WithdrawBankTransferRecord
+      >(
+        "/withdraw/request-manual",
+        {
+          address,
+          amount: request.amount,
+          currency: request.currency,
+        },
+        {
+          "Idempotency-Key": idempotencyKey,
+        },
+      );
+
+      // Nest returns `{ success: true, data: record }`. Normalize to the same
+      // confirmation envelope bank-transfer callers already understand.
+      if (
+        response &&
+        typeof response === "object" &&
+        response.data &&
+        typeof response.data === "object"
+      ) {
+        return {
+          status: "success" as const,
+          data: response.data,
+          reused: response.reused === true,
+        };
+      }
+
+      return response as WithdrawBankTransferResponse;
     },
   };
 }

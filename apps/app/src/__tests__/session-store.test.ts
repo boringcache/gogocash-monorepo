@@ -138,6 +138,27 @@ describe("GoGoCash mobile secure session store", () => {
     );
   });
 
+  it("web session store > setSessionIfEmpty preserves an authenticated session atomically", async () => {
+    const current = {
+      access_token: "newer-provider-session",
+      provider: "firebase",
+    };
+    const localStorageMock = {
+      getItem: vi.fn(() => JSON.stringify(current)),
+      removeItem: vi.fn(),
+      setItem: vi.fn(),
+    };
+    const store = createWebSessionStore(localStorageMock);
+
+    expect(
+      store?.setSessionIfEmpty?.({
+        access_token: "late-minipay-session",
+        provider: "minipay",
+      }),
+    ).toBe(false);
+    expect(localStorageMock.setItem).not.toHaveBeenCalled();
+  });
+
   it("available session store > given an Expo web runtime > then uses localStorage before native SecureStore", async () => {
     const localStorageMock = {
       getItem: vi.fn(),
