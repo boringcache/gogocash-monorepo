@@ -228,7 +228,10 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
 function OnboardingContent() {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const tc = useCopy();
-  const educationVariant = getUiFlag("gototrack-education-v1", "control");
+  const educationVariant = getUiFlag<"control" | "test">(
+    "gototrack-education-v1",
+    "control",
+  );
   const backgroundPromptCopy =
     Platform.OS === "ios"
       ? "Optional: enable Live Activity prompts in Settings after setup. GoGoCash only shows them when you opt in."
