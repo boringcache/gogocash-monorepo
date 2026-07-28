@@ -274,6 +274,11 @@ test("devsecops.yml scans secrets history and runs Semgrep + Trivy wiring", () =
 test("devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline", () => {
   const w = stripComments(read(DEVSECOPS));
   assert.match(w, /VERSION=8\.30\.1/, "gitleaks must stay pinned");
+  assert.match(
+    w,
+    /ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\|\|\s*github\.sha\s*\}\}/,
+    "PR history scans must use the real head SHA, not GitHub's synthetic merge SHA",
+  );
   assert.match(w, /--baseline-path\s+\.gitleaks-baseline\.json/);
   assert.match(
     w,
