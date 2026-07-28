@@ -52,11 +52,13 @@ target "admin" {
 
 target "app-web" {
   context    = "."
-  dockerfile = "apps/app/Dockerfile.web.railway"
+  # Depot/BuildKit Dockerfile (PostHog secret mounts). Railway uses
+  # Dockerfile.web.railway — classic docker build rejects RUN --mount.
+  dockerfile = "apps/app/Dockerfile.web.depot"
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-app-web-depot"]
   args = {
-    # Not free-form placeholders: Dockerfile.web.railway sets
+    # Not free-form placeholders: Dockerfile.web.depot sets
     # EXPO_PUBLIC_WEB_BUILD_HOSTED=1, which arms webExportEnvGuard.mjs. The
     # guard demands ACCOUNT_DATA_SOURCE="backend" (anything else would ship a
     # fixtures-wired bundle) and pairs preview.gogocash.co with the preview API

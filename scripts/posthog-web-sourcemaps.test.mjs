@@ -7,8 +7,27 @@ import test from "node:test";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8");
 
-test("web image generates, injects, uploads, then removes exact source maps", () => {
+test("Railway web image strips maps without BuildKit secret mounts", () => {
   const dockerfile = read("apps/app/Dockerfile.web.railway");
+
+  // Railway Metal rejects RUN --mount=type=secret at parse time.
+  assert.doesNotMatch(dockerfile, /--mount=type=secret/);
+  assert.doesNotMatch(
+    dockerfile,
+    /npm run export:web -w @gogocash\/mobile -- --source-maps/,
+  );
+  assert.match(dockerfile, /npm run export:web -w @gogocash\/mobile/);
+  assert.match(dockerfile, /find .* -name '\*\.map' -delete/);
+  assert.match(
+    dockerfile,
+    /COPY --from=build \/app\/apps\/app\/dist \/usr\/share\/nginx\/html/,
+  );
+  assert.doesNotMatch(dockerfile, /ARG POSTHOG_CLI_API_KEY/);
+  assert.doesNotMatch(dockerfile, /ENV POSTHOG_CLI_API_KEY/);
+});
+
+test("Depot web image generates, injects, uploads, then removes exact source maps", () => {
+  const dockerfile = read("apps/app/Dockerfile.web.depot");
 
   assert.match(
     dockerfile,
