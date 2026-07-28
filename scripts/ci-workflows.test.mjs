@@ -35,7 +35,13 @@ const jobBlock = (body, job) => {
 const gateDependencies = (block) => {
   const match = /^\s+needs:\s*\[([^\]]+)\]\s*$/m.exec(block);
   assert.ok(match, 'gate must declare an inline needs list');
-  return match[1].split(',').map((job) => job.trim());
+  const jobs = match[1].split(',').map((job) => job.trim());
+  if (jobs.at(-1) === '') jobs.pop();
+  assert.ok(
+    jobs.length > 0 && jobs.every(Boolean),
+    'gate needs list must contain only named jobs',
+  );
+  return jobs;
 };
 const gateResultReferences = (block) =>
   [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
