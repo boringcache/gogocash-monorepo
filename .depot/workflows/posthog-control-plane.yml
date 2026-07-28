@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   plan:
-    if: inputs.operation == 'plan'
+    if: inputs.operation == 'plan' && github.ref == 'refs/heads/main'
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     environment: posthog-${{ inputs.target }}-plan

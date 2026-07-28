@@ -239,6 +239,59 @@ test('a newer changes-requested review supersedes an older approval', () => {
   assert.match(output, /no current independent approval/i);
 });
 
+test('a newer comment-only review preserves an existing approval', () => {
+  const result = run(
+    fixture({
+      reviews: [
+        {
+          id: 1,
+          state: 'APPROVED',
+          submitted_at: '2026-07-28T00:10:00.000Z',
+          user: { login: 'independent-reviewer' },
+          commit_id: 'c'.repeat(40),
+        },
+        {
+          id: 2,
+          state: 'COMMENTED',
+          submitted_at: '2026-07-28T00:20:00.000Z',
+          user: { login: 'independent-reviewer' },
+          commit_id: 'c'.repeat(40),
+        },
+      ],
+    }),
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout, /trusted review: PR #42, implementation-author -> independent-reviewer/);
+});
+
+test('a dismissed review revokes an older approval', () => {
+  const result = run(
+    fixture({
+      reviews: [
+        {
+          id: 1,
+          state: 'APPROVED',
+          submitted_at: '2026-07-28T00:10:00.000Z',
+          user: { login: 'independent-reviewer' },
+          commit_id: 'c'.repeat(40),
+        },
+        {
+          id: 2,
+          state: 'DISMISSED',
+          submitted_at: '2026-07-28T00:20:00.000Z',
+          user: { login: 'independent-reviewer' },
+          commit_id: 'c'.repeat(40),
+        },
+      ],
+    }),
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /no current independent approval/i);
+});
+
 test('review provenance includes later GitHub API pages', () => {
   const result = run(
     fixture({

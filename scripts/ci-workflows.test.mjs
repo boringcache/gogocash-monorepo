@@ -36,6 +36,7 @@ const DEVSECOPS = '.depot/workflows/devsecops.yml';
 const GITLEAKS_BASELINE = '.gitleaksignore';
 const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
+const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
@@ -50,6 +51,7 @@ const ACTIVE_DEPOT = [
   DOCKER_CACHE,
   DEVSECOPS,
   IMAGES,
+  POSTHOG_CONTROL_PLANE,
   RAILWAY_DRIFT,
 ];
 
@@ -137,6 +139,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     DOCKER_CACHE,
     DEVSECOPS,
     IMAGES,
+    POSTHOG_CONTROL_PLANE,
     RAILWAY_DRIFT,
   ]) {
     const body = stripComments(read(file));
@@ -534,6 +537,33 @@ test('Railway drift lane is read-only and never exports raw status', () => {
     w,
     /path:\s*\$\{?status_file/,
     'raw status payload must never be uploaded',
+  );
+});
+
+test('secret-bearing manual workflows execute only immutable main code', () => {
+  const posthog = stripComments(read(POSTHOG_CONTROL_PLANE));
+  const planJob = posthog.match(/^\s{2}plan:\s*$[\s\S]*?(?=^\s{2}\S[^:\n]*:\s*$)/m)?.[0] ?? '';
+  assert.match(
+    planJob,
+    /if:\s*inputs\.operation == 'plan' && github\.ref == 'refs\/heads\/main'/,
+    'PostHog plan must reject dispatches from untrusted refs before loading its personal key',
+  );
+  assert.match(
+    planJob,
+    /ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
+    'PostHog plan must checkout the immutable trusted main SHA',
+  );
+
+  const railway = stripComments(read(RAILWAY_DRIFT));
+  assert.match(
+    railway,
+    /^\s{2}drift:\s*$[\s\S]*?^\s{4}if:\s*github\.ref == 'refs\/heads\/main'\s*$/m,
+    'Railway drift must reject manual dispatches from untrusted refs before loading tokens',
+  );
+  assert.match(
+    railway,
+    /actions\/checkout@v7\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
+    'Railway drift must checkout the immutable trusted main SHA',
   );
 });
 

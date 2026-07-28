@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   drift:
+    if: github.ref == 'refs/heads/main'
     name: ${{ matrix.environment }} config + availability
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
@@ -28,6 +29,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6

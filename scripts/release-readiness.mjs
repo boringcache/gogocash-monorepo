@@ -172,10 +172,17 @@ function loadApprovedReviewers(repository, pullRequestNumber, expectedHeadSha) {
     throw new Error('GitHub review provenance was not an array');
   }
 
+  const approvalDecisionStates = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
   const latestByReviewer = new Map();
   for (const review of payload) {
     const login = review?.user?.login;
-    if (!isNonEmptyString(login) || !isNonEmptyString(review?.state)) continue;
+    if (
+      !isNonEmptyString(login) ||
+      !isNonEmptyString(review?.state) ||
+      !approvalDecisionStates.has(review.state)
+    ) {
+      continue;
+    }
     const key = login.toLowerCase();
     const current = latestByReviewer.get(key);
     const reviewTime = Date.parse(review.submitted_at || '') || 0;
