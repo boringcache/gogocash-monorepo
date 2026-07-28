@@ -99,6 +99,11 @@ export function AppProviders({ children }: PropsWithChildren) {
       return;
     }
 
+    if (!appReady) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
     if (!ensureGtagLoaded(measurementId)) {
       unregisterAnalyticsAdapter("GA");
       return;
@@ -107,7 +112,11 @@ export function AppProviders({ children }: PropsWithChildren) {
     registerAnalyticsAdapter(createGA4Adapter(measurementId));
     configureGtagMeasurement(measurementId);
     return () => unregisterAnalyticsAdapter("GA");
-  }, [consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
+  }, [
+    appReady,
+    consent.marketing_analytics,
+    posthogConfig?.gaMeasurementId,
+  ]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(

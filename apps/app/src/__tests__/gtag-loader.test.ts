@@ -148,14 +148,20 @@ describe("ensureGtagLoaded", () => {
 
     expect(configureGtagMeasurement("G-TESTPROP")).toBe(true);
     expect(
-      Array.from(windowStub.dataLayer?.at(-1) as ArrayLike<unknown>),
+      Array.from(windowStub.dataLayer?.at(-2) as ArrayLike<unknown>),
     ).toEqual([
       "config",
       "G-TESTPROP",
       {
         allow_ad_personalization_signals: false,
         allow_google_signals: false,
+        send_page_view: false,
       },
     ]);
+    expect(
+      Array.from(
+        windowStub.dataLayer?.at(-1) as ArrayLike<unknown>,
+      ),
+    ).toEqual(["event", "page_view"]);
   });
 });
