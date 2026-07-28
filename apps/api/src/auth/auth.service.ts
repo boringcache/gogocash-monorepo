@@ -29,7 +29,11 @@ import { Point, PointDocument } from 'src/point/schemas/point.schema';
 import { getAdminAuth, verifyFirebaseIdToken } from './firebase-admin.provider';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
-import { SiweNonce, SiweNonceDocument } from './schemas/siwe-nonce.schema';
+import {
+  SIWE_NONCE_TTL_SECONDS,
+  SiweNonce,
+  SiweNonceDocument,
+} from './schemas/siwe-nonce.schema';
 import {
   TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS,
   TelegramAuthReplay,
@@ -1369,8 +1373,16 @@ export class AuthService {
     });
 
     // Single-use nonce — atomically consume so replay of the same message
-    // body+signature within the freshness window fails the second time.
-    const consumed = await this.siweNonceModel.findOneAndDelete({ nonce });
+    // body+signature within the freshness window fails the second time. The
+    // createdAt predicate is required because Mongo TTL deletion is
+    // asynchronous; a stale row can remain briefly after its five-minute TTL.
+    const oldestAcceptedNonce = new Date(
+      Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
+    );
+    const consumed = await this.siweNonceModel.findOneAndDelete({
+      nonce,
+      createdAt: { $gte: oldestAcceptedNonce },
+    });
     if (!consumed) {
       throw new UnauthorizedException(
         'Nonce invalid, expired, or already used',

@@ -2191,7 +2191,14 @@ describe('AuthService', () => {
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
         nonce: 'abc123nonce',
+        createdAt: { $gte: expect.any(Date) },
       });
+      const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
+        createdAt: { $gte: Date };
+      };
+      expect(
+        Date.now() - nonceFilter.createdAt.$gte.getTime(),
+      ).toBeLessThanOrEqual(5 * 60_000 + 1_000);
     });
 
     // Freshness window: a message issued well outside the 5-min window must be
