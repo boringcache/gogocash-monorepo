@@ -27,6 +27,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
+- **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
@@ -101,10 +102,12 @@ Money-path concepts. Getting these wrong costs real money.
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
+- **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 
 ## platform
 
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
+- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
