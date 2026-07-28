@@ -6,82 +6,186 @@
     "name": "gitleaks",
     "version": "8.30.1"
   },
-  "scope": "commits reachable from the checked-out HEAD; generated from origin/main",
-  "finding_count": 13,
-  "fingerprint_count": 9,
+  "scope": "commits reachable from the checked-out HEAD; generated from full origin/main history",
+  "finding_count": 24,
+  "fingerprint_count": 22,
   "deadline_policy": {
     "confirmed_active_provider_credential": "same day",
     "all_other_confirmed_rotation_or_restriction": "within 7 days"
   },
   "fingerprints": [
     {
-      "fingerprint": "1e40372c4d934a628fca58f2031b609b9ca39c9f:apps/admin/src/lib/firebase.ts:gcp-api-key:7",
+      "fingerprint": "0239707d2cc6ffc9e3aec0d990f12da3a4491b96:README.md:generic-api-key:5",
+      "rule": "generic-api-key",
+      "historical_path": "README.md",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "0913af99c16bcb4d318d2eeaed23a61bcacafc24:src/lib/firebase.ts:gcp-api-key:7",
       "rule": "gcp-api-key",
-      "historical_path": "apps/admin/src/lib/firebase.ts",
+      "historical_path": "src/lib/firebase.ts",
       "owner": "Founder / Google Cloud console",
       "disposition": "restrict",
       "status": "pending provider-side receipt"
     },
     {
-      "fingerprint": "1e40372c4d934a628fca58f2031b609b9ca39c9f:apps/api/.github/workflows/deploy-ai-test.yml:gogocash-involve-secret:96",
+      "fingerprint": "1deb91f678ed680f4aaabdaf572fed667f0e2800:src/lib/firebase.ts:gcp-api-key:7",
+      "rule": "gcp-api-key",
+      "historical_path": "src/lib/firebase.ts",
+      "owner": "Founder / Google Cloud console",
+      "disposition": "restrict",
+      "status": "pending provider-side receipt"
+    },
+    {
+      "fingerprint": "3697c5a53163b2db4e20c269d6ad12cb0862a95a:lib/app-config.ts:gcp-api-key:17",
+      "rule": "gcp-api-key",
+      "historical_path": "lib/app-config.ts",
+      "owner": "Founder / Google Cloud console",
+      "disposition": "restrict",
+      "status": "pending provider-side receipt"
+    },
+    {
+      "fingerprint": "3f4afb12d302ef9af8d2dbcbcfe88369fa291050:src/components/pdpa/ConsentBanner.tsx:generic-api-key:17",
+      "rule": "generic-api-key",
+      "historical_path": "src/components/pdpa/ConsentBanner.tsx",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "3f4afb12d302ef9af8d2dbcbcfe88369fa291050:src/lib/missingOrders/walletClaimSubmissions.ts:generic-api-key:12",
+      "rule": "generic-api-key",
+      "historical_path": "src/lib/missingOrders/walletClaimSubmissions.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "3f4afb12d302ef9af8d2dbcbcfe88369fa291050:src/mocks/auth/signInMockData.ts:generic-api-key:54",
+      "rule": "generic-api-key",
+      "historical_path": "src/mocks/auth/signInMockData.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "3f4afb12d302ef9af8d2dbcbcfe88369fa291050:src/mocks/auth/signInMockData.ts:jwt:55",
+      "rule": "jwt",
+      "historical_path": "src/mocks/auth/signInMockData.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "50029f412b751a0b9e5f0c387e533536cbb0fffc:src/lib/pdpa/consentBannerChannel.ts:generic-api-key:2",
+      "rule": "generic-api-key",
+      "historical_path": "src/lib/pdpa/consentBannerChannel.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "5e3a02b047143b4a96c006e549a8fbe1830fedd2:apps/mobile/src/design/webDesignParity.ts:generic-api-key:841",
+      "rule": "generic-api-key",
+      "historical_path": "apps/mobile/src/design/webDesignParity.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:.github/workflows/deploy-staging.yml:gogocash-involve-secret:107",
       "rule": "gogocash-involve-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-ai-test.yml",
+      "historical_path": ".github/workflows/deploy-staging.yml",
       "owner": "Founder / Involve Asia portal",
       "disposition": "rotate",
       "status": "pending active-state check and revocation receipt"
     },
     {
-      "fingerprint": "1e40372c4d934a628fca58f2031b609b9ca39c9f:apps/api/.github/workflows/deploy-ai-test.yml:gogocash-jwt-secret:96",
+      "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:.github/workflows/deploy-staging.yml:gogocash-jwt-secret:107",
       "rule": "gogocash-jwt-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-ai-test.yml",
+      "historical_path": ".github/workflows/deploy-staging.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
       "status": "pending split-domain rotation and old-token rejection receipt"
     },
     {
-      "fingerprint": "1e40372c4d934a628fca58f2031b609b9ca39c9f:apps/api/.github/workflows/deploy-beta.yml:gogocash-involve-secret:112",
+      "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:cloudbuild.yaml:gogocash-involve-secret:90",
       "rule": "gogocash-involve-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-beta.yml",
+      "historical_path": "cloudbuild.yaml",
       "owner": "Founder / Involve Asia portal",
       "disposition": "rotate",
       "status": "pending active-state check and revocation receipt"
     },
     {
-      "fingerprint": "1e40372c4d934a628fca58f2031b609b9ca39c9f:apps/api/.github/workflows/deploy-beta.yml:gogocash-jwt-secret:112",
+      "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:cloudbuild.yaml:gogocash-jwt-secret:88",
       "rule": "gogocash-jwt-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-beta.yml",
+      "historical_path": "cloudbuild.yaml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
       "status": "pending split-domain rotation and old-token rejection receipt"
     },
     {
-      "fingerprint": "46292ef28c37e33153a927d11cbd3013d06a867c:apps/api/.github/workflows/deploy-ai-test.yml:gogocash-involve-secret:96",
+      "fingerprint": "6d4d10d080e33e6e1c84fcb13a93212eb60002ed:src/lib/missingOrders/walletClaimSubmissions.ts:generic-api-key:12",
+      "rule": "generic-api-key",
+      "historical_path": "src/lib/missingOrders/walletClaimSubmissions.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "7c46c220faf85cc5564d1aa38e72dd5a79f8b147:.github/workflows/deploy-ai-test.yml:gogocash-involve-secret:93",
       "rule": "gogocash-involve-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-ai-test.yml",
+      "historical_path": ".github/workflows/deploy-ai-test.yml",
       "owner": "Founder / Involve Asia portal",
       "disposition": "rotate",
       "status": "pending active-state check and revocation receipt"
     },
     {
-      "fingerprint": "46292ef28c37e33153a927d11cbd3013d06a867c:apps/api/.github/workflows/deploy-ai-test.yml:gogocash-jwt-secret:96",
+      "fingerprint": "7c46c220faf85cc5564d1aa38e72dd5a79f8b147:.github/workflows/deploy-ai-test.yml:gogocash-jwt-secret:93",
       "rule": "gogocash-jwt-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-ai-test.yml",
+      "historical_path": ".github/workflows/deploy-ai-test.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
       "status": "pending split-domain rotation and old-token rejection receipt"
     },
     {
-      "fingerprint": "46292ef28c37e33153a927d11cbd3013d06a867c:apps/api/.github/workflows/deploy-beta.yml:gogocash-involve-secret:112",
+      "fingerprint": "8590e3591bf90412a512cb3b903cc0ab3c1cd1f8:src/components/pdpa/ConsentBanner.tsx:generic-api-key:8",
+      "rule": "generic-api-key",
+      "historical_path": "src/components/pdpa/ConsentBanner.tsx",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "8590e3591bf90412a512cb3b903cc0ab3c1cd1f8:src/mocks/auth/signInMockData.ts:generic-api-key:54",
+      "rule": "generic-api-key",
+      "historical_path": "src/mocks/auth/signInMockData.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "8590e3591bf90412a512cb3b903cc0ab3c1cd1f8:src/mocks/auth/signInMockData.ts:jwt:55",
+      "rule": "jwt",
+      "historical_path": "src/mocks/auth/signInMockData.ts",
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "fixture, documentation, or non-secret token name"
+    },
+    {
+      "fingerprint": "b1796ee589f178c7704081f6cd792a160b0fea89:.github/workflows/deploy-beta.yml:gogocash-involve-secret:109",
       "rule": "gogocash-involve-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-beta.yml",
+      "historical_path": ".github/workflows/deploy-beta.yml",
       "owner": "Founder / Involve Asia portal",
       "disposition": "rotate",
       "status": "pending active-state check and revocation receipt"
     },
     {
-      "fingerprint": "46292ef28c37e33153a927d11cbd3013d06a867c:apps/api/.github/workflows/deploy-beta.yml:gogocash-jwt-secret:112",
+      "fingerprint": "b1796ee589f178c7704081f6cd792a160b0fea89:.github/workflows/deploy-beta.yml:gogocash-jwt-secret:109",
       "rule": "gogocash-jwt-secret",
-      "historical_path": "apps/api/.github/workflows/deploy-beta.yml",
+      "historical_path": ".github/workflows/deploy-beta.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
       "status": "pending split-domain rotation and old-token rejection receipt"
