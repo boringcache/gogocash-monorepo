@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -5,6 +8,38 @@ import {
   findWebExportEnvProblems,
   HOSTED_BUILD_ENV_NAME,
 } from "../../scripts/webExportEnvGuard.mjs";
+
+const REPO_ROOT = path.resolve(__dirname, "../../../..");
+
+/**
+ * The environment the Depot cache-warm bake actually builds app-web with:
+ * EXPO_PUBLIC_* args parsed out of the real docker-bake.hcl, plus the hosted
+ * marker that Dockerfile.web.railway sets. Parsed rather than duplicated so the
+ * two files cannot drift apart silently.
+ */
+function bakeAppWebEnv(): Record<string, string> {
+  const hcl = readFileSync(path.join(REPO_ROOT, "docker-bake.hcl"), "utf8");
+  const target = /target\s+"app-web"\s*\{([\s\S]*?)\n\}/.exec(hcl);
+  if (!target) throw new Error('docker-bake.hcl has no target "app-web"');
+
+  const env: Record<string, string> = {};
+  for (const [, key, value] of target[1].matchAll(
+    /^\s*(EXPO_PUBLIC_[A-Z0-9_]+)\s*=\s*"([^"]*)"/gm,
+  )) {
+    env[key] = value;
+  }
+
+  const dockerfile = readFileSync(
+    path.join(REPO_ROOT, "apps/app/Dockerfile.web.railway"),
+    "utf8",
+  );
+  const hosted = new RegExp(`^ENV\\s+${HOSTED_BUILD_ENV_NAME}=(\\S+)`, "m").exec(
+    dockerfile,
+  );
+  if (hosted) env[HOSTED_BUILD_ENV_NAME] = hosted[1];
+
+  return env;
+}
 
 /**
  * The exact config that shipped to beta.gogocash.co and broke it: the export ran
@@ -157,5 +192,31 @@ describe("web export env guard", () => {
         EXPO_PUBLIC_FRONTEND_URL: "https://gogocash.co",
       }).join(" "),
     ).toMatch(/must be https:\/\/api\.gogocash\.co/);
+  });
+
+  /**
+   * The Depot cache-warm bake builds app-web with placeholder args, and the
+   * Dockerfile switches the guard on — so those placeholders have to describe a
+   * coherent environment or the bake dies at `npm run export:web`. It did:
+   * ACCOUNT_DATA_SOURCE was "api", not "backend". Asserting against the parsed
+   * file turns a 10-minute bake failure into a one-second unit failure.
+   */
+  it("given the docker-bake.hcl app-web args > satisfies the hosted-build guard", () => {
+    const env = bakeAppWebEnv();
+
+    // Fail loudly if the parse silently matched nothing.
+    expect(env.EXPO_PUBLIC_API_URL).toBeTruthy();
+    expect(env.EXPO_PUBLIC_FRONTEND_URL).toBeTruthy();
+    expect(env[HOSTED_BUILD_ENV_NAME]).toBeTruthy();
+
+    expect(findWebExportEnvProblems(env)).toEqual([]);
+
+    // A cache-warm build should also be internally consistent, so the pairing
+    // table has nothing to warn about.
+    const warnings: string[] = [];
+    expect(() =>
+      assertWebExportEnv(env, (m: string) => warnings.push(m)),
+    ).not.toThrow();
+    expect(warnings).toEqual([]);
   });
 });
