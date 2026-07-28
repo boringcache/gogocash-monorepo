@@ -41,8 +41,11 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Validate redacted baseline + regression canary
-        run: node --test scripts/gitleaks-baseline.test.mjs
+      - name: Validate redacted baseline + rotation contract
+        # node directly, not `npm run test:security`: this runner has no
+        # setup-node step and npm would also enforce the repo's devEngines pin
+        # against whatever npm the image happens to ship.
+        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
       - name: Secret scan (commits reachable from HEAD)
         run: |
           gitleaks git \
@@ -123,15 +126,22 @@ jobs:
           # --skip-db-update pins this to the DB warmed above, so a non-zero
           # exit is a finding and can never be a download failure.
           #
-          # NOTE: --scanners misconfig still auto-updates its rego checks bundle
-          # from mirror.gcr.io/aquasec/trivy-checks:1 and carries the same
-          # transient-404 exposure. Trivy exposes no download-only mode for that
-          # bundle, and --skip-check-update without a warmed bundle would scan
-          # with no ruleset, so it is deliberately left on auto-update.
+          # --skip-check-update removes the gate's last mirror.gcr.io dependency.
+          # The misconfig scanner otherwise auto-pulls a rego bundle from
+          # mirror.gcr.io/aquasec/trivy-checks:1 — the same host whose artifact
+          # cache 404s. Trivy ships its built-in checks inside the binary, so
+          # this keeps the FULL ruleset while making results reproducible and
+          # tied to the pinned VERSION above rather than to a mutable tag.
+          #
+          # Verified against Trivy 0.72.0: a cold cache with --skip-check-update
+          # reports "Tests: 20 (SUCCESSES: 18, FAILURES: 2)" on a root-user
+          # Dockerfile — byte-identical to a warm bundle. Skipping the update
+          # does NOT scan with an empty ruleset.
           trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
             --format table --no-progress \
             --cache-dir "$TRIVY_CACHE_DIR" \
             --skip-db-update \
+            --skip-check-update \
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
