@@ -105,6 +105,20 @@ test("mongo-r2-backup.sh > --selftest exercises normalize_mongo_uri for real", (
   assert.doesNotMatch(result.stdout, /FAIL/);
 });
 
+// R2 does not implement GetObjectTagging, which aws-cli v2 calls by default on a
+// server-side move. Without --copy-props none the promote fails after a fully
+// successful 194MB dump, stranding the archive under .incoming/ — a backup that
+// exists but that restore selection (aws s3 ls mongo/*.archive.gz) never sees.
+test("mongo-r2-backup.sh > promote passes --copy-props none for R2", () => {
+  const mv = script.slice(script.indexOf("aws s3 mv"));
+  const promote = mv.slice(0, mv.indexOf("\nlog "));
+  assert.match(
+    promote,
+    /--copy-props\s+none/,
+    "aws s3 mv must pass --copy-props none (R2 lacks GetObjectTagging)",
+  );
+});
+
 test("mongo-r2-backup.sh > never logs the connection string", () => {
   // The URI carries the backup credential; the old log line was safe only by
   // accident. Keep it that way.

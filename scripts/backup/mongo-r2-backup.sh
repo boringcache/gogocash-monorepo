@@ -156,10 +156,20 @@ if [ -z "$size" ] || [ "$size" = "None" ] || [ "$size" -lt 1024 ]; then
 fi
 
 # --- 4. Promote ---------------------------------------------------------------
+# --copy-props none is REQUIRED on R2, not a tweak. aws-cli v2 defaults to
+# copying tags+metadata on a server-side move, which makes it call
+# GetObjectTagging on the source — an API Cloudflare R2 does not implement:
+#   An error occurred (NotImplemented) when calling the GetObjectTagging
+#   operation: GetObjectTagging not implemented
+# The 194MB dump uploaded fine and then failed right here, leaving a perfectly
+# good archive stranded under .incoming/ where restore selection never looks
+# (production, 2026-07-28). We set no tags or user metadata on the staged
+# object, so copying none of them loses nothing.
 aws s3 mv \
   "s3://${bucket}/${tmp_key}" \
   "s3://${bucket}/${final_key}" \
-  --endpoint-url "$endpoint"
+  --endpoint-url "$endpoint" \
+  --copy-props none
 log "promoted ${final_key}"
 
 # --- 5. Sweep abandoned partials ----------------------------------------------
