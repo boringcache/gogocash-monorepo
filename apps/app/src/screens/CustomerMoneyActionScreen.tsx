@@ -841,18 +841,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             haptics.success();
             setErrors([]);
             await invalidateCustomerWalletQueries(queryClient);
-            trackWithdrawRequested(null, {
-              amount: decision.amount,
-              method: "minipay_manual",
-              currency: manualCurrency,
-              balanceAfter: Math.max(0, balanceUsd - decision.amount),
-            });
-            trackCashbackWithdrawSuccess(null, {
-              amount: decision.amount,
-              currency: manualCurrency,
-              method: "minipay_manual",
-              source: "withdraw",
-            });
+            // No client producer for withdraw_requested / cashback_withdraw_success:
+            // those are server-owned money events (the API emits
+            // `withdrawal.requested` from createManualWithdrawRequest). Firing them
+            // here too would double-count every MiniPay withdrawal. Pinned by
+            // analytics-intent-wiring.test.ts.
             setSuccessMsg(
               `Cashback withdrawal of ${decision.amount.toFixed(2)} ${manualCurrency} to MiniPay submitted successfully!`,
             );

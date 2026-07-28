@@ -1621,7 +1621,12 @@ export class WithdrawService {
       ?.filter((item) => item.status === 'approved')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -1638,7 +1643,12 @@ export class WithdrawService {
       .filter((item) => item.status === 'pending')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -2161,7 +2171,12 @@ export class WithdrawService {
       ?.filter((item) => item.status === 'approved')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -2178,7 +2193,12 @@ export class WithdrawService {
       .filter((item) => item.status === 'pending')
       .reduce(
         (acc, withdraw) => {
-          const currency = withdraw.currency || 'unknown';
+          // Uppercase the group key: the branches below match 'USD' | 'USDT' |
+          // 'USDC' | 'CUSD', and anything that misses them falls through to the
+          // fiat FX converter, which 503s on a crypto ticker and takes the whole
+          // withdraw summary down with it. Rows written before currencies were
+          // normalised on write can still carry mixed case.
+          const currency = (withdraw.currency || 'unknown').toUpperCase();
           if (!acc[currency]) {
             acc[currency] = {
               netAmount: 0,
@@ -2661,11 +2681,35 @@ export class WithdrawService {
     }
   }
 
+  /**
+   * USD-pegged stablecoin tickers are not ISO 4217 codes, and the upstream FX
+   * provider is a fiat service. It happens to alias USDT/USDC to `base: USD`,
+   * which is the only reason those have worked — it 404s on cUSD, and fetchRate
+   * turns that into a 503 that takes the entire withdraw summary down with it
+   * (that endpoint backs both the customer withdraw screen and the admin
+   * per-user ledger). Resolve the peg ourselves at the FX seam instead of
+   * depending on a third party's undocumented aliasing.
+   */
+  private static readonly USD_PEGGED_FX_CODES = new Set([
+    'USD',
+    'USDT',
+    'USDC',
+    'CUSD',
+  ]);
+
+  private normalizeFxBase(currency: string): string {
+    return WithdrawService.USD_PEGGED_FX_CODES.has(
+      String(currency ?? '').toUpperCase(),
+    )
+      ? 'USD'
+      : currency;
+  }
+
   async convertCurrencyUsd(
     currency: string,
     amount: number,
   ): Promise<{ usdAmount: number | null; exchangeRate: number | null }> {
-    if (currency === 'USD') {
+    if (this.normalizeFxBase(currency) === 'USD') {
       return { usdAmount: amount, exchangeRate: 1 };
     }
     const exchangeRate = await this.fetchRate(currency, 'USD');
@@ -2679,7 +2723,12 @@ export class WithdrawService {
     if (currency === 'THB') {
       return { amount: amount, exchangeRate: 1 };
     }
-    const exchangeRate = await this.fetchRate(currency, 'THB');
+    // See normalizeFxBase: cUSD 404s upstream, and USDT/USDC only resolve
+    // because the provider silently aliases them to USD.
+    const exchangeRate = await this.fetchRate(
+      this.normalizeFxBase(currency),
+      'THB',
+    );
     return { amount: amount * exchangeRate, exchangeRate };
   }
 
@@ -3579,6 +3628,14 @@ export class WithdrawService {
     userId: string,
   ) {
     assertWithdrawalsEnabled();
+    // Persist the currency UPPERCASE. Every downstream comparison in this
+    // service tests against 'USD' | 'USDT' | 'USDC' | 'CUSD' on the raw stored
+    // value, and the per-currency reporting reducers key off `withdraw.currency`
+    // without normalising. USDT/USDC happen to be uppercase already, but the DTO
+    // takes MiniPay's "cUSD" branding on the wire, so storing it verbatim made
+    // every CUSD branch unreachable and pushed cUSD rows into the fiat FX
+    // converter — which 503s, because "cUSD" is not an exchangerate-api base.
+    const currency = dto.currency.toUpperCase();
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
@@ -3627,7 +3684,7 @@ export class WithdrawService {
                 amount_total: dto.amount,
                 amount_net: dto.amount,
                 method: 'minipay_manual',
-                currency: dto.currency,
+                currency,
                 chain: 'CELO',
                 conversion_id: [],
                 mycashback_id: [],
@@ -3646,7 +3703,7 @@ export class WithdrawService {
         userId,
         withdrawMethod: 'minipay_manual',
         amount: dto.amount,
-        currency: dto.currency,
+        currency,
         withdrawalId: String(record._id),
       });
       await this.notifyWithdrawTransition('withdrawal.requested', {

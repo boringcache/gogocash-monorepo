@@ -835,7 +835,12 @@ describe('WithdrawService', () => {
           withdraw_mode: 'manual',
           amount_total: 50,
           amount_net: 50,
-          currency,
+          // Persisted UPPERCASE. The wire DTO takes MiniPay's "cUSD" branding,
+          // but every downstream comparison — including the per-currency
+          // reporting reducers — tests the raw stored value against 'CUSD'.
+          // Storing "cUSD" verbatim made those branches unreachable and routed
+          // the row into the fiat FX converter, which 503s on a crypto ticker.
+          currency: currency.toUpperCase(),
           address: VALID_ADDRESS,
         });
         expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
@@ -884,6 +889,77 @@ describe('WithdrawService', () => {
   // (currency-aware: THB -> netAmountTHB, USD/USDT/USDC -> netAmount) and
   // refuses anything above it, before any on-chain call or DB write.
   // ---------------------------------------------------------------------------
+  // Regression: the per-currency reporting reducers in listCheckWithdrawNew key
+  // off the RAW stored `withdraw.currency` and branch on 'USD' | 'USDT' | 'USDC'
+  // | 'CUSD'. Anything that misses those branches falls through to
+  // convertCurrencyThb -> fetchRate, which asks exchangerate-api for a fiat base.
+  // "cUSD" is not a fiat code, so the lookup throws 503 and takes the whole
+  // withdraw summary down — for every currency, not just cUSD. That endpoint
+  // backs both the customer withdraw screen and the admin per-user ledger, so a
+  // single mixed-case row was enough to break them.
+  describe('CUSD reporting currency normalisation', () => {
+    it('listCheckWithdrawNew > given a cUSD withdrawal row > then the summary still resolves instead of 503ing', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      // Mixed-case row, as written before currencies were normalised on write.
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            {
+              _id: new Types.ObjectId(),
+              status: 'pending',
+              currency: 'cUSD',
+              amount_net: 25,
+              amount_total: 25,
+              method: 'minipay_manual',
+              chain: 'CELO',
+              withdraw_mode: 'manual',
+            },
+          ]),
+        }),
+      });
+
+      // Must RESOLVE. Asserting only "the FX converter was never called with
+      // CUSD" is a false green: if the method rejects before the reducers, the
+      // spy is empty and the assertion passes vacuously. This test did exactly
+      // that on the first attempt.
+      // Before the peg fix this rejected with
+      // "Currency conversion temporarily unavailable (CUSD)" — a 503 that took
+      // the whole summary down, for every currency on the account, not just cUSD.
+      await expect(
+        mocks.service.listCheckWithdrawNew(VALID_USER_ID),
+      ).resolves.toBeDefined();
+    });
+
+    it.each(['USDT', 'USDC', 'CUSD', 'cUSD'] as const)(
+      'convertCurrencyThb > given USD-pegged %s > then resolves the peg locally, never as an upstream FX base',
+      async (currency) => {
+        // Verified against the live provider 2026-07-28: /latest/USDT and
+        // /latest/USDC silently answer with base USD, but /latest/CUSD is a 404
+        // -> fetchRate throws -> 503. Do not rely on that aliasing.
+        const fetchSpy = jest.spyOn(global, 'fetch');
+
+        const result = await mocks.service.convertCurrencyThb(currency, 10);
+
+        expect(result.amount).not.toBeNull();
+        for (const call of fetchSpy.mock.calls) {
+          expect(String(call[0])).not.toMatch(/latest\/(USDT|USDC|CUSD)$/i);
+        }
+      },
+    );
+  });
+
   describe('create / createBankTransfer balance gate (V-2)', () => {
     it('create > given requested amount exceeds available USD balance > then rejects with HTTP 400, no on-chain call, no record', async () => {
       mocks.userModel.findOne.mockResolvedValue({

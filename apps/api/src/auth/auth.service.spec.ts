@@ -2048,21 +2048,85 @@ describe('AuthService', () => {
   describe('signInMiniPaySiwe', () => {
     const ADDRESS = '0x' + 'a'.repeat(40);
 
-    function freshSiweMessage(): string {
+    // Domain binding now FAILS CLOSED: an unset SIWE_EXPECTED_DOMAIN is a
+    // misconfiguration (503), not a silent bypass. Every test below previously
+    // ran with the variable deleted, i.e. against the disabled path.
+    beforeEach(() => {
+      process.env.SIWE_EXPECTED_DOMAIN = 'example.com';
+    });
+
+    function freshSiweMessage(domain = 'example.com'): string {
       const issuedAt = new Date().toISOString();
       return [
-        'example.com wants you to sign in with your Ethereum account:',
+        `${domain} wants you to sign in with your Ethereum account:`,
         ADDRESS,
         '',
         'Sign in',
         '',
-        'URI: https://example.com',
+        `URI: https://${domain}`,
         'Version: 1',
         'Chain ID: 1',
         'Nonce: abc123nonce',
         `Issued At: ${issuedAt}`,
       ].join('\n');
     }
+
+    it('signInMiniPaySiwe > given SIWE_EXPECTED_DOMAIN is unset > then it fails closed with 503 instead of skipping domain binding', async () => {
+      // Fail-open here means a signature the wallet produced for ANY other site
+      // can be replayed to authenticate that wallet. A deploy checklist is not
+      // an acceptable control for that.
+      delete process.env.SIWE_EXPECTED_DOMAIN;
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('signInMiniPaySiwe > given a message bound to a different site > then it rejects the replay', async () => {
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage('evil.example'),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('signInMiniPaySiwe > given a comma-separated allow-list > then an alias host is accepted', async () => {
+      // One Railway service answers on app / beta / apex / www, the client binds
+      // to location.host, and the canonical redirect does not cover the routes
+      // MiniPay auto-login runs on. A single exact host would 401 those users.
+      process.env.SIWE_EXPECTED_DOMAIN =
+        'app.gogocash.co, beta.gogocash.co ,gogocash.co';
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      const outcome = await service
+        .signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage('beta.gogocash.co'),
+          signature: '0x' + 'c'.repeat(130),
+        } as never)
+        .then(
+          () => 'resolved',
+          (err: Error) => err.message,
+        );
+
+      // It must get PAST domain binding. Whatever happens later (nonce, user
+      // lookup) is not what this test pins.
+      expect(outcome).not.toMatch(/SIWE URI mismatch/);
+      expect(outcome).not.toMatch(/couldn't verify your wallet sign-in/);
+      expect(outcome).not.toMatch(/not configured on this environment/);
+    });
 
     it('signInMiniPaySiwe > given a signature that does not recover the claimed address > then it throws UnauthorizedException', async () => {
       const { service, siweNonceModel } = makeService();

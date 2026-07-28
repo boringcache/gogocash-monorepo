@@ -1325,28 +1325,50 @@ export class AuthService {
     }
 
     // EIP-4361 domain binding: a SIWE signature is only valid for the domain it
-    // was issued for. Without this, a message the wallet signed for ANOTHER
-    // site could be replayed here to authenticate that wallet. Enforced when
-    // SIWE_EXPECTED_DOMAIN is configured (customer web origin host, e.g.
-    // 'app.gogocash.co') so the control ships without breaking MiniPay until set.
-    const expectedDomain = process.env.SIWE_EXPECTED_DOMAIN;
-    if (expectedDomain) {
-      const domainMatch = /^(\S+) wants you to sign in/m.exec(message);
-      if (!domainMatch || domainMatch[1] !== expectedDomain) {
-        throw new UnauthorizedException(
-          "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
-        );
-      }
-      const uriMatch = /^URI:\s*(\S+)/m.exec(message);
-      let uriHost: string | null = null;
-      try {
-        uriHost = uriMatch ? new URL(uriMatch[1]).host : null;
-      } catch {
-        uriHost = null;
-      }
-      if (uriHost !== expectedDomain) {
-        throw new UnauthorizedException('SIWE URI mismatch');
-      }
+    // was issued for. Without this, a message the wallet already signed for
+    // ANOTHER site can be replayed here to authenticate that wallet — account
+    // takeover, not a degraded feature.
+    //
+    // FAIL CLOSED. This used to be `if (expectedDomain) { ... }`, so an unset
+    // SIWE_EXPECTED_DOMAIN silently disabled the only anti-replay control on
+    // this endpoint, leaving a deploy checklist as the sole thing standing
+    // between MiniPay and that hole. A missing value is a misconfiguration and
+    // must be loud, per the security baseline (validate required env at the
+    // boundary rather than degrading silently).
+    //
+    // Accepts a comma-separated allow-list because ONE Railway service answers
+    // on several customer hostnames (app / beta / apex / www), the client binds
+    // the message to `location.host`, and the alias->canonical redirect only
+    // fires on /login, /register and /auth/line-callback — while MiniPay
+    // auto-login runs on every route. A single exact host would 401 every
+    // sign-in that starts anywhere but app.gogocash.co.
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (expectedDomains.length === 0) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
+      );
+    }
+    const domainMatch = /^(\S+) wants you to sign in/m.exec(message);
+    if (
+      !domainMatch ||
+      !expectedDomains.includes(domainMatch[1].toLowerCase())
+    ) {
+      throw new UnauthorizedException(
+        "We couldn't verify your wallet sign-in. Please reconnect your wallet and try again.",
+      );
+    }
+    const uriMatch = /^URI:\s*(\S+)/m.exec(message);
+    let uriHost: string | null = null;
+    try {
+      uriHost = uriMatch ? new URL(uriMatch[1]).host.toLowerCase() : null;
+    } catch {
+      uriHost = null;
+    }
+    if (!uriHost || !expectedDomains.includes(uriHost)) {
+      throw new UnauthorizedException('SIWE URI mismatch');
     }
 
     // Pull `Issued At` out of the SIWE message (EIP-4361 field order is stable).
