@@ -14,6 +14,7 @@ vi.mock("expo-constants", () => ({
 
 import {
   _resetAnalyticsAmbientForTesting,
+  _resetAnalyticsIdentityForTesting,
   registerAnalyticsAdapter,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
@@ -67,6 +68,7 @@ describe("AnalyticsIdentityBridge (render)", () => {
     reset.mockClear();
     capture.mockClear();
     _resetAnalyticsAmbientForTesting();
+    _resetAnalyticsIdentityForTesting();
     unregisterAnalyticsAdapter("PH");
     registerAnalyticsAdapter({
       name: "PH",

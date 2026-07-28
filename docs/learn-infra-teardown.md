@@ -25,9 +25,10 @@ Railway project `9b10473a-2831-4115-a69d-091e41f0511f`, environment production
 1. Delete custom domain `learn.gogocash.co`
    (`cbc71693-3b20-49a9-8f82-6cf9a0f7cb36` on service `gogocash-learn-production`)
 2. Remove service `gogocash-learn-production` (`1ccc0142-62ee-45d8-a0e3-514b8e15067b`)
-3. Drop DB on `MongoDB-ET0m` (`879c4499-7229-41cb-870d-027df0696241`) only after
-   confirming it holds **only** `gogocash-learn` (not money-path). Prefer dropping
-   the whole Mongo service/volume if it is Learn-only.
+3. Confirm the legacy Learn-only Mongo service ID
+   `879c4499-7229-41cb-870d-027df0696241` remains absent. The current production
+   service inventory contains `MongoDB` (`d545beca-1257-4c2a-8270-3999a83d9dcf`);
+   that is the live money-path database and must not be touched.
 4. Cloudflare: delete `learn` / `learn-preview` / `preview-learn` CNAMEs + rules
 5. Strip stray `EXPO_PUBLIC_LEARN_URL` / `LEARN_SSO_*` from Railway + EAS
 6. Remove `learn.gogocash.co/sitemap.xml` from Google Search Console / Bing

@@ -2,7 +2,7 @@
 # Deployed as a Railway CRON service (runs, exits, sleeps until next schedule).
 FROM debian:bookworm-slim
 
-ARG MONGO_TOOLS_VERSION=100.10.0
+ARG MONGO_TOOLS_VERSION=100.17.0
 
 RUN set -eux; \
     apt-get update; \
@@ -12,7 +12,7 @@ RUN set -eux; \
     curl -fsSL -o /tmp/mdbtools.tgz \
       "https://fastdl.mongodb.org/tools/db/mongodb-database-tools-debian12-x86_64-${MONGO_TOOLS_VERSION}.tgz"; \
     tar -xzf /tmp/mdbtools.tgz -C /tmp; \
-    cp /tmp/mongodb-database-tools-*/bin/* /usr/local/bin/; \
+    cp /tmp/mongodb-database-tools-*/bin/mongodump /usr/local/bin/; \
     \
     # aws-cli v2 — used only as an S3 client against the R2 endpoint
     curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip"; \

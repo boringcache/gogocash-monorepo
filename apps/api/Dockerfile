@@ -129,6 +129,14 @@ COPY apps/api/scripts ./apps/api/scripts
 #   expect: 0 and ~3.8M
 COPY --from=build /app/apps/api/src ./apps/api/src
 
+# The API only needs writable upload and E2E-receipt directories at runtime.
+# Keep application code and dependencies root-owned/read-only, then drop
+# privileges permanently. Other operator scripts that write evidence require an
+# explicit /tmp output path instead of modifying the shipped source tree.
+RUN mkdir -p /app/apps/api/.e2e \
+ && chown -R node:node /app/apps/api/uploads /app/apps/api/.e2e
+USER node
+
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
 

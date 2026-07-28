@@ -5,10 +5,8 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
-  # Release promotion is keyed to the exact main merge SHA. PR checks alone
-  # attach to a different commit, so main must receive its own security result.
   push:
-    branches: [main]
+    branches: [main, preview, production]
   schedule:
     # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
     - cron: "0 4 * * 1"
@@ -24,12 +22,16 @@ permissions:
 
 jobs:
   gitleaks:
-    name: gitleaks · full history
+    name: gitleaks · HEAD history
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
+          # PR defaults resolve to a synthetic merge commit whose fresh SHA
+          # rewrites Gitleaks fingerprints. Scan the immutable contributor HEAD;
+          # direct pushes and scheduled runs continue to resolve to github.sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Install gitleaks
         run: |
@@ -39,10 +41,16 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Secret scan (full git history)
-        # Policy: any detected secret blocks. Redaction protects the log; verbose
-        # output preserves finding ids/locations for triage.
-        run: gitleaks git --redact --verbose --exit-code 1 --config .gitleaks.toml
+      - name: Validate redacted baseline + regression canary
+        run: node --test scripts/gitleaks-baseline.test.mjs
+      - name: Secret scan (commits reachable from HEAD)
+        run: |
+          gitleaks git \
+            --redact=100 \
+            --verbose \
+            --config .gitleaks.toml \
+            --baseline-path .gitleaks-baseline.json \
+            --log-opts=HEAD
 
   semgrep:
     name: semgrep · JS/TS
@@ -53,19 +61,13 @@ jobs:
       - name: Run Semgrep (owasp + typescript)
         run: |
           set -euo pipefail
-          # Pin the reviewed engine. Resolve pipx's bin directory instead of
-          # assuming native Depot runners add ~/.local/bin to PATH.
-          python3 -m pipx install --force "semgrep==1.170.0"
-          PIPX_BIN_DIR="$(python3 -m pipx environment --value PIPX_BIN_DIR)"
-          SEMGREP_BIN="$PIPX_BIN_DIR/semgrep"
-          test -x "$SEMGREP_BIN"
-          "$SEMGREP_BIN" --version
-          "$SEMGREP_BIN" scan \
+          pipx run --spec semgrep==1.171.0 semgrep scan \
             --config=p/typescript \
             --config=p/javascript \
             --config=p/nodejs \
             --config=p/owasp-top-ten \
             --error \
+            --timeout=0 \
             --metrics=off \
             apps packages
 
@@ -85,9 +87,8 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          # Policy: block every HIGH/CRITICAL dependency or misconfiguration
-          # except the one exact package/version/CVE risk acceptance in the
-          # hash-pinned, expiring .trivyignore.yaml policy.
+          # Block every HIGH/CRITICAL finding except the one exact, expiring
+          # package/version/CVE acceptance shared with immutable image scans.
           trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
             --format table --no-progress \
             --ignorefile .trivyignore.yaml \
@@ -95,22 +96,21 @@ jobs:
             --skip-dirs dist --skip-dirs .turbo \
             .
 
-  release-readiness:
+  devsecops-gate:
     name: Release readiness · DevSecOps
     if: always()
     needs: [gitleaks, semgrep, trivy-fs]
     runs-on: depot-ubuntu-24.04
-    timeout-minutes: 5
     steps:
-      - name: Require every included security scanner to pass
+      - name: Require every security scanner to pass
         run: |
           set -euo pipefail
           results="${{ join(needs.*.result, ' ') }}"
-          echo "DevSecOps job results: $results"
+          echo "security job results: $results"
           for result in $results; do
             case "$result" in
               success) : ;;
-              *) echo "::error::Release blocked: included DevSecOps job result=$result"; exit 1 ;;
+              *) echo "::error::A required security job did not succeed (saw: $result)"; exit 1 ;;
             esac
           done
-          echo "DevSecOps release-readiness signal is green."
+          echo "All required security jobs passed."

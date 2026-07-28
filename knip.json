@@ -12,7 +12,16 @@
     "interface": true,
     "type": true
   },
-  "ignoreBinaries": ["eas", "maestro", "gcloud", "gitleaks", "next", "depot"],
+  "ignoreBinaries": [
+    "eas",
+    "maestro",
+    "gcloud",
+    "gitleaks",
+    "gitleaks-binary-that-does-not-exist",
+    "next",
+    "depot",
+    "railway"
+  ],
   "ignoreUnresolved": [
     "dotenv/config"
   ],

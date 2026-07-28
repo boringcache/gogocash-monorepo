@@ -30,10 +30,11 @@ index now carries the uniqueness guarantee. The policy/category integrity
 migration has been applied on both Railway environments (writers drained,
 quarantine=0) and policy endpoints serve.
 
-**Production API uses this Railway Mongo service (verified 2026-07-27).** Live
-`MONGO_URI` points at Railway internal `rs0` (`MongoDB-ET0m`), PRIMARY, with
-real production volume (users 753, conversions 47532, usermycashbacks ~1.4M,
-points 16891, offers 262, withdraws 95). Canonical
+**Production API uses this Railway Mongo service (verified 2026-07-28).** The
+production service inventory names it `MongoDB`; it hosts internal `rs0`,
+PRIMARY. The immutable 2026-07-28 archive restored with users 760, conversions
+47,696, usermycashbacks 1,410,613, points 16,891, offers 262, and withdraws 96.
+Canonical
 `api` / `app` / `admin.gogocash.co` are ACTIVE Railway custom domains;
 `*-beta` hosts alias the same services. **Atlas is the rollback copy only.**
 See `knowledge/delivery/production-cutover-status.md` and `docs/RECOVERY.md`.
@@ -81,7 +82,7 @@ The API URI must include an explicit database. After conversion it must include
 Take a backup through the reviewed source connection without exposing the URI:
 
 ```bash
-mongodump --uri "$MONGO_URI" --gzip \
+mongodump --uri "$MONGO_URI" --gzip --oplog \
   --archive="mongo-rs-${ENVIRONMENT}-${CANDIDATE_SHA}.archive.gz"
 shasum -a 256 "mongo-rs-${ENVIRONMENT}-${CANDIDATE_SHA}.archive.gz"
 ```

@@ -73,6 +73,10 @@ vi.mock("@mobile/auth/lineLogin", () => ({
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
+import {
+  resetPendingLineAuthErrorForTests,
+  setPendingLineAuthError,
+} from "@mobile/auth/pendingLineAuthError";
 
 function renderLogin() {
   return render(
@@ -99,6 +103,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "");
     resetPendingAgeAttestationForTests();
+    resetPendingLineAuthErrorForTests();
     isLineLoginConfigured.mockClear();
     requestLineLogin.mockReset();
     exchangeLineAuth.mockReset();
@@ -109,6 +114,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     resetPendingAgeAttestationForTests();
+    resetPendingLineAuthErrorForTests();
     platformState.OS = "web";
   });
 
@@ -201,9 +207,31 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
       fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
       await waitFor(() => {
-        expect(screen.getByText(expectedCopy)).toBeTruthy();
+        // Toast + sticky banner both carry the recovery copy (#1053).
+        expect(screen.getAllByText(expectedCopy).length).toBeGreaterThanOrEqual(2);
       });
       expect(screen.queryByText("Could not complete your request. Please try again.")).toBeNull();
+      expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+      expect(screen.getByText("Could not sign in with LINE")).toBeTruthy();
     },
   );
+
+  it("login > given parked LINE callback failure > shows sticky banner until dismissed", () => {
+    setPendingLineAuthError({
+      body: "Return to sign in and try LINE again.",
+      kind: "session-expired",
+      title: "LINE sign-in expired",
+    });
+
+    renderLogin();
+
+    expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+    expect(screen.getByText("LINE sign-in expired")).toBeTruthy();
+    expect(
+      screen.getByText("Return to sign in and try LINE again."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("auth-provider-error-dismiss"));
+    expect(screen.queryByTestId("auth-provider-error-banner")).toBeNull();
+  });
 });

@@ -8,28 +8,31 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 | File | Trigger | What it does | Secrets |
 | --- | --- | --- | --- |
-| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`; the push run binds evidence to the merge SHA. | none |
-| `devsecops.yml` | PR → `main`, push → `main`, weekly | Blocking full-history gitleaks, pinned Semgrep JS/TS, Trivy filesystem, and one `Release readiness · DevSecOps` aggregate. The push run binds evidence to the merge SHA. Historical secrets are limited to the 31 exact immutable fingerprints in `.gitleaksignore`. Source and image scans share one package/version-scoped, documented no-fix exception in `.trivyignore.yaml` that expires 2026-09-30; every other HIGH/CRITICAL finding blocks. | none |
-| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group — NVMe layer cache into Depot Registry. | OIDC → Depot |
-| `images.yml` | push → `preview` / `production` | Bake env group → push `ghcr.io/mygogocash/*` → Trivy image scan. Railway pulls these after cutover. | `GHCR_TOKEN` (optional if `GITHUB_TOKEN` can write packages) |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for Railway, then `scripts/railway-acceptance.sh`. | none |
-| `mongo-r2-backup.yml` | manual break-glass | Offsite mongodump → private R2. Railway owns the schedule. | `MONGO_BACKUP_*` |
-| `mongo-restore-drill.yml` | weekly + manual | Restore proof into throwaway Mongo. | `MONGO_BACKUP_R2_*` |
-| `posthog-control-plane.yml` | manual | Read-only declarative plan, or protected main-only plan/apply/re-plan. | Environment-scoped `POSTHOG_PLAN_PERSONAL_API_KEY` / `POSTHOG_APPLY_PERSONAL_API_KEY` |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA. | none |
+| `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. | none |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates, scan exact digests, then publish GHCR lane tags. | `GHCR_TOKEN` when `GITHUB_TOKEN` cannot write packages |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Wait for Railway and prove exact deployment identity through acceptance smoke. | none |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
+| `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
 
 ## Runner sizing
 
-| Job class | Label |
-| --- | --- |
-| Heavy (api / app / admin / repo-wide) | `depot-ubuntu-24.04-8` |
+| Job class                                                    | Label                  |
+| ------------------------------------------------------------ | ---------------------- |
+| Heavy (api / app / admin / repo-wide)                        | `depot-ubuntu-24.04-8` |
 | Medium (mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
-| Light (changes / workflows / ci-gate) | `depot-ubuntu-24.04` |
+| Light (changes / workflows / ci-gate)                        | `depot-ubuntu-24.04`   |
 
 ## Secrets (Depot CI settings)
 
-Backup + restore require **dedicated** `MONGO_BACKUP_URI` + `MONGO_BACKUP_R2_*`
-pointed at a **private** bucket and Railway prod `rs0`. Never reuse app `R2_*`
-(public media).
+Depot never receives `MONGO_BACKUP_URI` and never produces a dump. The restore
+workflow receives only four workflow-scoped, read-only
+`MONGO_BACKUP_R2_{ACCOUNT_ID,ACCESS_KEY_ID,SECRET_ACCESS_KEY,BUCKET}` values
+for the private bucket. Never reuse app `R2_*` (public media).
+The producer publishes a SHA-256 sidecar beside each archive; the drill
+requires an exact digest match before restoring into an authenticated Mongo
+container exposed only on runner loopback.
 
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.

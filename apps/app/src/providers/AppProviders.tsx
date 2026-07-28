@@ -11,7 +11,11 @@ import {
 } from "@mobile/analytics/bus";
 import { createPostHogClient } from "@mobile/analytics/createPostHogClient";
 import { createGA4Adapter } from "@mobile/analytics/destinations/ga4";
-import { ensureGtagLoaded } from "@mobile/analytics/destinations/gtagLoader";
+import {
+  configureGtagMeasurement,
+  ensureGtagLoaded,
+  updateGtagAnalyticsConsent,
+} from "@mobile/analytics/destinations/gtagLoader";
 import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
 import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
@@ -84,14 +88,35 @@ export function AppProviders({ children }: PropsWithChildren) {
   // DESTINATION_CONSENT_PURPOSE → marketing_analytics.
   useEffect(() => {
     const measurementId = posthogConfig?.gaMeasurementId?.trim() ?? "";
-    if (!consent.marketing_analytics || !measurementId) {
+    if (!measurementId) {
       unregisterAnalyticsAdapter("GA");
       return;
     }
-    ensureGtagLoaded(measurementId);
+
+    if (!consent.marketing_analytics) {
+      updateGtagAnalyticsConsent(measurementId, false);
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
+    if (!appReady) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
+    if (!ensureGtagLoaded(measurementId)) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+    updateGtagAnalyticsConsent(measurementId, true);
     registerAnalyticsAdapter(createGA4Adapter(measurementId));
+    configureGtagMeasurement(measurementId);
     return () => unregisterAnalyticsAdapter("GA");
-  }, [consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
+  }, [
+    appReady,
+    consent.marketing_analytics,
+    posthogConfig?.gaMeasurementId,
+  ]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(

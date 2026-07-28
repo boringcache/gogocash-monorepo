@@ -116,7 +116,9 @@ describe("search suggestion UI wiring", () => {
 
     expect(gridSource).toContain("SEARCH_SUGGESTION_LOGO_MAX_HEIGHT = 132");
     expect(gridSource).toContain("Math.min(");
-    expect(gridSource).toContain("mobileShellLayout.compactBrandMetaHeight");
+    expect(gridSource).toContain(
+      "scaledCard.cardHeight - scaledCard.logoVisualHeight + logoVisualHeight",
+    );
     expect(gridSource).toContain('cashbackCaption="Cashback up to"');
   });
 

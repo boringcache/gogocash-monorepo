@@ -12,6 +12,13 @@ declare global {
 
 let loadedMeasurementId: string | null = null;
 
+const deniedConsent = {
+  ad_personalization: "denied",
+  ad_storage: "denied",
+  ad_user_data: "denied",
+  analytics_storage: "denied",
+} as const;
+
 export function isGtagLoaded(): boolean {
   return loadedMeasurementId !== null;
 }
@@ -39,13 +46,17 @@ export function ensureGtagLoaded(measurementId: string): boolean {
 
   window.dataLayer = window.dataLayer ?? [];
   if (typeof window.gtag !== "function") {
-    window.gtag = function gtag(...args: unknown[]) {
-      window.dataLayer?.push(args);
+    // Keep Google's exact command shape: gtag.js processes the array-like
+    // `arguments` object, but silently ignores a normal Array from rest params.
+    window.gtag = function gtag() {
+      window.dataLayer?.push(arguments);
     };
   }
 
+  // Consent Mode must be queued before gtag.js/config so the tag cannot emit
+  // an automatic hit while the customer's saved preference is still loading.
+  window.gtag("consent", "default", deniedConsent);
   window.gtag("js", new Date());
-  window.gtag("config", id);
 
   const existing = document.querySelector(
     `script[src="https://www.googletagmanager.com/gtag/js?id=${id}"]`,
@@ -58,5 +69,66 @@ export function ensureGtagLoaded(measurementId: string): boolean {
   }
 
   loadedMeasurementId = id;
+  return true;
+}
+
+/**
+ * Synchronize the customer's marketing-analytics preference with GA4.
+ * `ga-disable-*` is the hard collection brake; Consent Mode communicates the
+ * preference to Google. Advertising storage stays denied because GoGoCash only
+ * uses this destination for product measurement.
+ */
+export function updateGtagAnalyticsConsent(
+  measurementId: string,
+  granted: boolean,
+): boolean {
+  const id = measurementId.trim();
+  if (!id || typeof window === "undefined") {
+    return false;
+  }
+
+  const disableKey = `ga-disable-${id}`;
+  const windowFlags = window as unknown as Record<string, unknown>;
+
+  if (typeof window.gtag !== "function") {
+    windowFlags[disableKey] = !granted;
+    return !granted;
+  }
+
+  // Clear any config-scoped identity without producing a page view. This is
+  // essential when consent was revoked while a different account signed in.
+  window.gtag("config", id, {
+    send_page_view: false,
+    user_id: null,
+  });
+  windowFlags[disableKey] = !granted;
+  window.gtag("consent", "update", {
+    ...deniedConsent,
+    analytics_storage: granted ? "granted" : "denied",
+  });
+
+  return true;
+}
+
+/** Start GA4 page measurement after consent and identity are synced. */
+export function configureGtagMeasurement(measurementId: string): boolean {
+  const id = measurementId.trim();
+  if (
+    !id ||
+    typeof window === "undefined" ||
+    typeof window.gtag !== "function"
+  ) {
+    return false;
+  }
+
+  window.gtag("config", id, {
+    allow_ad_personalization_signals: false,
+    allow_google_signals: false,
+    send_page_view: false,
+  });
+  // RouteAnalyticsTracker's landing event runs before this parent effect, while
+  // the GA adapter is still unregistered. Emit exactly one vendor page view
+  // here; later route changes continue through the typed analytics bus.
+  window.gtag("event", "page_view");
   return true;
 }

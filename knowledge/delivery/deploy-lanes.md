@@ -18,29 +18,43 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 | Workflow | When | What |
 | --- | --- | --- |
 | `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
-| `devsecops.yml` | PR + push → `main` + weekly | gitleaks history, Semgrep, Trivy fs; the post-merge run binds the aggregate to the release SHA. |
-| `images.yml` | push → `preview` / `production` | Bake → GHCR → Trivy image scan. |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke. |
-| `mongo-r2-backup.yml` | manual break-glass | Offsite dump; Railway owns the daily schedule. |
-| `mongo-restore-drill.yml` | weekly | Proves the backups restore. |
+| `devsecops.yml` | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA. |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates → scan exact digests → publish GHCR lane tags. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke bound to exact deployment identity. |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest and restore proof; Depot never produces dumps. |
+| `posthog-control-plane.yml` | manual | Protected analytics plan/apply/re-plan; personal keys never enter Railway. |
 
 **Advisory only** on GitHub Free (no branch protection). Hooks remain
 load-bearing:
 
-| Hook | Runs |
-| --- | --- |
-| `.githooks/pre-commit` | gitleaks staged scan; legal-placeholder scan |
-| `.githooks/pre-push` | path-filtered typecheck / lint / tests / knip + `.depot/**` workflow contract |
+| Hook                   | Runs                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------- |
+| `.githooks/pre-commit` | gitleaks staged scan; legal-placeholder scan                                  |
+| `.githooks/pre-push`   | path-filtered typecheck / lint / tests / knip + `.depot/**` workflow contract |
 
 Both are bypassable with `--no-verify`.
 
+## Railway source containment
+
+Verified 2026-07-28: production `app-web`, `gogocash-admin`, `gogocash-api`,
+and `mongo-backup` source triggers all watch repository
+`mygogocash/gogocash-monorepo` branch `production`. Run
+`npm run railway:lane-check` before promotion; it fails closed on auth/schema
+errors, wrong project or repository, duplicate/missing services, or a wrong
+branch.
+
+This is containment only. Exact isolation closes on the next real three-surface
+release when preview advances to the candidate SHA while production deployment
+IDs/SHAs/assets stay unchanged, then promotion advances production to that
+exact SHA.
+
 ## What deploys
 
-| Trigger | Effect |
-| --- | --- |
-| Push to `preview` | Railway preview hosts (Dockerfile build today; GHCR pull after [image cutover](../../docs/depot-railway-image-cutover.md)) + Depot `images.yml` publish |
-| Push to `production` | Railway canonical production + Depot `images.yml` publish |
-| EAS Build | Native iOS / Android binaries |
+| Trigger              | Effect                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push to `preview`    | Railway preview hosts (Dockerfile build today; GHCR pull after [image cutover](../../docs/depot-railway-image-cutover.md)) + Depot `images.yml` publish |
+| Push to `production` | Railway canonical production + Depot `images.yml` publish                                                                                               |
+| EAS Build            | Native iOS / Android binaries                                                                                                                           |
 
 ⚠️ **This promote chain is the only API deploy lane for real users.** Cloud Run
 is parked rollback. See [production-cutover-status](./production-cutover-status.md).

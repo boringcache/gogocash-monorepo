@@ -15,6 +15,7 @@ import {
   consumePendingAgeAttestation,
   peekPendingAgeAttestation,
 } from "@mobile/auth/pendingAgeAttestation";
+import { setPendingLineAuthError } from "@mobile/auth/pendingLineAuthError";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -153,7 +154,18 @@ export function CustomerLineAuthCallbackScreen() {
         if (cancelled) {
           return;
         }
-        setState(toLineCallbackFailureState(error));
+        const failureState = toLineCallbackFailureState(error);
+        setState(failureState);
+        // Sign-in failures: park copy for /login so the toast flash is not the
+        // only signal (#1053). Link-intent stays on profile — do not sticky-park.
+        if (!isLinkIntent) {
+          const failureCopy = lineCallbackCopy[failureState];
+          setPendingLineAuthError({
+            body: failureCopy.body,
+            kind: failureState,
+            title: failureCopy.title,
+          });
+        }
         void haptics.error();
       },
     );
