@@ -104,9 +104,13 @@ jobs:
       - name: Require every security scanner to pass
         run: |
           set -euo pipefail
-          results="${{ join(needs.*.result, ' ') }}"
-          echo "security job results: $results"
-          for result in $results; do
+          results=(
+            "${{ needs.gitleaks.result }}"
+            "${{ needs.semgrep.result }}"
+            "${{ needs.trivy-fs.result }}"
+          )
+          echo "security job results: ${results[*]}"
+          for result in "${results[@]}"; do
             case "$result" in
               success) : ;;
               *) echo "::error::A required security job did not succeed (saw: $result)"; exit 1 ;;

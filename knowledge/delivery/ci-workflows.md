@@ -35,6 +35,15 @@ load-bearing. Promotion fails closed unless the exact source SHA has successful
 GitHub approval covering the final PR head. Contract:
 `scripts/ci-workflows.test.mjs`; evidence schema: `docs/release-readiness.md`.
 
+The root `packageManager` and every install surface pin npm `11.18.0`.
+`devEngines` accepts only `>=11.17.0 <12` because `actions/setup-node` invokes
+the npm bundled with Node 26 before the composite can upgrade it. The composite
+then installs and verifies exactly `11.18.0` before `npm ci`; do not tighten
+`devEngines` to the exact pin unless setup-node no longer runs npm during
+bootstrap. Aggregate gates enumerate each `needs.<job>.result` explicitly:
+native Depot does not reliably expand `needs.*.result`, and an empty expansion
+can otherwise make a failed workflow look green.
+
 Exact SHAs pushed directly to `main`, `preview`, or `production` are scanned
 too. Because Railway still watches deploy branches, that post-push result is
 detection rather than a pre-deploy barrier. The safe release path remains a
