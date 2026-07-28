@@ -3,7 +3,7 @@ type: Policy
 title: Security baseline
 description: Pillar 1 — zero-trust input, zero secret leaks, auditable money operations.
 tags: [audience:internal, practice, security, money-path]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Security baseline
@@ -22,9 +22,22 @@ scattered downstream.
 - `EXPO_PUBLIC_*` is inlined into the client bundle at build time — nothing
   secret may ever carry that prefix.
 
-Enforced by `.githooks/pre-commit` running gitleaks. That hook is
-**the only automated secret scan** — see
-[deploy-lanes](../delivery/deploy-lanes.md).
+Enforced in two places:
+
+- `.githooks/pre-commit` scans staged content before a local commit.
+- Native Depot `devsecops.yml` pins Gitleaks `8.30.1`, scans commits reachable
+  from the checked-out `HEAD`, and blocks through `devsecops-gate`.
+
+The history baseline is `.gitleaks-baseline.json`. It was generated from
+`origin/main` with `--redact=100`; CI validates its schema and runs an isolated
+fake-credential regression canary before scanning. The value-free classification
+register is `.gitleaks-baseline-metadata.json`.
+
+The baseline is containment, not remediation. Credential rotation stays open
+until provider-side restriction/revocation receipts exist. Provision dedicated
+`ANALYTICS_ACTOR_HMAC_SECRET` and `MEDIA_UPLOAD_SIGNING_SECRET` values before
+rotating either JWT trust domain, so analytics identity and upload signing do
+not inherit the JWT blast radius.
 
 ## Compliance
 

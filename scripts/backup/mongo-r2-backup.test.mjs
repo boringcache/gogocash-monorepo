@@ -13,6 +13,11 @@ import test from "node:test";
 
 const dir = dirname(fileURLToPath(import.meta.url));
 const script = readFileSync(resolve(dir, "mongo-r2-backup.sh"), "utf8");
+const dockerfile = readFileSync(resolve(dir, "Dockerfile"), "utf8");
+const localRestoreProof = readFileSync(
+  resolve(dir, "local-restore-proof.sh"),
+  "utf8",
+);
 const railwayJson = JSON.parse(
   readFileSync(resolve(dir, "railway.json"), "utf8"),
 );
@@ -83,6 +88,18 @@ test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => 
   );
 });
 
+test("mongo-r2-backup.sh > captures the replica-set oplog for point-in-time consistency", () => {
+  const dumpCommand = script.slice(
+    script.indexOf("mongodump --uri="),
+    script.indexOf("| aws s3 cp"),
+  );
+  assert.match(
+    dumpCommand,
+    /--oplog/,
+    "full replica-set backups must include the oplog",
+  );
+});
+
 // The grep above passed while the script emitted an unusable URI: appending
 // `?authSource=...` to a Railway MONGO_URL (no path component) yields
 // `mongodb://host:27017?...`, which mongodump rejects outright —
@@ -90,11 +107,15 @@ test("mongo-r2-backup.sh > appends replicaSet=rs0 when missing from URI", () => 
 // — so every production cron run crashed on 2026-07-28 with the "fix" in place.
 // Matching source text is not evidence; run the real function.
 test("mongo-r2-backup.sh > --selftest exercises normalize_mongo_uri for real", () => {
-  const result = spawnSync("bash", [resolve(dir, "mongo-r2-backup.sh"), "--selftest"], {
-    encoding: "utf8",
-    // No env is passed: the self-test must run before the secret guard.
-    env: { PATH: process.env.PATH ?? "" },
-  });
+  const result = spawnSync(
+    "bash",
+    [resolve(dir, "mongo-r2-backup.sh"), "--selftest"],
+    {
+      encoding: "utf8",
+      // No env is passed: the self-test must run before the secret guard.
+      env: { PATH: process.env.PATH ?? "" },
+    },
+  );
   assert.equal(
     result.status,
     0,
@@ -136,5 +157,41 @@ test("scripts/backup/railway.json > cron schedule and NEVER restart", () => {
   assert.equal(
     railwayJson.deploy?.startCommand,
     "/usr/local/bin/mongo-r2-backup",
+  );
+});
+
+test("backup image > pins MongoDB 8.3-compatible tools and copies only mongodump", () => {
+  assert.match(dockerfile, /MONGO_TOOLS_VERSION=100\.17\.0/);
+  assert.match(dockerfile, /bin\/mongodump/);
+  assert.doesNotMatch(
+    dockerfile,
+    /bin\/\*/,
+    "the producer image must not ship unused database tools",
+  );
+});
+
+test("local restore proof > is immutable, isolated, exact, and self-cleaning", () => {
+  assert.match(
+    localRestoreProof,
+    /mongo\/railway-2026-07-28T044029Z\.archive\.gz/,
+  );
+  assert.match(localRestoreProof, /expected_size=194561472/);
+  assert.match(localRestoreProof, /mongo:8\.3\.7/);
+  assert.match(localRestoreProof, /--stopOnError/);
+  assert.match(localRestoreProof, /users:\s*760/);
+  assert.match(localRestoreProof, /usermycashbacks:\s*1410613/);
+  assert.match(localRestoreProof, /offer_id/);
+  assert.match(localRestoreProof, /offer_name/);
+  assert.match(localRestoreProof, /trap cleanup EXIT INT TERM/);
+  assert.match(localRestoreProof, /mktemp -d/);
+  assert.doesNotMatch(
+    localRestoreProof,
+    /Developer\/gogocash-backups/,
+    "proof must not touch the user's existing backup directory",
+  );
+  assert.doesNotMatch(
+    localRestoreProof,
+    /printf[^\n]*MONGO_BACKUP_R2_(ACCESS|SECRET)/,
+    "credentials must never be printed",
   );
 });

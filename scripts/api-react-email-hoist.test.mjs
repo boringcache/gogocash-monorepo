@@ -34,6 +34,16 @@ test("API Dockerfile > keeps symlink fallback when react is nested under apps/ap
   assert.match(dockerfile, /@react-email\/render/);
 });
 
+test("API Dockerfile > runtime drops root while keeping uploads writable", () => {
+  const dockerfile = readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
+  assert.match(dockerfile, /chown -R node:node \/app\/apps\/api\/uploads/);
+  assert.match(dockerfile, /^USER node$/m);
+  assert.ok(
+    dockerfile.indexOf("USER node") < dockerfile.lastIndexOf("CMD "),
+    "the final process must run after privileges are dropped",
+  );
+});
+
 test("admin package.json > keeps FullCalendar on v6 (v7 needs temporal-polyfill)", () => {
   const pkg = JSON.parse(
     readFileSync(resolve(repoRoot, "apps/admin/package.json"), "utf8"),

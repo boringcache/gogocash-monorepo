@@ -10,11 +10,11 @@ timestamp: 2026-07-28T00:00:00Z
 
 Three distinct failure modes, three different answers. They are often confused.
 
-| Failure | Covered by | Status |
-| --- | --- | --- |
-| Volume loss | Railway volume snapshots | ✅ |
-| Bad write / accidental drop | Railway native backups — daily + weekly | ✅ verified 2026-07-26 |
-| **Losing the Railway project or region** | Offsite copy in Cloudflare R2 | ⚠️ **script hardened 2026-07-27; not closed until live run + deadman + restore** |
+| Failure                                  | Covered by                              | Status                                                                                   |
+| ---------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Volume loss                              | Railway volume snapshots                | ✅                                                                                       |
+| Bad write / accidental drop              | Railway native backups — daily + weekly | ✅ verified 2026-07-26                                                                   |
+| **Losing the Railway project or region** | Offsite copy in Cloudflare R2           | ⚠️ **physical restore proven 2026-07-28; point-in-time and alerting closure still open** |
 
 ## Railway native backups — live
 
@@ -29,18 +29,29 @@ survive losing the account, project, or region.
 
 The Railway cron port lives in [`scripts/backup/`](../../scripts/backup/README.md):
 
-- Streams `mongodump` → private R2 under `mongo/.incoming/`, size-checks, then
+- Runs `mongodump --oplog` against `rs0`, streams to private R2 under
+  `mongo/.incoming/`, size-checks, then
   promotes to `mongo/railway-<stamp>.archive.gz`.
 - Uses **namespaced** `MONGO_BACKUP_R2_*` variables — never the public media
   `R2_*` names on `gogocash-api`.
 - Schedule: `0 17 * * *` UTC (= 00:00 Bangkok), `restartPolicyType: NEVER`.
-- The GitHub and Depot `mongo-r2-backup.yml` copies are **manual break-glass
-  only**. Do not add a schedule there: two producers can race, duplicate cost,
-  and make failure ownership ambiguous.
+- Railway `mongo-backup` is the **only producer**. The Depot producer was
+  retired because a hosted runner cannot reach Railway private Mongo.
+- Manual break-glass backup means redeploying the Railway service. Never expose
+  Mongo publicly to make a CI dump work.
 
-**Gap stays open until all three are true:** a successful cron run, a
-`BACKUP_DEADMAN_URL` that has pinged, and a proven restore. A deployed job
-without a dead-man switch looks identical to a job that silently stopped.
+The immutable pre-oplog archive
+`mongo/railway-2026-07-28T044029Z.archive.gz` restored locally into Mongo
+`8.3.7` with Tools `100.17.0`: 194,561,472 bytes, 1,485,085 documents,
+SHA-256
+`c64cf53b98d1e79b84eaa73970b494de999b2a64ea33b9cc623c6b3830c7693e`,
+`failed=0`, all six exact collection counts matched, and the value-free Offer
+schema probe passed. This proves physical recovery only.
+
+**Gap stays open** until a newly produced oplog-backed archive restores with
+`--oplogReplay`, the Railway-only 24h/2h backup dead-man has pinged, the
+restore-only 7d/2h dead-man has pinged, and a controlled alert reaches a real
+escalation destination.
 
 ## Which database is actually protected
 

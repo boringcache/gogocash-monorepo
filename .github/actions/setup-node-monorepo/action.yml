@@ -44,7 +44,7 @@ runs:
     - name: Use repository npm version
       if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: npm install --global npm@10.9.8
+      run: npm install --global npm@11.18.0
 
     - name: Install (root, workspace-aware)
       if: steps.nm-cache.outputs.cache-hit != 'true'

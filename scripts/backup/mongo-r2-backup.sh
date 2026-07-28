@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # Offsite disaster-recovery backup: MongoDB -> Cloudflare R2.
 #
-# Ported from .github/workflows/mongo-r2-backup.yml (deleted 2026-07-25 with the
-# rest of GitHub Actions; hardened Actions form recoverable at 7e7d80bf). Runs as
-# a Railway cron service instead of an Actions schedule.
+# Railway is the only dump producer. Keep the retired workflow's safety
+# invariants here without reviving a hosted-CI Mongo connection.
 #
 # Volume snapshots protect against volume loss. THIS protects against losing the
 # whole project or region — a different failure, and the only one with no other
 # cover.
 #
 # Required env (set in the Railway dashboard, never in this repo):
-#   MONGO_BACKUP_URI                 URI for a DEDICATED READ-ONLY backup user
-#                                    (role: readAnyDatabase). NEVER the root
+#   MONGO_BACKUP_URI                 URI for a DEDICATED backup user
+#                                    (built-in role: backup). NEVER the root
 #                                    user when you can avoid it. For Railway
 #                                    Mongo rs0, the script appends
 #                                    authSource=admin&replicaSet=rs0 when absent.
@@ -21,7 +20,7 @@
 #   MONGO_BACKUP_R2_BUCKET           Private bucket, e.g. gogocash-mongo-backups.
 #                                    NEVER the public media R2_* names.
 # Optional:
-#   BACKUP_DEADMAN_URL    healthchecks.io ping URL. Hit on SUCCESS ONLY, so a
+#   BACKUP_DEADMAN_URL    Dead-man monitor ping URL. Hit on SUCCESS ONLY, so a
 #                         silent failure trips the alarm.
 #   BACKUP_RETENTION_DAYS Prune archives older than N days after a good upload.
 #   BACKUP_LABEL          Prefix for the object key. Default: railway.
@@ -139,7 +138,7 @@ bucket="$MONGO_BACKUP_R2_BUCKET"
 # Nothing hits local disk, so no PII sits in a container layer. `set -o pipefail`
 # means a mongodump failure fails the script even though it is upstream of the pipe.
 log "dumping to s3://${bucket}/${tmp_key}"
-mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive \
+mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive --oplog \
   | aws s3 cp - "s3://${bucket}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
 
 # --- 3. Verify staged object --------------------------------------------------

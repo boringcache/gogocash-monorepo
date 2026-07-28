@@ -90,7 +90,7 @@ gogocash-monorepo/
 | Workspaces      | **npm workspaces** (`apps/*`, `packages/*`)                |
 | Task runner     | **Turborepo ^2.10** — `build`, `lint`, `typecheck`, `test` |
 | Node            | **≥ 24 (LTS)**                                             |
-| Package manager | **npm 10.9.8**                                             |
+| Package manager | **npm 11.18.0**                                            |
 | Language        | **TypeScript 7** (API/app/MCP), **5.9** (admin)            |
 | Branch policy   | **`main`** canonical; staging-first deploys                |
 
@@ -522,7 +522,7 @@ See [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) for full register.
 | Package                        | Version               |
 | ------------------------------ | --------------------- |
 | Node                           | ≥ 24 (LTS)            |
-| npm                            | 10.9.8                |
+| npm                            | 11.18.0               |
 | TypeScript                     | ^7.0.2 / ~5.9.3       |
 | React / React DOM              | 19.2.7                |
 | NestJS (`@nestjs/common` etc.) | ^11.1.28              |

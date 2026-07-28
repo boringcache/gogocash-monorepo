@@ -241,7 +241,7 @@ export function buildPreflightCommand({
   const command = [
     "PATH=/opt/homebrew/bin:$PATH",
     "/opt/homebrew/bin/npx",
-    "npm@10.9.8",
+    "npm@11.18.0",
     "run",
     "gototrack:preflight",
     "-w",
