@@ -60,6 +60,12 @@ import {
   setPendingAgeAttestation,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
+  AUTH_SOCIAL_TOAST_DURATION_MS,
+  consumePendingLineAuthError,
+  peekPendingLineAuthError,
+  type PendingLineAuthError,
+} from "@mobile/auth/pendingLineAuthError";
+import {
   exchangeTelegramAuth,
   getTelegramBotId,
   isTelegramLoginConfigured,
@@ -265,6 +271,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       ? peekPendingAgeAttestation()
       : false,
   );
+  // Sticky LINE/social failure from /auth/line-callback (#1053) — outlasts toast.
+  const [providerError, setProviderError] = useState<PendingLineAuthError | null>(
+    () => (mode === "login" ? peekPendingLineAuthError() : null),
+  );
 
   // Hydrate attestation after OAuth full-page return (Firebase redirect / LINE).
   useEffect(() => {
@@ -273,6 +283,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       peekPendingAgeAttestation()
     ) {
       setAgeAttested(true);
+    }
+  }, [mode]);
+
+  // Consume parked LINE callback failure once login has painted the banner.
+  useEffect(() => {
+    if (mode !== "login") {
+      return;
+    }
+    const parked = consumePendingLineAuthError();
+    if (parked) {
+      setProviderError(parked);
     }
   }, [mode]);
   const [selectedCountry, setSelectedCountry] = useState<AuthCountry>(webAuthPage.countries[0]);
@@ -1023,6 +1044,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       }
       authOperationInFlightRef.current = true;
       setSocialBusyProviderId(provider.id);
+      setProviderError(null);
       void (async () => {
         try {
           const {
@@ -1081,12 +1103,24 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           const { getLineAuthUserMessage } =
             await import("@mobile/auth/lineLogin");
-          toastCtx?.show(
-            tc(
-              getLineAuthUserMessage(error) ??
-                sendErrorCopy[toSendErrorKind(error)],
-            ),
-          );
+          const body =
+            getLineAuthUserMessage(error) ??
+            sendErrorCopy[toSendErrorKind(error)];
+          const kind =
+            typeof error === "object" &&
+            error !== null &&
+            "kind" in error &&
+            typeof (error as { kind?: unknown }).kind === "string"
+              ? (error as { kind: string }).kind
+              : "error";
+          setProviderError({
+            body,
+            kind,
+            title: "Could not sign in with LINE",
+          });
+          toastCtx?.show(tc(body), {
+            durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+          });
           emitLoginFailed("line", toSendErrorKind(error));
           haptics.error();
         } finally {
@@ -1540,6 +1574,33 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   <Text style={styles.formTitle}>{title}</Text>
                   <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
                 </View>
+
+                {providerError ? (
+                  <View
+                    accessibilityRole="alert"
+                    style={styles.authProviderErrorBanner}
+                    testID="auth-provider-error-banner"
+                  >
+                    <View style={styles.authProviderErrorBannerCopy}>
+                      <Text style={styles.authProviderErrorBannerTitle}>
+                        {tc(providerError.title)}
+                      </Text>
+                      <Text style={styles.authProviderErrorBannerBody}>
+                        {tc(providerError.body)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel={tc("Close")}
+                      accessibilityRole="button"
+                      onPress={() => setProviderError(null)}
+                      testID="auth-provider-error-dismiss"
+                    >
+                      <Text style={styles.authProviderErrorBannerDismiss}>
+                        {tc("Close")}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
 
                 {authPhase === "phone" ? (
                   <View
@@ -2389,6 +2450,45 @@ function createAuthScreenStyles(colors: ThemeColors) {
   brandBlockMobile: {
     gap: 4,
     paddingBottom: 24,
+  },
+  authProviderErrorBanner: {
+    alignItems: "flex-start",
+    backgroundColor: pickThemed(colors, "#FEF2F2", "#3F1D1D"),
+    borderColor: colors.danger,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    width: "100%",
+  },
+  authProviderErrorBannerCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  authProviderErrorBannerTitle: {
+    color: colors.danger,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  authProviderErrorBannerBody: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+  authProviderErrorBannerDismiss: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+    paddingTop: 2,
   },
   formLogo: {
     borderRadius: 14,

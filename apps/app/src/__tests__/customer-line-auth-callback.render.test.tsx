@@ -109,6 +109,10 @@ import {
   LineAuthExchangeError,
   LineLoginSessionMissingError,
 } from "@mobile/auth/lineLogin";
+import {
+  peekPendingLineAuthError,
+  resetPendingLineAuthErrorForTests,
+} from "@mobile/auth/pendingLineAuthError";
 import { CustomerLineAuthCallbackScreen } from "@mobile/screens/CustomerLineAuthCallbackScreen";
 
 describe("CustomerLineAuthCallbackScreen", () => {
@@ -116,6 +120,7 @@ describe("CustomerLineAuthCallbackScreen", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
+    resetPendingLineAuthErrorForTests();
     routerState.params = {};
     routerState.replace.mockReset();
     lineAuth.resume.mockReset();
@@ -147,6 +152,7 @@ describe("CustomerLineAuthCallbackScreen", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    resetPendingLineAuthErrorForTests();
   });
 
   it("returned browser load > automatically resumes, exchanges, persists, and redirects without a second tap", async () => {
@@ -200,6 +206,12 @@ describe("CustomerLineAuthCallbackScreen", () => {
     expect(persistMobileSession).not.toHaveBeenCalled();
     expect(routerState.replace).not.toHaveBeenCalled();
     expect(hapticsError).toHaveBeenCalledOnce();
+    // #1053 — park sticky copy for /login after Back to sign in.
+    expect(peekPendingLineAuthError()).toEqual({
+      body: "Return to sign in and try LINE again.",
+      kind: "session-expired",
+      title: "LINE sign-in expired",
+    });
   });
 
   it("typed account-disabled failure > shows safe scenario copy and never persists", async () => {
@@ -296,6 +308,8 @@ describe("CustomerLineAuthCallbackScreen", () => {
       expect(persistMobileSession).not.toHaveBeenCalled();
       // Still signed in, so the way out is the profile.
       expect(screen.getByRole("link", { name: "Back to profile" })).toBeTruthy();
+      // Link failures must not sticky-park a login banner (#1053).
+      expect(peekPendingLineAuthError()).toBeNull();
     });
 
     it("given no intent param > keeps the sign-in exchange behaviour", async () => {
