@@ -399,3 +399,13 @@ export class MobileAuthCallbackDto {
   })
   state: string;
 }
+
+export class RefreshTokenDto {
+  @ApiProperty({
+    description:
+      'Long-lived refresh JWT issued alongside the access token at login',
+  })
+  @IsString()
+  @IsNotEmpty()
+  refresh_token: string;
+}
