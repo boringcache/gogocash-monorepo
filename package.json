@@ -9,7 +9,7 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "npm@10.9.8",
+  "packageManager": "npm@11.18.0",
   "scripts": {
     "build": "turbo run build",
     "lint": "turbo run lint",
@@ -18,6 +18,7 @@
     "hooks:install": "node scripts/setup-git-hooks.mjs",
     "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
     "typecheck": "turbo run typecheck",
+    "check": "npm run typecheck && npm run lint:ci -w gogocash-api && npm run lint:ci -w gogocash-admin",
     "test": "turbo run test",
     "knowledge:validate": "node scripts/knowledge/validate.mjs",
     "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
@@ -38,13 +39,15 @@
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
     "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
     "test:mongo-r2-backup": "node --test scripts/backup/mongo-r2-backup.test.mjs",
+    "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
     "knowledge:check": "node scripts/knowledge/generate.mjs --check",
     "check:links": "node scripts/check-markdown-links.mjs",
     "promote:preview": "bash scripts/promote.sh preview",
     "promote:production": "bash scripts/promote.sh production",
     "promote:check": "bash scripts/promote.sh all --dry-run",
-    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs",
+    "railway:lane-check": "node scripts/railway-lane-check.mjs",
+    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-lane-check.test.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
     "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
     "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",

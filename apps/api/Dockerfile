@@ -27,7 +27,7 @@ COPY apps/api/package.json ./apps/api/package.json
 # contracts is types-only for the api — nothing from packages/ is loaded at
 # runtime, so the runtime stage deliberately does not copy it.
 COPY packages ./packages
-RUN npm install --global npm@10.9.8 \
+RUN npm install --global npm@11.18.0 \
  && npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
 # Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
@@ -125,6 +125,14 @@ COPY apps/api/scripts ./apps/api/scripts
 #     'find /app/apps/api/src -name "*.spec.ts" | wc -l; du -sh /app/apps/api/src'
 #   expect: 0 and ~3.8M
 COPY --from=build /app/apps/api/src ./apps/api/src
+
+# The API only needs writable upload and E2E-receipt directories at runtime.
+# Keep application code and dependencies root-owned/read-only, then drop
+# privileges permanently. Other operator scripts that write evidence require an
+# explicit /tmp output path instead of modifying the shipped source tree.
+RUN mkdir -p /app/apps/api/.e2e \
+ && chown -R node:node /app/apps/api/uploads /app/apps/api/.e2e
+USER node
 
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080

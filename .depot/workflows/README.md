@@ -6,29 +6,32 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 
 ## Workflows
 
-| File | Trigger | What it does | Secrets |
-| --- | --- | --- | --- |
-| `ci.yml` | PR → `main` | Path-filtered FAST gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. | none |
-| `devsecops.yml` | PR → `main` + weekly | Full-history gitleaks, Semgrep JS/TS, Trivy filesystem. Kept out of `ci.yml` so the PR typecheck gate stays lean. | none |
-| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group — NVMe layer cache into Depot Registry. | OIDC → Depot |
-| `images.yml` | push → `preview` / `production` | Bake env group → push `ghcr.io/mygogocash/*` → Trivy image scan. Railway pulls these after cutover. | `GHCR_TOKEN` (optional if `GITHUB_TOKEN` can write packages) |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for Railway, then `scripts/railway-acceptance.sh`. | none |
-| `mongo-r2-backup.yml` | manual break-glass | Offsite mongodump → private R2. Railway owns the schedule. | `MONGO_BACKUP_*` |
-| `mongo-restore-drill.yml` | weekly + manual | Restore proof into throwaway Mongo. | `MONGO_BACKUP_R2_*` |
+| File                      | Trigger                                     | What it does                                                                                                                                    | Secrets                                                                 |
+| ------------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `ci.yml`                  | PR → `main`                                 | Path-filtered FAST gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. | none                                                                    |
+| `devsecops.yml`           | PR → `main` + deploy-branch push + weekly   | Pinned Gitleaks on checked-out `HEAD` history, Semgrep, Trivy vulnerability scan, and a blocking aggregate gate. Direct-push results are detection, not a pre-deploy barrier while Railway watches branches. | none                                                                    |
+| `docker-cache.yml`        | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group — NVMe layer cache into Depot Registry.                                                                  | OIDC → Depot                                                            |
+| `images.yml`              | push → `preview` / `production`             | Bake env group → push `ghcr.io/mygogocash/*` → Trivy image scan. Railway pulls these after cutover.                                             | `GHCR_TOKEN` (optional if `GITHUB_TOKEN` can write packages)            |
+| `pre-deploy-verify.yml`   | push → `preview` / `production`             | Waits for Railway, then `scripts/railway-acceptance.sh`.                                                                                        | none                                                                    |
+| `mongo-restore-drill.yml` | weekly + exact-key manual                   | Read-only restore proof of Railway archives into throwaway Mongo.                                                                               | four read-only `MONGO_BACKUP_R2_*` values + `RESTORE_DRILL_DEADMAN_URL` |
 
 ## Runner sizing
 
-| Job class | Label |
-| --- | --- |
-| Heavy (api / app / admin / repo-wide) | `depot-ubuntu-24.04-8` |
+| Job class                                                    | Label                  |
+| ------------------------------------------------------------ | ---------------------- |
+| Heavy (api / app / admin / repo-wide)                        | `depot-ubuntu-24.04-8` |
 | Medium (mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
-| Light (changes / workflows / ci-gate) | `depot-ubuntu-24.04` |
+| Light (changes / workflows / ci-gate)                        | `depot-ubuntu-24.04`   |
 
 ## Secrets (Depot CI settings)
 
-Backup + restore require **dedicated** `MONGO_BACKUP_URI` + `MONGO_BACKUP_R2_*`
-pointed at a **private** bucket and Railway prod `rs0`. Never reuse app `R2_*`
-(public media).
+Depot never receives `MONGO_BACKUP_URI` and never produces a dump. The restore
+workflow receives only four workflow-scoped, read-only
+`MONGO_BACKUP_R2_{ACCOUNT_ID,ACCESS_KEY_ID,SECRET_ACCESS_KEY,BUCKET}` values
+for the private bucket. Never reuse app `R2_*` (public media).
+The producer publishes a SHA-256 sidecar beside each archive; the drill
+requires an exact digest match before restoring into an authenticated Mongo
+container exposed only on runner loopback.
 
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.

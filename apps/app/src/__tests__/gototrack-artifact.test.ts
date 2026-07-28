@@ -105,7 +105,7 @@ describe("GoGoTrack artifact helper", () => {
       "gototrack-preflight-command.sh",
     );
     const preflightCommand =
-      "PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/npx npm@10.9.8 run gototrack:preflight -w @gogocash/mobile -- --require-auth";
+      "PATH=/opt/homebrew/bin:$PATH /opt/homebrew/bin/npx npm@11.18.0 run gototrack:preflight -w @gogocash/mobile -- --require-auth";
 
     expect(
       artifact.writePreflightCommandFile(commandFile, preflightCommand),

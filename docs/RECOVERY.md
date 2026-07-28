@@ -5,13 +5,13 @@ live here** — every credential is referenced by env-var name or dashboard loca
 
 ## Two stacks
 
-| | Railway (live prod) | Google Cloud (parked rollback) |
-|---|---|---|
-| Customer web | `app.gogocash.co` (+ `beta.gogocash.co`) (`@gogocash/mobile`) | parked (`gogocash-web` / `web-new`) |
-| API | `api.gogocash.co` (+ `api-beta.gogocash.co`) (`gogocash-api`) | parked (`gogocash`) |
-| Admin | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) (`gogocash-admin`) | parked (`admin`) |
-| Database | Railway **MongoDB** `rs0` (`MongoDB-ET0m`, internal) | MongoDB **Atlas** (`gogocash` DB) — rollback copy |
-| DNS | Cloudflare (proxied) | Cloudflare (proxied) |
+|              | Railway (live prod)                                                 | Google Cloud (parked rollback)                    |
+| ------------ | ------------------------------------------------------------------- | ------------------------------------------------- |
+| Customer web | `app.gogocash.co` (+ `beta.gogocash.co`) (`@gogocash/mobile`)       | parked (`gogocash-web` / `web-new`)               |
+| API          | `api.gogocash.co` (+ `api-beta.gogocash.co`) (`gogocash-api`)       | parked (`gogocash`)                               |
+| Admin        | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) (`gogocash-admin`) | parked (`admin`)                                  |
+| Database     | Railway **MongoDB** service (`rs0`, internal)                       | MongoDB **Atlas** (`gogocash` DB) — rollback copy |
+| DNS          | Cloudflare (proxied)                                                | Cloudflare (proxied)                              |
 
 DNS is the emergency lever: pointing the `*.gogocash.co` records back at Cloud
 Run (or re-confirming they still target Railway) is instant at the Cloudflare
@@ -32,9 +32,10 @@ edge.
 ## Database
 
 - **Live (Railway):** the API reads `MONGO_URI` (a Railway service-reference
-  var on `gogocash-api` → internal `rs0` / `MongoDB-ET0m`). Do **not** print
-  its value. Verified volume 2026-07-27: users 753, conversions 47532,
-  usermycashbacks ~1.4M, points 16891, offers 262, withdraws 95.
+  var on `gogocash-api` → internal `MongoDB` service / `rs0`). Do **not** print
+  its value. The immutable 2026-07-28 archive restored with users 760,
+  conversions 47,696, usermycashbacks 1,410,613, points 16,891, offers 262,
+  and withdraws 96.
 - **Rollback copy (Atlas):** retained ≥7 days after cutover. Its URI lives in
   `~/.gogocash-secrets/.env.railway.production` (historical) and in the parked
   Cloud Run service env. **Rotate the Atlas password after cutover** — it was

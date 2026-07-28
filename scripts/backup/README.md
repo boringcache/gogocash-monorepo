@@ -13,11 +13,10 @@ Actions was retired. Runs as a Railway **cron service**.
 
 Backing up the wrong one produces a green job that protects nothing.
 
-| Database | Holds | Back it up? |
-| --- | --- | --- |
-| **Railway `MongoDB`** (`mongodb.railway.internal`, `rs0`) | **Live money path.** API `MONGO_URI` points here. | ✅ **Yes — this job** |
-| Railway `MongoDB-ET0m` (`mongodb-et0m.railway.internal`) | Learn CMS (Payload), not the wallet ledger | Separate concern |
-| MongoDB Atlas (`gogocash`) | Rollback copy after the Railway cutover | Atlas's own snapshot schedule |
+| Database                                                  | Holds                                             | Back it up?                   |
+| --------------------------------------------------------- | ------------------------------------------------- | ----------------------------- |
+| **Railway `MongoDB`** (`mongodb.railway.internal`, `rs0`) | **Live money path.** API `MONGO_URI` points here. | ✅ **Yes — this job**         |
+| MongoDB Atlas (`gogocash`)                                | Rollback copy after the Railway cutover           | Atlas's own snapshot schedule |
 
 See [production-cutover-status](../../knowledge/delivery/production-cutover-status.md)
 and [backups](../../knowledge/platform/backups.md).
@@ -47,19 +46,20 @@ and [backups](../../knowledge/platform/backups.md).
 Cloudflare dashboard → R2 → **Create bucket**, e.g. `gogocash-mongo-backups`.
 
 - **No public access.** Do not attach a public r2.dev URL or custom domain.
-- Verify: the bucket's Settings → Public Access must read *disabled*.
+- Verify: the bucket's Settings → Public Access must read _disabled_.
 
 Then **Manage R2 API Tokens** → create a token scoped to **Object Read & Write**
 on **that bucket only**. Note the Access Key ID, Secret, and your Account ID.
 
 Do not reuse the media token, and do not use an account-wide token.
 
-## Step 2 — Mongo URI (read-only preferred)
+## Step 2 — Mongo URI (built-in backup role)
 
-Prefer a dedicated Mongo user with **`readAnyDatabase`** only. Until that exists,
-a reference to `${{ MongoDB.MONGO_URL }}` works — that is the root credential;
-treat it as a temporary trade-off. The script appends `replicaSet=rs0` when
-needed.
+Use a dedicated Mongo user with the built-in **`backup`** role. That role is
+required for a complete `mongodump --oplog` of the replica set without granting
+application-write authority. A temporary `${{ MongoDB.MONGO_URL }}` reference
+has root blast radius and does not close least-privilege acceptance. The script
+appends `authSource=admin&replicaSet=rs0` when needed.
 
 Never put the URI in this repo.
 
@@ -74,23 +74,23 @@ In the **GoGoCash** project, `production` environment:
 4. Settings → **Config as code** → point at `scripts/backup/railway.json`
 
 > ❌ **Do not add the cron schedule to the MongoDB service.** Railway's cron
-> makes a service *run and exit* on a schedule. Applied to your database, that
+> makes a service _run and exit_ on a schedule. Applied to your database, that
 > takes Mongo down. It must be its own service.
 
 ## Step 4 — Variables
 
 Settings → **Variables**. Set these **by hand in the dashboard** — never in the repo:
 
-| Variable | Value |
-| --- | --- |
-| `MONGO_BACKUP_URI` | `${{ MongoDB.MONGO_URL }}` (reference) or a read-only user URI |
-| `MONGO_BACKUP_R2_ACCOUNT_ID` | Cloudflare account id |
-| `MONGO_BACKUP_R2_ACCESS_KEY_ID` | from step 1 |
-| `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1 |
-| `MONGO_BACKUP_R2_BUCKET` | `gogocash-mongo-backups` |
-| `BACKUP_LABEL` | `railway` (default in the script; set explicitly for clarity) |
-| `BACKUP_RETENTION_DAYS` | `30` (optional) |
-| `BACKUP_DEADMAN_URL` | healthchecks.io ping URL (**required before calling the gap closed**) |
+| Variable                            | Value                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| `MONGO_BACKUP_URI`                  | `${{ MongoDB.MONGO_URL }}` (reference) or a read-only user URI                 |
+| `MONGO_BACKUP_R2_ACCOUNT_ID`        | Cloudflare account id                                                          |
+| `MONGO_BACKUP_R2_ACCESS_KEY_ID`     | from step 1                                                                    |
+| `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1                                                                    |
+| `MONGO_BACKUP_R2_BUCKET`            | `gogocash-mongo-backups`                                                       |
+| `BACKUP_LABEL`                      | `railway` (default in the script; set explicitly for clarity)                  |
+| `BACKUP_RETENTION_DAYS`             | `30` (optional)                                                                |
+| `BACKUP_DEADMAN_URL`                | BetterStack heartbeat URL; Railway producer only (**required before closure**) |
 
 ## Step 5 — Schedule
 
@@ -131,25 +131,29 @@ The job exits 0 and the service goes idle. That is correct, not a crash.
 **A backup that has never been restored is not a backup.** Do this once, today:
 
 ```bash
-aws s3 cp "s3://gogocash-mongo-backups/mongo/<newest railway-*.archive.gz>" ./test.archive.gz \
-  --endpoint-url "https://<MONGO_BACKUP_R2_ACCOUNT_ID>.r2.cloudflarestorage.com"
-
-docker run -d --name restore-test -p 27099:27017 mongo:8.3.7
-mongorestore --uri="mongodb://localhost:27099" --gzip --archive=./test.archive.gz
-mongosh "mongodb://localhost:27099" --eval 'db.getMongo().getDBNames()'
+npm run backup:restore-proof:local
 ```
 
-Confirm the expected databases and a sane document count in a money collection.
-Then `docker rm -f restore-test` and delete the local archive — it contains PII.
+The local verifier accepts only the immutable campaign archive key, verifies
+its exact size and SHA-256, restores into a uniquely named Mongo `8.3.7`
+container with Tools `100.17.0`, asserts exact expected counts and a value-free
+Offer schema read, then targets only its own container and private temp
+directory for cleanup.
 
-If a second label (e.g. Atlas) later shares the `mongo/` prefix, filter by
-`BACKUP_LABEL` before “newest by lexicographic sort” — otherwise the wrong
-archive wins.
+That legacy archive has no oplog and proves **physical recovery only**. Close
+point-in-time recovery only after a new `mongodump --oplog` archive restores in
+the recurring Depot drill with `--oplogReplay`.
+
+For new backups, the producer calculates SHA-256 while streaming the dump, so
+no database archive is written to local disk. It promotes the `.sha256`
+sidecar before the matching archive. The recurring drill will not restore an
+archive without an exact sidecar match, and its authenticated Mongo container
+is exposed only on runner loopback.
 
 ## Step 8 — Wire the dead-man's switch
 
-Create a check at healthchecks.io with period **1 day**, grace **2 hours**, and
-put its ping URL in `BACKUP_DEADMAN_URL`.
+Create a BetterStack heartbeat with period **1 day**, grace **2 hours**, connect
+a real escalation destination, and put its ping URL in `BACKUP_DEADMAN_URL`.
 
 The script pings **only on success**. Without this, a job that silently stops
 being scheduled looks identical to one that is working — which is exactly how
@@ -162,10 +166,12 @@ pings.**
 
 - **Quarantine then promote.** Stream to `mongo/.incoming/`, size-check, then
   `aws s3 mv` to the final key. Truncated dumps never become restore targets.
+- **Point-in-time archive.** `mongodump --oplog` captures writes that happen
+  during the dump; recurring restore uses `--oplogReplay`.
 - **Streamed, never staged on disk.** `mongodump | aws s3 cp -` means no PII is
   written to a container layer.
 - **Namespaced R2 vars.** `MONGO_BACKUP_R2_*` cannot collide with the public
   media bucket's `R2_*` names.
-- **Read-only credential (preferred).** The backup user cannot write, so a
-  compromised container cannot corrupt production.
+- **Least-privilege database credential.** The producer uses MongoDB's built-in
+  `backup` role rather than an application or root credential.
 - **Non-root container.** It holds a DB credential and an R2 key.

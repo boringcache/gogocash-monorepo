@@ -3,7 +3,7 @@ type: Policy
 title: Mongo operations
 description: The kernel 6.19+ glibc trap, and why rseq=0 makes it worse.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Mongo operations
@@ -24,11 +24,12 @@ conservative value and is the opposite.
 Dev Mongo can crash and need a manual restart. That is known, not a symptom of
 your change.
 
-## Production — Railway Mongo `rs0` (verified 2026-07-27)
+## Production — Railway Mongo `rs0` (verified 2026-07-28)
 
-Live API `MONGO_URI` is Railway internal `rs0` (`MongoDB-ET0m`), PRIMARY.
-Real volume: users 753, conversions 47532, usermycashbacks ~1.4M, points 16891,
-offers 262, withdraws 95. Atlas is the rollback copy only.
+The production Railway service is named `MongoDB` and hosts internal `rs0`,
+PRIMARY. The 2026-07-28 immutable offsite archive restored with users 760,
+conversions 47,696, usermycashbacks 1,410,613, points 16,891, offers 262, and
+withdraws 96. Atlas is the rollback copy only.
 
 **Read [production-cutover-status](../delivery/production-cutover-status.md)
 before touching any production database.**

@@ -15,13 +15,13 @@ git checkout e80ee652 -- .github/workflows        # restore the whole directory
 
 It ran daily at 03:00 UTC and last succeeded 2026-07-25 05:45 UTC.
 
-> **Scoped 2026-07-26.** This originally read *"no replacement in place"*, which
+> **Scoped 2026-07-26.** This originally read _"no replacement in place"_, which
 > overstated the gap. Two layers do still run:
 >
 > - **Railway native backups** — daily + weekly on the Railway MongoDB service
 >   (verified 2026-07-26, ~1.3 GB per archive)
 > - **Atlas Cloud Backup** — available on the production M10 cluster
->   *(confirm it is enabled — M10 makes it available, not automatic)*
+>   _(confirm it is enabled — M10 makes it available, not automatic)_
 >
 > What is genuinely missing is only the **offsite** layer: both of the above live
 > inside the same provider account as the data they protect. Losing an account —
@@ -31,20 +31,20 @@ It ran daily at 03:00 UTC and last succeeded 2026-07-25 05:45 UTC.
 > matrix: `knowledge/platform/backups.md`.
 
 `mongo-r2-backup.yml` streamed a gzip archive of production MongoDB to
-Cloudflare R2. Per its own header it protected against *"a project wipe /
-regional failure"* — volume snapshots (#545) cover volume loss, this covered
+Cloudflare R2. Per its own header it protected against _"a project wipe /
+regional failure"_ — volume snapshots (#545) cover volume loss, this covered
 losing the project or region. That second protection is currently gone.
 
 **What to reproduce** (Cloud Scheduler + Cloud Build, a cron box, anything that
 can hold secrets and reach the DB):
 
-| | |
-|---|---|
-| Schedule | `0 3 * * *` (daily 03:00 UTC), non-overlapping — never interrupt an in-flight backup |
-| Tooling | `mongodb-database-tools` 100.10.0 |
-| Command | `mongodump --uri=$MONGO_BACKUP_URI --gzip --archive \| aws s3 cp - s3://$R2_BUCKET/mongo/gogocash-<ISO8601>.archive.gz --endpoint-url https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com` |
-| Key format | `mongo/gogocash-YYYY-MM-DDTHHMMSSZ.archive.gz` |
-| Region | `AWS_DEFAULT_REGION=auto` — R2 ignores it but the aws cli demands one |
+|            |                                                                                                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Schedule   | `0 3 * * *` (daily 03:00 UTC), non-overlapping — never interrupt an in-flight backup                                                                                                   |
+| Tooling    | `mongodb-database-tools` 100.10.0                                                                                                                                                      |
+| Command    | `mongodump --uri=$MONGO_BACKUP_URI --gzip --archive \| aws s3 cp - s3://$R2_BUCKET/mongo/gogocash-<ISO8601>.archive.gz --endpoint-url https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com` |
+| Key format | `mongo/gogocash-YYYY-MM-DDTHHMMSSZ.archive.gz`                                                                                                                                         |
+| Region     | `AWS_DEFAULT_REGION=auto` — R2 ignores it but the aws cli demands one                                                                                                                  |
 
 Three properties worth preserving deliberately, not just the happy path:
 
@@ -53,14 +53,15 @@ Three properties worth preserving deliberately, not just the happy path:
 2. **Post-upload verification** — `head-object` and fail if `ContentLength` is
    under 1024 bytes. A silently-truncated backup is worse than none, because it
    looks like coverage.
-3. **Dead-man's switch on success only** (`BACKUP_DEADMAN_URL`, healthchecks.io
-   style). Pinging on completion rather than success would hide failures — the
+3. **Dead-man's switch on success only** (`BACKUP_DEADMAN_URL`, now BetterStack).
+   Pinging on completion rather than success would hide failures — the
    whole point is that silence trips the alarm.
 
 Secrets it needs:
 
-- `MONGO_BACKUP_URI` — a **dedicated read-only** backup user (`readAnyDatabase`)
-  on the Railway Mongo public TCP proxy. Explicitly never the root user.
+- `MONGO_BACKUP_URI` — a dedicated user with MongoDB's built-in `backup` role,
+  connected privately from the Railway producer. Explicitly never a public TCP
+  proxy or application/root user.
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`
 - Optional: `BACKUP_DEADMAN_URL`, `BACKUP_RETENTION_DAYS` (prunes
   `mongo/` objects older than N days; unset means keep everything)
@@ -71,14 +72,14 @@ port this too, or the first real restore is also the first test.
 
 ## Also stopped, with no replacement
 
-| Workflow | Schedule | What it did |
-|---|---|---|
-| `production-smoke.yml` | `0 2,14 * * *` | Production health checks, twice daily. Nothing now tells you prod is down. |
-| `staging-smoke.yml` | `0 2,14 * * *` | Staging health checks. Needs `INVOLVE_POSTBACK_TEST_TOKEN`. |
-| `staging-firebase-token-login.yml` | `0 3 * * 1` | Weekly auth smoke. Needs `QA_FIREBASE_SERVICE_ACCOUNT`, `QA_FIREBASE_UID`, `QA_FIREBASE_WEB_API_KEY`. |
-| `e2e-weekly.yml` | `0 4 * * 1` | Weekly full-stack Playwright run. |
-| `secret-scan.yml` | `15 2 * * 1` | Weekly gitleaks over full history. **Partly replaced** — `.githooks/pre-commit` is now blocking, but it only scans staged changes, not history. |
-| `codeql.yml` | `30 1 * * 0` | Weekly CodeQL. Note it had already been failing on *"Advanced Security must be enabled for this repository"*, so this was not providing coverage anyway. |
+| Workflow                           | Schedule       | What it did                                                                                                                                              |
+| ---------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `production-smoke.yml`             | `0 2,14 * * *` | Production health checks, twice daily. Nothing now tells you prod is down.                                                                               |
+| `staging-smoke.yml`                | `0 2,14 * * *` | Staging health checks. Needs `INVOLVE_POSTBACK_TEST_TOKEN`.                                                                                              |
+| `staging-firebase-token-login.yml` | `0 3 * * 1`    | Weekly auth smoke. Needs `QA_FIREBASE_SERVICE_ACCOUNT`, `QA_FIREBASE_UID`, `QA_FIREBASE_WEB_API_KEY`.                                                    |
+| `e2e-weekly.yml`                   | `0 4 * * 1`    | Weekly full-stack Playwright run.                                                                                                                        |
+| `secret-scan.yml`                  | `15 2 * * 1`   | Weekly gitleaks over full history. **Partly replaced** — `.githooks/pre-commit` is now blocking, but it only scans staged changes, not history.          |
+| `codeql.yml`                       | `30 1 * * 0`   | Weekly CodeQL. Note it had already been failing on _"Advanced Security must be enabled for this repository"_, so this was not providing coverage anyway. |
 
 ## Deploy and release paths removed
 
@@ -101,15 +102,15 @@ Four test cases asserted on workflow file contents and became unrunnable. Each
 was a real guard — **re-establish these if you port the workflow**, because
 nothing checks them now:
 
-| Removed case | What it guaranteed |
-|---|---|
-| `playstore-launch-readiness` → *"staging EAS workflow cannot target production or submit"* | The manual staging dispatch could not be pointed at production or submit to the store — pinned `environment: staging`, `EAS_PROFILE: preview`, `EAS_CHANNEL: staging`, and asserted the absence of `submit` and of `api.gogocash.co`. **The highest-value guard lost here.** |
-| `native-oauth-config-parity` → *"hardened staging EAS workflow carries the social activation envs"* | `eas update` inlines `EXPO_PUBLIC_*` at export time and does NOT read eas.json build-profile env, so without those workflow lines an OTA could never activate native Google/Facebook/Apple sign-in. |
-| `line-login-deployment-config` → *"staging GitHub variable through the retained GCP build path"* | `_build-push.yml` passed `EXPO_PUBLIC_LIFF_ID` through. |
-| `featureFlags.buildWiring` → *"`_build-push.yml` passes `--build-arg <flag>=0`"* | Pre-launch flags (credit score, GoGoPass) shipped **off** in staging builds. **Not lost** — the same suite asserts it against `cloudbuild/build-staging.yaml`, which survives. |
+| Removed case                                                                                        | What it guaranteed                                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playstore-launch-readiness` → _"staging EAS workflow cannot target production or submit"_          | The manual staging dispatch could not be pointed at production or submit to the store — pinned `environment: staging`, `EAS_PROFILE: preview`, `EAS_CHANNEL: staging`, and asserted the absence of `submit` and of `api.gogocash.co`. **The highest-value guard lost here.** |
+| `native-oauth-config-parity` → _"hardened staging EAS workflow carries the social activation envs"_ | `eas update` inlines `EXPO_PUBLIC_*` at export time and does NOT read eas.json build-profile env, so without those workflow lines an OTA could never activate native Google/Facebook/Apple sign-in.                                                                          |
+| `line-login-deployment-config` → _"staging GitHub variable through the retained GCP build path"_    | `_build-push.yml` passed `EXPO_PUBLIC_LIFF_ID` through.                                                                                                                                                                                                                      |
+| `featureFlags.buildWiring` → _"`_build-push.yml` passes `--build-arg <flag>=0`"_                    | Pre-launch flags (credit score, GoGoPass) shipped **off** in staging builds. **Not lost** — the same suite asserts it against `cloudbuild/build-staging.yaml`, which survives.                                                                                               |
 
-Also removed: `featureFlags.buildWiring`'s *"ci.yml admin filter triggers this
-guard on the pinned build files"*. It existed because that suite asserts on files
+Also removed: `featureFlags.buildWiring`'s _"ci.yml admin filter triggers this
+guard on the pinned build files"_. It existed because that suite asserts on files
 outside `apps/admin/**`, so ci.yml had to list them in its `admin` path filter or
 a clobber would not re-run the guard — which is exactly how #574 regressed
 unnoticed. **That link is preserved**: `.githooks/pre-push` treats `cloudbuild/`
@@ -135,8 +136,8 @@ repo-wide `knip`.
 - **Local only.** It never runs for a change pushed from a machine that skipped
   `npm install`, or through the GitHub web UI.
 - **Not a merge gate.** Branch protection is unavailable on this plan — the
-  branch-protection API returns *"Upgrade to GitHub Pro or make this repository
-  public"* — so nothing blocks a merge. It was already this way: five PRs merged
+  branch-protection API returns _"Upgrade to GitHub Pro or make this repository
+  public"_ — so nothing blocks a merge. It was already this way: five PRs merged
   on 2026-07-25 with red checks and nothing objected.
 
 That last point is why the hook matters. On 2026-07-25 commit `cfe33e63` merged

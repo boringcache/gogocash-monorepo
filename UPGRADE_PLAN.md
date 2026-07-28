@@ -9,7 +9,7 @@
 | Surface         | Supported baseline                                   |
 | --------------- | ---------------------------------------------------- |
 | Runtime         | Node.js 24 LTS                                       |
-| Package manager | npm 10.9.8                                           |
+| Package manager | npm 11.18.0                                          |
 | API             | NestJS 11, Express 5, Mongoose 9, MongoDB driver 7   |
 | Admin           | Next.js 16.2.10, React 19.2.7, MUI 9, Tailwind CSS 4 |
 | Customer app    | Expo SDK 57, React Native 0.86, React 19.2.7         |
@@ -76,8 +76,8 @@ is not sufficient proof.
 
 - Active `.nvmrc`, CI, CodeQL, staging workflows, Cloud Build, App Engine, and
   Railway Docker build paths now use Node 24.
-- GitHub and Docker install paths activate npm 10.9.8 explicitly.
-- Cloud Build `_NPM_VERSION` is 10.9.8.
+- GitHub and Docker install paths activate npm 11.18.0 explicitly.
+- Cloud Build `_NPM_VERSION` is 11.18.0.
 - Workspace `engines.node` require Node 24 or newer.
 - Direct `@types/node` dependencies target Node 24. Transitive tools may carry
   their own newer type packages without changing the application's compile

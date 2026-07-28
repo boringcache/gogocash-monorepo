@@ -47,7 +47,7 @@ COPY packages ./packages
 # --include=dev: Railway injects NODE_ENV=production into the image build,
 # which would otherwise omit typescript (devDependency). Next then tries to
 # auto-install TS via yarn and dies on Corepack / packageManager mismatch.
-RUN npm install --global npm@10.9.8 \
+RUN npm install --global npm@11.18.0 \
  && npm ci --legacy-peer-deps --include=dev
 
 # 2) Copy the admin source and build the standalone bundle.

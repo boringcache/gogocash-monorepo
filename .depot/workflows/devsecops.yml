@@ -5,6 +5,8 @@ name: DevSecOps
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main, preview, production]
   schedule:
     # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
     - cron: "0 4 * * 1"
@@ -20,12 +22,16 @@ permissions:
 
 jobs:
   gitleaks:
-    name: gitleaks · full history
+    name: gitleaks · HEAD history
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
+          # PR defaults resolve to a synthetic merge commit whose fresh SHA
+          # rewrites Gitleaks fingerprints. Scan the immutable contributor HEAD;
+          # direct pushes and scheduled runs continue to resolve to github.sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
       - name: Install gitleaks
         run: |
@@ -35,28 +41,33 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Secret scan (full git history)
-        run: gitleaks git --redact --verbose --config .gitleaks.toml
+      - name: Validate redacted baseline + regression canary
+        run: node --test scripts/gitleaks-baseline.test.mjs
+      - name: Secret scan (commits reachable from HEAD)
+        run: |
+          gitleaks git \
+            --redact=100 \
+            --verbose \
+            --config .gitleaks.toml \
+            --baseline-path .gitleaks-baseline.json \
+            --log-opts=HEAD
 
   semgrep:
     name: semgrep · JS/TS
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 25
-    # Advisory until the first baseline is triaged — do not brick every PR.
-    # Flip continue-on-error to false after a clean weekly schedule run.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Run Semgrep (owasp + typescript)
         run: |
           set -euo pipefail
-          pipx install semgrep
-          semgrep scan \
+          pipx run --spec semgrep==1.171.0 semgrep scan \
             --config=p/typescript \
             --config=p/javascript \
             --config=p/nodejs \
             --config=p/owasp-top-ten \
             --error \
+            --timeout=0 \
             --metrics=off \
             apps packages
 
@@ -64,8 +75,6 @@ jobs:
     name: trivy · filesystem
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
-    # Advisory until the first baseline is triaged (image Trivy in images.yml stays blocking).
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - name: Install Trivy
@@ -78,7 +87,27 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          trivy fs --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+          trivy fs --scanners vuln --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+            --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
             .
+
+  devsecops-gate:
+    name: DevSecOps gate
+    if: always()
+    needs: [gitleaks, semgrep, trivy-fs]
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Require every security scanner to pass
+        run: |
+          set -euo pipefail
+          results="${{ join(needs.*.result, ' ') }}"
+          echo "security job results: $results"
+          for result in $results; do
+            case "$result" in
+              success) : ;;
+              *) echo "::error::A required security job did not succeed (saw: $result)"; exit 1 ;;
+            esac
+          done
+          echo "All required security jobs passed."
