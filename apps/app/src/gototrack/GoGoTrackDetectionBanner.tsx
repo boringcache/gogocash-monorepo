@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -18,6 +25,7 @@ import {
 } from "./promptCoordinatorInstance";
 import { useGoGoTrack, type GoGoTrackHookApi } from "./useGoGoTrack";
 import { useGoGoTrackApi } from "./useGoGoTrackApi";
+import { useGoGoTrackMerchants } from "./useGoGoTrackMerchants";
 
 type GoGoTrackDetectionBannerProps = {
   detector: GoGoTrackDetector;
@@ -68,9 +76,20 @@ function GoGoTrackDetectionBannerLoaded({
   const [isActivating, setIsActivating] = useState(false);
   const activationInFlightRef = useRef(false);
   const [activatedMatchKey, setActivatedMatchKey] = useState<string | null>(null);
+  // #973 — the runner uploads a foreground package only when it belongs to an
+  // enabled merchant, so the banner supplies that allowlist.
+  // `GET /gototrack/merchants` already returns enabled rows only, and this hook
+  // swallows a failed fetch to `[]` — which composes with the runner's
+  // fail-closed predicate: an unknown catalogue uploads nothing.
+  const { merchants } = useGoGoTrackMerchants();
+  const merchantPackages = useMemo(
+    () => merchants.flatMap((merchant) => merchant.androidPackages),
+    [merchants],
+  );
   const { state, start, poll, activate, refreshPermission } = useGoGoTrack({
     detector,
     api,
+    merchantPackages,
   });
   const promptCoordinatorState = useSyncExternalStore(
     subscribeGoGoTrackPromptCoordinator,

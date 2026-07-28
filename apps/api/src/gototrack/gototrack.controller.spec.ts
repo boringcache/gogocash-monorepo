@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
+import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackController } from './gototrack.controller';
 
 /**
@@ -38,6 +38,45 @@ describe('GototrackController > activate route guards', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       GototrackController.prototype.activate,
+    );
+    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+  });
+});
+
+/**
+ * #972 defect 2 — `POST /gototrack/detect` carried FirebaseAuthGuard only. The
+ * 5-minute per-package cooldown that bounds its volume is entirely CLIENT-side
+ * (`apps/app/src/gototrack/detectionRunner.ts`), so any authenticated caller
+ * could write unbounded documents into `gogosense_detection_events`, each one
+ * triggering a full-catalogue in-memory match. That is direct pressure on the
+ * cost pillar and on the Atlas M0 tier, and the cheapest way to bloat a
+ * collection that had no retention bound.
+ *
+ * The budget is sized to the real client cadence: a 5-minute per-package
+ * cooldown means a device legitimately posts single-digit calls per minute even
+ * while switching between several merchant apps.
+ */
+describe('GototrackController > detect route guards', () => {
+  it('given the detect handler > declares a rate-limit budget', () => {
+    const options = Reflect.getMetadata(
+      RATE_LIMIT_KEY,
+      GototrackController.prototype.detect,
+    );
+    expect(options).toEqual(DETECT_RATE_LIMIT);
+  });
+
+  it('given the detect budget > allows the real client cadence and no more', () => {
+    expect(DETECT_RATE_LIMIT).toEqual({
+      windowMs: 60_000,
+      max: 30,
+      key: 'gototrack:detect-write',
+    });
+  });
+
+  it('given the detect handler > authenticates before enforcing the rate limit, in that exact order', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      GototrackController.prototype.detect,
     );
     expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
   });

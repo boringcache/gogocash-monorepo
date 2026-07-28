@@ -23,7 +23,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
-import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
+import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackService } from './gototrack.service';
 
 const getRequestUserId = (req: Request) => {
@@ -54,7 +54,12 @@ export class GototrackController {
     return this.gototrackService.searchPublicMerchants(query);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // Authentication runs first so unauthenticated traffic never consumes the
+  // detect write budget (knowledge/identity/guard-ordering.md). The 5-minute
+  // per-package cooldown that bounds this endpoint in practice lives in the
+  // client and cannot be trusted — see DETECT_RATE_LIMIT for the sizing.
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(DETECT_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: DetectionRequestDto })
