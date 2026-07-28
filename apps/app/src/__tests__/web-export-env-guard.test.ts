@@ -11,23 +11,66 @@ import {
 
 const REPO_ROOT = path.resolve(__dirname, "../../../..");
 
-/**
- * The environment the Depot cache-warm bake actually builds app-web with:
- * EXPO_PUBLIC_* args parsed out of the real docker-bake.hcl, plus the hosted
- * marker that Dockerfile.web.railway sets. Parsed rather than duplicated so the
- * two files cannot drift apart silently.
- */
-function bakeAppWebEnv(): Record<string, string> {
-  const hcl = readFileSync(path.join(REPO_ROOT, "docker-bake.hcl"), "utf8");
-  const target = /target\s+"app-web"\s*\{([\s\S]*?)\n\}/.exec(hcl);
-  if (!target) throw new Error('docker-bake.hcl has no target "app-web"');
+interface BakeTarget {
+  inherits: string[];
+  args: Record<string, string>;
+}
 
-  const env: Record<string, string> = {};
-  for (const [, key, value] of target[1].matchAll(
-    /^\s*(EXPO_PUBLIC_[A-Z0-9_]+)\s*=\s*"([^"]*)"/gm,
+/** Every `target "..."` block in docker-bake.hcl, with its raw args. */
+function parseBakeTargets(hcl: string): Map<string, BakeTarget> {
+  const targets = new Map<string, BakeTarget>();
+
+  for (const [, name, body] of hcl.matchAll(
+    /target\s+"([^"]+)"\s*\{([\s\S]*?)\n\}/g,
   )) {
-    env[key] = value;
+    const args: Record<string, string> = {};
+    for (const [, key, value] of body.matchAll(
+      /^\s*(EXPO_PUBLIC_[A-Z0-9_]+)\s*=\s*"([^"]*)"/gm,
+    )) {
+      args[key] = value;
+    }
+
+    const inheritsBlock = /inherits\s*=\s*\[([^\]]*)\]/.exec(body);
+    const inherits = inheritsBlock
+      ? [...inheritsBlock[1].matchAll(/"([^"]+)"/g)].map(([, n]) => n)
+      : [];
+
+    targets.set(name, { inherits, args });
   }
+
+  return targets;
+}
+
+/** Bake merges `inherits` parent args under the child's own. */
+function resolveArgs(
+  name: string,
+  targets: Map<string, BakeTarget>,
+  seen = new Set<string>(),
+): Record<string, string> {
+  if (seen.has(name)) throw new Error(`inherits cycle at "${name}"`);
+  seen.add(name);
+
+  const target = targets.get(name);
+  if (!target) throw new Error(`docker-bake.hcl has no target "${name}"`);
+
+  const inherited = target.inherits.map((parent) =>
+    resolveArgs(parent, targets, new Set(seen)),
+  );
+  return Object.assign({}, ...inherited, target.args);
+}
+
+/**
+ * The environment each app-web bake target actually builds with: EXPO_PUBLIC_*
+ * args resolved out of the real docker-bake.hcl (following `inherits`), plus the
+ * hosted marker Dockerfile.web.railway sets. Parsed rather than duplicated so
+ * the files cannot drift apart silently.
+ *
+ * Covers EVERY app-web* target, not just the cache-warm one — the deploy targets
+ * (`app-web-preview`, `app-web-production`) are the ones that publish images.
+ */
+function bakeAppWebEnvs(): Array<[string, Record<string, string>]> {
+  const hcl = readFileSync(path.join(REPO_ROOT, "docker-bake.hcl"), "utf8");
+  const targets = parseBakeTargets(hcl);
 
   const dockerfile = readFileSync(
     path.join(REPO_ROOT, "apps/app/Dockerfile.web.railway"),
@@ -36,9 +79,14 @@ function bakeAppWebEnv(): Record<string, string> {
   const hosted = new RegExp(`^ENV\\s+${HOSTED_BUILD_ENV_NAME}=(\\S+)`, "m").exec(
     dockerfile,
   );
-  if (hosted) env[HOSTED_BUILD_ENV_NAME] = hosted[1];
 
-  return env;
+  return [...targets.keys()]
+    .filter((name) => name.startsWith("app-web"))
+    .map((name) => {
+      const env = resolveArgs(name, targets);
+      if (hosted) env[HOSTED_BUILD_ENV_NAME] = hosted[1];
+      return [name, env] as [string, Record<string, string>];
+    });
 }
 
 /**
@@ -201,22 +249,40 @@ describe("web export env guard", () => {
    * ACCOUNT_DATA_SOURCE was "api", not "backend". Asserting against the parsed
    * file turns a 10-minute bake failure into a one-second unit failure.
    */
-  it("given the docker-bake.hcl app-web args > satisfies the hosted-build guard", () => {
-    const env = bakeAppWebEnv();
+  it("given docker-bake.hcl > every app-web target satisfies the hosted-build guard", () => {
+    const envs = bakeAppWebEnvs();
 
-    // Fail loudly if the parse silently matched nothing.
-    expect(env.EXPO_PUBLIC_API_URL).toBeTruthy();
-    expect(env.EXPO_PUBLIC_FRONTEND_URL).toBeTruthy();
-    expect(env[HOSTED_BUILD_ENV_NAME]).toBeTruthy();
+    // Fail loudly if the parse silently matched nothing. The deploy targets are
+    // the whole point of this test, so require more than the cache-warm one.
+    expect(envs.map(([name]) => name)).toEqual(
+      expect.arrayContaining([
+        "app-web",
+        "app-web-preview",
+        "app-web-production",
+      ]),
+    );
 
-    expect(findWebExportEnvProblems(env)).toEqual([]);
+    const offenders = envs
+      .map(([name, env]) => {
+        const warnings: string[] = [];
+        try {
+          assertWebExportEnv(env, (m: string) => warnings.push(m));
+        } catch (error) {
+          warnings.push((error as Error).message);
+        }
+        return [name, [...findWebExportEnvProblems(env), ...warnings]] as const;
+      })
+      .filter(([, issues]) => issues.length > 0)
+      .map(([name, issues]) => `${name}: ${issues.join(" | ")}`);
 
-    // A cache-warm build should also be internally consistent, so the pairing
-    // table has nothing to warn about.
-    const warnings: string[] = [];
-    expect(() =>
-      assertWebExportEnv(env, (m: string) => warnings.push(m)),
-    ).not.toThrow();
-    expect(warnings).toEqual([]);
+    expect(offenders).toEqual([]);
+  });
+
+  it("given docker-bake.hcl > every app-web target declares the vars the guard reads", () => {
+    for (const [name, env] of bakeAppWebEnvs()) {
+      expect(env.EXPO_PUBLIC_API_URL, name).toBeTruthy();
+      expect(env.EXPO_PUBLIC_FRONTEND_URL, name).toBeTruthy();
+      expect(env[HOSTED_BUILD_ENV_NAME], name).toBeTruthy();
+    }
   });
 });
