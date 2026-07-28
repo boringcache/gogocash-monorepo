@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Request } from 'express';
 import { UnauthorizedException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
@@ -56,6 +59,7 @@ function createOfferServiceMock(): OfferServiceMock {
       data: [],
     }),
     findAllExtra: jest.fn().mockResolvedValue([]),
+    listClaimBrandOptions: jest.fn().mockResolvedValue({ data: [] }),
     findOne: jest.fn().mockResolvedValue({ _id: 'offer-1' }),
     getCategoryList: jest.fn().mockResolvedValue([]),
     findMyOffer: jest.fn().mockResolvedValue([]),
@@ -277,6 +281,50 @@ describe('OfferController', () => {
         'fashion',
         'Thailand',
       );
+    });
+  });
+
+  describe('listClaimBrandOptions (#1093)', () => {
+    it('given no country > then delegates with an empty country filter', async () => {
+      await expect(
+        controller.listClaimBrandOptions(makeRequest({})),
+      ).resolves.toEqual({ data: [] });
+      expect(service.listClaimBrandOptions).toHaveBeenCalledWith('');
+    });
+
+    it('given a country query > then forwards it', async () => {
+      await controller.listClaimBrandOptions(makeRequest({ country: 'TH' }));
+
+      expect(service.listClaimBrandOptions).toHaveBeenCalledWith('TH');
+    });
+
+    it('given the route > then it is authenticated (non-live brand names are not public)', () => {
+      const guards =
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          OfferController.prototype.listClaimBrandOptions,
+        ) ?? [];
+
+      expect(guards).toEqual(expect.arrayContaining([FirebaseAuthGuard]));
+    });
+
+    it('given route declaration order > then claim-brands is declared before the :id route', () => {
+      // Nest matches in declaration order: `@Get(':id')` would otherwise treat
+      // "claim-brands" as an offer id and 404 the dropdown.
+      // Read decorator LINES, not raw offsets: prose mentioning a route (such as
+      // the comment on the route below) would otherwise match first.
+      const routes = fs
+        .readFileSync(path.join(__dirname, 'offer.controller.ts'), 'utf8')
+        .split('\n')
+        .map((line) => /^\s*@Get\((.*)\)$/.exec(line)?.[1])
+        .filter((route): route is string => route !== undefined);
+
+      const claimBrands = routes.indexOf("'claim-brands'");
+      const byId = routes.indexOf("':id'");
+
+      expect(claimBrands).toBeGreaterThanOrEqual(0);
+      expect(byId).toBeGreaterThanOrEqual(0);
+      expect(claimBrands).toBeLessThan(byId);
     });
   });
 

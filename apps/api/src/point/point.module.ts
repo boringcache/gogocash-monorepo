@@ -57,6 +57,7 @@ import {
 } from './schemas/quest-task-activity.schema';
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
+import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { QuestTaskInsightsController } from './quest-task-insights.controller';
     AnalyticsModule,
     MediaModule,
     QuestTaskEngineModule,
+    QuestProvisionalScoreModule,
     // The point TasksService cron dispatches cashback/referral notifications;
     // without this import Nest fails bootstrap with UnknownDependenciesException
     // (i.e. a failed deploy health check, not a local error).

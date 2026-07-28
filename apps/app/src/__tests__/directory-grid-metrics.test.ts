@@ -6,11 +6,16 @@ import { getShopDirectoryGridMetrics } from "@mobile/design/webDesignParity";
  * Minimum legible card width, measured with canvas `measureText` in the shipped
  * font (DM Sans) against the real BrandCard size-"L" box model:
  *
- *   "Cashback upto" caption  77.0
+ *   "Cashback up to" caption 80.0
  * + brandCashbackRow gap     10.0
  * + widest cashback ("2.45%") 54.0
  * + card chrome (8px padding + 1px border, both sides) 18.0
- * = 159.0
+ * = 162.0
+ *
+ * #1090 unified the caption on "Cashback up to" (+1 space vs "Cashback upto").
+ * The floor stayed at 158: this sum uses canonical 11px type, but a card at the
+ * floor is scaled and its caption scales with it, so the row still fits. See
+ * brandCardMetrics.ts for the worked check.
  *
  * Below this the caption truncates to "Cashb…" / "Cas…". It lands within a
  * rounding error of the directory card's own 158.4px design width.

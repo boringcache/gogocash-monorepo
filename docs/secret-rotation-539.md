@@ -27,8 +27,9 @@ rotated/restricted and the old value revoked; scanning is preventive only.
 
 - `.githooks/pre-commit` blocks newly staged secrets locally.
 - Native Depot `.depot/workflows/devsecops.yml` pins Gitleaks `8.30.1`, checks
-  out the immutable PR head, validates `.gitleaks-baseline.json`, runs a
-  fake-credential canary, and scans every commit reachable from that `HEAD`.
+  out the immutable PR head, validates the exact PII-free fingerprints in
+  `.gitleaksignore`, runs a fake-credential canary, and scans every commit
+  reachable from that `HEAD`. Raw Gitleaks JSON reports are never committed.
 - The same blocking gate requires pinned Semgrep and Trivy to succeed.
 - `.gitleaks-baseline-metadata.json` owns every value-free fingerprint and
   records its owner, disposition, and deadline without raw matches or secret

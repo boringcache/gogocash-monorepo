@@ -46,7 +46,12 @@ describe("runApply", () => {
   });
 
   it("given CONFIRM_POSTHOG_APPLY=1 and valid credentials > then applies the manifest and reports created entities", async () => {
-    const env = { POSTHOG_PERSONAL_API_KEY: "super-secret-value", POSTHOG_PROJECT_ID: "1", CONFIRM_POSTHOG_APPLY: "1" };
+    const env = {
+      POSTHOG_PERSONAL_API_KEY: "super-secret-value",
+      POSTHOG_PROJECT_ID: "1",
+      CONFIRM_POSTHOG_APPLY: "1",
+      CONFIRM_POSTHOG_PROJECT_ID: "1",
+    };
     const fetchImpl = fakeProjectFetch();
 
     const report = await runApply(env, { manifest: fixtureManifest(), fetchImpl });
@@ -57,7 +62,12 @@ describe("runApply", () => {
   });
 
   it("given an invalid manifest > then throws a validation error without hitting the network", async () => {
-    const env = { POSTHOG_PERSONAL_API_KEY: "k", POSTHOG_PROJECT_ID: "1", CONFIRM_POSTHOG_APPLY: "1" };
+    const env = {
+      POSTHOG_PERSONAL_API_KEY: "k",
+      POSTHOG_PROJECT_ID: "1",
+      CONFIRM_POSTHOG_APPLY: "1",
+      CONFIRM_POSTHOG_PROJECT_ID: "1",
+    };
     const manifest = fixtureManifest();
     manifest.actions.push({ ...manifest.actions[0] });
     const fetchImpl = vi.fn();

@@ -41,15 +41,17 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Validate redacted baseline + regression canary
-        run: node --test scripts/gitleaks-baseline.test.mjs
+      - name: Validate redacted baseline + rotation contract
+        # node directly, not `npm run test:security`: this runner has no
+        # setup-node step and npm would also enforce the repo's devEngines pin
+        # against whatever npm the image happens to ship.
+        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
       - name: Secret scan (commits reachable from HEAD)
         run: |
           gitleaks git \
             --redact=100 \
             --verbose \
             --config .gitleaks.toml \
-            --baseline-path .gitleaks-baseline.json \
             --log-opts=HEAD
 
   semgrep:
@@ -75,6 +77,10 @@ jobs:
     name: trivy · filesystem
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
+    env:
+      # Pinned so the warm step and the scan step provably share one cache
+      # instead of relying on $HOME resolving identically across steps.
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
       - uses: actions/checkout@v7
       - name: Install Trivy
@@ -84,17 +90,65 @@ jobs:
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # trivy-db is served from mirror.gcr.io, whose artifact cache
+          # intermittently 404s a *layer* mid-download. Trivy's built-in
+          # repository fallback does not cover that error class — it aborts on
+          # the first repository — so retry explicitly here.
+          #
+          # Fetching the DB in its own step is the point: it keeps a registry
+          # outage from being reported as a HIGH/CRITICAL security finding.
+          for attempt in 1 2 3 4; do
+            if trivy image --download-db-only \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
+              echo "trivy-db ready (attempt ${attempt})"
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
+          exit 1
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
-          trivy fs --scanners vuln --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed \
+          # Block every HIGH/CRITICAL finding except the one exact, expiring
+          # package/version/CVE acceptance shared with immutable image scans.
+          #
+          # --skip-db-update pins this to the DB warmed above, so a non-zero
+          # exit is a finding and can never be a download failure.
+          #
+          # --skip-check-update removes the gate's last mirror.gcr.io dependency.
+          # The misconfig scanner otherwise auto-pulls a rego bundle from
+          # mirror.gcr.io/aquasec/trivy-checks:1 — the same host whose artifact
+          # cache 404s. Trivy ships its built-in checks inside the binary, so
+          # this keeps the FULL ruleset while making results reproducible and
+          # tied to the pinned VERSION above rather than to a mutable tag.
+          #
+          # Verified against Trivy 0.72.0: a cold cache with --skip-check-update
+          # reports "Tests: 20 (SUCCESSES: 18, FAILURES: 2)" on a root-user
+          # Dockerfile — byte-identical to a warm bundle. Skipping the update
+          # does NOT scan with an empty ruleset.
+          trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format table --no-progress \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --skip-check-update \
             --ignorefile .trivyignore.yaml \
             --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
             --skip-dirs dist --skip-dirs .turbo \
             .
 
   devsecops-gate:
-    name: DevSecOps gate
+    name: Release readiness · DevSecOps
     if: always()
     needs: [gitleaks, semgrep, trivy-fs]
     runs-on: depot-ubuntu-24.04
@@ -102,9 +156,13 @@ jobs:
       - name: Require every security scanner to pass
         run: |
           set -euo pipefail
-          results="${{ join(needs.*.result, ' ') }}"
-          echo "security job results: $results"
-          for result in $results; do
+          results=(
+            "${{ needs.gitleaks.result }}"
+            "${{ needs.semgrep.result }}"
+            "${{ needs.trivy-fs.result }}"
+          )
+          echo "security job results: ${results[*]}"
+          for result in "${results[@]}"; do
             case "$result" in
               success) : ;;
               *) echo "::error::A required security job did not succeed (saw: $result)"; exit 1 ;;

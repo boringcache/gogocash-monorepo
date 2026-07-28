@@ -1,10 +1,16 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import CreateBrandForm from "./CreateBrandForm";
 
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey }: { queryKey: unknown[] }) => ({
+    data: queryKey[0] === "policyList" ? {} : [],
+    isPending: false,
+  }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: () => true,
@@ -17,6 +23,9 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("@/hooks/useDataSession", () => ({
   useDataSession: () => ({ user: { email: "admin@gogocash.co" } }),
 }));
+vi.mock("@/hooks/useSystemFeePercent", () => ({
+  useSystemFeePercent: () => ({ feePercent: 30, isFallback: false }),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/api", () => ({
   apiClient: {
@@ -27,11 +36,7 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/axios/client", () => ({ fetcher: vi.fn().mockResolvedValue([]) }));
 
 function renderForm() {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <CreateBrandForm />
-    </QueryClientProvider>,
-  );
+  return render(<CreateBrandForm />);
 }
 
 // #517 — the GoGoCash app tracking link is the OLD manual mapping; it must be

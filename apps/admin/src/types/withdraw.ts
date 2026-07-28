@@ -1,3 +1,5 @@
+import type { ManualWithdrawCurrency } from "@gogocash/contracts";
+
 export interface ResGetConversionInWithdraw {
   status: string;
   message: string;
@@ -134,7 +136,7 @@ export interface WithdrawList {
    * Widened to `string` at the boundary as a defensive fallback if the API
    * returns an unexpected value — the UI validates at render time.
    */
-  currency: "THB" | "USDT" | "USDC" | (string & {});
+  currency: "THB" | ManualWithdrawCurrency | (string & {});
   mycashback_id: string[];
   createdAt: Date;
   updatedAt: Date;

@@ -359,6 +359,8 @@
   "mobileW2_293": "Home & Living",
   "mobileW2_294": "Marketplace",
   "mobileW2_295": "Top-up / Recharge",
+  "mobileW2_296": "MiniPay (Crypto)",
+  "mobileW2_297": "0x… MiniPay wallet address",
   "mobileSec_296": "Close search suggestions",
   "mobileSec_297": "GoGoLink desktop banner",
   "mobileSec_298": "Category navigation",
@@ -525,5 +527,17 @@
   "mobileCreditScoreLockedLabel": "Unlock at Silver",
   "mobileCreditScoreStreakTitle": "Rating streak",
   "mobileCreditScoreStreakSubtitle": "Hold Silver or higher for 3 months in a row",
-  "authAgeAttestationLabel": "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law."
+  "authAgeAttestationLabel": "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+  "mobileQuestProvisionalPoints": "Provisional Quest points",
+  "mobileQuestProvisionalPointsHelp": "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval.",
+  "mobileQuestRecordedPoints": "Recorded Quest points",
+  "mobileQuestRecordedPointsHelp": "This Quest score is frozen and no longer changes.",
+  "mobileQuestSignInForRank": "Sign in to see your Quest points and rank.",
+  "mobileQuestRankingLoading": "Loading live Quest ranking",
+  "mobileQuestRankingLoadFailed": "We couldn’t load the live Quest ranking.",
+  "mobileQuestRankingDelayed": "Live score update is delayed. Your last confirmed view is still shown.",
+  "mobileQuestRankingUpdating": "Updating live Quest points…",
+  "mobileQuestRankingEmpty": "No points recorded in this Quest yet.",
+  "mobileClaimBrandNoMatch": "No brands match your search.",
+  "mobileClaimBrandNotLive": "No longer live"
 }

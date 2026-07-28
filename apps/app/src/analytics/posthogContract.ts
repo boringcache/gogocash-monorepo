@@ -15,6 +15,11 @@ export type CreatePostHogClientOptions = {
 
 export type PostHogPropertyValue = string | number | boolean | null;
 
+export type FeatureFlagLookupOptions = {
+  /** Defaults to true. False performs a readiness/value peek without exposure. */
+  sendEvent?: boolean;
+};
+
 export type PostHogClientSurface = {
   capture: (
     event: string,
@@ -38,7 +43,12 @@ export type PostHogClientSurface = {
   shutdown?: (ms?: number) => void | Promise<void>;
   setPersistedProperty?: (key: string, value: unknown) => void;
   /** UI-only feature flags (PH-4.2) — never wired into money-path decisions. */
-  getFeatureFlag?: (key: string) => string | boolean | undefined;
+  getFeatureFlag?: (
+    key: string,
+    options?: FeatureFlagLookupOptions,
+  ) => string | boolean | undefined;
+  /** Notifies after remote/cached feature flags are ready or change. */
+  onFeatureFlags?: (callback: () => void) => () => void;
 };
 
 /**
@@ -58,6 +68,7 @@ export const noOpPostHogClient: PostHogClientSurface = {
   optIn: () => undefined,
   optOut: () => undefined,
   getFeatureFlag: () => undefined,
+  onFeatureFlags: () => () => undefined,
 };
 
 /**
@@ -91,5 +102,14 @@ export interface PostHogAnalyticsContract {
    * never as `false`. NEVER call from ledger/fee/withdraw/payout/
    * reward-calculation modules — see analytics-flag-money-path-ban.test.ts.
    */
-  getFeatureFlag: (key: string) => string | boolean | undefined;
+  getFeatureFlag: (
+    key: string,
+    options?: FeatureFlagLookupOptions,
+  ) => string | boolean | undefined;
+  /**
+   * Subscribes to flag readiness/changes. The experiment hook re-reads via
+   * getFeatureFlag inside this callback so PostHog records a real exposure
+   * only after a variant is available.
+   */
+  onFeatureFlags: (callback: () => void) => () => void;
 }

@@ -68,7 +68,6 @@ export type BrandCardProps =
       readonly cardWidth: number;
       /** Optional surface-specific caption; shared compact cards retain the legacy default. */
       readonly cashbackCaption?: string;
-      readonly logoVisualHeight: number;
       readonly accessibilityLabel?: string;
       /** Stable offer id for the favorite heart (falls back to href/brand). */
       readonly id?: string;
@@ -133,7 +132,10 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   const compactLogoSource =
     props.size === "S" ? resolveCompactLogoSource(props) : null;
   const cashbackCaption =
-    props.size === "S" ? props.cashbackCaption ?? "Cashback upto" : "Cashback upto";
+    // #1090 — one wording everywhere ("Cashback up to", per the reference design).
+    // Search already passed this string explicitly while every other surface said
+    // "Cashback upto", so the same grid showed two spellings depending on route.
+    props.size === "S" ? props.cashbackCaption ?? "Cashback up to" : "Cashback up to";
 
   const largeMetrics =
     props.size === "L" ? getScaledLargeBrandCardMetrics(props.cardWidth) : null;
@@ -235,10 +237,9 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
         ) : (
           <BrandLogoTile
             brand={brand}
-            containerStyle={[styles.compactBrandVisual, { height: props.logoVisualHeight }]}
+            containerStyle={styles.brandVisual}
             fallbackText={props.logoFallbackText ?? brandInitials(brand)}
             fallbackTextStyle={styles.compactBrandLogoFallback}
-            imageSquare={props.logoVisualHeight}
             source={props.logoFallbackText ? null : compactLogoSource}
             sourceKey={logoSourceKey}
             tint={tint}
@@ -377,6 +378,10 @@ function createBrandCardStyles(colors: ThemeColors) {
       overflow: "hidden",
       boxShadow: shadows.cardCss,
     },
+    // #1091 — one logo stage for both sizes: 1:1 against the card's inner
+    // content width. aspectRatio (not a computed height) keeps the stage square
+    // against the width the layout actually resolves, so a rounding difference
+    // between the grid's card width and our metrics cannot un-square the logo.
     brandVisual: {
       aspectRatio: 1,
     },
@@ -460,7 +465,6 @@ function createBrandCardStyles(colors: ThemeColors) {
       overflow: "hidden",
       boxShadow: shadows.cardCss,
     },
-    compactBrandVisual: {},
     compactBrandLogoFallback: {
       color: colors.accent,
       fontFamily: typography.family,

@@ -16,6 +16,14 @@ export function describeSchedulerOwnership(
   const legacyCrons = isLegacyCronEnabled(env.CRON_ENABLED);
   // Same semantics as quest-task-transaction.service.ts (trim + lowercase).
   const questV2 = env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true';
+  const questProvisionalMode = ['shadow', 'live'].includes(
+    env.QUEST_PROVISIONAL_SCORE_MODE?.trim().toLowerCase() ?? '',
+  )
+    ? env.QUEST_PROVISIONAL_SCORE_MODE!.trim().toLowerCase()
+    : 'off';
+  const questProvisionalConsumer =
+    env.QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED?.trim().toLowerCase() ===
+    'true';
   // Same gating as app.module.ts: the Telegram module only loads for a real
   // token (set and not the PLACEHOLDER sentinel).
   const telegram = Boolean(
@@ -28,7 +36,10 @@ export function describeSchedulerOwnership(
     env.PERSON_PROFILE_SYNC_ENABLED?.trim().toLowerCase() === 'true';
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
-    `quest_v2=${onOff(questV2)} telegram=${onOff(telegram)} ` +
+    `quest_v2=${onOff(questV2)} ` +
+    `quest_provisional=${questProvisionalMode} ` +
+    `quest_provisional_consumer=${onOff(questProvisionalConsumer)} ` +
+    `telegram=${onOff(telegram)} ` +
     `withdrawals=${onOff(withdrawals)} ` +
     `person_profile_sync=${onOff(personProfileSync)}`
   );

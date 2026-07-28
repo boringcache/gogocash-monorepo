@@ -21,11 +21,22 @@ describe("BrandCard compact logo corners (source parity)", () => {
     expect(imageBlock).toContain("borderRadius: radii.sm");
   });
 
-  it("given a non-square tile > then the image renders as a centered SQUARE so square bitmaps fill it edge-to-edge", () => {
+  it("given every tile is square > then the image fills it edge-to-edge", () => {
     // Device-verified 2026-07-11: radius on a wider-than-tall viewport cannot
     // round a square bitmap that contentFit=contain insets — the sharp corners
-    // are the BITMAP's own edges floating INSIDE the viewport. Square tiles
-    // (aspectRatio 1) fill edge-to-edge and clip correctly.
-    expect(brandCardSource).toContain("width: imageSquare");
+    // are the BITMAP's own edges floating INSIDE the viewport. #1091 made every
+    // tile square (aspectRatio 1 at the card's inner width), so the fill path is
+    // the only path and the `imageSquare` letterbox escape hatch is gone.
+    expect(brandCardSource).toContain("styles.logoImageFill");
+    // The prop is gone, not merely unused (the docblock still explains why).
+    expect(brandCardSource).not.toMatch(/readonly imageSquare/);
+    expect(brandCardSource).not.toMatch(/width: imageSquare/);
+
+    const cardSource = fs.readFileSync(
+      path.resolve(testDir, "../components/BrandCard.tsx"),
+      "utf8",
+    );
+    expect(cardSource).not.toContain("imageSquare");
+    expect(cardSource).toContain("aspectRatio: 1");
   });
 });

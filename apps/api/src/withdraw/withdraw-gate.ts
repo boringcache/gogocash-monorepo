@@ -5,8 +5,9 @@ import { ServiceUnavailableException } from '@nestjs/common';
  *
  * During the Railway beta/cutover the real chain signer can be live while
  * risky operations run (DNS flips, DB repoints). Setting
- * WITHDRAWALS_ENABLED=false pauses signature issuance and on-chain
- * broadcasting with a clean 503 while the rest of the API keeps serving.
+ * WITHDRAWALS_ENABLED=false pauses signature issuance, on-chain
+ * broadcasting, and MiniPay manual withdraw requests with a clean 503
+ * while the rest of the API keeps serving.
  * Only the literal string 'false' disables (same exact-match idiom as
  * CRON_ENABLED / POSTHOG_ENABLED) so a dropped or typo'd variable can
  * never silently pause real payouts.

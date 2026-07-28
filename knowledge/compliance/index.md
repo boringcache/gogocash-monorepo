@@ -22,3 +22,4 @@ domain records the mechanics and the gaps.
 - [data-rights](./data-rights.md) — export requests and the consent audit trail
 - [my-rating-score](./my-rating-score.md) — loyalty rating (not credit), GET /user/rating
 - [fail-open-feature-flags](./fail-open-feature-flags.md) — unset EXPO_PUBLIC_* = enabled leak class
+- [gototrack-detection-data](./gototrack-detection-data.md) — merchant-only upload, unmatched rows keep no observation fields, 90-day TTL

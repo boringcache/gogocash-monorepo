@@ -76,7 +76,7 @@ is not sufficient proof.
 
 - Active `.nvmrc`, CI, CodeQL, staging workflows, Cloud Build, App Engine, and
   Railway Docker build paths now use Node 24.
-- GitHub and Docker install paths activate npm 11.18.0 explicitly.
+- Depot, GitHub, and Docker install paths activate npm 11.18.0 explicitly.
 - Cloud Build `_NPM_VERSION` is 11.18.0.
 - Workspace `engines.node` require Node 24 or newer.
 - Direct `@types/node` dependencies target Node 24. Transitive tools may carry

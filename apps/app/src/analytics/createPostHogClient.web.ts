@@ -32,6 +32,49 @@ let lastConfig: PostHogClientConfig | null = null;
 let currentRoute: string | null = null;
 /** Tracks whether we already opted in — opt_in only on false→true (PH-0.2). */
 let capturingOptedIn = false;
+type FeatureFlagSubscription = {
+  callback: () => void;
+  unsubscribe?: () => void;
+};
+const featureFlagSubscriptions = new Set<FeatureFlagSubscription>();
+
+function detachFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  try {
+    subscription.unsubscribe?.();
+  } catch (error) {
+    console.warn("[analytics] onFeatureFlags unsubscribe failed", error);
+  } finally {
+    subscription.unsubscribe = undefined;
+  }
+}
+
+function detachFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    detachFeatureFlagSubscription(subscription);
+  }
+}
+
+function bindFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  detachFeatureFlagSubscription(subscription);
+  if (!live) return;
+  subscription.unsubscribe = posthog.onFeatureFlags(() => {
+    try {
+      subscription.callback();
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags callback failed", error);
+    }
+  });
+}
+
+function rebindFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    bindFeatureFlagSubscription(subscription);
+  }
+}
 
 function suppressVendorOptInEvent<T extends { event?: string }>(
   event: T | null,
@@ -83,6 +126,7 @@ function asSurface(): PostHogClientSurface {
  * events must not ship after consent withdrawal.
  */
 function teardownLiveClient(): void {
+  detachFeatureFlagSubscriptions();
   if (!live && !initializedKey) {
     unregisterAnalyticsAdapter("PH");
     capturingOptedIn = false;
@@ -165,6 +209,7 @@ export function createPostHogClient(
     // Drop any prior adapter then re-register against the live surface.
     unregisterAnalyticsAdapter("PH");
     registerAnalyticsAdapter(createPostHogAdapter(asSurface()));
+    rebindFeatureFlagSubscriptions();
     return asSurface();
   } catch (error) {
     console.warn(
@@ -203,10 +248,15 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
     if (!live) return;
     posthog.reset();
   },
-  getFeatureFlag(key: string): string | boolean | undefined {
+  getFeatureFlag(
+    key: string,
+    options?: { sendEvent?: boolean },
+  ): string | boolean | undefined {
     if (!live) return undefined;
     try {
-      const value = posthog.getFeatureFlag(key);
+      const value = posthog.getFeatureFlag(key, {
+        send_event: options?.sendEvent,
+      });
       if (typeof value === "string" || typeof value === "boolean") {
         return value;
       }
@@ -215,6 +265,19 @@ export const posthogAnalytics: PostHogAnalyticsContract = {
       console.warn("[analytics] getFeatureFlag failed", error);
       return undefined;
     }
+  },
+  onFeatureFlags(callback: () => void): () => void {
+    const subscription: FeatureFlagSubscription = { callback };
+    featureFlagSubscriptions.add(subscription);
+    try {
+      bindFeatureFlagSubscription(subscription);
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags failed", error);
+    }
+    return () => {
+      detachFeatureFlagSubscription(subscription);
+      featureFlagSubscriptions.delete(subscription);
+    };
   },
 };
 

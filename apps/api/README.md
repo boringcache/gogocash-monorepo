@@ -27,13 +27,13 @@ This API lives in the `gogocash-monorepo` Turborepo alongside the apps that cons
 
 ## Change Map
 
-| If you need to change... | Start here | Then check |
-| --- | --- | --- |
-| User login/register response fields or JWT/session contract | `src/auth/auth.service.ts`, `src/auth/auth.controller.ts` | customer web app NextAuth wiring and admin login only if admin payload changed |
-| Customer PostHog truth events or feature-flag evaluation | `src/analytics/*` plus the owning business service | the customer app analytics runtime |
-| Deeplink generation, conversions, points, withdrawals | owning domain service first (`involve`, `withdraw`, `point`) | `app` and `admin` workspaces if DTOs or UI labels changed |
-| CORS or request correlation headers | `src/main.ts`, `src/analytics/analytics-context.ts` | customer app Axios/auth callers |
-| Admin-only operational behavior | `src/admin/*` | `apps/admin` tables/forms |
+| If you need to change...                                    | Start here                                                   | Then check                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| User login/register response fields or JWT/session contract | `src/auth/auth.service.ts`, `src/auth/auth.controller.ts`    | customer web app NextAuth wiring and admin login only if admin payload changed |
+| Customer PostHog truth events or feature-flag evaluation    | `src/analytics/*` plus the owning business service           | the customer app analytics runtime                                             |
+| Deeplink generation, conversions, points, withdrawals       | owning domain service first (`involve`, `withdraw`, `point`) | `app` and `admin` workspaces if DTOs or UI labels changed                      |
+| CORS or request correlation headers                         | `src/main.ts`, `src/analytics/analytics-context.ts`          | customer app Axios/auth callers                                                |
+| Admin-only operational behavior                             | `src/admin/*`                                                | `apps/admin` tables/forms                                                      |
 
 ## 1. What This Service Does
 
@@ -196,6 +196,14 @@ These are referenced in code and should be defined in `.env` for local/prod:
 - `TELEGRAM_BOT_TOKEN`
 - `WEB_APP_URL`
 - `API_BASE_URL`
+- `MINIPAY_ENABLED` — fail-closed; only literal `true` enables SIWE/nonces and
+  new manual requests
+- `SIWE_EXPECTED_DOMAIN` — exact comma-separated customer-host allow-list
+
+`POST /auth/minipay-siwe` accepts optional `age_attested` and `referral_id`.
+Existing wallet accounts can sign in without attestation. Unknown wallets must
+submit `age_attested: true`; their account and referral effects are created
+through the central transactional registration service.
 
 ### 5.3 Product Analytics
 
@@ -240,6 +248,16 @@ These are referenced in code and should be defined in `.env` for local/prod:
 - `CONTRACT_WITHDRAW_ADDRESS_SONIC`
 - `CONTRACT_WITHDRAW_ADDRESS_CELO`
 
+`POST /withdraw/request-manual` requires `Idempotency-Key`. Identical retries
+return the first record; reusing the key with different recipient/token/amount
+returns 409. Admin mark-paid requires explicit acknowledgement of the exact
+chain, normalized token, net amount, and recipient tuple.
+
+The MiniPay admin-plus-TXID model proves a successful Celo transaction receipt
+and records an immutable operator audit. Token, recipient, and amount remain
+operator-verified rather than machine-bound until authoritative token contracts
+and transfer-event semantics are configured.
+
 ### 5.7 Quest Task v2
 
 - `QUEST_TASK_V2_ENABLED` — enables the quest task-v2 consumer. `true` on
@@ -252,6 +270,17 @@ These are referenced in code and should be defined in `.env` for local/prod:
   Keep it `false` until serialized publication/overlap acceptance is approved.
   Publication also requires `QUEST_TASK_V2_ENABLED=true`. Legacy drafts omit
   the ambiguous 300-point rule and expose it as a blocked product decision.
+
+### 5.8 Quest provisional conversion scoring
+
+- `QUEST_PROVISIONAL_SCORE_MODE=off|shadow|live` — fail-closed master mode;
+  defaults to `off`. Shadow writes a private projection but never serves it.
+- `QUEST_PROVISIONAL_SCORE_QUEST_IDS` — comma-separated exact Quest ObjectIds.
+  Active modes refuse startup when this allowlist is empty or malformed.
+- `QUEST_PROVISIONAL_SCORE_CONSUMER_ENABLED=true|false` — independent queue,
+  gap-scan, and reconciliation worker switch. It defaults to `false`.
+- These controls do not enable `QUEST_TASK_V2_ENABLED` and never write wallet,
+  cashback, withdrawal, referral-payout, or general `Point` records.
 
 ## 6. Security Architecture
 
@@ -582,11 +611,11 @@ Core behavior:
 
 ## 9. Cron Jobs and Background Work
 
-| Module | Cron | Purpose |
-|---|---|---|
-| `withdraw/tasksService.ts` | Every 12 hours | Sync recent conversions from Involve into local `conversions` |
-| `point/tasksService.ts` | Daily midnight | Convert approved conversions to point ledger entries |
-| `offer/tasksService.ts` | 1st day each month | Trigger full offer sync via Involve |
+| Module                     | Cron               | Purpose                                                       |
+| -------------------------- | ------------------ | ------------------------------------------------------------- |
+| `withdraw/tasksService.ts` | Every 12 hours     | Sync recent conversions from Involve into local `conversions` |
+| `point/tasksService.ts`    | Daily midnight     | Convert approved conversions to point ledger entries          |
+| `offer/tasksService.ts`    | 1st day each month | Trigger full offer sync via Involve                           |
 
 ## 10. Business Flows
 

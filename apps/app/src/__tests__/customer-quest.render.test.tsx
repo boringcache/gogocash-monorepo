@@ -214,9 +214,7 @@ vi.mock("@mobile/quest/questTaskResource", () => ({
         ? {
             ...definition,
             ...(progress.capLabel ? { capLabel: progress.capLabel } : {}),
-            ...(progress.capReached
-              ? { capReached: progress.capReached }
-              : {}),
+            ...(progress.capReached ? { capReached: progress.capReached } : {}),
             ...(progress.capReason ? { capReason: progress.capReason } : {}),
             current: progress.current,
             progressLabel: progress.progressLabel,
@@ -413,8 +411,8 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     // this is what surfaces the real GoGoQuest ranking.
     expect(questSource).toContain('from "@mobile/quest/questRankResource"');
     expect(questSource).toContain("useQuestWindow()");
-    expect(questSource).toContain("useQuestLeaderboard(questWindow)");
-    expect(questSource).toContain("useMyQuestRank(questWindow)");
+    expect(questSource).toContain("useQuestLeaderboard(questWindow,");
+    expect(questSource).toContain("useMyQuestRank(questWindow,");
     expect(questSource).toContain("leaderboard.rows");
     expect(questSource).not.toContain("webQuestLeaderboardRows.map(");
   });

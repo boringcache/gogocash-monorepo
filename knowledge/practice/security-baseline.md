@@ -29,10 +29,12 @@ Enforced in two places:
   from the immutable checked-out `HEAD`, and blocks through `devsecops-gate`
   only when Gitleaks, Semgrep, and Trivy all succeed.
 
-The history baseline is `.gitleaks-baseline.json`. It was generated from
-`origin/main` with `--redact=100`; CI validates its schema and runs an isolated
-fake-credential regression canary before scanning. The value-free classification
-register is `.gitleaks-baseline-metadata.json`.
+The history baseline is `.gitleaksignore`: sorted exact
+`commit:path:rule:line` fingerprints only. CI validates that PII-free format and
+runs an isolated fake-credential regression canary before scanning. The
+value-free classification register is `.gitleaks-baseline-metadata.json`; raw
+Gitleaks JSON reports must never be committed because they contain contributor
+identity and full historical commit messages.
 
 The baseline is containment, not remediation. Credential rotation stays open
 until provider-side restriction or revocation receipts exist. Before rotating

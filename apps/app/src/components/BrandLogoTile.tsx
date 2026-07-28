@@ -29,9 +29,13 @@ import { radii, typography } from "@mobile/theme/tokens";
  *   must not pin the fallback for the whole session
  * - the tinted fallback (initials or a caller-supplied monogram)
  * - corner clipping that actually works on Android: radius lives on the
- *   image itself, and non-square tiles pass `imageSquare` so square bitmaps
- *   fill a centered square viewport edge-to-edge instead of floating inside
- *   with their own sharp corners
+ *   image itself, so a square bitmap fills the tile edge-to-edge instead of
+ *   floating inside it with its own sharp corners
+ *
+ * Every caller stages a SQUARE tile (#1091 — `aspectRatio: 1` at the card's
+ * inner content width), which is what makes the fill path above correct. The
+ * `imageSquare` prop that used to letterbox a bitmap inside a wider-than-tall
+ * compact tile is gone with the non-square tile it existed for.
  *
  * Overlays (favorite hearts, coupon chips) render as `children` on top.
  */
@@ -58,7 +62,6 @@ export function BrandLogoTile({
   containerStyle,
   fallbackText,
   fallbackTextStyle,
-  imageSquare,
   source,
   sourceKey,
   tint,
@@ -69,12 +72,6 @@ export function BrandLogoTile({
   readonly containerStyle?: StyleProp<ViewStyle>;
   readonly fallbackText?: string;
   readonly fallbackTextStyle?: StyleProp<TextStyle>;
-  /**
-   * Side (pt) of the centered square the image renders in. REQUIRED whenever
-   * the tile is not square itself — without it, contentFit=contain insets a
-   * square bitmap and its sharp corners float inside the rounded viewport.
-   */
-  readonly imageSquare?: number;
   readonly source: ImageSourcePropType | null;
   /** Stable identity of the source; resets the retry state when it changes. */
   readonly sourceKey?: string;
@@ -154,12 +151,7 @@ export function BrandLogoTile({
           onLoad={onLogoLoad}
           recyclingKey={sourceKey ?? `${brand}-logo`}
           source={source}
-          style={[
-            styles.logoImage,
-            imageSquare
-              ? { width: imageSquare, height: imageSquare }
-              : styles.logoImageFill,
-          ]}
+          style={[styles.logoImage, styles.logoImageFill]}
         />
       ) : (
         <Text numberOfLines={2} style={[styles.logoFallback, fallbackTextStyle]}>

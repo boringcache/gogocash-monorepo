@@ -9,7 +9,7 @@ import {
 import { type ComponentType } from "react";
 import { Platform, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
 
-import { getUiFlag } from "@mobile/analytics/uiFlags";
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -26,6 +26,8 @@ import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+
+const GOTOTRACK_EDUCATION_VARIANTS = ["control", "test"] as const;
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import {
   createUnsupportedGoGoTrackDetector,
@@ -228,9 +230,10 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
 function OnboardingContent() {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const tc = useCopy();
-  const educationVariant = getUiFlag<"control" | "test">(
+  const educationVariant = useUiFlag<"control" | "test">(
     "gototrack-education-v1",
     "control",
+    GOTOTRACK_EDUCATION_VARIANTS,
   );
   const backgroundPromptCopy =
     Platform.OS === "ios"

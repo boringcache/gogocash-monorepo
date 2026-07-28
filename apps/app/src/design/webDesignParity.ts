@@ -3492,7 +3492,7 @@ export const webFavoriteBrandsPage = {
   searchPlaceholder: "Search brands",
   sortLabel: "Sort by",
   grabCouponLabel: "Grab Coupon",
-  cashbackLabel: "Cashback upto",
+  cashbackLabel: "Cashback up to",
   recentBrands: [
     {
       id: "brand-grocery-galaxy-1001",

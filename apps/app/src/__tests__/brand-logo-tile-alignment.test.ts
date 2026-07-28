@@ -23,7 +23,8 @@ describe("brand logo tile convergence", () => {
     expect(tile).toContain("LOGO_RETRY_DELAY_MS");
     expect(tile).toContain("clearTimeout(");
     expect(tile).toContain("borderRadius: radii.sm");
-    expect(tile).toContain("imageSquare");
+    // #1091 — square tiles everywhere, so the image always fills the tile.
+    expect(tile).toContain("logoImageFill");
   });
 
   it("given BrandCard > then both tiers render through BrandLogoTile (no bespoke Image)", () => {

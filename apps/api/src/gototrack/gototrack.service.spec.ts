@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { GototrackService, withActivationSubId } from './gototrack.service';
 import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
+import { GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS } from './schemas/gototrack-detection-event.schema';
 import { defaultGototrackMerchants } from './seeds/default-gototrack-merchants';
 
 const TEST_USER_ID = '507f1f77bcf86cd799439011';
@@ -401,6 +402,85 @@ describe('GototrackService searchMerchants', () => {
     const { service } = makeService();
 
     await expect(service.searchMerchants('')).resolves.toHaveLength(2);
+  });
+});
+
+/**
+ * #973 — the detector uploaded EVERY foreground package a user opened, and the
+ * server persisted `package_name` whether or not it matched a merchant, forever.
+ * A durable log of which apps someone opens is the most privacy-sensitive datum
+ * in the product, and persisting the unmatched ones contradicted the store
+ * privacy contract's own explicit non-goals ("No raw UsageEvents timeline
+ * upload", "No broad installed-app inventory upload") — which the Play
+ * restricted-permission declaration and prominent disclosure are written from.
+ *
+ * Nothing consumed those fields: `detectionEventModel` is written in `detect`
+ * and read in exactly one place (the activation-evidence lookup), and that read
+ * filters on `_id, user_id, merchant_id, network_merchant_id, matched: true`.
+ * So an unmatched row's observation fields were pure liability with no product
+ * value — hence dropping them rather than merely shortening their retention.
+ *
+ * `url` and `notification_text` are dropped alongside `package_name`: they are
+ * the browser and notification equivalents of the same datum (a page visited, a
+ * notification received), carry no value on a row that can never back an
+ * activation, and leaving them would keep the contract untrue.
+ */
+describe('GototrackService detect > unmatched observation minimisation (#973)', () => {
+  it('detection > given an unmatched package > then no package_name is persisted', async () => {
+    const { detectionEventModel, service } = makeService();
+
+    await service.detect(TEST_USER_ID, {
+      ...baseDetectionRequest,
+      packageName: 'com.some.unrelated.bank',
+    } as DetectionRequestDto);
+
+    const [doc] = detectionEventModel.create.mock.calls[0];
+    expect(doc.matched).toBe(false);
+    expect(doc.package_name).toBeUndefined();
+  });
+
+  it('detection > given an unmatched observation > then no url or notification text is persisted', async () => {
+    const { detectionEventModel, service } = makeService();
+
+    await service.detect(TEST_USER_ID, {
+      ...baseDetectionRequest,
+      packageName: 'com.some.unrelated.bank',
+      url: 'https://private-clinic.example.com/appointments',
+      notificationText: 'Your prescription is ready',
+    } as DetectionRequestDto);
+
+    const [doc] = detectionEventModel.create.mock.calls[0];
+    expect(doc.url).toBeUndefined();
+    expect(doc.notification_text).toBeUndefined();
+  });
+
+  it('detection > given a matched merchant > then the package name is still persisted', async () => {
+    const { detectionEventModel, service } = makeService();
+
+    await service.detect(TEST_USER_ID, {
+      ...baseDetectionRequest,
+      packageName: 'com.shopee.th',
+    } as DetectionRequestDto);
+
+    const [doc] = detectionEventModel.create.mock.calls[0];
+    expect(doc.matched).toBe(true);
+    expect(doc.package_name).toBe('com.shopee.th');
+  });
+
+  it('detection > given any detection > then a retention deadline is stamped', async () => {
+    const { detectionEventModel, service } = makeService();
+
+    await service.detect(TEST_USER_ID, {
+      ...baseDetectionRequest,
+      packageName: 'com.shopee.th',
+    } as DetectionRequestDto);
+
+    const [doc] = detectionEventModel.create.mock.calls[0];
+    const observedAt = new Date(baseDetectionRequest.observedAt).getTime();
+    const expectedMs =
+      GOTOTRACK_DETECTION_EVENT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    expect(doc.expires_at).toBeInstanceOf(Date);
+    expect((doc.expires_at as Date).getTime() - observedAt).toBe(expectedMs);
   });
 });
 

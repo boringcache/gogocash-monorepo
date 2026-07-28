@@ -197,7 +197,6 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
                     href={store.href}
                     key={store.href ?? store.brand}
                     logoUri={store.logoUri}
-                    logoVisualHeight={gridMetrics.logoVisualHeight}
                     showFavoriteHeart
                     size="S"
                     testID={`category-result-card-${index}`}

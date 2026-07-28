@@ -331,6 +331,79 @@ describe('OfferService', () => {
       expect(filter.status).toEqual({ $nin: ['pending_review', 'rejected'] });
     });
 
+    // #1093 — the Missing Conversions claim form needs the opposite visibility
+    // rule from browse: a claim is filed against a past purchase, so a brand that
+    // has since been disabled must still be selectable.
+    it('listClaimBrandOptions > given a claim-form call > then non-live brands are NOT filtered out', async () => {
+      await service.listClaimBrandOptions();
+
+      const filter = offerModel.find.mock.calls[0][0];
+      expect(filter.disabled).toBeUndefined();
+      expect(filter.status).toBeUndefined();
+    });
+
+    it('listClaimBrandOptions > given offers > then it returns name-only options with a live flag', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'a', offer_name_display: 'Lazada', disabled: false },
+          { _id: 'b', offer_name_display: 'Shopee', disabled: true },
+          { _id: 'c', offer_name: 'Zalora', status: 'pending_review' },
+        ]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      expect(result.data).toEqual([
+        { id: 'a', brand: 'Lazada', live: true },
+        { id: 'b', brand: 'Shopee', live: false },
+        { id: 'c', brand: 'Zalora', live: false },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given a name-only projection > then no tracking or commission fields ship', async () => {
+      const query = makeQuery([]);
+      offerModel.find.mockReturnValue(query);
+
+      await service.listClaimBrandOptions();
+
+      expect(query.select).toHaveBeenCalledWith(
+        'offer_name_display offer_name disabled status',
+      );
+      // Browse's arbitrary page-1 slice is what hid Shopee/Lazada — the claim
+      // list is ordered and unpaginated instead.
+      expect(query.sort).toHaveBeenCalledWith({
+        offer_name_display: 1,
+        offer_name: 1,
+      });
+      expect(query.limit).not.toHaveBeenCalled();
+      expect(query.skip).not.toHaveBeenCalled();
+    });
+
+    it('listClaimBrandOptions > given several country variants of one brand > then the live one wins a single row', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { _id: 'retired', offer_name_display: 'Shopee', disabled: true },
+          { _id: 'live', offer_name_display: 'shopee', disabled: false },
+        ]),
+      );
+
+      const result = await service.listClaimBrandOptions();
+
+      expect(result.data).toEqual([
+        { id: 'live', brand: 'shopee', live: true },
+      ]);
+    });
+
+    it('listClaimBrandOptions > given the country the app sends > then it filters like browse does', async () => {
+      await service.listClaimBrandOptions('TH');
+
+      const filter = offerModel.find.mock.calls[0][0];
+      expect(filter.countries).toEqual({
+        $regex: expect.stringContaining('thailand'),
+        $options: 'i',
+      });
+    });
+
     it('findAll > given a public call > then raw tracking-period config is excluded from the projection', async () => {
       const query = makeQuery([]);
       offerModel.find.mockReturnValue(query);

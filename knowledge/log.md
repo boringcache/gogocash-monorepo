@@ -3,11 +3,19 @@ type: Index
 title: Change log
 description: Chronological history of concept additions, retirements, and material edits.
 tags: [audience:internal, okf]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Change log
 
+- **2026-07-28** — Docs automation pass for recent subsystems: added
+  [ga4-telemetry](./platform/ga4-telemetry.md) and
+  [withdraw-method-identity](./ledger/withdraw-method-identity.md); updated
+  [auth-providers](./identity/auth-providers.md) (LINE sticky #1053),
+  [guard-ordering](./identity/guard-ordering.md) +
+  [rate-limit-budget](./gototrack/rate-limit-budget.md) (`key` /
+  `authenticatedPrincipal`), and [golink](./cashback/golink.md) (client mint
+  timeout).
 - **2026-07-28** — Added [posthog-telemetry](./platform/posthog-telemetry.md).
   Updated [working-with-the-founder](./practice/working-with-the-founder.md) and
   [cost-budget](./practice/cost-budget.md) for Depot + PostHog grant maximize;

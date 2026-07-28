@@ -1018,13 +1018,14 @@ describe("GoGoCash web design parity", () => {
 
   it("scaled compact brand cards > given a narrower grid column > then chrome and meta scale with width (#1052)", () => {
     const atDesignWidth = getScaledCompactBrandCardMetrics(144);
-    expect(atDesignWidth.cardHeight).toBe(176);
-    expect(atDesignWidth.logoVisualHeight).toBe(117);
+    // #1091 — the logo stage is the inner content box, square: 144 - 2*(8 + 1).
+    expect(atDesignWidth.logoSquare).toBe(126);
+    expect(atDesignWidth.cardHeight).toBe(185.5);
     expect(atDesignWidth.titleFontSize).toBe(14);
     expect(atDesignWidth.cashbackValueFontSize).toBe(16);
 
     const at135 = getScaledCompactBrandCardMetrics(135);
-    expect(at135.logoVisualHeight).toBe(Math.round(117 * (135 / 144)));
+    expect(at135.logoSquare).toBe(135 - (at135.padding + at135.border) * 2);
     expect(at135.titleFontSize).toBeLessThan(atDesignWidth.titleFontSize);
     expect(at135.cardHeight).toBeLessThan(atDesignWidth.cardHeight);
   });

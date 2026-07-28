@@ -108,9 +108,11 @@ export const REGISTRATION_SOURCE_MANIFEST: readonly RegistrationSourceDecision[]
     },
     {
       source: 'minipay_siwe',
-      enabled: false,
+      enabled: true,
       central_transaction_required: true,
-      reason: 'Web3 and MiniPay are outside the deployed backend scope.',
+      reason:
+        'MiniPay SIWE is verified server-side (EIP-4361 message + signature) ' +
+        'before a user is created; domain binding uses SIWE_EXPECTED_DOMAIN.',
     },
     {
       source: 'crossmint',

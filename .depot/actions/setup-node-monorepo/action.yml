@@ -37,14 +37,26 @@ runs:
         # Key on the lockfile AND the admin postinstall patch scripts + manifest:
         # those patches write INTO node_modules, so a patch change without a lockfile
         # change must invalidate the cache or CI tests a stale, differently-patched tree.
-        key: nm-${{ runner.os }}-node26-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+        key: nm-${{ runner.os }}-node26-npm11.18.0-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
-    # Only on a cache miss: pin the repo npm, then install. On a hit the restored
-    # node_modules already carries the postinstall patches, so both are skipped.
+    # Node 26.5.0 currently arrives with npm 11.17.0. The root devEngines range
+    # admits that bootstrap version because setup-node itself invokes npm before
+    # this step. Repository commands still use the exact packageManager version.
     - name: Use repository npm version
-      if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
+      working-directory: ${{ runner.temp }}
       run: npm install --global npm@11.18.0
+
+    - name: Verify repository npm version
+      shell: bash
+      run: |
+        set -euo pipefail
+        expected="11.18.0"
+        actual="$(npm --version)"
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::Expected npm $expected after bootstrap, got $actual"
+          exit 1
+        fi
 
     - name: Install (root, workspace-aware)
       if: steps.nm-cache.outputs.cache-hit != 'true'

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -47,8 +48,11 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { getMobileEnv } from "@mobile/config/env";
+import { isMiniPayRuntime } from "@mobile/auth/minipaySiwe";
 import {
   createWithdrawApi,
+  MANUAL_WITHDRAW_CURRENCIES,
+  type ManualWithdrawCurrency,
   type WithdrawFeePreviewResponse,
 } from "@mobile/withdraw/api";
 import {
@@ -97,8 +101,9 @@ function isConfirmedWithdrawSubmission(value: unknown): boolean {
   const nested = response.data;
   if (nested && typeof nested === "object") {
     const record = nested as Record<string, unknown>;
+    const okFlag = response.status === "success" || response.success === true;
     return (
-      response.status === "success" &&
+      okFlag &&
       typeof record._id === "string" &&
       record._id.trim().length > 0 &&
       typeof record.status === "string" &&
@@ -184,6 +189,19 @@ export function resolveWithdrawAvailableBalance(
     return isCheckWithdrawResponse(walletData) ? walletData.netAmountTHB : 0;
   }
   return Math.max(0, fixtureNetAmountTHB - fixturesDeduction);
+}
+
+/** USD available balance for MiniPay manual withdraw (USDT/USDC/cUSD). */
+export function resolveWithdrawAvailableBalanceUsd(
+  accountDataSource: AccountDataSource,
+  walletData: unknown,
+): number {
+  if (accountDataSource !== "backend") {
+    return 0;
+  }
+  return isCheckWithdrawResponse(walletData)
+    ? Number(walletData.netAmount ?? 0)
+    : 0;
 }
 
 const withdrawCopy = {
@@ -318,9 +336,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const queryClient = useQueryClient();
   const withdrawFormAttemptRef = useRef(0);
   const withdrawStartedRef = useRef(false);
+  const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
   const payoutMethodTabs = useMemo(
-    () => resolvePayoutMethodTabs(env.accountDataSource),
-    [env.accountDataSource],
+    () => resolvePayoutMethodTabs(env.accountDataSource, { minipayRuntime }),
+    [env.accountDataSource, minipayRuntime],
   );
   const showCryptoPayoutTab = payoutMethodTabs.includes("crypto");
   const { methods, saveMethod, findMethodById } = usePayoutMethods();
@@ -365,6 +384,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       ),
     [env.accountDataSource, fixturesWithdrawn, walletResource.data],
   );
+  const balanceUsd = useMemo(
+    () =>
+      resolveWithdrawAvailableBalanceUsd(
+        env.accountDataSource,
+        walletResource.data,
+      ),
+    [env.accountDataSource, walletResource.data],
+  );
+  const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
+
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
     () => resolveWithdrawFeeAndMin(env.accountDataSource, walletResource.data),
     [env.accountDataSource, walletResource.data],
@@ -385,6 +414,36 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const [cryptoAddress, setCryptoAddress] = useState("");
   const [cryptoIsDefault, setCryptoIsDefault] = useState(false);
+  const [manualCurrency, setManualCurrency] =
+    useState<ManualWithdrawCurrency>("cUSD");
+  const [miniPayWithdrawAddress, setMiniPayWithdrawAddress] = useState("");
+
+  useEffect(() => {
+    if (!minipayRuntime) {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const store = await getSharedSessionStore();
+        const session = await store?.getSession();
+        const fromSession =
+          typeof session?.wallet === "string" ? session.wallet.trim() : "";
+        if (fromSession && /^0x[a-fA-F0-9]{40}$/i.test(fromSession)) {
+          if (!cancelled) {
+            setMiniPayWithdrawAddress(fromSession);
+            setCryptoAddress((current) => current || fromSession);
+          }
+          return;
+        }
+      } catch {
+        // Fall through — address stays empty until the user pastes one.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [minipayRuntime]);
 
   useEffect(() => {
     if (!showCryptoPayoutTab && createTab === "crypto") {
@@ -700,12 +759,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   }, [withdrawAmount]); // eslint-disable-line react-hooks/exhaustive-deps -- intentional: only amount edits clear coupon
 
   const handleWithdraw = () => {
+    const miniPayAddress = miniPayWithdrawAddress.trim();
+    const miniPayReady =
+      isMiniPayWithdraw && /^0x[a-fA-F0-9]{40}$/i.test(miniPayAddress);
+    const decisionBalance = isMiniPayWithdraw ? balanceUsd : displayBalance;
+    const decisionMin = isMiniPayWithdraw ? 0.01 : effectiveMinWithdraw;
     const decision = evaluateWithdraw(
       withdrawAmount,
-      displayBalance,
-      !!selectedMethod,
+      decisionBalance,
+      isMiniPayWithdraw ? miniPayReady : !!selectedMethod,
       !!successMsg,
-      effectiveMinWithdraw,
+      decisionMin,
     );
     if (!decision.ok) {
       // error === null means "already submitted" — silently ignore the repeat tap (no buzz).
@@ -730,13 +794,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         }
         // Interpolate the {min} placeholder AFTER translation so the localized copy shows the real
         // floor; a no-op for errors without the placeholder.
+        const minLabel = isMiniPayWithdraw
+          ? `${decisionMin.toFixed(2)} ${manualCurrency}`
+          : `${formatThb(effectiveMinWithdraw)} THB`;
         setErrors([
-          tc(decision.error).replace("{min}", formatThb(effectiveMinWithdraw)),
+          tc(decision.error)
+            .replace("{min} THB", minLabel)
+            .replace("{min}", minLabel),
         ]);
       }
       return;
     }
-    if (!selectedMethod) {
+    if (!isMiniPayWithdraw && !selectedMethod) {
       return;
     }
 
@@ -755,6 +824,83 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             throw new Error("No mobile session store is available.");
           }
           const withdrawApi = createWithdrawApi(client);
+
+          if (isMiniPayWithdraw) {
+            const effect = JSON.stringify({
+              address: miniPayAddress.trim().toLowerCase(),
+              amount: decision.amount,
+              currency: manualCurrency,
+              method: "minipay_manual",
+            });
+            const effectFingerprint = fingerprintWithdrawEffect(effect);
+            const persistedCommand = await readPendingWithdrawCommand(
+              userScope,
+              effectFingerprint,
+            );
+            const inMemoryCommand = withdrawCommandRef.current;
+            const previousCommand =
+              inMemoryCommand?.effectFingerprint === effectFingerprint &&
+              inMemoryCommand.userScope === userScope
+                ? inMemoryCommand
+                : persistedCommand;
+            const candidateKey =
+              previousCommand?.effectFingerprint === effectFingerprint &&
+              previousCommand.userScope === userScope
+                ? previousCommand.key
+                : (globalThis.crypto?.randomUUID?.() ??
+                  `${Date.now()}-${decision.amount}`);
+            const command = await writePendingWithdrawCommand({
+              effectFingerprint,
+              key: candidateKey,
+              userScope,
+            });
+            withdrawCommandRef.current = command;
+
+            const submitScope = resolveWithdrawCommandUserScope(
+              await sessionStore.getSession(),
+            );
+            if (submitScope !== userScope) {
+              throw new Error(
+                "The signed-in account changed before withdrawal submission.",
+              );
+            }
+
+            const confirmation = await withdrawApi.requestManual(
+              {
+                address: miniPayAddress,
+                amount: decision.amount,
+                currency: manualCurrency,
+              },
+              command.key,
+            );
+            if (!isConfirmedWithdrawSubmission(confirmation)) {
+              throw new Error(
+                "The withdrawal API returned an invalid confirmation.",
+              );
+            }
+            await clearPendingWithdrawCommand(
+              userScope,
+              effectFingerprint,
+              command.key,
+            );
+            withdrawCommandRef.current = null;
+            haptics.success();
+            setErrors([]);
+            await invalidateCustomerWalletQueries(queryClient);
+            // No client producer for withdraw_requested / cashback_withdraw_success:
+            // those are server-owned money events (the API emits
+            // `withdrawal.requested` from createManualWithdrawRequest). Firing them
+            // here too would double-count every MiniPay withdrawal. Pinned by
+            // analytics-intent-wiring.test.ts.
+            setSuccessMsg(
+              `Cashback withdrawal of ${decision.amount.toFixed(2)} ${manualCurrency} to MiniPay submitted successfully!`,
+            );
+            return;
+          }
+
+          if (!selectedMethod) {
+            return;
+          }
           const effect = JSON.stringify({
             accountName: selectedMethod.accountName.trim(),
             accountNumber: selectedMethod.accountNo.trim(),
@@ -856,6 +1002,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     // Fixtures mode must NOT emit cashback_withdraw_success — only the
     // backend-confirmed path above may fire Ads conversion events.
     // Client withdraw_requested is also backend-only (honest request funnel).
+    if (isMiniPayWithdraw) {
+      haptics.success();
+      setErrors([]);
+      setFixturesWithdrawn((current) => current + decision.amount);
+      setSuccessMsg(
+        `Cashback withdrawal of ${decision.amount.toFixed(2)} ${manualCurrency} to MiniPay submitted successfully!`,
+      );
+      return;
+    }
+    if (!selectedMethod) {
+      return;
+    }
     haptics.success();
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
@@ -968,26 +1126,75 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       value: "bank_transfer",
                       label: tc(withdrawCopy.bankTransfer),
                     },
+                    ...(minipayRuntime
+                      ? [
+                          {
+                            value: "minipay_manual",
+                            label: tc("MiniPay (Crypto)"),
+                          },
+                        ]
+                      : []),
                   ]}
                   placeholder={tc(withdrawCopy.bankTransfer)}
                   testID="withdraw-method-select"
                   value={withdrawMethod}
                 />
-                {/* hasError shows the brand-danger border while empty — web parity with the
-                    red "Select your bank" required-field state shown on the reference design. */}
-                <MoneyActionSelect
-                  accessibilityLabel={tc(withdrawCopy.bankPlaceholder)}
-                  hasError
-                  onSelect={setSelectedMethodId}
-                  options={methods.map((m) => ({
-                    value: m.id,
-                    label: m.bankName,
-                    sublabel: m.accountNo,
-                  }))}
-                  placeholder={tc(withdrawCopy.bankPlaceholder)}
-                  testID="withdraw-bank-select"
-                  value={selectedMethodId || null}
-                />
+                {isMiniPayWithdraw ? (
+                  <View style={{ gap: 10 }}>
+                    <TextInput
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      onChangeText={setMiniPayWithdrawAddress}
+                      placeholder={tc("0x… MiniPay wallet address")}
+                      placeholderTextColor={colors.muted}
+                      style={styles.amountInput}
+                      testID="withdraw-minipay-address"
+                      value={miniPayWithdrawAddress}
+                    />
+                    <View
+                      style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                    >
+                      {MANUAL_WITHDRAW_CURRENCIES.map((currency) => (
+                        <Pressable
+                          key={currency}
+                          accessibilityRole="button"
+                          onPress={() => setManualCurrency(currency)}
+                          style={[
+                            styles.manageButton,
+                            manualCurrency === currency && {
+                              borderColor: colors.primary,
+                            },
+                          ]}
+                          testID={`withdraw-currency-${currency}`}
+                        >
+                          <Text style={styles.manageButtonText}>
+                            {currency}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <Text style={styles.minText}>
+                      {tc(withdrawCopy.availableLabel)}: {formatThb(balanceUsd)}{" "}
+                      {manualCurrency}
+                    </Text>
+                  </View>
+                ) : (
+                  /* hasError shows the brand-danger border while empty — web parity with the
+                      red "Select your bank" required-field state shown on the reference design. */
+                  <MoneyActionSelect
+                    accessibilityLabel={tc(withdrawCopy.bankPlaceholder)}
+                    hasError
+                    onSelect={setSelectedMethodId}
+                    options={methods.map((m) => ({
+                      value: m.id,
+                      label: m.bankName,
+                      sublabel: m.accountNo,
+                    }))}
+                    placeholder={tc(withdrawCopy.bankPlaceholder)}
+                    testID="withdraw-bank-select"
+                    value={selectedMethodId || null}
+                  />
+                )}
                 <View style={styles.minRow}>
                   <Text style={styles.minText}>
                     {tc(withdrawCopy.minWithdrawLabel)}:{" "}

@@ -15,6 +15,37 @@ import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
  * never consume the shared per-IP budget) so a regression fails here rather
  * than in production.
  */
+/**
+ * #972 defect 1 — `GET /agent/v1/gototrack/merchants/search` declared
+ * `@UseGuards(RateLimitGuard)` only, so it published the merchant catalogue AND
+ * its cashback rates to the open internet, and handed anonymous callers a
+ * repeated full-collection read against Mongo (Atlas M0 = 512 MB): each call
+ * full-reads `gogosense_merchants` and filters in memory.
+ *
+ * The sibling `GET /gototrack/merchants/search` on GototrackController was
+ * already behind FirebaseAuthGuard, so the agent route was an unauthenticated
+ * duplicate of an authenticated one — an accident rather than a documented
+ * decision. Nothing pinned it either: this spec previously covered
+ * activate-cashback only.
+ */
+describe('GototrackAgentController > merchants/search route guards', () => {
+  it('given the agent merchants search handler > authenticates before enforcing the rate limit, in that exact order', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      GototrackAgentController.prototype.searchMerchants,
+    );
+    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+  });
+
+  it('given the agent merchants search handler > keeps its own read budget', () => {
+    const options = Reflect.getMetadata(
+      RATE_LIMIT_KEY,
+      GototrackAgentController.prototype.searchMerchants,
+    );
+    expect(options).toEqual({ windowMs: 60_000, max: 60 });
+  });
+});
+
 describe('GototrackAgentController > activate-cashback route guards', () => {
   it('given the activate-cashback handler > declares the shared rate-limit budget', () => {
     const options = Reflect.getMetadata(

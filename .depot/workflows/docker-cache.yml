@@ -12,9 +12,14 @@ on:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
       - "apps/app/Dockerfile.web.railway"
+      - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
+      - "packages/**"
+      - "scripts/setup-git-hooks.mjs"
       - "docker-bake.hcl"
+      - "package.json"
       - "package-lock.json"
+      - ".npmrc"
       - ".depot/workflows/docker-cache.yml"
   push:
     # preview/production image publish lives in images.yml — keep this lane
@@ -24,9 +29,14 @@ on:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
       - "apps/app/Dockerfile.web.railway"
+      - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
+      - "packages/**"
+      - "scripts/setup-git-hooks.mjs"
       - "docker-bake.hcl"
+      - "package.json"
       - "package-lock.json"
+      - ".npmrc"
       - ".depot/workflows/docker-cache.yml"
   workflow_dispatch:
 

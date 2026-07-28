@@ -1,5 +1,4 @@
-# syntax=docker/dockerfile:1.7
-# GoGoCash Expo Web export — self-contained build for Railway.
+# GoGoCash Expo Web export — Railway-safe Dockerfile (no BuildKit required).
 #
 # BUILD CONTEXT = monorepo ROOT (Railway service Root Directory = "/").
 # Unlike apps/app/Dockerfile.web (which serves a PRE-built dist and is built
@@ -10,10 +9,21 @@
 # EXPO_PUBLIC_* are inlined by Expo at export time, so they must be present as
 # build ARGs. Railway injects a service variable as a build arg only when the
 # Dockerfile declares a matching ARG — hence the explicit ARG list below.
+#
+# ⚠️ Do NOT add BuildKit-only RUN secret mounts (or a dockerfile syntax
+# frontend pin) here. Railway's Dockerfile builder does not enable BuildKit,
+# and classic `docker build` fails with:
+#   "the --mount option requires BuildKit"
+# PostHog source-map upload lives in `Dockerfile.web.depot` (Depot/BuildKit
+# only). See docs/posthog-web-sourcemaps.md.
 
 # ── Stage 1: build the web export ────────────────────────────────────────────
 FROM node:26-slim AS build
 WORKDIR /app
+
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@11.18.0
 
 # Metro/Expo web export exceeds Node's default container heap.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
@@ -106,45 +116,16 @@ COPY apps/app/package.json ./apps/app/package.json
 # Shared workspace packages (#19): the app imports @gogocash/i18n base catalogs
 # (bundled by Metro at export time) and extends @gogocash/tsconfig.
 COPY packages ./packages
-RUN npm install --global npm@11.18.0 \
- && npm ci --legacy-peer-deps --ignore-scripts --include=dev
+RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
-# Build only the mobile workspace's web export → apps/app/dist. External maps
-# are generated for private PostHog symbolication and removed before the runtime
-# stage; they are never part of the public nginx image.
+# Build only the mobile workspace's web export → apps/app/dist.
+# No --source-maps on Railway: PostHog upload requires BuildKit secret mounts
+# (Dockerfile.web.depot). Still strip any .map that might appear so they never
+# reach the public nginx image.
 COPY apps/app ./apps/app
-RUN npm run export:web -w @gogocash/mobile -- --source-maps
-
-# Depot deploy targets provide these as BuildKit secrets. Railway's direct
-# Dockerfile builder does not have a supported secret mount, so it takes the
-# safe no-upload branch and still strips maps. Never replace these mounts with
-# ARG/ENV: that would put the personal API key in build metadata or layers.
-RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
-    --mount=type=secret,id=POSTHOG_CLI_PROJECT_ID \
-    --mount=type=secret,id=POSTHOG_CLI_HOST \
-    set -eu; \
-    map_count="$(find /app/apps/app/dist -type f -name '*.map' | wc -l | tr -d ' ')"; \
-    test "$map_count" -gt 0; \
-    if [ -e /run/secrets/POSTHOG_CLI_API_KEY ]; then \
-      test -s /run/secrets/POSTHOG_CLI_API_KEY; \
-      test -s /run/secrets/POSTHOG_CLI_PROJECT_ID; \
-      test -s /run/secrets/POSTHOG_CLI_HOST; \
-      test -n "$RAILWAY_GIT_COMMIT_SHA"; \
-      export POSTHOG_CLI_API_KEY="$(cat /run/secrets/POSTHOG_CLI_API_KEY)"; \
-      export POSTHOG_CLI_PROJECT_ID="$(cat /run/secrets/POSTHOG_CLI_PROJECT_ID)"; \
-      export POSTHOG_CLI_HOST="$(cat /run/secrets/POSTHOG_CLI_HOST)"; \
-      npx --yes @posthog/cli@0.7.14 sourcemap inject \
-        --directory /app/apps/app/dist; \
-      grep -Rql '//# chunkId=' /app/apps/app/dist; \
-      npx --yes @posthog/cli@0.7.14 sourcemap upload \
-        --directory /app/apps/app/dist \
-        --release-name gogocash-app-web \
-        --release-version "$RAILWAY_GIT_COMMIT_SHA"; \
-    else \
-      echo "PostHog source-map upload skipped: no BuildKit credential mount."; \
-    fi; \
-    find /app/apps/app/dist -type f -name '*.map' -delete; \
-    test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
+RUN npm run export:web -w @gogocash/mobile \
+ && find /app/apps/app/dist -type f -name '*.map' -delete \
+ && test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
 
 # ── Stage 2: static runtime (nginx) ──────────────────────────────────────────
 FROM nginx:alpine
@@ -154,10 +135,13 @@ ENV NGINX_ENVSUBST_FILTER=^PORT$
 # Default for local `docker run`; Railway injects PORT at runtime.
 ENV PORT=8080
 
-RUN rm -f /etc/nginx/conf.d/default.conf
+RUN rm -f /etc/nginx/conf.d/default.conf \
+ && mkdir -p /etc/nginx/templates /var/cache/nginx /var/run \
+ && chown -R nginx:nginx /etc/nginx/conf.d /etc/nginx/templates /var/cache/nginx /var/run
 COPY apps/app/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/apps/app/dist /usr/share/nginx/html
 
 EXPOSE 8080
 
 # nginx:alpine's default CMD runs the envsubst entrypoint then `nginx -g daemon off`.
+USER nginx

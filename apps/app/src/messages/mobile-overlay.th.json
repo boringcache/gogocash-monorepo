@@ -359,6 +359,8 @@
   "mobileW2_293": "บ้านและการอยู่อาศัย",
   "mobileW2_294": "มาร์เก็ตเพลส",
   "mobileW2_295": "เติมเงิน / เติมเครดิต",
+  "mobileW2_296": "MiniPay (คริปโต)",
+  "mobileW2_297": "0x… ที่อยู่กระเป๋า MiniPay",
   "mobileSec_296": "ปิดคำแนะนำการค้นหา",
   "mobileSec_297": "แบนเนอร์ GoGoLink บนเดสก์ท็อป",
   "mobileSec_298": "การนำทางหมวดหมู่",
@@ -525,5 +527,17 @@
   "mobileCreditScoreLockedLabel": "ปลดล็อกเมื่อถึง Silver",
   "mobileCreditScoreStreakTitle": "สตรีคเรตติ้ง",
   "mobileCreditScoreStreakSubtitle": "รักษาระดับ Silver ขึ้นไปให้ครบ 3 เดือนติด",
-  "authAgeAttestationLabel": "ข้าพเจ้ายืนยันว่ามีอายุไม่ต่ำกว่า 20 ปีบริบูรณ์ และมีความสามารถตามกฎหมายไทยในการเข้าทำสัญญาที่มีผลผูกพัน"
+  "authAgeAttestationLabel": "ข้าพเจ้ายืนยันว่ามีอายุไม่ต่ำกว่า 20 ปีบริบูรณ์ และมีความสามารถตามกฎหมายไทยในการเข้าทำสัญญาที่มีผลผูกพัน",
+  "mobileQuestProvisionalPoints": "คะแนนเควสต์ชั่วคราว",
+  "mobileQuestProvisionalPointsHelp": "รวมรายการซื้อที่ติดตามได้แม้ยังรอดำเนินการ คะแนนอาจเปลี่ยนแปลงเมื่อรายการถูกปฏิเสธ ย้อนกลับ หรือแก้ไข ส่วนแคชแบ็กที่ถอนได้ยังต้องรอการอนุมัติ",
+  "mobileQuestRecordedPoints": "คะแนนเควสต์ที่บันทึกแล้ว",
+  "mobileQuestRecordedPointsHelp": "คะแนนเควสต์นี้ถูกล็อกแล้วและจะไม่เปลี่ยนแปลงอีก",
+  "mobileQuestSignInForRank": "เข้าสู่ระบบเพื่อดูคะแนนและอันดับเควสต์ของคุณ",
+  "mobileQuestRankingLoading": "กำลังโหลดอันดับเควสต์ล่าสุด",
+  "mobileQuestRankingLoadFailed": "เราไม่สามารถโหลดอันดับเควสต์ล่าสุดได้",
+  "mobileQuestRankingDelayed": "การอัปเดตคะแนนล่าสุดล่าช้า ระบบยังแสดงข้อมูลที่ยืนยันครั้งล่าสุดของคุณ",
+  "mobileQuestRankingUpdating": "กำลังอัปเดตคะแนนเควสต์ล่าสุด…",
+  "mobileQuestRankingEmpty": "ยังไม่มีคะแนนในเควสต์นี้",
+  "mobileClaimBrandNoMatch": "ไม่พบแบรนด์ที่ตรงกับการค้นหา",
+  "mobileClaimBrandNotLive": "ไม่ให้บริการแล้ว"
 }

@@ -144,6 +144,42 @@ export class QuestBannerAssets {
 export const QuestBannerAssetsSchema =
   SchemaFactory.createForClass(QuestBannerAssets);
 
+@Schema({ _id: false })
+export class QuestProvisionalScoring {
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['tracked_pending_v1'],
+  })
+  policy: 'tracked_pending_v1';
+
+  @Prop({
+    type: String,
+    required: true,
+    enum: ['shadow', 'live', 'frozen'],
+  })
+  state: 'shadow' | 'live' | 'frozen';
+
+  @Prop({ type: Number, required: true, min: 1 })
+  projection_version: number;
+
+  @Prop({ type: Date, required: true })
+  window_start_at: Date;
+
+  @Prop({ type: Date, required: true })
+  window_end_exclusive_at: Date;
+
+  @Prop({ type: Date, required: true })
+  arrival_grace_end_at: Date;
+
+  @Prop({ type: Date, required: false, default: null })
+  frozen_at: Date | null;
+}
+
+export const QuestProvisionalScoringSchema = SchemaFactory.createForClass(
+  QuestProvisionalScoring,
+);
+
 @Schema({ timestamps: true })
 export class Quest {
   @Prop({ type: MongooseSchema.Types.ObjectId, ref: 'Quest', required: false })
@@ -324,6 +360,14 @@ export class Quest {
 
   @Prop({ type: [QuestRewardSchema], default: [] })
   rewards: QuestReward[];
+
+  /**
+   * Quest-only ranking policy. This is deliberately separate from reward_model
+   * and the Point/wallet ledger so a pending conversion can affect rank without
+   * becoming withdrawable cashback.
+   */
+  @Prop({ type: QuestProvisionalScoringSchema, required: false })
+  provisional_scoring?: QuestProvisionalScoring;
 }
 
 export const QuestSchema = SchemaFactory.createForClass(Quest);

@@ -27,6 +27,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
+- **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
@@ -53,6 +54,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Data rights** — Export requests must hit the real endpoint. The consent audit trail is still pending. `knowledge/compliance/data-rights.md`
 - **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
+- **GoGoTrack detection data** — Only enabled-merchant packages are uploaded, unmatched rows keep no observation fields, and detection events expire after 90 days. `knowledge/compliance/gototrack-detection-data.md`
 - **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
 - **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
 
@@ -77,6 +79,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
+- **Release evidence envelope** — The correlation contract joining GitHub, Depot, Railway, PostHog, Slack, and AI-assisted operations. `knowledge/delivery/release-evidence.md`
 
 ## gototrack
 
@@ -101,10 +104,12 @@ Money-path concepts. Getting these wrong costs real money.
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
+- **Withdraw-method identity index** — Unique (user_id, account_no) payout-method index — audit before apply; autoIndex is off on purpose. `knowledge/ledger/withdraw-method-identity.md`
 
 ## platform
 
 - **Backup coverage** — What each backup layer actually protects against, and the offsite R2 status. `knowledge/platform/backups.md`
+- **GA4 web telemetry** — Consent-gated GA4 gtag wiring on customer web — measurement id, Consent Mode, and the initial page_view race. `knowledge/platform/ga4-telemetry.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **PostHog telemetry** — Analytics-only PostHog rules — consent enforce, distinct preview project, replay/tracing gates, startup-grant maximize. `knowledge/platform/posthog-telemetry.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`

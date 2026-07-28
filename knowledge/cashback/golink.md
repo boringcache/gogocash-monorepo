@@ -3,7 +3,7 @@ type: Flow
 title: GoGoLink
 description: Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink.
 tags: [audience:public, cashback, involve]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # GoGoLink
@@ -54,6 +54,23 @@ Catalog fetch must **search by brand token** (`buildGoLinkCatalogQuery`), not
 scrape `GET /offer?limit=100&page=1`. Staging TH has 121 country-filtered
 offers; Shopee sits on page 2 of an unscoped page-1 scrape, which falsely
 surfaces "This store isn't supported by GoGoLink yet."
+
+### Client mint timeout (`affiliateDeeplink.ts`)
+
+`POST /involve/create-affiliate` can take tens of seconds when auth refresh +
+provider latency stack (API `PROVIDER_TIMEOUT_MS` is 10s each). The Shop Now
+overlay only covers ~2.5s. The client therefore caps the mint await at
+`DEFAULT_MINT_TIMEOUT_MS` (**2500**) and returns `null` with a
+`MintFallbackReason` (`timeout`, `missing_auth`, `rate_limited`, …).
+
+| Surface | On mint `null` |
+| --- | --- |
+| Shop Detail | Fail-closed — ask before opening an unattributed URL |
+| GoGoLink | Keeps its existing explicit product-link fallback |
+
+Do not raise the client timeout without also covering the overlay / UX wait.
+Lost attribution is measurable via the fallback reason — treat `timeout` /
+`server_error` differently from `missing_auth`.
 
 ### Shopee Commission Xtra (Option A)
 

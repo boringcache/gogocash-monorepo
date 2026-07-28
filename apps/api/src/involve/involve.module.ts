@@ -26,6 +26,7 @@ import {
   GototrackActivationEvent,
   GototrackActivationEventSchema,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import {
     // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
     NotificationModule,
     QuestTaskEngineModule,
+    QuestProvisionalScoreModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

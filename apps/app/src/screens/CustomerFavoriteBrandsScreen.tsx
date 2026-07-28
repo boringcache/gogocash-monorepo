@@ -211,13 +211,12 @@ function FavoriteBrandsVirtualizedGrid({
         href={brand.href}
         id={brand.id}
         logoUri={brand.logo}
-        logoVisualHeight={scaledCard.logoVisualHeight}
         showFavoriteHeart
         size="S"
         tint={brand.tint ?? FAVORITE_BRAND_TINTS[brand.id] ?? FAVORITE_BRAND_FALLBACK_TINT}
       />
     ),
-    [cardHeight, metrics.cardWidth, scaledCard.logoVisualHeight]
+    [cardHeight, metrics.cardWidth]
   );
 
   if (brands.length === 0) {
