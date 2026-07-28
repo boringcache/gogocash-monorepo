@@ -25,10 +25,23 @@ import { spacing } from "@mobile/theme/tokens";
  * Narrowest each brand card may render before its cashback row clips. Measured
  * with canvas `measureText` in the shipped font (DM Sans) at canonical type:
  *
- *   L: "Cashback upto" @11px (77) + row gap (10) + widest value "2.45%" @18px
- *      bold (54) + chrome (18) = 159   → canonical directory card 158.4
- *   S: "Cashback upto" @10px (70) + row gap (4)  + widest value "2.45%" @16px
- *      bold (48) + chrome (18) = 140   → canonical compact card 144
+ *   L: "Cashback up to" @11px (80) + row gap (10) + widest value "2.45%" @18px
+ *      bold (54) + chrome (18) = 162   → canonical directory card 158.4
+ *   S: "Cashback up to" @10px (73) + row gap (4)  + widest value "2.45%" @16px
+ *      bold (48) + chrome (18) = 143   → canonical compact card 144
+ *
+ * Those sums use CANONICAL type, so they are conservative: at the floor the card
+ * is scaled, and the caption scales with it. Checked at the S floor after #1090
+ * widened the caption to "Cashback up to" (+1 space, ~0.26em):
+ *
+ *   140pt card → scale 0.972 → caption 9.7px (71.0) + gap (4) + value 15.6px
+ *   (46.7) = 121.6 against 122 of inner row. Fits.
+ *
+ * So the floors stay at the values below rather than rising with the caption.
+ * Raising S to 143 was tried and reverted: `getCategoryGridMetrics` derives its
+ * 320px two-column threshold from this constant, so +3 collapsed that breakpoint
+ * to ONE full-bleed card per row — a worse outcome than the ~0.4pt of row slack
+ * it was protecting.
  *
  * A grid may scale a card between these and its natural size, but must drop a
  * column rather than go under. Ignoring this is what turned the category pages

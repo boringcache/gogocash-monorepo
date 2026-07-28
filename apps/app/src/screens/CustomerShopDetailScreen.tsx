@@ -5,7 +5,6 @@ import {
   BadgePercent as BadgePercentIcon,
   Banknote as BanknoteIcon,
   CheckCircle as CheckCircleIcon,
-  ChevronLeft as ChevronLeftIcon,
   Heart as HeartIcon,
   Info as InfoIcon,
   Shirt as ShirtIcon,
@@ -103,7 +102,6 @@ import {
 } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
-import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
@@ -493,19 +491,10 @@ export function CustomerShopDetailScreen({
     );
   }
 
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace("/" as never);
-  };
-
   const shopPageContent = (
     <>
       <ShopHero
         isDesktop={isDesktop}
-        onBack={handleBack}
         onShopNow={handleShopNow}
         shop={shop}
       />
@@ -666,18 +655,14 @@ export function CustomerShopDetailScreen({
 
 function ShopHero({
   isDesktop,
-  onBack,
   onShopNow,
   shop,
 }: {
   isDesktop: boolean;
-  onBack: () => void;
   onShopNow: () => void;
   shop: ShopDetail;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
-  const tc = useCopy();
-  const { colors } = useTheme();
   const [bannerFailed, setBannerFailed] = useState(false);
   useEffect(() => {
     setBannerFailed(false);
@@ -709,19 +694,11 @@ function ShopHero({
             style={styles.heroImage}
           />
         )}
-        {/* Mobile/tablet have no other back affordance; desktop keeps its header. */}
-        {!isDesktop ? (
-          <MotionPressable
-            accessibilityLabel={tc("Back")}
-            accessibilityRole="button"
-            hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
-            onPress={onBack}
-            pressScale={motion.scale.subtlePress}
-            style={styles.heroBackButton}
-          >
-            <ChevronLeftIcon color={colors.ink} size={22} strokeWidth={2} />
-          </MotionPressable>
-        ) : null}
+        {/* #1090 — no floating back control on the cover. The reference design has
+            no back affordance on this screen at all: web has browser back, native
+            has the OS gesture plus the bottom nav. This reverses the 2026-07-13
+            call that put a circle button over the cover art, on founder review of
+            the reference. */}
       </View>
       <ShopHeroSummaryCard
         isDesktop={isDesktop}
@@ -861,7 +838,7 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
   return (
     <View style={styles.cashbackRail}>
       <View style={styles.cashbackHeader}>
-        <Text style={styles.cashbackLabel}>{tc("Cashback upto")}</Text>
+        <Text style={styles.cashbackLabel}>{tc("Cashback up to")}</Text>
         <Text style={styles.cashbackValue}>{shop.cashback}</Text>
       </View>
       <View style={styles.tagRow} accessibilityLabel="Offer highlights">
@@ -1386,18 +1363,6 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       height: "100%",
       width: "100%",
     },
-    heroBackButton: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderRadius: radii.chip,
-      boxShadow: "0 4px 16px rgba(0,0,0,0.18)",
-      height: 40,
-      justifyContent: "center",
-      left: 12,
-      position: "absolute",
-      top: 12,
-      width: 40,
-    },
     summaryCard: {
       alignItems: "stretch",
       backgroundColor: colors.card,
@@ -1465,12 +1430,12 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       fontWeight: "600",
       lineHeight: 22,
     },
+    // #1090 — the reference stages a bare heart on the card, no chip behind it.
+    // The 48pt box stays (touch target); only the fill and border go.
     favoriteButton: {
       alignItems: "center",
-      backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),
-      borderColor: pickThemed(colors, "#E6F7ED", colors.border),
+      backgroundColor: "transparent",
       borderRadius: radii.chip,
-      borderWidth: 1,
       flexShrink: 0,
       height: 48,
       justifyContent: "center",

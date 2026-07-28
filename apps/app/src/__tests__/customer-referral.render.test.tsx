@@ -111,7 +111,7 @@ describe("CustomerReferralScreen (render)", () => {
     // monogram banner, heart beside the name, wrapping cashback caption) is
     // replaced by the shared ExploreOtherShopsSection -> BrandCard rows.
     expect(screen.getByText("Explore other Shops")).toBeTruthy();
-    expect(screen.getAllByText("Cashback upto").length).toBeGreaterThanOrEqual(4);
+    expect(screen.getAllByText("Cashback up to").length).toBeGreaterThanOrEqual(4);
     expect(referralSource).not.toContain("exploreCardMonogram");
     expect(referralSource).not.toContain("favoritePageAddFavorite");
   });

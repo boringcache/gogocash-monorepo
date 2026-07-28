@@ -35,14 +35,17 @@ describe("compact BrandCard (#496)", () => {
     renderCompact();
 
     expect(screen.queryByText("Grab Coupon")).toBeNull();
-    expect(screen.getByText("Cashback upto")).toBeTruthy();
+    expect(screen.getByText("Cashback up to")).toBeTruthy();
   });
 
-  it("given a surface-specific caption > then it leaves the shared default unchanged", () => {
-    renderCompact({ cashbackCaption: "Cashback up to" });
+  it("given a surface-specific caption > then it overrides the shared default", () => {
+    // #1090 made "Cashback up to" the shared default (it used to be the search
+    // screen's override against a "Cashback upto" default), so this needs a
+    // genuinely different string to prove the override path still works.
+    renderCompact({ cashbackCaption: "Cashback rate" });
 
-    expect(screen.getByText("Cashback up to")).toBeTruthy();
-    expect(screen.queryByText("Cashback upto")).toBeNull();
+    expect(screen.getByText("Cashback rate")).toBeTruthy();
+    expect(screen.queryByText("Cashback up to")).toBeNull();
   });
 
   it("given the favorite heart is requested > then it renders alongside the chip", () => {

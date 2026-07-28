@@ -83,7 +83,7 @@ export function HomeSearchResultRow({
                 compact ? styles.searchResultCaptionCompact : null,
               ]}
             >
-              {tc("Cashback upto")}
+              {tc("Cashback up to")}
             </Text>
             <Text
               style={[
