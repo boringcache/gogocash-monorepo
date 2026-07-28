@@ -7,8 +7,36 @@ import test from "node:test";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8");
 
-test("web image generates, injects, uploads, then removes exact source maps", () => {
+function declaredArgs(dockerfile) {
+  return [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)/gm)].map((match) => match[1]);
+}
+
+test("Railway web image strips maps without BuildKit secret mounts", () => {
   const dockerfile = read("apps/app/Dockerfile.web.railway");
+
+  assert.match(dockerfile, /npm run export:web -w @gogocash\/mobile/);
+  assert.doesNotMatch(
+    dockerfile,
+    /npm run export:web -w @gogocash\/mobile -- --source-maps/,
+  );
+  assert.doesNotMatch(dockerfile, /^RUN --mount=type=secret/m);
+  assert.doesNotMatch(dockerfile, /^# syntax=docker\/dockerfile:/m);
+  assert.doesNotMatch(dockerfile, /@posthog\/cli/);
+  assert.doesNotMatch(dockerfile, /POSTHOG_CLI_/);
+  assert.doesNotMatch(dockerfile, /^ARG POSTHOG_SOURCEMAP_CACHE_BUST/m);
+  assert.match(dockerfile, /find .* -name '\*\.map' -delete/);
+  assert.match(
+    dockerfile,
+    /COPY --from=build \/app\/apps\/app\/dist \/usr\/share\/nginx\/html/,
+  );
+  assert.match(
+    dockerfile,
+    /Railway's Dockerfile builder does not enable BuildKit/,
+  );
+});
+
+test("Depot web image generates, injects, uploads, then removes exact source maps", () => {
+  const dockerfile = read("apps/app/Dockerfile.web.depot");
 
   assert.match(
     dockerfile,
@@ -40,6 +68,34 @@ test("web image generates, injects, uploads, then removes exact source maps", ()
   const remove = dockerfile.indexOf("-name '*.map' -delete");
   const copy = dockerfile.indexOf("COPY --from=build");
   assert.ok(inject > -1 && inject < upload && upload < remove && remove < copy);
+});
+
+test("Railway and Depot Dockerfiles declare the same EXPO_PUBLIC_* ARG set", () => {
+  const railwayArgs = declaredArgs(read("apps/app/Dockerfile.web.railway")).filter(
+    (name) => name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
+  );
+  const depotArgs = declaredArgs(read("apps/app/Dockerfile.web.depot")).filter(
+    (name) => name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
+  );
+
+  assert.deepEqual(depotArgs, railwayArgs);
+});
+
+test("Depot bake uses the BuildKit Dockerfile; Railway config stays on the classic one", () => {
+  const bake = read("docker-bake.hcl");
+  const railway = read("apps/app/railway.json");
+  const packageJson = JSON.parse(read("package.json"));
+
+  assert.match(bake, /dockerfile\s*=\s*"apps\/app\/Dockerfile\.web\.depot"/);
+  assert.doesNotMatch(
+    bake,
+    /dockerfile\s*=\s*"apps\/app\/Dockerfile\.web\.railway"/,
+  );
+  assert.match(railway, /"dockerfilePath":\s*"apps\/app\/Dockerfile\.web\.railway"/);
+  assert.match(
+    packageJson.scripts["depot:build:app-web"],
+    /Dockerfile\.web\.depot/,
+  );
 });
 
 test("Depot passes PostHog credentials only as BuildKit secrets on deploy targets", () => {
@@ -126,6 +182,7 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     ".depot/workflows/ci.yml",
     "scripts/posthog-web-sourcemaps.test.mjs",
     "apps/app/Dockerfile.web.railway",
+    "apps/app/Dockerfile.web.depot",
     "docker-bake.hcl",
     ".depot/workflows/images.yml",
     "docs/posthog-web-sourcemaps.md",
@@ -141,6 +198,7 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
     String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
+    String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
     String.raw`\^docker-bake\\\.hcl\$`,
     String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
     String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
@@ -168,4 +226,7 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
   assert.match(runbook, /symbol sets/i);
   assert.match(runbook, /chunkId/);
   assert.match(runbook, /must not be public/i);
+  assert.match(runbook, /Dockerfile\.web\.depot/);
+  assert.match(runbook, /Dockerfile\.web\.railway/);
+  assert.match(runbook, /does not enable BuildKit/i);
 });

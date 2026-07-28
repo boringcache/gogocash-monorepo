@@ -81,6 +81,7 @@ test("npm policy > every retained install surface follows the root packageManage
     "apps/admin/Dockerfile",
     "apps/api/Dockerfile",
     "apps/app/Dockerfile.web.railway",
+    "apps/app/Dockerfile.web.depot",
   ];
 
   for (const path of npmInstallSurfaces) {
@@ -92,7 +93,8 @@ test("npm policy > every retained install surface follows the root packageManage
     );
     if (
       path.endsWith("Dockerfile") ||
-      path.endsWith("Dockerfile.web.railway")
+      path.endsWith("Dockerfile.web.railway") ||
+      path.endsWith("Dockerfile.web.depot")
     ) {
       assert.ok(
         source.indexOf(manifest.packageManager) <
