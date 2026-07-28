@@ -187,25 +187,38 @@ if [ -z "$size" ] || [ "$size" = "None" ] || [ "$size" -lt 1024 ]; then
 fi
 
 # --- 4. Promote checksum first, then archive ----------------------------------
-# --copy-props none is REQUIRED on R2, not a tweak. aws-cli v2 defaults to
-# copying tags+metadata on a server-side move, which makes it call
-# GetObjectTagging on the source — an API Cloudflare R2 does not implement:
-#   An error occurred (NotImplemented) when calling the GetObjectTagging
-#   operation: GetObjectTagging not implemented
-# The 194MB dump uploaded fine and then failed right here, leaving a perfectly
-# good archive stranded under .incoming/ where restore selection never looks
-# (production, 2026-07-28). We set no tags or user metadata on the staged
-# object, so copying none of them loses nothing.
-aws s3 mv \
-  "s3://${bucket}/${tmp_checksum_key}" \
-  "s3://${bucket}/${final_checksum_key}" \
+# Do not use high-level `aws s3 mv` here. Even with `--copy-props none`, aws-cli
+# v2 emits `x-amz-tagging-directive: REPLACE`; R2 rejects that CopyObject header
+# as NotImplemented. Low-level copy-object sends only the source/key contract
+# needed by R2. Delete quarantine sources only after both final objects exist.
+promote_object() {
+  local source_key="$1"
+  local destination_key="$2"
+  aws s3api copy-object \
+    --bucket "$bucket" \
+    --copy-source "${bucket}/${source_key}" \
+    --key "$destination_key" \
+    --endpoint-url "$endpoint" \
+    --output json >/dev/null
+}
+
+promote_object "$tmp_checksum_key" "$final_checksum_key"
+promote_object "$tmp_key" "$final_key"
+
+final_size="$(aws s3api head-object \
+  --bucket "$bucket" --key "$final_key" \
   --endpoint-url "$endpoint" \
-  --copy-props none
-aws s3 mv \
-  "s3://${bucket}/${tmp_key}" \
-  "s3://${bucket}/${final_key}" \
-  --endpoint-url "$endpoint" \
-  --copy-props none
+  --query 'ContentLength' --output text)"
+if [ "$final_size" != "$size" ]; then
+  die "promoted archive size mismatch (staged=${size}, final=${final_size})"
+fi
+
+aws s3api delete-object \
+  --bucket "$bucket" --key "$tmp_checksum_key" \
+  --endpoint-url "$endpoint" >/dev/null
+aws s3api delete-object \
+  --bucket "$bucket" --key "$tmp_key" \
+  --endpoint-url "$endpoint" >/dev/null
 log "promoted ${final_key} with SHA-256 sidecar"
 
 # --- 5. Sweep abandoned partials ----------------------------------------------

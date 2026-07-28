@@ -37,8 +37,9 @@ The Railway cron port lives in [`scripts/backup/`](../../scripts/backup/README.m
 - Schedule: `0 17 * * *` UTC (= 00:00 Bangkok), `restartPolicyType: NEVER`.
 - Railway `mongo-backup` is the **only producer**. The Depot producer was
   retired because a hosted runner cannot reach Railway private Mongo.
-- Manual break-glass backup means redeploying the Railway service. Never expose
-  Mongo publicly to make a CI dump work.
+- Manual break-glass backup means creating a cron execution for the existing
+  Railway service instance. A service redeploy only re-arms the cron and does
+  not execute the job. Never expose Mongo publicly to make a CI dump work.
 
 The immutable pre-oplog archive
 `mongo/railway-2026-07-28T044029Z.archive.gz` restored locally into Mongo
