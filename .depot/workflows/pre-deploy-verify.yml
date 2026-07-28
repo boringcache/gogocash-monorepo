@@ -1,6 +1,3 @@
-# Depot CI workflow (synced from .github/workflows/pre-deploy-verify.yml).
-# Prefer editing .github/workflows then re-sync; runners + bake live there.
-
 name: Pre-deploy verify
 
 # Post-push verification for the promote chain (knowledge/delivery/deploy-lanes.md).

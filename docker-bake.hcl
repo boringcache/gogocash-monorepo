@@ -1,18 +1,38 @@
-# Depot Bake targets — warm persistent NVMe layer cache for Railway Dockerfiles.
-# Built by .github/workflows/docker-cache.yml (and .depot/workflows mirror).
-# Cache-warm only: images are saved to the Depot Registry, not pushed to a public registry.
-# Placeholder build-args are preview-shaped so frontend ARG layers still cache.
+# Depot Bake targets for GoGoCash Railway images.
+# - group "cache-warm" / "default": PR + local layer warming (Depot Registry only)
+# - group "preview" / "production": deploy tags pushed to ghcr.io/mygogocash/*
+# Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
+
+variable "COMMIT_SHA" {
+  default = "depot-cache-warm"
+}
+
+variable "GHCR_PREFIX" {
+  default = "ghcr.io/mygogocash"
+}
 
 group "default" {
   targets = ["api", "admin", "app-web", "backup"]
 }
 
+group "cache-warm" {
+  targets = ["api", "admin", "app-web", "backup"]
+}
+
+group "preview" {
+  targets = ["api-preview", "admin-preview", "app-web-preview", "backup-preview"]
+}
+
+group "production" {
+  targets = ["api-production", "admin-production", "app-web-production", "backup-production"]
+}
+
+# --- cache-warm (Depot Registry bare tags; no GHCR push required) ---
+
 target "api" {
   context    = "."
   dockerfile = "apps/api/Dockerfile"
   platforms  = ["linux/amd64"]
-  # Tag must be a bare Docker tag (no colon) — Depot saves to
-  # registry.depot.dev/<project>:<tag>.
   tags       = ["gogocash-api-depot"]
 }
 
@@ -26,7 +46,7 @@ target "admin" {
     NEXT_PUBLIC_APP_URL             = "https://admin-preview.gogocash.co"
     NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
     NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
-    RAILWAY_GIT_COMMIT_SHA          = "depot-cache-warm"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
   }
 }
 
@@ -59,7 +79,7 @@ target "app-web" {
     EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
     EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
-    RAILWAY_GIT_COMMIT_SHA                = "depot-cache-warm"
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
   }
 }
 
@@ -68,4 +88,138 @@ target "backup" {
   dockerfile = "Dockerfile"
   platforms  = ["linux/amd64"]
   tags       = ["gogocash-mongo-backup-depot"]
+}
+
+# --- preview deploy (GHCR) ---
+
+target "api-preview" {
+  inherits = ["api"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-api:preview",
+    "${GHCR_PREFIX}/gogocash-api:preview-${COMMIT_SHA}",
+  ]
+}
+
+target "admin-preview" {
+  inherits = ["admin"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-admin:preview",
+    "${GHCR_PREFIX}/gogocash-admin:preview-${COMMIT_SHA}",
+  ]
+  args = {
+    NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://admin-preview.gogocash.co"
+    NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
+    NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
+  }
+}
+
+target "app-web-preview" {
+  inherits = ["app-web"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-app-web:preview",
+    "${GHCR_PREFIX}/gogocash-app-web:preview-${COMMIT_SHA}",
+  ]
+  args = {
+    EXPO_PUBLIC_API_URL                   = "https://api-preview.gogocash.co"
+    EXPO_PUBLIC_APP_ENV                   = "preview"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "api"
+    EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
+    EXPO_PUBLIC_LIFF_ID                   = ""
+    EXPO_PUBLIC_FIREBASE_API_KEY          = ""
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = ""
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = ""
+    EXPO_PUBLIC_FIREBASE_APP_ID           = ""
+    EXPO_PUBLIC_POSTHOG_KEY               = ""
+    EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = ""
+    EXPO_PUBLIC_SENTRY_DSN                = ""
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d3a0e0e0"
+    EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
+    EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK             = "1"
+    EXPO_PUBLIC_GOLINK_COMING_SOON        = "0"
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
+    EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
+  }
+}
+
+target "backup-preview" {
+  inherits = ["backup"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-mongo-backup:preview",
+    "${GHCR_PREFIX}/gogocash-mongo-backup:preview-${COMMIT_SHA}",
+  ]
+}
+
+# --- production deploy (GHCR) ---
+
+target "api-production" {
+  inherits = ["api"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-api:production",
+    "${GHCR_PREFIX}/gogocash-api:production-${COMMIT_SHA}",
+  ]
+}
+
+target "admin-production" {
+  inherits = ["admin"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-admin:production",
+    "${GHCR_PREFIX}/gogocash-admin:production-${COMMIT_SHA}",
+  ]
+  args = {
+    NEXT_PUBLIC_API_URL             = "https://api.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://admin.gogocash.co"
+    NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
+    NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
+  }
+}
+
+target "app-web-production" {
+  inherits = ["app-web"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-app-web:production",
+    "${GHCR_PREFIX}/gogocash-app-web:production-${COMMIT_SHA}",
+  ]
+  args = {
+    EXPO_PUBLIC_API_URL                   = "https://api.gogocash.co"
+    EXPO_PUBLIC_APP_ENV                   = "production"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "api"
+    EXPO_PUBLIC_FRONTEND_URL              = "https://app.gogocash.co"
+    EXPO_PUBLIC_LIFF_ID                   = ""
+    EXPO_PUBLIC_FIREBASE_API_KEY          = ""
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = ""
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = ""
+    EXPO_PUBLIC_FIREBASE_APP_ID           = ""
+    EXPO_PUBLIC_POSTHOG_KEY               = ""
+    EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = ""
+    EXPO_PUBLIC_SENTRY_DSN                = ""
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d3a0e0e0"
+    EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
+    EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK             = "1"
+    EXPO_PUBLIC_GOLINK_COMING_SOON        = "0"
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
+    EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED  = "false"
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = ""
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = ""
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
+  }
+}
+
+target "backup-production" {
+  inherits = ["backup"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-mongo-backup:production",
+    "${GHCR_PREFIX}/gogocash-mongo-backup:production-${COMMIT_SHA}",
+  ]
 }

@@ -334,9 +334,11 @@ EAS free-tier Android quota can block cloud builds entirely; OTA keeps shipping
 while it is exhausted, which is exactly why the distinction is a cost concern
 and not just a mechanics one.
 
-**Depot is subscribed** — maximize runners, Depot CI, and container bake/cache
-rather than burning blocked GitHub-hosted Actions minutes. Local git hooks remain
-load-bearing; see [ci-workflows](knowledge/delivery/ci-workflows.md).
+**Depot is subscribed** — the private repo runs **native Depot CI only**
+(`.depot/workflows/*`); active GitHub Actions workflows are retired so we do not
+burn private-repo Actions minutes. Maximize Depot runners, bake/cache, and GHCR
+publish. Local git hooks remain load-bearing; see
+[ci-workflows](knowledge/delivery/ci-workflows.md).
 
 ## Third-party API caching
 
@@ -345,10 +347,10 @@ calls — to prevent pay-per-call billing spikes.
 
 ## Precedent: GitHub Actions
 
-CI was **deleted for cost** on 2026-07-25, then lean-reintroduced and moved onto
-**Depot** so Actions minutes stay off the blocked GitHub-hosted pool. That
-pressure is why we maximize the Depot subscription and keep hooks as the
-always-on gate. See [deploy-lanes](knowledge/delivery/deploy-lanes.md).
+CI was **deleted for cost** on 2026-07-25, lean-reintroduced on Depot runners,
+then cut over to **native Depot CI** for the private repo. That pressure is why
+we maximize the Depot subscription and keep hooks as the always-on gate. See
+[deploy-lanes](knowledge/delivery/deploy-lanes.md).
 
 ---
 

@@ -1,5 +1,5 @@
-# Depot CI workflow (synced from .github/workflows/ci.yml).
-# Prefer editing .github/workflows then re-sync; runners + bake live there.
+# Native Depot CI — canonical source of truth for CI/CD.
+# Do not re-enable .github/workflows copies; they live under _retired/ for recovery.
 
 name: CI
 

@@ -1,9 +1,9 @@
 ---
 type: Runbook
 title: CodeQL
-description: Dormant since the Actions retirement. Config traps recorded for whoever restores it.
+description: Dormant since the Actions retirement. Semgrep covers SAST on Depot CI.
 tags: [audience:internal, testing, security]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # CodeQL
@@ -12,12 +12,17 @@ timestamp: 2026-07-26T00:00:00Z
 
 `.github/workflows/` and `.github/codeql/` were deleted in the
 [Actions retirement](../../docs/GITHUB-ACTIONS-RETIREMENT.md) on 2026-07-25.
-CodeQL does not run.
+CodeQL does not run (also needed GitHub Advanced Security on a private repo).
 
-This concept exists so the hard-won configuration knowledge survives the
-deletion. Files are recoverable at commit `e80ee652`.
+Files are recoverable at commit `e80ee652`.
 
-## Traps, if restored
+## Current SAST replacement
+
+[`.depot/workflows/devsecops.yml`](../../.depot/workflows/devsecops.yml) runs
+**Semgrep** (`p/typescript`, `p/javascript`, `p/nodejs`, `p/owasp-top-ten`) on
+PRs and weekly, plus Trivy filesystem and full-history gitleaks.
+
+## Traps, if CodeQL is restored
 
 - **Do not list in-repo packs under `packs:`** in `.github/codeql/codeql-config.yml`.
   Init tries GHCR and fails on unpublished packs.
@@ -31,5 +36,10 @@ deletion. Files are recoverable at commit `e80ee652`.
 
 ## Current coverage
 
-Secret scanning still runs via gitleaks in `.githooks/pre-commit`. Static
-analysis of application code has **no replacement**.
+| Gate | Where |
+| --- | --- |
+| Staged secrets | `.githooks/pre-commit` gitleaks |
+| Clean-tree secrets | `.depot/workflows/ci.yml` secrets job |
+| Full-history secrets | `.depot/workflows/devsecops.yml` |
+| SAST | Semgrep in `devsecops.yml` |
+| Image CVE | Trivy in `images.yml` + fs in `devsecops.yml` |

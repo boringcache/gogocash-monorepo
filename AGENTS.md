@@ -66,8 +66,8 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **CI workflows** — Lean CI on Depot runners + Docker layer cache, and what the retired lanes did. `knowledge/delivery/ci-workflows.md`
-- **Deploy lanes** — What actually deploys what, and the lean CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
+- **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
+- **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
 - **Integration scope** — What is deliberately excluded in backend mode, and what must keep working. `knowledge/delivery/integration-scope.md`
@@ -139,6 +139,6 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## testing
 
-- **CodeQL** — Dormant since the Actions retirement. Config traps recorded for whoever restores it. `knowledge/testing/codeql.md`
+- **CodeQL** — Dormant since the Actions retirement. Semgrep covers SAST on Depot CI. `knowledge/testing/codeql.md`
 - **E2E harness** — Containerised Playwright suite across api, admin, and the customer app. `knowledge/testing/e2e-harness.md`
 - **Local stack** — Running the apps by hand, and pointing local UI at a remote API. `knowledge/testing/local-stack.md`

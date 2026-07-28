@@ -1,0 +1,95 @@
+# Native Depot CI — build → Trivy → push GHCR for Railway image pull.
+# Does NOT live inside ci.yml (PR gate stays lean). Railway still builds from
+# Dockerfile until the founder flips each service Source → Docker Image (see
+# docs/depot-railway-image-cutover.md).
+name: Images (Depot → GHCR)
+
+on:
+  push:
+    branches: [preview, production]
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/admin/Dockerfile"
+      - "apps/app/Dockerfile.web.railway"
+      - "apps/api/**"
+      - "apps/admin/**"
+      - "apps/app/**"
+      - "scripts/backup/Dockerfile"
+      - "scripts/backup/**"
+      - "docker-bake.hcl"
+      - "package-lock.json"
+      - ".depot/workflows/images.yml"
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Bake group to publish (preview or production)"
+        required: true
+        default: preview
+        type: choice
+        options: [preview, production]
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+
+jobs:
+  publish:
+    name: Bake · Trivy · push GHCR
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 60
+    env:
+      # docker-bake.hcl `variable "COMMIT_SHA"` reads this from the environment.
+      COMMIT_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve bake group
+        id: lane
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "group=${{ inputs.lane }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "group=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: depot/setup-action@v1
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          # Prefer a PAT with write:packages if GITHUB_TOKEN cannot publish to the org.
+          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Bake deploy group (save + push + lint)
+        uses: depot/bake-action@v1
+        with:
+          project: 8jr212srbj
+          files: docker-bake.hcl
+          targets: ${{ steps.lane.outputs.group }}
+          save: true
+          push: true
+          lint: true
+
+      - name: Trivy scan published GHCR images
+        env:
+          LANE: ${{ steps.lane.outputs.group }}
+        run: |
+          set -euo pipefail
+          VERSION=0.58.1
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+          for img in gogocash-api gogocash-admin gogocash-app-web gogocash-mongo-backup; do
+            ref="ghcr.io/mygogocash/${img}:${LANE}"
+            echo "::group::trivy ${ref}"
+            trivy image --severity CRITICAL,HIGH --exit-code 1 --ignore-unfixed "${ref}"
+            echo "::endgroup::"
+          done
