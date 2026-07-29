@@ -49,6 +49,45 @@ describe('withdraw-mycashback-auto', () => {
         }),
       ).toBe(0);
     });
+
+    it('given THB and amount_total above available > then caps at availableTHB', () => {
+      expect(
+        resolveAutoMyCashbackWithdrawAmount('THB', 200, {
+          availableTHB: 80,
+          availableUSD: 999,
+        }),
+      ).toBe(80);
+    });
+
+    it('given non-finite or non-positive amount_total > then falls back to available', () => {
+      expect(
+        resolveAutoMyCashbackWithdrawAmount('USD', Number.NaN, {
+          availableTHB: 0,
+          availableUSD: 12,
+        }),
+      ).toBe(12);
+      expect(
+        resolveAutoMyCashbackWithdrawAmount('USD', 0, {
+          availableTHB: 0,
+          availableUSD: 12,
+        }),
+      ).toBe(12);
+      expect(
+        resolveAutoMyCashbackWithdrawAmount('USD', -5, {
+          availableTHB: 0,
+          availableUSD: 12,
+        }),
+      ).toBe(12);
+    });
+
+    it('given non-finite available > then returns 0', () => {
+      expect(
+        resolveAutoMyCashbackWithdrawAmount('USD', 10, {
+          availableTHB: 0,
+          availableUSD: Number.POSITIVE_INFINITY,
+        }),
+      ).toBe(0);
+    });
   });
 
   describe('resolveAutoMyCashbackWithdrawIds', () => {
@@ -89,6 +128,73 @@ describe('withdraw-mycashback-auto', () => {
       });
       expect(fields?.mycashback_id.map(String)).toEqual([MCB_ID_A]);
       expect(fields?.mycashback_id).not.toBeUndefined();
+    });
+
+    it('given parent tx_hash > then blanks companion tx_hash fields', () => {
+      const userId = new Types.ObjectId();
+      const fields = buildAutoMyCashbackWithdrawFields(
+        {
+          currency: 'USDT',
+          tx_hash:
+            '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        },
+        userId,
+        {
+          availableTHB: 0,
+          availableUSD: 15,
+          conversionIdMyCashback: [MCB_ID_A],
+        },
+      );
+
+      expect(fields?.tx_hash).toBe('');
+      expect(fields?.tx_hash_record).toBe('');
+    });
+
+    it('given parentWithdrawId > then sets parent_withdraw_id', () => {
+      const userId = new Types.ObjectId();
+      const parentWithdrawId = new Types.ObjectId();
+      const fields = buildAutoMyCashbackWithdrawFields(
+        { currency: 'USDT' },
+        userId,
+        {
+          availableTHB: 0,
+          availableUSD: 15,
+          conversionIdMyCashback: [MCB_ID_A],
+        },
+        parentWithdrawId,
+      );
+
+      expect(fields?.parent_withdraw_id?.toString()).toBe(
+        parentWithdrawId.toString(),
+      );
+    });
+
+    it('given no parentWithdrawId > then omits parent_withdraw_id', () => {
+      const userId = new Types.ObjectId();
+      const fields = buildAutoMyCashbackWithdrawFields(
+        { currency: 'USDT' },
+        userId,
+        {
+          availableTHB: 0,
+          availableUSD: 15,
+          conversionIdMyCashback: [MCB_ID_A],
+        },
+      );
+
+      expect(fields).not.toHaveProperty('parent_withdraw_id');
+    });
+
+    it('given zero available MCB > then returns null', () => {
+      const fields = buildAutoMyCashbackWithdrawFields(
+        { currency: 'USDT' },
+        new Types.ObjectId(),
+        {
+          availableTHB: 0,
+          availableUSD: 0,
+          conversionIdMyCashback: [MCB_ID_A],
+        },
+      );
+      expect(fields).toBeNull();
     });
   });
 });

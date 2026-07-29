@@ -27,3 +27,41 @@ describe("mycashbackWithdrawInclusion > given #1159 examples", () => {
     expect(resolveWithdrawReceiveTotalTHB(80, 0)).toBe(80);
   });
 });
+
+describe("mycashbackWithdrawInclusion > given non-finite or empty inputs", () => {
+  it("given NaN/null/negative available MCB > then returns 0 even when toggle is on", () => {
+    expect(resolveMyCashbackInclusionAmount(80, Number.NaN, true)).toBe(0);
+    expect(resolveMyCashbackInclusionAmount(80, null, true)).toBe(0);
+    expect(resolveMyCashbackInclusionAmount(80, undefined, true)).toBe(0);
+    expect(resolveMyCashbackInclusionAmount(80, -10, true)).toBe(0);
+    expect(
+      resolveMyCashbackInclusionAmount(80, Number.POSITIVE_INFINITY, true),
+    ).toBe(0);
+  });
+
+  it("given non-positive GGC withdraw amount > then returns 0", () => {
+    expect(resolveMyCashbackInclusionAmount(0, 50, true)).toBe(0);
+    expect(resolveMyCashbackInclusionAmount(-1, 50, true)).toBe(0);
+    expect(resolveMyCashbackInclusionAmount(Number.NaN, 50, true)).toBe(0);
+  });
+
+  it("given non-finite receive inputs > then treats them as 0", () => {
+    expect(resolveWithdrawReceiveTotalTHB(Number.NaN, 50)).toBe(50);
+    expect(resolveWithdrawReceiveTotalTHB(60, Number.NaN)).toBe(60);
+    expect(
+      resolveWithdrawReceiveTotalTHB(
+        Number.NEGATIVE_INFINITY,
+        Number.POSITIVE_INFINITY,
+      ),
+    ).toBe(0);
+  });
+
+  it("given toggle on but inclusion resolves to 0 > then receive total stays GGC-only", () => {
+    // Mirrors CustomerMoneyActionScreen: include_mycashback must stay false
+    // when inclusion amount is 0 so the server never books a companion row.
+    const included = resolveMyCashbackInclusionAmount(80, 0, true);
+    expect(included).toBe(0);
+    expect(resolveWithdrawReceiveTotalTHB(60, included)).toBe(60);
+    expect(included > 0).toBe(false);
+  });
+});

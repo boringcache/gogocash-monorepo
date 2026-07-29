@@ -1,3 +1,4 @@
+import type { Provider } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
@@ -5,6 +6,8 @@ import { Types } from 'mongoose';
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
+import type { CeloActionVerifier } from './chain/celo-action-verifier';
+import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
 import { PartnerIngestService } from './partner-ingest.service';
@@ -178,6 +181,7 @@ async function makeService(
   overrides?: {
     outboxModel?: InMemoryOutboxModel;
     breaker?: PartnerCircuitBreakerService;
+    chainVerifier?: CeloActionVerifier | null;
   },
 ): Promise<{
   service: PartnerIngestService;
@@ -189,15 +193,22 @@ async function makeService(
   } as unknown as UserIdentityService;
   const outboxModel = overrides?.outboxModel ?? new InMemoryOutboxModel();
   const breaker = overrides?.breaker ?? passingBreaker();
+  const providers: Provider[] = [
+    PartnerIngestService,
+    { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
+    { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
+    { provide: PartnerRegistryService, useValue: registry },
+    { provide: UserIdentityService, useValue: identities },
+    { provide: PartnerCircuitBreakerService, useValue: breaker },
+  ];
+  if (overrides && 'chainVerifier' in overrides) {
+    providers.push({
+      provide: CELO_ACTION_VERIFIER,
+      useValue: overrides.chainVerifier,
+    });
+  }
   const moduleRef: TestingModule = await Test.createTestingModule({
-    providers: [
-      PartnerIngestService,
-      { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
-      { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
-      { provide: PartnerRegistryService, useValue: registry },
-      { provide: UserIdentityService, useValue: identities },
-      { provide: PartnerCircuitBreakerService, useValue: breaker },
-    ],
+    providers,
   }).compile();
   return {
     service: moduleRef.get(PartnerIngestService),
@@ -486,6 +497,125 @@ describe('PartnerIngestService', () => {
       });
       expect(result.outcomes[0]!.rejection_code).toBe(
         'CHAIN_PROVENANCE_MISSING',
+      );
+    });
+
+    it('given chain_receipt with provenance and no verifier > then accepts on presence-only', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
+
+      // Sandbox surfaces would_match_tasks; live accepts without the preview.
+      const result = await service.ingestBatch({
+        partner: SANDBOX_PARTNER,
+        events: [
+          {
+            event_id: 'evt-chain-accept',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            tx_hash:
+              '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            log_index: 0,
+            chain_id: 42_220,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(result.outcomes[0]!.would_match_tasks).toEqual(['transfer']);
+      expect(model.rows.some((r) => r.event_id === 'evt-chain-accept')).toBe(
+        true,
+      );
+    });
+
+    it('given chain_receipt and verifier rejects WASH_TRANSFER > then maps to CHAIN_VERIFICATION_FAILED', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const chainVerifier: CeloActionVerifier = {
+        verify: jest.fn().mockResolvedValue({
+          ok: false,
+          reason: 'WASH_TRANSFER',
+          detail: 'self-transfer',
+        }),
+      };
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { chainVerifier },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-wash',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            tx_hash:
+              '0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+            log_index: 1,
+            chain_id: 42_220,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'CHAIN_VERIFICATION_FAILED',
+      );
+      expect(chainVerifier.verify).toHaveBeenCalledTimes(1);
+    });
+
+    it('given chain_receipt action and null chain_config > then fails closed', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry({ chain_config: null }),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-no-chain-config',
+            action_key: 'transfer',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+            tx_hash:
+              '0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+            log_index: 2,
+            chain_id: 42_220,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'CHAIN_VERIFICATION_FAILED',
       );
     });
 

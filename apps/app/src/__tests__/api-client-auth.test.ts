@@ -359,4 +359,123 @@ describe("createMobileApiClient auth token selection", () => {
     });
     expect(sessionStore.clearSession).toHaveBeenCalledTimes(1);
   });
+
+  it("given two parallel 401s with refresh_token > then calls /auth/refresh once and both retries succeed", async () => {
+    let refreshCalls = 0;
+    let resolveRefresh: ((value: Response) => void) | undefined;
+    const refreshGate = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+
+    const fetchImpl = vi.fn(
+      async (
+        url: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        const href = String(url);
+        if (href.endsWith("/auth/refresh")) {
+          refreshCalls += 1;
+          return refreshGate;
+        }
+
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
+        if (auth === "Bearer backend-jwt") {
+          return {
+            ok: false,
+            status: 401,
+            text: async () => JSON.stringify({ message: "jwt expired" }),
+          } as Response;
+        }
+        if (auth === "Bearer fresh-access") {
+          return {
+            ok: true,
+            status: 200,
+            text: async () =>
+              JSON.stringify({
+                path: href.includes("/point/check") ? "point" : "withdraw",
+              }),
+          } as Response;
+        }
+        return {
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ message: "unexpected" }),
+        } as Response;
+      },
+    );
+    const sessionStore = makeStore("backend-jwt", "refresh-token");
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getPreferredAuthToken: async () => null,
+      sessionStore,
+    });
+
+    const pendingA = client.get("/point/check");
+    const pendingB = client.post("/withdraw/check");
+
+    await vi.waitFor(() => expect(refreshCalls).toBe(1));
+    resolveRefresh?.({
+      ok: true,
+      status: 201,
+      text: async () =>
+        JSON.stringify({
+          token: "fresh-access",
+          refresh_token: "fresh-refresh",
+        }),
+    } as Response);
+
+    await expect(Promise.all([pendingA, pendingB])).resolves.toEqual([
+      { path: "point" },
+      { path: "withdraw" },
+    ]);
+    expect(refreshCalls).toBe(1);
+    expect(sessionStore.clearSession).not.toHaveBeenCalled();
+  });
+
+  it("given parallel 401s and refresh fails > then clears the session and rejects both waiters", async () => {
+    let refreshCalls = 0;
+    let resolveRefresh: ((value: Response) => void) | undefined;
+    const refreshGate = new Promise<Response>((resolve) => {
+      resolveRefresh = resolve;
+    });
+
+    const fetchImpl = vi.fn(
+      async (url: RequestInfo | URL): Promise<Response> => {
+        if (String(url).endsWith("/auth/refresh")) {
+          refreshCalls += 1;
+          return refreshGate;
+        }
+        return {
+          ok: false,
+          status: 401,
+          text: async () => JSON.stringify({ message: "jwt expired" }),
+        } as Response;
+      },
+    );
+    const sessionStore = makeStore("backend-jwt", "stale-refresh");
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getPreferredAuthToken: async () => null,
+      sessionStore,
+    });
+
+    const pendingA = client.get("/point/check");
+    const pendingB = client.get("/offer");
+    await vi.waitFor(() => expect(refreshCalls).toBe(1));
+    resolveRefresh?.({
+      ok: false,
+      status: 401,
+      text: async () => JSON.stringify({ message: "refresh expired" }),
+    } as Response);
+
+    await expect(pendingA).rejects.toMatchObject({ status: 401 });
+    await expect(pendingB).rejects.toMatchObject({ status: 401 });
+    // Single-flight: one refresh shared by both waiters. Each waiter still
+    // clears its own failed request path after the shared null result.
+    expect(refreshCalls).toBe(1);
+    expect(sessionStore.clearSession).toHaveBeenCalled();
+  });
 });

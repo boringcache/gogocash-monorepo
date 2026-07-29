@@ -136,4 +136,18 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
       "4,007.57",
     ]);
   });
+
+  it("mapCheckWithdrawToWalletMetrics > given non-finite myCashbackWithdrawableTHB > then shows 0.00", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 80 },
+      fixtureMetrics,
+      {
+        approvedAmountTHB: 100,
+        withdrawnAmountTHB: 20,
+        myCashbackWithdrawableTHB: Number.NaN,
+      },
+    );
+
+    expect(metrics[2]?.amount).toBe("0.00");
+  });
 });
