@@ -47,12 +47,13 @@ npm run store-release:agent-preflight:live
 | EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
 | Promote dry-run (main→preview→production) | Repo  | ✅ PROMOTABLE | `npm run promote:check` 2026-07-29 — both lanes ready; **founder must push** (never agent-pushed)         |
+| L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
 
 ## Human gates
 
 | Gate                                           | Owner                   | Current status | Required evidence                                                                                                        |
 | ---------------------------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Files + independently reviewed API fingerprints present; project IDs are `gogocash-7518f`; device OTP reaches production |
+| Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
 | Play app + closed track                        | Founder                 | Blocked        | `co.gogocash.app` entry, first accepted AAB, opt-in URL                                                                  |
 | Play tester clock                              | Founder                 | Blocked        | Day 1 date and daily proof of at least 12 opted-in testers for 14 continuous days                                        |
 | Play signing association                       | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |

@@ -62,6 +62,9 @@ the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 - Agent-only public preflight (Play asset dimensions, legal URLs, env **names**):
   `npm run store-release:agent-preflight` / `:live` — see
   `docs/store-release-checklist.md`. Does not replace Firebase file secrets.
+- L0-01 local Firebase file helper (rejects staging, fingerprints, prints
+  `eas env:create`): `npm run store-release:l0-01-firebase-files` — see
+  `docs/eas-native-firebase-posthog.md`.
 
 ## SDK pin
 
