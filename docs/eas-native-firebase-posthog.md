@@ -37,23 +37,30 @@ need the Android + iOS service files from Firebase console for **`gogocash-7518f
 
 1. Firebase console → project `gogocash-7518f`
 2. Confirm Android app `co.gogocash.app` + iOS app exist; add Play App Signing SHA-256
-3. Download `google-services.json` and `GoogleService-Info.plist`
-4. Upload as EAS **file** secrets on environment `production`:
+   when Play App Signing is available (can upload files before that for EAS env).
+3. Download `google-services.json` and `GoogleService-Info.plist` to a **local
+   gitignored path** (never commit; committed repo files are still
+   `gogocash-staging` and must fail the helper below).
+4. Validate + print fingerprints / `eas env:create` commands (no API keys printed):
 
 ```bash
-cd apps/app
-eas env:create --name GOOGLE_SERVICES_JSON --type file \
-  --value ./google-services.prod.json \
-  --environment production --visibility secret --non-interactive
-eas env:create --name GOOGLE_SERVICE_INFO_PLIST --type file \
-  --value ./GoogleService-Info.prod.plist \
-  --environment production --visibility secret --non-interactive
+# from repo root — paths are local downloads, not the committed staging files
+npm run store-release:l0-01-firebase-files -- \
+  --android ./google-services.prod.json \
+  --ios ./GoogleService-Info.prod.plist
 ```
+
+5. From `apps/app` after `eas login`, run the printed `eas env:create` lines for
+   `GOOGLE_SERVICES_JSON`, `GOOGLE_SERVICE_INFO_PLIST`,
+   `ANDROID_FIREBASE_API_FINGERPRINT_SHA256`,
+   `IOS_FIREBASE_API_FINGERPRINT_SHA256`, and
+   `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` on environment `production`.
 
 (`app.config.js` already prefers these env names over the committed staging files.)
 
-5. Rebuild native: `eas build -p android --profile production` (and iOS after Apple creds)
-6. Confirm Firebase Auth console shows the OTP against **`gogocash-7518f`**, not `gogocash-staging`
+6. Rebuild native: `eas build -p android --profile production-closed` (preferred
+   closed cohort) or `production`; iOS after Apple creds.
+7. Confirm Firebase Auth console shows the OTP against **`gogocash-7518f`**, not `gogocash-staging`
 
 ## Preview / staging PostHog
 

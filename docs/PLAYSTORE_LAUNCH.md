@@ -28,15 +28,23 @@ The repo's committed `apps/app/google-services.json` is the **gogocash-staging**
 project. Production config now refuses that fallback and the build preflight
 stops until the approved production file is present. Do once:
 
-1. Firebase console → create/open the production project → add Android app
-   `co.gogocash.app` → download its `google-services.json`.
+1. Firebase console → open production project `gogocash-7518f` → add Android app
+   `co.gogocash.app` (and iOS) → download `google-services.json` (+
+   `GoogleService-Info.plist`).
 2. Enable the same auth providers as staging (Phone, Email/Password, Google).
-3. Independently review the file and calculate the SHA-256 of its Android
-   `current_key`; store that fingerprint as
-   `ANDROID_FIREBASE_API_FINGERPRINT_SHA256` in the EAS production environment.
-   Do not print or persist the raw key in release evidence.
-4. `eas env:create --environment production --name GOOGLE_SERVICES_JSON --type file`
-   with that file. Production never falls back to the committed staging file.
+3. Local validator (fingerprints + `eas env:create` commands; never prints keys;
+   rejects committed staging files):
+
+```bash
+npm run store-release:l0-01-firebase-files -- \
+  --android ./google-services.prod.json \
+  --ios ./GoogleService-Info.prod.plist
+```
+
+4. Run the printed `eas env:create` commands on EAS environment `production`
+   (file secrets + `ANDROID_FIREBASE_API_FINGERPRINT_SHA256` /
+   `IOS_FIREBASE_API_FINGERPRINT_SHA256`). Production never falls back to the
+   committed staging file.
 5. Add the production SHA-256 (from Play App Signing, see §4) to the Firebase
    Android app so phone OTP's SafetyNet/Play Integrity works.
 
