@@ -478,6 +478,10 @@
   "mobileWithdrawValidAmountRequiredForCoupon": "Enter a valid withdrawal amount first.",
   "mobileWithdrawCouponAmountChanged": "Amount changed — re-apply your coupon code.",
   "mobileWithdrawCouponMethodChanged": "Withdrawal method changed — re-apply your coupon code.",
+  "mobileWithdrawSuccessBank": "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
+  "mobileWithdrawSuccessMiniPay": "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+  "mobileHomeCatalogEmptyTitle": "Nothing to explore yet",
+  "mobileHomeCatalogEmptyBody": "No partner brands are available right now.",
   "mobileNavExploreBrand": "Explore Brand",
   "mobileNavExploreShops": "Explore Shops",
   "mobileNavExploreProducts": "Explore Products",
@@ -539,5 +543,7 @@
   "mobileQuestRankingUpdating": "Updating live Quest points…",
   "mobileQuestRankingEmpty": "No points recorded in this Quest yet.",
   "mobileClaimBrandNoMatch": "No brands match your search.",
-  "mobileClaimBrandNotLive": "No longer live"
+  "mobileClaimBrandNotLive": "No longer live",
+  "mobileShopNowSearchOnGoogle": "Search on Google",
+  "mobileShopNowContinueWithoutCashback": "Continue without cashback"
 }

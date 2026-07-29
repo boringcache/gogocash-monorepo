@@ -41,6 +41,7 @@ import {
   resolveHomeLandingRails,
   resolveLiveBrandCards,
 } from "@mobile/account/brandCatalogResource";
+import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
 import {
@@ -60,7 +61,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
-import { CustomerMobileBottomNav } from "./home/CustomerMobileBottomNav";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
@@ -267,15 +268,32 @@ export function CustomerHomeScreen() {
           <BrowseShortcuts />
         </View>
       ) : null}
-      {webHomeSectionOrder.includes("extra") ? (
-        <View collapsable={false} ref={topBrandsAnchorRef}>
-          <TopBrandSection brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
-        </View>
-      ) : null}
-      <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
-      {promoSections.filter((section) => section.cards.length > 0).map((section) => (
-        <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
-      ))}
+      {brandCatalogResource.status !== "ready" ? (
+        <CustomerAccountResourceState
+          embedded
+          emptyBody={tc("No partner brands are available right now.")}
+          emptyTitle={tc("Nothing to explore yet")}
+          resource={brandCatalogResource}
+          resourceLabel="catalog"
+        />
+      ) : (
+        <>
+          {webHomeSectionOrder.includes("extra") ? (
+            <View collapsable={false} ref={topBrandsAnchorRef}>
+              <TopBrandSection
+                brandCatalogData={brandCatalogResource.data}
+                homeLayout={homeLayout}
+              />
+            </View>
+          ) : null}
+          <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
+          {promoSections
+            .filter((section) => section.cards.length > 0)
+            .map((section) => (
+              <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
+            ))}
+        </>
+      )}
     </>
   );
 
