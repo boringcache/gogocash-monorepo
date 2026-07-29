@@ -1,5 +1,6 @@
+import type { Provider } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
-import { Test, TestingModule, type Provider } from '@nestjs/testing';
+import { Test, TestingModule } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
