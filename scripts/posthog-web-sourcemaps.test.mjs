@@ -56,11 +56,19 @@ test("Depot web image generates, injects, uploads, then removes exact source map
   assert.match(dockerfile, /--release-version "\$RAILWAY_GIT_COMMIT_SHA"/);
   assert.match(dockerfile, /secret_count=0/);
   assert.match(dockerfile, /ARG POSTHOG_SOURCEMAP_CACHE_BUST=direct-build/);
+  assert.match(dockerfile, /ARG REQUIRE_POSTHOG_SOURCEMAPS=0/);
   assert.match(dockerfile, /test -n "\$POSTHOG_SOURCEMAP_CACHE_BUST"/);
   assert.match(dockerfile, /if \[ "\$secret_count" -eq 3 \]/);
   assert.match(dockerfile, /elif \[ "\$secret_count" -ne 0 \]/);
   assert.match(dockerfile, /credential mounts are partially configured/);
-  assert.match(dockerfile, /credentials are not configured for this lane/);
+  assert.match(
+    dockerfile,
+    /REQUIRE_POSTHOG_SOURCEMAPS" = "1"[\s\S]*deploy-lane credentials are required/,
+  );
+  assert.match(
+    dockerfile,
+    /cache-warm\/local credentials are not configured/,
+  );
   assert.match(dockerfile, /find .* -name '\*\.map' -delete/);
   assert.match(
     dockerfile,
@@ -152,7 +160,23 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
     workflow,
     /POSTHOG_SOURCEMAP_CACHE_BUST:\s*\$\{\{\s*github\.run_id\s*\}\}-\$\{\{\s*github\.run_attempt\s*\}\}/,
   );
+  assert.match(workflow, /Require scoped PostHog source-map credentials/);
+  assert.match(workflow, /configured.*-ne 3/s);
+  assert.match(
+    workflow,
+    /POSTHOG_CLI_HOST.*https:\/\/us\.posthog\.com/s,
+  );
+  assert.match(workflow, /exact-image-refs\.tsv/);
   assert.doesNotMatch(workflow, /POSTHOG_CLI_API_KEY.*build-args/);
+
+  for (const target of ["app-web-preview", "app-web-production"]) {
+    const start = bake.indexOf(`target "${target}"`);
+    const end = bake.indexOf("\ntarget ", start + 1);
+    assert.match(
+      bake.slice(start, end === -1 ? undefined : end),
+      /REQUIRE_POSTHOG_SOURCEMAPS\s*=\s*"1"/,
+    );
+  }
 });
 
 test("source-map contracts are part of the local and Depot delivery gates", () => {
@@ -234,8 +258,14 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
   assert.match(runbook, /Railway.*Docker Image/i);
   assert.match(runbook, /error_tracking:write/);
   assert.match(runbook, /organization:read/);
-  assert.match(runbook, /all three variants are absent/i);
-  assert.match(runbook, /partial configuration fails\s+closed/i);
+  assert.match(runbook, /PREVIEW_PUBLIC_BUILD_CONFIG_JSON/);
+  assert.match(runbook, /PRODUCTION_PUBLIC_BUILD_CONFIG_JSON/);
+  assert.match(
+    runbook,
+    /fingerprint and configured key names, never the values/i,
+  );
+  assert.match(runbook, /only direct cache-warm\/local builds/i);
+  assert.match(runbook, /missing\s+or partial configuration fails closed/i);
   assert.match(runbook, /workflow-attempt nonce/i);
   assert.match(runbook, /symbol sets/i);
   assert.match(runbook, /chunkId/);
@@ -243,6 +273,15 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
   assert.match(runbook, /Dockerfile\.web\.depot/);
   assert.match(runbook, /Dockerfile\.web\.railway/);
   assert.match(runbook, /does not enable BuildKit/i);
+
+  const cutover = read("docs/depot-railway-image-cutover.md");
+  assert.match(cutover, /@sha256/i);
+  assert.match(
+    cutover,
+    /Never configure\s+Railway from the floating `:preview` tag/i,
+  );
+  assert.match(cutover, /production-exact-image-refs\.tsv/);
+  assert.match(cutover, /Production evidence currently contains app-web and admin\s+only/i);
 });
 
 test("customer nginx returns 404 for every .map before the SPA try_files fallback", () => {

@@ -54,11 +54,22 @@ Create three Depot CI secrets with variants scoped to this repository,
 Do not use the public ingestion key as the CLI key. Do not make the production
 variant available to pull requests, `main`, or `preview`.
 
-When all three variants are absent for a lane, the image build logs that the
-upload was skipped, deletes the maps, and continues publishing the map-free
-image. This keeps API, admin, app-web, and backup image delivery available
-before the one-time PostHog setup is complete. A partial configuration fails
-closed: configure all three matching variants or none of them.
+The same workflow also requires `PREVIEW_PUBLIC_BUILD_CONFIG_JSON` and
+`PRODUCTION_PUBLIC_BUILD_CONFIG_JSON`. Each contains only the allowlisted
+browser-public values accepted by
+`scripts/deployment/public-build-config.mjs`; keep each variant restricted to
+this repository, `images.yml`, and its matching branch. The generated receipt
+contains a fingerprint and configured key names, never the values.
+
+Preview and production image workflows require all three matching variants
+before baking. The deploy targets also set `REQUIRE_POSTHOG_SOURCEMAPS=1`, so
+directly baking a deploy target cannot bypass the workflow preflight. Missing
+or partial configuration fails closed before a deployable app-web image can be
+published.
+
+Only direct cache-warm/local builds may have all three variants absent. Those
+builds log that upload was skipped, delete the maps, and never become a lane
+artifact.
 Depot also supplies a non-secret workflow-attempt nonce to the app-web deploy
 targets. BuildKit excludes secret values from cache keys, so this nonce ensures
 every deploy attempt rechecks the credential state and performs any configured
@@ -70,7 +81,7 @@ Railway is canonical production; Cloud Run is rollback only. Railway currently
 builds app-web from the GitHub Dockerfile, so a successful Depot upload alone
 does not prove the live bundle can symbolicate. After preview acceptance, set
 the Railway app-web Source to **Docker Image** and pull the environment's exact
-GHCR tag, following `docs/depot-railway-image-cutover.md`. Before that cutover,
+GHCR digest, following `docs/depot-railway-image-cutover.md`. Before that cutover,
 mirror every environment-specific `EXPO_PUBLIC_*` build value currently supplied
 by Railway into the matching Depot bake secret or variable; the committed empty
 placeholders are not production configuration.
@@ -79,7 +90,8 @@ Acceptance requires all of the following:
 
 1. Depot `images.yml` succeeds for the exact preview or production SHA.
 2. PostHog Error Tracking → Symbol sets shows that release SHA.
-3. Railway deploy logs show an image pull for the same immutable SHA tag.
+3. Railway Source and deploy logs show the same `image@sha256:…` reference
+   recorded in the Depot release evidence.
 4. A served production JavaScript asset contains `//# chunkId=...`.
 5. Requesting that asset with `.map` appended returns 404.
 6. A controlled web exception on a consented test account resolves to original

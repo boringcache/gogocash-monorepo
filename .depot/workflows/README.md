@@ -11,7 +11,7 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA. | none |
 | `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. | none |
 | `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
-| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*` |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, then run acceptance smoke. | environment-scoped Railway read token |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
 | `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
@@ -57,6 +57,11 @@ Web source maps: set branch-scoped variants of `POSTHOG_CLI_API_KEY`,
 and `images.yml`. Preview and production must target distinct PostHog projects.
 The API key needs only `error_tracking:write` and `organization:read`. BuildKit
 mounts it into deploy targets; never convert it to a Docker build argument.
+Set `PREVIEW_PUBLIC_BUILD_CONFIG_JSON` and
+`PRODUCTION_PUBLIC_BUILD_CONFIG_JSON` under the same repo/workflow/branch
+boundaries. They contain only browser-public auth/analytics identifiers;
+`scripts/deployment/public-build-config.mjs` rejects private or unknown fields
+and emits only a value-free fingerprint.
 
 Import from GitHub once: `depot ci migrate secrets-and-vars`.
 
