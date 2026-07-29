@@ -11,8 +11,8 @@
 limit_req_zone $binary_remote_addr zone=posthog_ingest:10m rate=10r/s;
 
 server {
-    listen       ${PORT};
-    listen       [::]:${PORT};
+    listen       ${PORT} default_server;
+    listen       [::]:${PORT} default_server;
     server_name  _;
 
     # Railway terminates TLS on the edge and forwards to ${PORT} (8080).
@@ -130,4 +130,16 @@ server {
 
         try_files $uri $uri/ $uri.html /index.html;
     }
+}
+
+# Legacy customer alias: use an exact virtual host instead of evaluating the
+# attacker-controlled Host header in an `if`. `$request_uri` preserves path and
+# query. The canonical server above remains the explicit default for Railway
+# generated hosts and every non-beta hostname.
+server {
+    listen       ${PORT};
+    listen       [::]:${PORT};
+    server_name  beta.gogocash.co;
+
+    return 308 https://app.gogocash.co$request_uri;
 }
