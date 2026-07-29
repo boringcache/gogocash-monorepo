@@ -45,6 +45,8 @@ npm run store-release:agent-preflight:live
 | Production API `/health`                  | Repo  | ✅ (health)   | `{"status":"ok"}` — exact Railway SHA still needs founder/release alignment                               |
 | Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
 | EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
+| Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
+| Promote dry-run (main→preview→production) | Repo  | ✅ PROMOTABLE | `npm run promote:check` 2026-07-29 — both lanes ready; **founder must push** (never agent-pushed)         |
 
 ## Human gates
 
@@ -55,7 +57,7 @@ npm run store-release:agent-preflight:live
 | Play tester clock                              | Founder                 | Blocked        | Day 1 date and daily proof of at least 12 opted-in testers for 14 continuous days                                        |
 | Play signing association                       | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
 | Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |
-| Store declarations + reviewer access           | Founder                 | Blocked        | submitted forms and working reviewer sign-in                                                                             |
+| Store declarations + reviewer access           | Founder                 | ◐ kit ready    | Paste from `store/play/DATA_SAFETY.md` + `DECLARATIONS.md`; evidence = submitted forms + working reviewer sign-in        |
 | Closed-test withdrawal containment             | Founder + API owner     | Blocked        | exact closed-test env posture, successful restart, blocked settlement probe                                              |
 | Physical-device acceptance                     | Founder + release owner | Blocked        | Android and iPhone receipts for auth, wallet, deep links, consent, and production API                                    |
 | Store releases                                 | Founder                 | Blocked        | public App Store and Play listing URLs                                                                                   |
