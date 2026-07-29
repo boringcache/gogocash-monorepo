@@ -124,6 +124,10 @@ RUN npm run export:web -w @gogocash/mobile -- --source-maps
 # targets replace this non-secret nonce on every workflow attempt so the
 # credential state and upload are always re-evaluated.
 ARG POSTHOG_SOURCEMAP_CACHE_BUST=direct-build
+# Cache-warm/local builds may deliberately omit the provider credentials.
+# Preview/production bake targets override this to 1 so a deployable image can
+# never silently ship without injected chunk IDs and uploaded source maps.
+ARG REQUIRE_POSTHOG_SOURCEMAPS=0
 
 # Depot deploy targets provide these as BuildKit secrets. Railway's direct
 # Dockerfile builder does not have a supported secret mount, so it takes the
@@ -158,8 +162,11 @@ RUN --mount=type=secret,id=POSTHOG_CLI_API_KEY \
     elif [ "$secret_count" -ne 0 ]; then \
       echo "PostHog source-map upload failed: credential mounts are partially configured." >&2; \
       exit 1; \
+    elif [ "$REQUIRE_POSTHOG_SOURCEMAPS" = "1" ]; then \
+      echo "PostHog source-map upload failed: deploy-lane credentials are required." >&2; \
+      exit 1; \
     else \
-      echo "PostHog source-map upload skipped: credentials are not configured for this lane."; \
+      echo "PostHog source-map upload skipped: cache-warm/local credentials are not configured."; \
     fi; \
     find /app/apps/app/dist -type f -name '*.map' -delete; \
     test -z "$(find /app/apps/app/dist -type f -name '*.map' -print -quit)"
