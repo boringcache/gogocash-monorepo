@@ -502,7 +502,7 @@ describe('PartnerIngestService', () => {
       );
     });
 
-    it('given chain_receipt with provenance and no verifier > then accepts on presence-only', async () => {
+    it('given chain_receipt with provenance and no verifier > then fails closed', async () => {
       const model = new InMemoryReceiptModel();
       const findIdentity = jest.fn(
         async () =>
@@ -516,7 +516,6 @@ describe('PartnerIngestService', () => {
         findIdentity,
       );
 
-      // Sandbox surfaces would_match_tasks; live accepts without the preview.
       const result = await service.ingestBatch({
         partner: SANDBOX_PARTNER,
         events: [
@@ -533,8 +532,10 @@ describe('PartnerIngestService', () => {
         ],
       });
 
-      expect(result.outcomes[0]!.outcome).toBe('accepted');
-      expect(result.outcomes[0]!.would_match_tasks).toEqual(['transfer']);
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'CHAIN_VERIFICATION_FAILED',
+      );
       expect(model.rows.some((r) => r.event_id === 'evt-chain-accept')).toBe(
         true,
       );
@@ -780,6 +781,53 @@ describe('PartnerIngestService', () => {
 
       expect(result.outcomes[0]!.outcome).toBe('rejected');
       expect(result.outcomes[0]!.rejection_code).toBe('PARTNER_STATUS_BLOCKED');
+      expect(outboxModel.rows).toHaveLength(0);
+    });
+
+    it('given status changes to suspended during a live batch > then rechecks before outbox emission', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const initialRegistry = makeRegistry();
+      const liveConfig = await initialRegistry.getByKey('minipay');
+      const registry = {
+        getByKey: jest
+          .fn()
+          .mockResolvedValueOnce(liveConfig)
+          .mockResolvedValueOnce({
+            ...liveConfig,
+            status: 'suspended',
+            config_revision: liveConfig.config_revision + 1,
+          }),
+      } as unknown as PartnerRegistryService;
+      const { service, outboxModel } = await makeService(
+        model,
+        registry,
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-suspended-during-batch',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]).toMatchObject({
+        event_id: 'evt-suspended-during-batch',
+        outcome: 'rejected',
+        rejection_code: 'PARTNER_STATUS_BLOCKED',
+      });
+      expect(registry.getByKey).toHaveBeenCalledTimes(2);
       expect(outboxModel.rows).toHaveLength(0);
     });
   });
