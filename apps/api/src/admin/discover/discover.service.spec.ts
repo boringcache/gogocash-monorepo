@@ -52,7 +52,7 @@ describe('DiscoverService', () => {
       expect.objectContaining({
         $push: expect.any(Object),
       }),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   });
 
@@ -62,7 +62,7 @@ describe('DiscoverService', () => {
     expect(model.findOneAndUpdate).toHaveBeenCalledWith(
       { type: 'trending' },
       { $pull: { items: { _id: 'item123' } } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 });

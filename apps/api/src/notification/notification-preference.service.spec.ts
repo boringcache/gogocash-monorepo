@@ -126,7 +126,7 @@ describe('NotificationPreferenceService.setPreferences', () => {
     expect(h.preferenceModel.findOneAndUpdate).toHaveBeenCalledWith(
       { user_id: new Types.ObjectId(USER_ID) },
       { $set: { email_enabled: true } },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
     );
     expect(result.email.enabled).toBe(true);
   });
@@ -142,7 +142,7 @@ describe('NotificationPreferenceService.setPreferences', () => {
     expect(h.preferenceModel.findOneAndUpdate).toHaveBeenCalledWith(
       { user_id: new Types.ObjectId(USER_ID) },
       { $set: { email_enabled: false } },
-      { new: true, upsert: true, setDefaultsOnInsert: true },
+      { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
     );
     expect(result.email.enabled).toBe(false);
   });

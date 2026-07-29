@@ -92,7 +92,7 @@ export class SubscriptionsService {
     if (data.is_active !== undefined) patch.is_active = data.is_active;
 
     const plan = await this.subscriptionPlanModel
-      .findByIdAndUpdate(planId, { $set: patch }, { new: true })
+      .findByIdAndUpdate(planId, { $set: patch }, { returnDocument: 'after' })
       .lean()
       .exec();
 

@@ -60,7 +60,11 @@ export class ReferralsService {
       patch.require_approval = data.require_approval;
 
     const config = await this.referralConfigModel
-      .findOneAndUpdate({}, { $set: patch }, { new: true, upsert: true })
+      .findOneAndUpdate(
+        {},
+        { $set: patch },
+        { returnDocument: 'after', upsert: true },
+      )
       .lean()
       .exec();
 
@@ -177,7 +181,7 @@ export class ReferralsService {
       .findOneAndUpdate(
         { _id: pointId, action: 'referral' },
         { $set: { type: 'add' } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -210,7 +214,7 @@ export class ReferralsService {
       .findOneAndUpdate(
         { _id: pointId, action: 'referral' },
         { $set: { type: 'remove' } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();

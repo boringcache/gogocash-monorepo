@@ -126,7 +126,7 @@ describe('QuestConversionLifecycleService', () => {
         provider_account: 'publisher-th',
         provider_conversion_id: '9001',
       }),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   });
 

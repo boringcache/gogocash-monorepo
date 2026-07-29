@@ -233,7 +233,11 @@ export class QuestRevisionService {
           .findOneAndUpdate(
             { _id: draftId, revision_request_key: requestKey },
             { $setOnInsert: draft },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
+            {
+              upsert: true,
+              returnDocument: 'after',
+              setDefaultsOnInsert: true,
+            },
           )
           .lean()) as QuestRecord | null;
       } catch (error) {
@@ -359,7 +363,7 @@ export class QuestRevisionService {
               status: 'scheduled',
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .lean()) as QuestRecord | null;
     } catch (error) {

@@ -86,7 +86,7 @@ describe('PointService legacy social writer', () => {
             reward_status: false,
           }),
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       ]);
     }
   });
@@ -115,7 +115,7 @@ describe('PointService legacy social writer', () => {
           reward_status: true,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 

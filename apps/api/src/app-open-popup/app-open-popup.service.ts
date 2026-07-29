@@ -131,7 +131,7 @@ export class AppOpenPopupService {
       .findOneAndUpdate(
         { key: APP_OPEN_POPUP_SET_KEY },
         { $set: { popups } },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       )
       .lean()
       .exec();

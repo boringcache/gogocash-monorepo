@@ -365,7 +365,7 @@ export class QuestMediaWriteService implements OnModuleInit {
               lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         );
         if (!confirmed) throw new Error('Quest media command fence was lost');
       }
@@ -384,7 +384,7 @@ export class QuestMediaWriteService implements OnModuleInit {
             lease_expires_at: new Date(Date.now() + WRITE_LEASE_MS),
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       if (!committing) throw new Error('Quest media commit fence was lost');
 
@@ -490,7 +490,7 @@ export class QuestMediaWriteService implements OnModuleInit {
         status: 'failed',
       },
       { $set: persisted },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!replaced)
       throw new ConflictException('Quest media retry fence was lost');
@@ -558,7 +558,7 @@ export class QuestMediaWriteService implements OnModuleInit {
           ...(input.economicChange ? { $inc: { config_revision: 1 } } : {}),
         },
         {
-          new: true,
+          returnDocument: 'after',
           upsert: input.expectedRevision === 0,
           setDefaultsOnInsert: true,
           ...(session ? { session } : {}),
@@ -636,7 +636,7 @@ export class QuestMediaWriteService implements OnModuleInit {
         $set: { status: 'committed', committed_revision: revision },
         $unset: { lease_expires_at: 1, last_error: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     command.status = 'committed';
     command.committed_revision = revision;
@@ -692,7 +692,7 @@ export class QuestMediaWriteService implements OnModuleInit {
           last_error: errorMessage(error),
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     const assets = command.planned_assets.map((item) => item.asset);
     await this.cleanup.journal({
@@ -713,7 +713,7 @@ export class QuestMediaWriteService implements OnModuleInit {
         $set: { status: 'failed', last_error: errorMessage(error) },
         $unset: { lease_expires_at: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     try {
       await this.cleanup.runForKey(command.request_key);

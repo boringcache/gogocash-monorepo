@@ -682,7 +682,7 @@ describe('GototrackService detection and activation', () => {
     expect(activationEventModel.findByIdAndUpdate).toHaveBeenCalledWith(
       expect.any(Types.ObjectId),
       { deeplink: response.deeplink },
-      { new: true },
+      { returnDocument: 'after' },
     );
     const createOrder = activationEventModel.create.mock.invocationCallOrder[0];
     const involveOrder =
@@ -1219,7 +1219,7 @@ describe('GototrackService settings and timeline', () => {
           enabled: true,
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     );
   });
 
@@ -1240,7 +1240,7 @@ describe('GototrackService settings and timeline', () => {
           usage_stats_enabled: true,
         },
       },
-      { new: true, upsert: true },
+      { returnDocument: 'after', upsert: true },
     );
   });
 

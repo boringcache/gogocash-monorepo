@@ -396,7 +396,7 @@ describe('PointService', () => {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           setDefaultsOnInsert: true,
           includeResultMetadata: true,
         },
@@ -1290,7 +1290,7 @@ describe('PointService', () => {
             ],
           }),
         }),
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -2080,7 +2080,7 @@ describe('PointService', () => {
           },
           $inc: { config_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -2121,7 +2121,7 @@ describe('PointService', () => {
           },
           $inc: { config_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -2224,7 +2224,7 @@ describe('PointService', () => {
           }),
           $inc: { config_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -3003,7 +3003,7 @@ describe('PointService', () => {
             action: 'follow',
           }),
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       );
       expect(result).toMatchObject({ reward_status: false });
     });
@@ -3133,7 +3133,7 @@ describe('PointService', () => {
           $set: { status: 'close' },
           $inc: { campaign_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       expect(questModel.updateOne).not.toHaveBeenCalled();
     });
@@ -3862,7 +3862,7 @@ describe('PointService', () => {
           }),
           $inc: { campaign_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -3980,7 +3980,7 @@ describe('PointService', () => {
           $set: expect.not.objectContaining({ banner_en: expect.anything() }),
           $inc: { campaign_revision: 1, config_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
       expect(
@@ -4050,7 +4050,7 @@ describe('PointService', () => {
         expect.objectContaining({
           $inc: { campaign_revision: 1, config_revision: 1 },
         }),
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -4124,7 +4124,7 @@ describe('PointService', () => {
           }),
           $inc: { campaign_revision: 1, config_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 

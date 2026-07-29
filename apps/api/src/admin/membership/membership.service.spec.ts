@@ -86,7 +86,7 @@ describe('MembershipService tier assignment boundary', () => {
           },
         },
       ],
-      { new: true, updatePipeline: true },
+      { returnDocument: 'after', updatePipeline: true },
     );
   });
 

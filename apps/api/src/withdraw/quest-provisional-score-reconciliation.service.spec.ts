@@ -216,7 +216,7 @@ describe('QuestProvisionalScoreReconciliationService', () => {
         $and: expect.any(Array),
       }),
       expect.any(Object),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     expect(harness.conversionModel.findOne).not.toHaveBeenCalled();
     expect(

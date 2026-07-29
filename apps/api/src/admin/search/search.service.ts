@@ -98,7 +98,7 @@ export class SearchService {
     return this.boostModel.findByIdAndUpdate(
       requireObjectId(id, 'search rule id'),
       { $set: patch },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -128,7 +128,7 @@ export class SearchService {
     return this.featuredModel.findByIdAndUpdate(
       requireObjectId(id, 'featured term id'),
       { $set: patch },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -180,7 +180,7 @@ export class SearchService {
     return this.boostModel.findByIdAndUpdate(
       requireObjectId(id, 'boost rule id'),
       { $set: patch },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 

@@ -132,7 +132,7 @@ export class PolicyService {
     return this.policyModel
       .findOneAndUpdate({ category_id: categoryId }, update, {
         upsert: !existingPolicy,
-        new: true,
+        returnDocument: 'after',
         setDefaultsOnInsert: true,
         ...(session ? { session } : {}),
       })

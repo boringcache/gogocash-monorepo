@@ -278,7 +278,7 @@ export class TasksService {
         legacy_special_point_completed_at: { $exists: false },
       },
       { $set: { legacy_special_point_completed_at: new Date() } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 }

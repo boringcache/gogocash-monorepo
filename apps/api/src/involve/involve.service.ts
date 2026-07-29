@@ -751,7 +751,7 @@ export class InvolveService {
     const updated = (await this.deeplinkModel.findOneAndUpdate(
       this.destinationHashFilter(identity),
       update,
-      { new: true },
+      { returnDocument: 'after' },
     )) as unknown as DeeplinkCacheRow | null;
     return updated ?? cached;
   }

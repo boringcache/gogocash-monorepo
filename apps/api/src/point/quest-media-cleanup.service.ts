@@ -209,7 +209,7 @@ export class QuestMediaCleanupService implements OnModuleInit {
         },
         $inc: { attempts: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     )) as CleanupRow | null;
     if (!claimed) return;
 

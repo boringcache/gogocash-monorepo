@@ -144,7 +144,7 @@ describe('AdminInviteService', () => {
       );
       expect(acquireOptions).toEqual(
         expect.objectContaining({
-          new: true,
+          returnDocument: 'after',
           upsert: true,
           setDefaultsOnInsert: true,
         }),
@@ -626,7 +626,7 @@ describe('AdminInviteService', () => {
         $set: { usedAt: expect.any(Date) },
       });
       expect(tokenClaim[2]).toEqual(
-        expect.objectContaining({ new: true, session }),
+        expect.objectContaining({ returnDocument: 'after', session }),
       );
 
       const adminUpdate = (

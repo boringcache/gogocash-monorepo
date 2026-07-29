@@ -107,7 +107,7 @@ export async function seedE2eFixtures(
           tracking_link: 'https://example.com/e2e-track',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const disabledBrand = await OfferModel.findOneAndUpdate(
@@ -125,7 +125,7 @@ export async function seedE2eFixtures(
           currency: 'THB',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await TopBrandModel.findOneAndUpdate(
@@ -140,7 +140,7 @@ export async function seedE2eFixtures(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const today = todayIsoDate();
@@ -161,7 +161,7 @@ export async function seedE2eFixtures(
           image_1: e2eBannerRef,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const couponCode = 'E2E-COUPON-001';
@@ -189,7 +189,7 @@ export async function seedE2eFixtures(
           disabled: false,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     const linkOnlyCouponName = 'E2E #339 link-only coupon';
     const linkOnlyCoupon = await CouponModel.findOneAndUpdate(
@@ -218,7 +218,7 @@ export async function seedE2eFixtures(
           disabled: false,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const quest = await QuestModel.findOneAndUpdate(
@@ -247,7 +247,7 @@ export async function seedE2eFixtures(
           rewards: [{ rank: 1, reward: 100, currency: 'THB' }],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const catalogSku = 'E2E-SKU-001';
@@ -276,7 +276,7 @@ export async function seedE2eFixtures(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await FeeRateModel.findOneAndUpdate(
@@ -292,7 +292,7 @@ export async function seedE2eFixtures(
           minimum_withdraw_usd: 1,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await MethodModel.findOneAndUpdate(
@@ -307,7 +307,7 @@ export async function seedE2eFixtures(
           is_default: true,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     await ConversionModel.deleteMany({

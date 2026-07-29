@@ -69,7 +69,7 @@ export class NotificationPreferenceService {
       .findOneAndUpdate(
         { user_id: userObjectId },
         { $set: { email_enabled: patch.email } },
-        { new: true, upsert: true, setDefaultsOnInsert: true },
+        { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
       )
       .lean()) as { email_enabled?: boolean } | null;
 

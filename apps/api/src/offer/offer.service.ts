@@ -1898,9 +1898,7 @@ export class OfferService implements OnApplicationBootstrap {
       return this.couponModel.findByIdAndUpdate(
         requireObjectId(body.id),
         mongoSetUpdate(patch),
-        {
-          new: true,
-        },
+        { returnDocument: 'after' },
       );
     }
     return this.couponModel.create({
@@ -1961,7 +1959,7 @@ export class OfferService implements OnApplicationBootstrap {
           : {}),
         disabled: true,
       }),
-      { new: true },
+      { returnDocument: 'after' },
     );
 
     if (archived) {

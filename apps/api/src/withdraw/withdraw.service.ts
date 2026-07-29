@@ -3190,7 +3190,7 @@ export class WithdrawService {
                 chain_record_lease_owner: 1,
               },
             },
-            { new: true, session },
+            { returnDocument: 'after', session },
           );
           if (!promoted) {
             throw new ConflictException(
@@ -3400,7 +3400,7 @@ export class WithdrawService {
             chain_record_lease_owner: 1,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
 
     const throwDefinitiveChainFailure = async (
@@ -3425,7 +3425,7 @@ export class WithdrawService {
               chain_record_lease_owner: 1,
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         );
         throw new HttpException(
           {
@@ -3467,7 +3467,7 @@ export class WithdrawService {
                 chain_record_lease_owner: 1,
               },
             },
-            { new: true, session: rollbackSession },
+            { returnDocument: 'after', session: rollbackSession },
           );
           if (!primary) return;
           await this.withdrawModel.updateMany(
@@ -3587,7 +3587,7 @@ export class WithdrawService {
             ),
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       return processingResponse(pending ?? dt);
     }
@@ -3613,7 +3613,7 @@ export class WithdrawService {
         },
         $inc: { chain_record_attempts: 1 },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!claimed) {
       const current = await this.withdrawModel.findById(dt._id);
@@ -3661,7 +3661,7 @@ export class WithdrawService {
                 chain_record_lease_owner: 1,
               },
             },
-            { new: true },
+            { returnDocument: 'after' },
           );
           if (!broadcast) {
             const current = await this.withdrawModel.findById(workRecord._id);
@@ -3716,7 +3716,7 @@ export class WithdrawService {
           chain_record_lease_owner: 1,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!evidenced) {
       const current = await this.withdrawModel.findById(workRecord._id);
@@ -4141,7 +4141,7 @@ export class WithdrawService {
                 paid_at: new Date(),
               },
             },
-            { new: true, session },
+            { returnDocument: 'after', session },
           );
           if (!paid) return null;
           await this.adminActivity.appendRequired(
@@ -4302,7 +4302,7 @@ export class WithdrawService {
               approved_at: new Date(),
             },
           },
-          { new: true, session },
+          { returnDocument: 'after', session },
         );
         if (!primary) return { companionCount: 0, primary: null };
         const companions = await this.withdrawModel.updateMany(
@@ -4606,7 +4606,7 @@ export class WithdrawService {
                 },
               },
               { $inc: { quantity_used: 1 } },
-              { new: true, session },
+              { returnDocument: 'after', session },
             )
             .exec();
           if (!fresh) {
@@ -4620,7 +4620,7 @@ export class WithdrawService {
             .findOneAndUpdate(
               { _id: couponDoc._id, disabled: { $ne: true } },
               { $inc: { quantity_used: 1 } },
-              { new: true, session },
+              { returnDocument: 'after', session },
             )
             .exec();
           if (!freshUnlimited) {
@@ -4841,7 +4841,7 @@ export class WithdrawService {
     // const dt = await this.withdrawModel.findByIdAndUpdate(
     //   new Types.ObjectId(id),
     //   updateWithdrawDto,
-    //   { new: true },
+    //   { returnDocument: 'after' },
     // );
     return {
       message: 'Withdraw request updated',
@@ -4986,7 +4986,7 @@ export class WithdrawService {
           user_id: requireObjectId(userId, 'user id'),
         }),
         mongoSetUpdate(patch),
-        { new: true },
+        { returnDocument: 'after' },
       );
     } catch (error) {
       if (isMongoDuplicateKeyError(error)) {
@@ -5229,7 +5229,7 @@ export class WithdrawService {
           reward_status: true,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     return rewardList;
   }

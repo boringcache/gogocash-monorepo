@@ -151,7 +151,7 @@ function makeService(
   };
 
   // Faithful stand-in for the real single-use ledger: `findOneAndUpdate` with
-  // `upsert: true` + `new: false` returns the PRE-IMAGE, so `null` means this
+  // `upsert: true` + `returnDocument: 'before'` returns the PRE-IMAGE, so `null` means this
   // call inserted (first redemption) and a document means it was already there
   // (replay). Backed by a real Set so redeeming the same payload twice in one
   // test genuinely goes down the second branch.

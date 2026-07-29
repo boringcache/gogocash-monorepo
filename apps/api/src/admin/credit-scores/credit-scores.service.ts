@@ -182,7 +182,11 @@ export class CreditScoresService {
     if (data.max_score !== undefined) patch.max_score = data.max_score;
 
     const config = await this.creditScoreConfigModel
-      .findOneAndUpdate({}, { $set: patch }, { new: true, upsert: true })
+      .findOneAndUpdate(
+        {},
+        { $set: patch },
+        { returnDocument: 'after', upsert: true },
+      )
       .lean()
       .exec();
 

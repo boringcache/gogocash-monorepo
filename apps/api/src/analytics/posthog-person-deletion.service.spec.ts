@@ -93,7 +93,7 @@ describe('PosthogPersonDeletionService', () => {
             attempts: 0,
           }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       expect(result.status).toBe('pending');
     });
@@ -139,7 +139,7 @@ describe('PosthogPersonDeletionService', () => {
             last_error: 'manual ops action',
           }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       expect(result.status).toBe('suppressed');
     });
@@ -269,7 +269,7 @@ describe('PosthogPersonDeletionService', () => {
         expect.objectContaining({
           $set: expect.objectContaining({ status: 'suppressed' }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     });
 

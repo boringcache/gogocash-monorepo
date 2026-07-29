@@ -259,7 +259,7 @@ export class MyCashbackClaimService {
             verified: false,
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       )
       .exec();
 

@@ -239,7 +239,7 @@ export class MissingOrdersService {
     }
 
     const order = await this.missingOrderModel
-      .findByIdAndUpdate(orderId, { $set: update }, { new: true })
+      .findByIdAndUpdate(orderId, { $set: update }, { returnDocument: 'after' })
       .lean()
       .exec();
 
@@ -263,7 +263,7 @@ export class MissingOrdersService {
     }
 
     const order = await this.missingOrderModel
-      .findByIdAndUpdate(orderId, { $set: update }, { new: true })
+      .findByIdAndUpdate(orderId, { $set: update }, { returnDocument: 'after' })
       .lean()
       .exec();
 
@@ -286,7 +286,7 @@ export class MissingOrdersService {
             status: 'under_review',
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -314,7 +314,7 @@ export class MissingOrdersService {
             },
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();

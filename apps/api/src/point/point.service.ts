@@ -330,7 +330,7 @@ export class PointService {
             { $setOnInsert: pointEntry },
             {
               upsert: true,
-              new: true,
+              returnDocument: 'after',
               setDefaultsOnInsert: true,
               includeResultMetadata: true,
             },
@@ -466,7 +466,7 @@ export class PointService {
           { $setOnInsert: pointEntry },
           {
             upsert: true,
-            new: true,
+            returnDocument: 'after',
             setDefaultsOnInsert: true,
             includeResultMetadata: true,
           },
@@ -2011,7 +2011,7 @@ export class PointService {
         .findOneAndUpdate(
           filter,
           { $set: patch, $inc: { config_revision: 1 } },
-          { new: true, ...(session ? { session } : {}) },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
         )
         .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
         .lean();
@@ -2137,7 +2137,7 @@ export class PointService {
             $set: { rewards: normalizedRewards, ...rewardDistribution },
             $inc: { config_revision: 1 },
           },
-          { new: true, ...(session ? { session } : {}) },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
         )
         .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
         .lean();
@@ -2583,7 +2583,7 @@ export class PointService {
         const saved = await this.questModel.findOneAndUpdate(
           this.questMutationFilter(questId, clauses),
           { $set: questPatch, $inc: increment },
-          { new: true, ...(session ? { session } : {}) },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
         );
         if (!saved) {
           throw new ConflictException({
@@ -2666,7 +2666,7 @@ export class PointService {
           $set: { status: 'close' },
           $inc: { campaign_revision: 1 },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean();
     if (!updated) {
@@ -2810,7 +2810,7 @@ export class PointService {
           legacy_payout_key: payoutKey,
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
     );
     return socialReward?.toObject?.() ?? socialReward;
   }
@@ -2896,7 +2896,7 @@ export class PointService {
           reward_status: true,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!result) {
       const winner = await this.socialRewardModel.findOne({

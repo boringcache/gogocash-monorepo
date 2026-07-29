@@ -750,7 +750,7 @@ describe('QuestRevisionService', () => {
           publication_status: 'published',
         }),
       }),
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 

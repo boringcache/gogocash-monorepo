@@ -547,7 +547,7 @@ describe('InvolveService', () => {
       expect(deeplinkModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const [, update, opts] = deeplinkModel.findOneAndUpdate.mock.calls[0];
       expect(update.$push.click_date).toBeInstanceOf(Date);
-      expect(opts).toEqual({ new: true });
+      expect(opts).toEqual({ returnDocument: 'after' });
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 

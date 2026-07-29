@@ -132,7 +132,7 @@ export class UserAdminService {
   ): Promise<UserAdmin | null> {
     const previous = await this.userAdmin.findById(id).exec();
     const updated = await this.userAdmin
-      .findByIdAndUpdate(id, updateUserAdminDto, { new: true })
+      .findByIdAndUpdate(id, updateUserAdminDto, { returnDocument: 'after' })
       .exec();
     if (updated) {
       await this.adminActivity.append({

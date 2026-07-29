@@ -90,7 +90,7 @@ export class QuestProvisionalScoreWorker {
         $inc: { attempts: 1 },
         $unset: { last_error_code: 1 },
       },
-      { new: true, sort: { createdAt: 1, _id: 1 } },
+      { returnDocument: 'after', sort: { createdAt: 1, _id: 1 } },
     );
     if (!job) return false;
 

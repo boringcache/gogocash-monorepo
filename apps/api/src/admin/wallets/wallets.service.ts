@@ -163,7 +163,7 @@ export class WalletsService {
           wallet_frozen: true,
           wallet_frozen_at: new Date(),
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -201,7 +201,7 @@ export class WalletsService {
         {
           wallet_frozen: false,
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -287,7 +287,7 @@ export class WalletsService {
           .findOneAndUpdate(
             { _id: new Types.ObjectId(userId) },
             { $inc: { withdraw_lock_seq: 1 } },
-            { new: true, session },
+            { returnDocument: 'after', session },
           )
           .lean()
           .exec();

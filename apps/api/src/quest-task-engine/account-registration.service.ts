@@ -322,7 +322,7 @@ export class AccountRegistrationService {
         _id: requestedId,
         ...(referrerId ? { referred_by: referrerId.toHexString() } : {}),
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     if (
       referrerId &&

@@ -428,7 +428,7 @@ export class ConversionIngestService {
     await this.conversionModel.findOneAndUpdate(
       { conversion_id: conversionId },
       enriched,
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     if (isAuthoritativePull) {
       this.captureAuthoritativeConversionRecorded(
