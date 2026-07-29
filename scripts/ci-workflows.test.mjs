@@ -693,6 +693,33 @@ test('images.yml publishes env-tagged images to GHCR after bake', () => {
   assert.doesNotMatch(w, /schedule:/, 'images must not be on a cron (deploy-tied only)');
 });
 
+test('images.yml > Depot CI GHCR login > requires PAT secret, never GITHUB_TOKEN', () => {
+  // Depot CI cannot authenticate to ghcr.io with GITHUB_TOKEN (GitHub App
+  // tokens are rejected by Packages). Falling back caused Login to GHCR
+  // "denied" on the 2026-07-29 preview promote Images run.
+  const w = stripComments(read(IMAGES));
+  assert.match(
+    w,
+    /Require GHCR_TOKEN for Depot CI/,
+    'must fail closed before docker login when GHCR_TOKEN is missing',
+  );
+  assert.match(
+    w,
+    /password:\s*\$\{\{\s*secrets\.GHCR_TOKEN\s*\}\}/,
+    'docker login must use only GHCR_TOKEN (PAT with write:packages)',
+  );
+  assert.doesNotMatch(
+    w,
+    /password:[\s\S]*GITHUB_TOKEN/,
+    'GITHUB_TOKEN must never be used for GHCR auth on Depot CI',
+  );
+  assert.match(
+    w,
+    /username:\s*\$\{\{\s*secrets\.GHCR_USERNAME\s*!=\s*''\s*&&\s*secrets\.GHCR_USERNAME\s*\|\|\s*github\.actor\s*\}\}/,
+    'username must be the PAT owner (GHCR_USERNAME or github.actor), not the org slug alone',
+  );
+});
+
 test('images scan immutable candidates before exact-digest lane promotion', () => {
   const w = stripComments(read(IMAGES));
   const scan = w.indexOf('Resolve and scan immutable candidate digests');

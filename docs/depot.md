@@ -43,7 +43,13 @@ npm run depot:bake
 ## Auth
 
 - **OIDC** for Depot builds: project `8jr212srbj` → trust GitHub `mygogocash` / `gogocash-monorepo`.
-- **GHCR push**: Depot CI `packages:write` + optional `GHCR_TOKEN` secret.
+- **GHCR push**: Depot CI **requires** Depot secret `GHCR_TOKEN` — a GitHub PAT
+  with `write:packages` (and `read:packages`). `GITHUB_TOKEN` **cannot** auth to
+  ghcr.io on Depot CI ([compatibility](https://depot.dev/docs/ci/compatibility)).
+  Optional `GHCR_USERNAME` overrides the login username (defaults to
+  `github.actor`, the PAT owner). Set with `depot ci secrets set GHCR_TOKEN`
+  (and optionally `GHCR_USERNAME`). Org package settings must allow that actor
+  to write `mygogocash/gogocash-app-web`.
 - **Depot CI secrets**: `depot ci secrets list` — backup must use `MONGO_BACKUP_R2_*`, not app `R2_*`.
 - **Native Android local lane**: `EXPO_TOKEN` (required) + optional `DEPOT_TOKEN` for Gradle Cache. Never `EXPO_PUBLIC_DEPOT_TOKEN`.
 - Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Depot Cache is a measured challenger / local-lane replacement, not the default.
