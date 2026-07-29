@@ -3,8 +3,7 @@ import type { PartnerStatus } from './partner-program.contract';
 export type PartnerCredentialEnv = 'sandbox' | 'live';
 
 export type PartnerStatusGateResult =
-  | { allowed: true }
-  | { allowed: false; message: string };
+  { allowed: true } | { allowed: false; message: string };
 
 /**
  * Admin `PartnerApp.status` is the operator money brake exposed in the
