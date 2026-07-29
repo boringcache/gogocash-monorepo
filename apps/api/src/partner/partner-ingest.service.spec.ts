@@ -69,7 +69,9 @@ function makeRegistry(
   const base = {
     partner_key: 'minipay',
     display_name: 'MiniPay',
-    status: 'sandbox' as const,
+    // Default live so LIVE credential fixtures exercise the money path.
+    // Sandbox-status cases pass `{ status: 'sandbox' }` explicitly.
+    status: 'live' as const,
     identity: { primary: 'wallet_address' as const },
     auth_mode: 'hmac',
     deeplink_key: 'minipay',
@@ -583,6 +585,72 @@ describe('PartnerIngestService', () => {
         ],
       });
       expect(result.outcomes[0]!.rejection_code).toBe('IDENTITY_MISSING');
+    });
+  });
+
+  describe('POST /partner/v1/events > given PartnerApp.status blocks ingest > then no outbox is emitted', () => {
+    it('given suspended status + live credential > then rejects and skips QuestOutbox', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry({ status: 'suspended' }),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-suspended-live',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe('PARTNER_STATUS_BLOCKED');
+      expect(outboxModel.rows).toHaveLength(0);
+      expect(model.rows).toHaveLength(1);
+      expect(model.rows[0]!.outcome).toBe('rejected');
+    });
+
+    it('given sandbox status + live credential > then rejects (status/env mismatch)', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry({ status: 'sandbox' }),
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-sandbox-live-cred',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe('PARTNER_STATUS_BLOCKED');
+      expect(outboxModel.rows).toHaveLength(0);
     });
   });
 

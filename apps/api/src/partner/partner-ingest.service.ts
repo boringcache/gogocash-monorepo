@@ -22,6 +22,7 @@ import {
   type PartnerEventOutcome,
 } from './partner-program.contract';
 import { PartnerRegistryService } from './partner-registry.service';
+import { evaluatePartnerIngestStatus } from './partner-status-gate';
 import {
   PartnerEventReceipt,
   PartnerEventReceiptDocument,
@@ -264,6 +265,25 @@ export class PartnerIngestService {
         configRevision,
       });
     }
+
+    // Admin status is the operator money brake (Partners UI Suspend / draft).
+    // Credential verify alone is not enough — an unrevoked live secret must
+    // not mint while the partner app is suspended, draft, or still sandbox.
+    const statusGate = evaluatePartnerIngestStatus(
+      partnerConfig.status,
+      partner.env,
+    );
+    if (!statusGate.allowed) {
+      return this.recordRejection({
+        partner,
+        event_id: eventId,
+        action_key: actionKey,
+        code: 'PARTNER_STATUS_BLOCKED',
+        message: statusGate.message,
+        configRevision,
+      });
+    }
+
     const action = (partnerConfig.actions ?? []).find(
       (a) => a.action_key === actionKey,
     );
