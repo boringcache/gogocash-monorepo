@@ -10,19 +10,19 @@ manual (`npm run promote:preview|production`).
 ## Prerequisites
 
 1. Railway plan supports **private registry credentials** (Pro).
-2. Depot CI has published and scanned at least one candidate:
-   - `ghcr.io/mygogocash/gogocash-api:candidate-<sha>`
-   - `ghcr.io/mygogocash/gogocash-admin:candidate-preview-<sha>`
+2. Depot CI has published and scanned the app-web candidate:
    - `ghcr.io/mygogocash/gogocash-app-web:candidate-preview-<sha>`
-   - (optional) `ghcr.io/mygogocash/gogocash-mongo-backup:candidate-<sha>`
+   API, admin, and backup candidates may be built for cache warming, but are
+   deliberately excluded from exact-image evidence and lane tags until their
+   own runtime-image findings and acceptance plans are closed.
 3. GHCR packages are visible to a read token (PAT or deploy token).
 4. Manual promote still owns branch movement — this cutover only changes *how*
    Railway gets the image after `preview` / `production` advances.
 
 ## Preview cutover (do this first)
 
-For issue #1112, cut over `gogocash-app-preview` first. Other preview services
-may follow only when their own row exists in the same exact-image evidence:
+For issue #1112, cut over only `gogocash-app-preview`. Other preview services
+need a separate reviewed change that adds their row to exact-image evidence:
 
 1. Railway → service → **Settings → Source** → **Docker Image**
 2. Download the `image-evidence-preview-<sha>` artifact from the successful
@@ -49,13 +49,12 @@ from `apps/*/railway.json`. Redeploy. No data migration.
 
 ## Production cutover (R0 — wait for explicit go)
 
-Use the `gogocash-app-web` row in `production-exact-image-refs.tsv` for
-`app.gogocash.co`. Production evidence currently contains app-web and admin
-only; API and backup remain on their existing lane until signed preview-build
-provenance is available. Record the current app-web GitHub source preimage and
-the new exact digest before changing Source. Verify the customer host and API
-health plus Railway edge headers. Keep API `numReplicas: 1` (in-process money
-cron).
+Use the sole `gogocash-app-web` row in
+`production-exact-image-refs.tsv` for `app.gogocash.co`. API, admin, and backup
+remain on their existing lanes. Record the current app-web GitHub source
+preimage and the new exact digest before changing Source. Verify the customer
+host and API health plus Railway edge headers. Keep API `numReplicas: 1`
+(in-process money cron).
 
 ### Rollback (production)
 
