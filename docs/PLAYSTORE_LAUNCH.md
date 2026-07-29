@@ -16,8 +16,8 @@ what remains, who owns it, and in what order. Update it as items close.
 | 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact |
 | 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                            |
 | 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
-| 9   | Data safety form + Financial features declaration           | Founder (inventory below)                             | Required                    | ☐                            |
-| 10  | Reviewer login credentials (App access)                     | Founder                                               | Required                    | ☐                            |
+| 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit    |
+| 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials       |
 | 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe          |
 | 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ✅ `/health` / ☐ exact SHA   |
 | 13  | PostHog production key + consent/device verification        | Founder (EAS secrets)                                 | Required                    | ◐ key / ☐ device evidence    |
@@ -164,31 +164,30 @@ Copy drafts (edit freely):
 
 ## 9. Data safety + declarations
 
-Declare as **collected** (encrypted in transit, account-bound):
+**Paste-ready kit (repo):**
+[`apps/app/store/play/DATA_SAFETY.md`](../apps/app/store/play/DATA_SAFETY.md)
+and
+[`apps/app/store/play/DECLARATIONS.md`](../apps/app/store/play/DECLARATIONS.md).
+Pinned by `apps/app/src/__tests__/play-data-safety-declarations.test.ts` to
+`eas.json` store flags (GoGoTrack/GoGoPass off, Sentry unused).
+
+Summary (re-derive from the exact AAB before submit):
 
 - Personal info: phone number (OTP auth), email (email/password auth), name/avatar.
 - Financial info: payout details (PromptPay ID / bank account) for withdrawals.
-- App activity: only if GoGoTrack ships (it does NOT in this first build).
+- App activity / Usage Access: only if GoGoTrack ships (it does NOT in this
+  first build — `PACKAGE_USAGE_STATS` absent).
 - Analytics: PostHog is configured for production and remains consent-gated.
-- Crash data: Sentry is disabled by founder policy. Derive the answer again
-  from the exact candidate before submission.
-- Data deletion: link the §2 web deletion URL.
-
-Also complete:
-
-- **Financial features declaration** (the app handles user payout info).
-- **Content rating (IARC)**: Shopping app, no UGC/gambling/violence; users can
-  spend money at external merchants; GoGoPass (฿49/mo) — note it is billed
-  outside Google Play today. **Digital-goods policy check:** if GoGoPass is a
-  digital subscription consumed in-app, Play may require Google Play Billing —
-  confirm GoGoPass's nature before answering, or exclude it from the Android
-  build's purchase paths.
-- **Ads**: none (declare "no ads") unless affiliate placements count — they are
-  content, not ad SDKs; declare no ad SDKs.
+- Crash data: Sentry is disabled by founder policy.
+- Data deletion: `https://app.gogocash.co/account-deletion`.
+- **Financial features**, **IARC**, **no ads** — see `DECLARATIONS.md`.
+  GoGoPass is gated off the Android store binary, so do not answer Play Billing
+  as if GoGoPass ships in this AAB.
 
 ## 10. Reviewer access
 
-The app requires login. Create a dedicated review account:
+The app requires login. Create a dedicated review account — full steps in
+`DECLARATIONS.md`:
 
 - Easiest: email/password account (flow shipped in #194) — enter the
   credentials in Play Console → App access with step-by-step login notes.
