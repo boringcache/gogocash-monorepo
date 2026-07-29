@@ -783,6 +783,7 @@ describe('PartnerIngestService', () => {
       expect(result.outcomes[0]!.rejection_code).toBe('PARTNER_STATUS_BLOCKED');
       expect(outboxModel.rows).toHaveLength(0);
     });
+
     it('given status changes to suspended during a live batch > then rechecks before outbox emission', async () => {
       const model = new InMemoryReceiptModel();
       const findIdentity = jest.fn(
