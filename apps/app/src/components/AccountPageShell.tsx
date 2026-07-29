@@ -475,7 +475,7 @@ export function AccountWalletHeroCard({
             walletHeroGlassGradientStyle,
           ]}
         >
-          <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
+          <Text style={styles.walletKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
           <View style={styles.walletAmountRow}>
             <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
               {amount}
@@ -545,7 +545,8 @@ function CashbackMetricTile({ metric, primary }: { metric: WalletMetric; primary
   const { colors } = useTheme();
   const Icon = primary
     ? WalletCardsIcon
-    : metric.label === "Pending Cashback"
+    : metric.label === "Withdrawable — GoGoCash" ||
+        metric.label === "Withdrawable — MyCashback"
       ? HourglassIcon
       : BanknoteIcon;
 
