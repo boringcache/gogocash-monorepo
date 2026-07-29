@@ -3,12 +3,13 @@
 /**
  * Agent-checkable store-release (#1124) preflight.
  *
- * Offline by default: Play listing asset dimensions, committed assetlinks
- * fail-closed state, LISTING privacy URL, and the EAS production env *name*
- * checklist (no secret values).
+ * Offline by default: Play listing asset dimensions, committed assetlinks +
+ * apple-app-site-association fail-closed state, LISTING privacy URL, the EAS
+ * production env *name* checklist, and closed-test API withdrawal env names
+ * (no secret values).
  *
- * Optional `--live` probes public legal/deletion/health URLs. Never prints
- * credentials. Does not claim store release is live.
+ * Optional `--live` probes public legal/deletion/health/well-known URLs. Never
+ * prints credentials. Does not claim store release is live.
  */
 
 import fs from "node:fs";
@@ -32,6 +33,14 @@ export const REQUIRED_EAS_PRODUCTION_ENV_NAMES = Object.freeze([
   "EXPO_PUBLIC_POSTHOG_HOST",
 ]);
 
+/** Exact Railway API posture for production-closed Android testing (names + literals). */
+export const REQUIRED_CLOSED_TEST_API_ENV = Object.freeze([
+  "PRODUCTION_CLOSED_TEST_MODE=true",
+  "WITHDRAWALS_ENABLED=true",
+  "WITHDRAWAL_REQUESTS_ENABLED=true",
+  "WITHDRAWAL_SETTLEMENTS_ENABLED=false",
+]);
+
 export const LIVE_PROBE_URLS = Object.freeze([
   "https://api.gogocash.co/health",
   "https://gogocash.co/privacy-policy",
@@ -40,6 +49,7 @@ export const LIVE_PROBE_URLS = Object.freeze([
   "https://gogocash.co/terms-of-service",
   "https://app.gogocash.co/account-deletion",
   "https://app.gogocash.co/.well-known/assetlinks.json",
+  "https://app.gogocash.co/.well-known/apple-app-site-association",
   "https://app.gogocash.co/privacy-notice",
   "https://app.gogocash.co/term-of-use",
   "https://app.gogocash.co/terms-of-service",
@@ -187,6 +197,58 @@ export function validateAssetLinksDocument(document) {
   return { ok: errors.length === 0, errors };
 }
 
+const SHAPED_PLACEHOLDER_PATTERN =
+  /(?:REPLACE_WITH|SET_VIA|CHANGE_ME|YOUR_[A-Z0-9_]+_HERE|TEAM_ID)/i;
+
+/**
+ * Fail-closed until a real Apple Team ID is known. Empty details is valid.
+ * Populated details must use appID `<TeamID>.co.gogocash.app` (digits only Team ID).
+ */
+export function validateAppleAppSiteAssociation(document) {
+  const errors = [];
+  if (!document || typeof document !== "object" || Array.isArray(document)) {
+    return {
+      ok: false,
+      errors: ["apple-app-site-association must be a JSON object"],
+    };
+  }
+  const applinks = document.applinks;
+  if (!applinks || typeof applinks !== "object") {
+    return {
+      ok: false,
+      errors: ["apple-app-site-association.applinks is required"],
+    };
+  }
+  if (!Array.isArray(applinks.apps)) {
+    errors.push("apple-app-site-association.applinks.apps must be an array");
+  }
+  if (!Array.isArray(applinks.details)) {
+    errors.push("apple-app-site-association.applinks.details must be an array");
+    return { ok: errors.length === 0, errors };
+  }
+  if (applinks.details.length === 0) {
+    return { ok: errors.length === 0, errors };
+  }
+  for (const [index, detail] of applinks.details.entries()) {
+    if (!detail || typeof detail !== "object") {
+      errors.push(`applinks.details[${index}] must be an object`);
+      continue;
+    }
+    const appId = String(detail.appID ?? "");
+    if (!/^\d+\.co\.gogocash\.app$/.test(appId)) {
+      errors.push(
+        `applinks.details[${index}].appID must be <TeamID>.co.gogocash.app`,
+      );
+    }
+    if (SHAPED_PLACEHOLDER_PATTERN.test(appId)) {
+      errors.push(
+        `applinks.details[${index}].appID must not contain a release placeholder`,
+      );
+    }
+  }
+  return { ok: errors.length === 0, errors };
+}
+
 export function validateListingPrivacyUrl(listingMarkdown) {
   const errors = [];
   if (!listingMarkdown.includes("https://gogocash.co/privacy-notice")) {
@@ -257,6 +319,32 @@ export function evaluateLiveProbeResults(resultsByUrl) {
       }
     } catch {
       errors.push("live assetlinks.json must be valid JSON");
+    }
+  }
+
+  const aasa = resultsByUrl[
+    "https://app.gogocash.co/.well-known/apple-app-site-association"
+  ];
+  if (aasa?.ok && aasa.status === 200) {
+    const body = String(aasa.body ?? "").trim();
+    if (/^<!DOCTYPE html/i.test(body) || /^<html/i.test(body)) {
+      errors.push(
+        "live apple-app-site-association must not be the SPA HTML shell — deploy app-web with the committed JSON + nginx MIME location",
+      );
+    } else {
+      try {
+        const document = JSON.parse(body);
+        const validated = validateAppleAppSiteAssociation(document);
+        if (!validated.ok) {
+          errors.push(
+            ...validated.errors.map(
+              (error) => `live apple-app-site-association: ${error}`,
+            ),
+          );
+        }
+      } catch {
+        errors.push("live apple-app-site-association must be valid JSON");
+      }
     }
   }
 
@@ -340,6 +428,30 @@ export function runStoreReleaseAgentPreflight({
     if (!checks.assetLinks.ok) errors.push(...checks.assetLinks.errors);
   }
 
+  const aasaPath = path.join(
+    repoRoot,
+    "apps/app/public/.well-known/apple-app-site-association",
+  );
+  let aasaDocument;
+  try {
+    aasaDocument = JSON.parse(fs.readFileSync(aasaPath, "utf8"));
+  } catch (error) {
+    checks.appleAppSiteAssociation = {
+      ok: false,
+      errors: [
+        `apple-app-site-association unreadable: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+    errors.push(...checks.appleAppSiteAssociation.errors);
+  }
+  if (aasaDocument !== undefined) {
+    checks.appleAppSiteAssociation =
+      validateAppleAppSiteAssociation(aasaDocument);
+    if (!checks.appleAppSiteAssociation.ok) {
+      errors.push(...checks.appleAppSiteAssociation.errors);
+    }
+  }
+
   const listingPath = path.join(playDir, "LISTING.md");
   const listingMarkdown = fs.existsSync(listingPath)
     ? fs.readFileSync(listingPath, "utf8")
@@ -353,6 +465,12 @@ export function runStoreReleaseAgentPreflight({
     ok: true,
     names: [...REQUIRED_EAS_PRODUCTION_ENV_NAMES],
     note: "Founder must set these on EAS environment production; values are never read here.",
+  };
+
+  checks.closedTestApiEnvChecklist = {
+    ok: true,
+    entries: [...REQUIRED_CLOSED_TEST_API_ENV],
+    note: "Founder sets these on Railway gogocash-api production before closed cohort; values are never read here.",
   };
 
   if (live) {
@@ -393,11 +511,12 @@ function usage() {
 
 Offline checks (default):
   - Play Console asset dimensions under apps/app/store/play/
-  - Committed assetlinks.json empty-or-valid contract
+  - Committed assetlinks.json + apple-app-site-association fail-closed contracts
   - LISTING.md privacy URL
   - EAS production env name checklist (names only)
+  - Closed-test API withdrawal env name+literal checklist (names only)
 
---live also probes public legal, account-deletion, health, and assetlinks URLs.
+--live also probes public legal, account-deletion, health, and well-known URLs.
 This does not unlock Firebase file secrets, Play Console, or Apple credentials.`);
 }
 
@@ -432,6 +551,9 @@ async function main(argv = process.argv.slice(2)) {
       `- assetlinks: ${result.checks.assetLinks?.ok ? "ok" : "fail"}`,
     );
     console.log(
+      `- apple-app-site-association: ${result.checks.appleAppSiteAssociation?.ok ? "ok" : "fail"}`,
+    );
+    console.log(
       `- listing privacy URL: ${result.checks.listingPrivacyUrl?.ok ? "ok" : "fail"}`,
     );
     console.log(
@@ -439,6 +561,12 @@ async function main(argv = process.argv.slice(2)) {
     );
     for (const name of REQUIRED_EAS_PRODUCTION_ENV_NAMES) {
       console.log(`  - ${name}`);
+    }
+    console.log(
+      `- closed-test API env posture (${REQUIRED_CLOSED_TEST_API_ENV.length}):`,
+    );
+    for (const entry of REQUIRED_CLOSED_TEST_API_ENV) {
+      console.log(`  - ${entry}`);
     }
     if (result.live) {
       console.log(
