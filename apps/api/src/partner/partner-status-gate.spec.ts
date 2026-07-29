@@ -18,7 +18,7 @@ describe('evaluatePartnerIngestStatus > given PartnerApp.status', () => {
   it('given sandbox status + live credential > then blocks (status/env mismatch)', () => {
     const result = evaluatePartnerIngestStatus('sandbox', 'live');
     expect(result.allowed).toBe(false);
-    if (!result.allowed) {
+    if (result.allowed === false) {
       expect(result.message).toMatch(/sandbox status/i);
     }
   });
