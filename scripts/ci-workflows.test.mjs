@@ -856,8 +856,13 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
   );
   assert.match(
     w,
-    /LANE.*preview[\s\S]*images=\(gogocash-api gogocash-admin gogocash-app-web gogocash-mongo-backup\)[\s\S]*images=\(gogocash-admin gogocash-app-web\)/,
-    'production must not consume mutable neutral-image candidate tags',
+    /images=\(gogocash-app-web\)/,
+    'issue #1112 exact-image evidence must include app-web',
+  );
+  assert.doesNotMatch(
+    w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
+    /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
+    'unaccepted service candidates must not enter exact-image release evidence',
   );
 });
 

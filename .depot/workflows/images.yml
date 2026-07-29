@@ -217,14 +217,11 @@ jobs:
                 '
           }
           : > release-evidence/candidate-digests.tsv
-          if [ "$LANE" = "preview" ]; then
-            images=(gogocash-api gogocash-admin gogocash-app-web gogocash-mongo-backup)
-          else
-            # Neutral API/backup candidates are deliberately held out of
-            # production until signed preview-build provenance is available.
-            # A commit-shaped registry tag is mutable and is not evidence.
-            images=(gogocash-admin gogocash-app-web)
-          fi
+          # Issue #1112 cuts over app-web only. The bake may warm/build other
+          # candidates, but they must not enter exact-image evidence or lane
+          # tags until their own runtime-image findings and acceptance plans
+          # are closed. A built candidate is not release evidence.
+          images=(gogocash-app-web)
           for image in "${images[@]}"; do
             case "$image" in
               gogocash-api|gogocash-mongo-backup)

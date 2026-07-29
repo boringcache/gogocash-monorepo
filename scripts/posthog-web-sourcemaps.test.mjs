@@ -281,7 +281,11 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
     /Never configure\s+Railway from the floating `:preview` tag/i,
   );
   assert.match(cutover, /production-exact-image-refs\.tsv/);
-  assert.match(cutover, /Production evidence currently contains app-web and admin\s+only/i);
+  assert.match(cutover, /sole `gogocash-app-web` row/i);
+  assert.match(
+    cutover,
+    /API, admin, and backup\s+remain on their existing lanes/i,
+  );
 });
 
 test("customer nginx returns 404 for every .map before the SPA try_files fallback", () => {
