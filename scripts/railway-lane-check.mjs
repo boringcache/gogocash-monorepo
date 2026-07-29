@@ -101,12 +101,45 @@ export const LANE_QUERY = `
               image
               repo
             }
+            latestDeployment {
+              status
+              meta
+            }
           }
         }
       }
     }
   }
 `;
+
+/**
+ * Private GHCR image pulls need Railway registry credentials on the deployment
+ * manifest. Presence-only — never return or print username/password material.
+ * Incident 2026-07-29: three gogocash-app-preview CREATE_CONTAINER failures
+ * with "unable to connect to the registry" when credentials were absent.
+ */
+export function assertPrivateRegistryCredentials(meta, serviceName) {
+  const deploy =
+    meta &&
+    typeof meta === "object" &&
+    meta.serviceManifest &&
+    typeof meta.serviceManifest === "object"
+      ? meta.serviceManifest.deploy
+      : null;
+  const creds =
+    deploy && typeof deploy === "object" ? deploy.registryCredentials : null;
+  if (
+    !creds ||
+    typeof creds !== "object" ||
+    creds.username == null ||
+    creds.password == null
+  ) {
+    throw new Error(
+      `${serviceName}: private GHCR image source requires private registry credentials ` +
+        `(Railway → Settings → Source → Registry Credentials; PAT with read:packages)`,
+    );
+  }
+}
 
 function requireRecord(value, label) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -238,12 +271,21 @@ export function validateLanePayload(
         );
       }
 
+      const latestDeployment = matchingInstances[0].latestDeployment;
+      if (!latestDeployment || typeof latestDeployment !== "object") {
+        throw new Error(
+          `${serviceName}: missing latestDeployment for private image registry credential check`,
+        );
+      }
+      assertPrivateRegistryCredentials(latestDeployment.meta, serviceName);
+
       return {
         lane: expected.environmentName,
         service: serviceName,
         serviceId: service.id,
         delivery: "image",
         image: source.image,
+        registryCredentials: "present",
       };
     }
 
@@ -365,7 +407,7 @@ function printRows(rows) {
   for (const row of rows) {
     if (row.delivery === "image") {
       process.stdout.write(
-        `[railway-lane] ${row.lane} ${row.service} image=${row.image}\n`,
+        `[railway-lane] ${row.lane} ${row.service} image=${row.image} registryCredentials=${row.registryCredentials}\n`,
       );
       continue;
     }

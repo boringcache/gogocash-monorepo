@@ -50,10 +50,12 @@ production and previously shared the same service IDs for api/admin/mobile —
 editing a shared service's preview trigger also moved production (#1087). The
 target map is `gogocash-api-preview` / `gogocash-admin-preview`, each watching
 branch `preview`, plus `gogocash-app-preview` pinned to an exact scanned GHCR
-digest with no GitHub trigger. Run `npm run railway:lane-check:preview` or
-`npm run railway:lane-check:all` with
+digest with no GitHub trigger and private GHCR registry credentials. Run
+`npm run railway:lane-check:preview` or `npm run railway:lane-check:all` with
 `RAILWAY_EXPECTED_PREVIEW_APP_IMAGE` set to the authorized exact digest. The
-guard rejects a different digest from the same GHCR package. Provisioning
+guard rejects a different digest from the same GHCR package and fails closed
+when the latest image deployment lacks registry credentials (2026-07-29
+CREATE_CONTAINER / "unable to connect to the registry" class). Provisioning
 steps:
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 

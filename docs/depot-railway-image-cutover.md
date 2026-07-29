@@ -32,7 +32,12 @@ need a separate reviewed change that adds their row to exact-image evidence:
    `ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>`. Never configure
    Railway from the floating `:preview` tag.
 4. **Registry Credentials**: username = GitHub user/org; password = PAT with
-   `read:packages` (or a GHCR deploy token).
+   `read:packages` (or a GHCR deploy token). Without these, Railway fails at
+   `CREATE_CONTAINER` with *"unable to connect to the registry for this
+   image"* — the 2026-07-29 `gogocash-app-preview` alert class. Re-pinning the
+   digest alone does not fix it; credentials must be present on the service,
+   then redeploy. `npm run railway:lane-check:preview` fails closed when the
+   latest deployment manifest lacks registry credentials.
 5. Keep existing start command, healthcheck, `numReplicas` (API must stay **1**).
 6. Deploy once from the dashboard.
 7. Confirm Railway Source still contains the exact digest and the deploy log
