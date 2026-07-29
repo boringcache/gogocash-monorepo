@@ -1,10 +1,11 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import {
-  isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
   sendErrorCopy,
+  toExpectedPhoneAuthOutcome,
   toSendErrorKind,
+  type PhoneAuthOperationStep,
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
@@ -493,6 +494,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
   const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
+  const showLocalPhoneValidationError =
+    phoneDigits.length > 0 && !phoneFocused && phoneE164 === null;
   const phoneOtpOperationBusy = otpSendBusy || otpSubmitBusy;
   const authOperationBusy =
     phoneOtpOperationBusy || emailBusy || socialBusyProviderId !== null;
@@ -640,7 +643,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       setOtpSendBusy(true);
       setSendError(null);
       void (async () => {
-        const step = "send";
+        const step: PhoneAuthOperationStep = "send";
         try {
           // Login and register both send OTP for unknown phones — /login is the
           // create-account path (register CTA disabled for launch). Existing
@@ -662,8 +665,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setSendError(kind);
           emitLoginFailed("phone", kind);
           setSendCooldownSeconds((current) => nextOtpSendCooldownSeconds(kind, current));
-          const { captureHandledException } = await import("@mobile/observability/client");
-          captureHandledException(error, { feature: "phone-otp-login", step });
+          if (toExpectedPhoneAuthOutcome(error, step) === null) {
+            const { captureHandledException } =
+              await import("@mobile/observability/client");
+            captureHandledException(error, { feature: "phone-otp-login", step });
+          }
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -768,7 +774,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     // never presented as a wrong code (a correct OTP was once rejected as
     // "incorrect" with no way to diagnose why). Once confirm succeeds, keep
     // its ID token in-memory so a downstream retry never requires a new SMS.
-    let step: "confirm" | "exchange" | "persist" = pendingSessionRef.current
+    let step: PhoneAuthOperationStep = pendingSessionRef.current
       ? "persist"
       : verifiedIdTokenRef.current
         ? "exchange"
@@ -825,7 +831,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // Invalid/missing/expired codes are expected user-correctable outcomes,
         // not application exceptions; genuine confirm/exchange/persist
         // failures must remain observable.
-        if (step !== "confirm" || !isOtpCodeError(error)) {
+        if (toExpectedPhoneAuthOutcome(error, step) === null) {
           const { captureHandledException } =
             await import("@mobile/observability/client");
           captureHandledException(error, { feature: "phone-otp-login", step });
@@ -927,11 +933,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setSendError(null);
           setResendSecondsRemaining(otpResendDurationSeconds);
         } catch (error) {
+          const step: PhoneAuthOperationStep = "send";
           const kind = toSendErrorKind(error);
           setSendError(kind);
+          emitLoginFailed("phone", kind);
           setSendCooldownSeconds((current) =>
             nextOtpSendCooldownSeconds(kind, current),
           );
+          if (toExpectedPhoneAuthOutcome(error, step) === null) {
+            const { captureHandledException } =
+              await import("@mobile/observability/client");
+            captureHandledException(error, {
+              feature: "phone-otp-login",
+              step,
+            });
+          }
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -1655,6 +1671,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       ) : null}
     </View>
   ) : null;
+  const phoneErrorNotice = sendErrorNotice ?? (
+    showLocalPhoneValidationError ? (
+      <Text accessibilityRole="alert" style={styles.otpError}>
+        {tc(sendErrorCopy["invalid-phone"])}
+      </Text>
+    ) : null
+  );
 
   return (
     <View style={styles.viewport} testID={mode === "login" ? "login-screen" : "register-screen"}>
@@ -1900,7 +1923,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           value={phoneLocal}
                         />
                       </View>
-                      {sendErrorNotice}
+                      {phoneErrorNotice}
                     </View>
 
                     {privacyConsentRow}

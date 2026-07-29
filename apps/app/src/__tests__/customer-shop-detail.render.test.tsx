@@ -1322,4 +1322,50 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       ).toBe(true);
     });
   });
+
+  it("Shop Now > repeated taps during an HTTP mint failure > emits one typed failure and keeps the disclosed fallback", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("http_error");
+        return Promise.resolve(null);
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-single-flight",
+      merchant_id: 7339,
+      offer_name: "Single Flight Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    const shopNow = screen.getByRole("button", {
+      name: "Shop now at Single Flight Merchant",
+    });
+    fireEvent.click(shopNow);
+    fireEvent.click(shopNow);
+
+    await screen.findByText("Continue without cashback");
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+    expect(
+      capture.mock.calls.filter(
+        (call) =>
+          call[0] === "affiliate_link_failed" &&
+          call[1].failure_stage === "mint" &&
+          call[1].failure_reason === "http_error",
+      ),
+    ).toHaveLength(1);
+    expect(capture.mock.calls.some((call) => call[0] === "$exception")).toBe(
+      false,
+    );
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+      ),
+    ).toBeTruthy();
+  });
 });

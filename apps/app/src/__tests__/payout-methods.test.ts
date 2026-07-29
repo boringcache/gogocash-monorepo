@@ -3,9 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildFixturePayoutMethods,
+  isDigitPayoutAccountInput,
   mapWithdrawMethodRecordToPayoutMethod,
   maskAccountNumber,
   mergePayoutMethodSave,
+  normalizeDigitPayoutAccountInput,
+  parseAccountNumberForApi,
+  PayoutAccountValidationError,
   type PayoutMethod,
 } from "@mobile/withdraw/payoutMethodModel";
 import { resolvePayoutMethodsQueryKey } from "@mobile/withdraw/payoutMethodsQueryKey";
@@ -13,6 +17,27 @@ import { resolvePayoutMethodsQueryKey } from "@mobile/withdraw/payoutMethodsQuer
 describe("payoutMethodModel", () => {
   it("maskAccountNumber > given long account > then masks all but last four digits", () => {
     expect(maskAccountNumber("1234567890")).toBe("****7890");
+  });
+
+  it("digit account normalization > strips safe paste separators without deleting invalid letters", () => {
+    expect(normalizeDigitPayoutAccountInput(" 089-123 4567 ")).toBe(
+      "0891234567",
+    );
+    expect(normalizeDigitPayoutAccountInput("089A-123")).toBe("089A123");
+    expect(isDigitPayoutAccountInput("089-123 4567")).toBe(true);
+    expect(isDigitPayoutAccountInput("089A-123")).toBe(false);
+  });
+
+  it("account parser > returns a typed validation outcome for non-digit input", () => {
+    expect(() => parseAccountNumberForApi("089A123")).toThrowError(
+      expect.objectContaining({
+        name: "PayoutAccountValidationError",
+        reason: "digits_only",
+      }),
+    );
+    expect(() => parseAccountNumberForApi("****4567")).toThrowError(
+      PayoutAccountValidationError,
+    );
   });
 
   it("mapWithdrawMethodRecordToPayoutMethod > maps API record fields", () => {
@@ -57,7 +82,9 @@ describe("usePayoutMethods shared cache", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "fixtures");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "");
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
     const queryKey = resolvePayoutMethodsQueryKey("", "anon");
     const seed = buildFixturePayoutMethods();
     queryClient.setQueryData(queryKey, seed);

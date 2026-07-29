@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   FIREBASE_NOT_CONFIGURED_CODE,
   sendErrorCopy,
+  toExpectedPhoneAuthOutcome,
   toSendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
@@ -69,5 +70,46 @@ describe("toSendErrorKind", () => {
   it("given an unknown error > then maps to generic request-failed copy", () => {
     expect(toSendErrorKind(new Error("network"))).toBe("generic");
     expect(sendErrorCopy.generic).toBe(authSendErrorMessages.generic);
+  });
+});
+
+describe("toExpectedPhoneAuthOutcome", () => {
+  it("classifies invalid phone send and invalid/expired OTP confirmation as expected outcomes", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/invalid-phone-number"),
+        "send",
+      ),
+    ).toBe("invalid-phone");
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/invalid-verification-code"),
+        "confirm",
+      ),
+    ).toBe("code");
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/code-expired"),
+        "confirm",
+      ),
+    ).toBe("code-expired");
+  });
+
+  it("keeps unexpected Firebase and downstream failures on the exception path", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/network-request-failed"),
+        "send",
+      ),
+    ).toBeNull();
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/invalid-verification-code"),
+        "exchange",
+      ),
+    ).toBeNull();
+    expect(
+      toExpectedPhoneAuthOutcome(new Error("storage unavailable"), "persist"),
+    ).toBeNull();
   });
 });

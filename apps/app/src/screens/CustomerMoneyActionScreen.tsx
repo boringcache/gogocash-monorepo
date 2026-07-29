@@ -73,6 +73,11 @@ import {
   type PayoutMethodDraft,
 } from "@mobile/withdraw/usePayoutMethods";
 import {
+  isDigitPayoutAccountInput,
+  normalizeDigitPayoutAccountInput,
+  PayoutAccountValidationError,
+} from "@mobile/withdraw/payoutMethodModel";
+import {
   resolveWithdrawAvailableBalance,
   resolveWithdrawAvailableBalanceUsd,
   shouldBlockWithdrawForm,
@@ -186,10 +191,17 @@ const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
 const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
 const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
   "This withdrawal method is already saved. Edit the existing method or use a different account.";
+const LEGACY_WITHDRAW_METHOD_DUPLICATE_MESSAGES = new Set([
+  "Account number already exists",
+  "This payout method is already saved.",
+]);
 
 function isDuplicateWithdrawMethodError(error: unknown): error is ApiError {
   return (
-    error instanceof ApiError && error.code === WITHDRAW_METHOD_DUPLICATE_CODE
+    error instanceof ApiError &&
+    error.status === 409 &&
+    (error.code === WITHDRAW_METHOD_DUPLICATE_CODE ||
+      LEGACY_WITHDRAW_METHOD_DUPLICATE_MESSAGES.has(error.message.trim()))
   );
 }
 
@@ -327,6 +339,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const env = getMobileEnv();
   const queryClient = useQueryClient();
   const withdrawFormAttemptRef = useRef(0);
+  const methodSaveAttemptRef = useRef(0);
   const withdrawStartedRef = useRef(false);
   const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
   const payoutMethodTabs = useMemo(
@@ -550,42 +563,69 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const handleSaveMethod = () => {
     const errs: string[] = [];
+    let accountErrorType: string | null = null;
+    methodSaveAttemptRef.current += 1;
     setSuccessMsg("");
 
     let draft: PayoutMethodDraft | null = null;
 
     if (createTab === "promptpay") {
-      if (!ppCode.trim()) errs.push(tc("PromptPay phone/ID is required."));
+      const normalizedCode = normalizeDigitPayoutAccountInput(ppCode);
+      if (!normalizedCode) {
+        errs.push(tc("PromptPay phone/ID is required."));
+        accountErrorType = "required";
+      } else if (!isDigitPayoutAccountInput(normalizedCode)) {
+        errs.push(tc("Account number must contain digits only."));
+        accountErrorType = "invalid_format";
+      }
       if (!ppThaiName.trim()) errs.push(tc("Thai owner name is required."));
       if (!ppEnglishName.trim())
         errs.push(tc("English owner name is required."));
 
-      if (ppIdType === "phone" && ppCode.replace(/\D/g, "").length < 9) {
+      if (
+        !accountErrorType &&
+        ppIdType === "phone" &&
+        normalizedCode.length < 9
+      ) {
         errs.push(tc("PromptPay phone must be at least 9 digits."));
+        accountErrorType = "invalid_length";
       }
-      if (ppIdType === "citizen" && ppCode.replace(/\D/g, "").length !== 13) {
+      if (
+        !accountErrorType &&
+        ppIdType === "citizen" &&
+        normalizedCode.length !== 13
+      ) {
         errs.push(tc("PromptPay Citizen ID must be exactly 13 digits."));
+        accountErrorType = "invalid_length";
       }
 
       if (errs.length === 0) {
         draft = {
           type: "promptpay",
           bankName: `PromptPay (${ppIdType === "phone" ? "Phone" : "Citizen ID"})`,
-          accountNo: ppCode.trim(),
+          accountNo: normalizedCode,
           accountName: `${ppThaiName.trim()} | ${ppEnglishName.trim()}`,
           isDefault: ppIsDefault,
         };
       }
     } else if (createTab === "bank") {
+      const normalizedAccountNo =
+        normalizeDigitPayoutAccountInput(bankAccountNo);
       if (!bankName.trim()) errs.push(tc("Bank selection is required."));
-      if (!bankAccountNo.trim()) errs.push(tc("Account number is required."));
+      if (!normalizedAccountNo) {
+        errs.push(tc("Account number is required."));
+        accountErrorType = "required";
+      } else if (!isDigitPayoutAccountInput(normalizedAccountNo)) {
+        errs.push(tc("Account number must contain digits only."));
+        accountErrorType = "invalid_format";
+      }
       if (!bankAccountName.trim()) errs.push(tc("Account name is required."));
 
       if (errs.length === 0) {
         draft = {
           type: "bank",
           bankName,
-          accountNo: bankAccountNo.trim(),
+          accountNo: normalizedAccountNo,
           accountName: bankAccountName.trim(),
           isDefault: bankIsDefault,
         };
@@ -615,6 +655,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
 
     if (errs.length > 0) {
+      if (accountErrorType) {
+        trackWithdrawFormError(null, {
+          fieldName: "payout_account",
+          errorType: accountErrorType,
+          attemptNumber: methodSaveAttemptRef.current,
+        });
+      }
       setErrors(errs);
       return;
     }
@@ -650,8 +697,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         haptics.error();
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
         const isClientAccountValidation =
-          error instanceof Error && /account number/i.test(error.message);
-        // Validation noise (duplicate / digits-only) — show in UI, skip PostHog (#1134).
+          error instanceof PayoutAccountValidationError;
+        // Expected product outcomes stay out of Error Tracking while retaining
+        // low-cardinality, PII-free form analytics.
+        if (isDuplicateMethod || isClientAccountValidation) {
+          trackWithdrawFormError(null, {
+            fieldName: "payout_account",
+            errorType: isDuplicateMethod
+              ? "duplicate_method"
+              : error.reason === "digits_only"
+                ? "invalid_format"
+                : "invalid_payout_account",
+            attemptNumber: methodSaveAttemptRef.current,
+          });
+        }
         if (!isDuplicateMethod && !isClientAccountValidation) {
           captureHandledException(error, {
             surface: "CustomerMoneyActionScreen.saveMethod",
@@ -953,8 +1012,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             amount: decision.amount,
             bankName: selectedMethod.bankName.trim(),
             couponCode: appliedCouponCode ?? null,
-            includeMyCashback:
-              includeMyCashback && myCashbackIncludedTHB > 0,
+            includeMyCashback: includeMyCashback && myCashbackIncludedTHB > 0,
           });
           const effectFingerprint = fingerprintWithdrawEffect(effect);
           const persistedCommand = await readPendingWithdrawCommand(
@@ -999,8 +1057,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               amountNet: decision.amount,
               bankName: selectedMethod.bankName,
               couponCode: appliedCouponCode ?? undefined,
-              includeMyCashback:
-                includeMyCashback && myCashbackIncludedTHB > 0,
+              includeMyCashback: includeMyCashback && myCashbackIncludedTHB > 0,
             },
             idempotencyKey,
           );
@@ -1414,7 +1471,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                   </View>
                 ) : null}
                 {myCashbackIncludedTHB > 0 ? (
-                  <View style={styles.totalRow} testID="withdraw-mycashback-line">
+                  <View
+                    style={styles.totalRow}
+                    testID="withdraw-mycashback-line"
+                  >
                     <Text style={styles.totalRowLabel}>
                       {tc(withdrawCopy.myCashbackSummaryLabel)}
                     </Text>
@@ -1730,7 +1790,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       dataSet={{ phBlock: "true" }}
                       keyboardType="numeric"
                       onBlur={() => setFocusedField(null)}
-                      onChangeText={setBankAccountNo}
+                      onChangeText={(value) =>
+                        setBankAccountNo(
+                          normalizeDigitPayoutAccountInput(value),
+                        )
+                      }
                       onFocus={() => setFocusedField("bankAccountNo")}
                       placeholder={tc("Account Number")}
                       placeholderTextColor={colors.muted}
@@ -1854,7 +1918,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     <TextInput
                       keyboardType="numeric"
                       onBlur={() => setFocusedField(null)}
-                      onChangeText={setPpCode}
+                      onChangeText={(value) =>
+                        setPpCode(normalizeDigitPayoutAccountInput(value))
+                      }
                       onFocus={() => setFocusedField("ppCode")}
                       placeholder={tc("Phone number or 13-digit ID")}
                       placeholderTextColor={colors.muted}

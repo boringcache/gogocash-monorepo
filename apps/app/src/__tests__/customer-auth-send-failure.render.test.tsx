@@ -33,8 +33,10 @@ vi.mock("@mobile/auth/phoneLoginEligibility", () => ({
 vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: vi.fn(),
 }));
+const captureHandledException = vi.fn();
 vi.mock("@mobile/observability/client", () => ({
-  captureHandledException: vi.fn(),
+  captureHandledException: (...args: unknown[]) =>
+    captureHandledException(...args),
 }));
 
 import {
@@ -62,6 +64,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     window.localStorage.clear();
     sendPhoneOtp.mockReset();
+    captureHandledException.mockReset();
     checkPhoneLoginEligibility.mockReset();
     checkPhoneLoginEligibility.mockResolvedValue(true);
   });
@@ -81,6 +84,10 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     await waitFor(() => {
       expect(screen.getByText(toastErrorMessages.requestFailed)).toBeTruthy();
     });
+    expect(captureHandledException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({ feature: "phone-otp-login", step: "send" }),
+    );
     // Still on the phone step — the OTP input never mounted, nothing navigated.
     expect(screen.queryByLabelText("Verification code")).toBeNull();
     expect(routerPush).not.toHaveBeenCalled();
@@ -162,6 +169,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     await waitFor(() => {
       expect(screen.getByText(authSendErrorMessages.invalidPhone)).toBeTruthy();
     });
+    expect(captureHandledException).not.toHaveBeenCalled();
   });
 
   it("given sendPhoneOtp rejects because Firebase is not configured > then shows the not-configured copy", async () => {

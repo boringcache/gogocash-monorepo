@@ -545,5 +545,7 @@
   "mobileClaimBrandNoMatch": "ไม่พบแบรนด์ที่ตรงกับการค้นหา",
   "mobileClaimBrandNotLive": "ไม่ให้บริการแล้ว",
   "mobileShopNowSearchOnGoogle": "ค้นหาบน Google",
-  "mobileShopNowContinueWithoutCashback": "ไปต่อโดยไม่รับแคชแบ็ก"
+  "mobileShopNowContinueWithoutCashback": "ไปต่อโดยไม่รับแคชแบ็ก",
+  "mobilePayoutAccountDigitsOnly": "เลขที่บัญชีต้องประกอบด้วยตัวเลขเท่านั้น",
+  "mobilePayoutMethodDuplicate": "ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น"
 }

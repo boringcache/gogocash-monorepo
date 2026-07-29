@@ -545,5 +545,7 @@
   "mobileClaimBrandNoMatch": "No brands match your search.",
   "mobileClaimBrandNotLive": "No longer live",
   "mobileShopNowSearchOnGoogle": "Search on Google",
-  "mobileShopNowContinueWithoutCashback": "Continue without cashback"
+  "mobileShopNowContinueWithoutCashback": "Continue without cashback",
+  "mobilePayoutAccountDigitsOnly": "Account number must contain digits only.",
+  "mobilePayoutMethodDuplicate": "This withdrawal method is already saved. Edit the existing method or use a different account."
 }
