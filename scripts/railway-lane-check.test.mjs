@@ -70,6 +70,24 @@ function payloadFor(expected, serviceIds, { branch } = {}) {
               source: imageServiceNames.has(name)
                 ? { image: previewAppImage, repo: null }
                 : { image: null, repo: expected.repository },
+              // Image lanes pull private GHCR — registry creds must be on the
+              // latest deployment manifest. Value-free fixture only.
+              latestDeployment: imageServiceNames.has(name)
+                ? {
+                    status: "SUCCESS",
+                    meta: {
+                      image: previewAppImage,
+                      serviceManifest: {
+                        deploy: {
+                          registryCredentials: {
+                            username: "encrypted-username-sentinel",
+                            password: "encrypted-password-sentinel",
+                          },
+                        },
+                      },
+                    },
+                  }
+                : null,
             },
           })),
         },
@@ -93,10 +111,40 @@ function validatePreview(payload = validPreviewPayload()) {
 test("lane query > selects trigger metadata without variables or config", () => {
   assert.match(LANE_QUERY, /deploymentTriggers/);
   assert.match(LANE_QUERY, /serviceInstances/);
+  assert.match(LANE_QUERY, /latestDeployment/);
+  // registryCredentials live inside the opaque meta JSON; JS asserts presence.
+  assert.match(LANE_QUERY, /\bmeta\b/);
   assert.match(LANE_QUERY, /\bimage\b/);
   assert.match(LANE_QUERY, /\brepo\b/);
   assert.doesNotMatch(LANE_QUERY, /\bconfig\b/);
   assert.doesNotMatch(LANE_QUERY, /\bvariables\b/);
+});
+
+test("lane validation > preview app missing GHCR registry credentials fails closed", () => {
+  const payload = validPreviewPayload();
+  const app = payload.data.environment.serviceInstances.edges.find(
+    (edge) => edge.node.serviceId === previewServiceIds["gogocash-app-preview"],
+  );
+  delete app.node.latestDeployment.meta.serviceManifest.deploy
+    .registryCredentials;
+
+  assert.throws(
+    () => validatePreview(payload),
+    /requires private registry credentials/,
+  );
+});
+
+test("lane validation > preview app registry credential values never render", () => {
+  const rows = validatePreview();
+  const rendered = JSON.stringify(rows);
+
+  assert.doesNotMatch(rendered, /encrypted-username-sentinel/);
+  assert.doesNotMatch(rendered, /encrypted-password-sentinel/);
+  assert.equal(
+    rows.find((row) => row.service === "gogocash-app-preview")
+      ?.registryCredentials,
+    "present",
+  );
 });
 
 test("lane contracts > preview services are dedicated and disjoint from production names", () => {

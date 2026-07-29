@@ -82,7 +82,10 @@ For `gogocash-app-preview`, use the source-map-injected image lane instead:
 3. Read `preview-exact-image-refs.tsv` and set the service source to its exact
    `ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>` reference.
 4. Configure Railway with a GHCR pull credential scoped to `read:packages`.
-   The PostHog CLI key remains Depot-only.
+   The PostHog CLI key remains Depot-only. Missing credentials fail at
+   `CREATE_CONTAINER` (registry connect error) and trip Railway "Build Failed"
+   alerts even when the digest is correct — see
+   [image cutover](./depot-railway-image-cutover.md).
 5. Remove every GitHub deployment trigger for this service. A simultaneous
    repository trigger and image source is ambiguous and fails the lane check.
 6. Keep the existing preview domains, healthcheck, and public build
