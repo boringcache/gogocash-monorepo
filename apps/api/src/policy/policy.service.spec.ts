@@ -119,7 +119,7 @@ describe('PolicyService.upsert', () => {
     expect(policyModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.any(Object),
       { $set: {}, $unset: { terms: 1, banner: 1 } },
-      expect.objectContaining({ new: true }),
+      expect.objectContaining({ returnDocument: 'after' }),
     );
   });
 

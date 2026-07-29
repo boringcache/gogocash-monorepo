@@ -167,7 +167,7 @@ export class CatalogService {
       .findByIdAndUpdate(
         requireObjectId(id),
         mongoSetUpdate(this.buildBannerSetFields(dto, actor)),
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -230,7 +230,7 @@ export class CatalogService {
       .findByIdAndUpdate(
         requireObjectId(id),
         mongoSetUpdate(this.buildProductSetFields(dto, actor)),
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -282,7 +282,7 @@ export class CatalogService {
       .findByIdAndUpdate(
         requireObjectId(brandId),
         mongoSetUpdate(this.buildShopSetFields(dto, actor)),
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();

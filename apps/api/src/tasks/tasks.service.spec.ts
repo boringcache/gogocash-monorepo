@@ -593,7 +593,7 @@ describe('TasksService', () => {
           legacy_special_point_completed_at: { $exists: false },
         },
         { $set: { legacy_special_point_completed_at: expect.any(Date) } },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 

@@ -842,7 +842,7 @@ export class QuestProvisionalScoreService {
           projection_version: projectionVersion,
         },
       },
-      { upsert: true, new: true, session },
+      { upsert: true, returnDocument: 'after', session },
     );
   }
 

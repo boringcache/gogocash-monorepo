@@ -1258,7 +1258,7 @@ describe('AdminService', () => {
       expect(userAdminModel.findOneAndUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ role: 'viewer' }),
         { $set: { role: 'support' } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       );
       expect(adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1582,7 +1582,7 @@ describe('AdminService', () => {
       expect(feeRateModel.findOneAndUpdate).toHaveBeenCalledWith(
         { _id: expect.any(Types.ObjectId) },
         { $set: { system: 7 } },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     });
 
@@ -1641,7 +1641,7 @@ describe('AdminService', () => {
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(policyMediaWrite.execute).not.toHaveBeenCalled();
       expect(offerModel.findByIdAndUpdate.mock.calls[0][2]).toEqual({
-        new: true,
+        returnDocument: 'after',
       });
     });
 
@@ -1711,7 +1711,7 @@ describe('AdminService', () => {
       expect(offerModel.findByIdAndUpdate).toHaveBeenCalledWith(
         new Types.ObjectId(offerId),
         expect.any(Object),
-        { new: true, session },
+        { returnDocument: 'after', session },
       );
     });
 
@@ -2645,7 +2645,7 @@ describe('AdminService', () => {
       expect(policyMediaWrite.execute).not.toHaveBeenCalled();
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(categoryModel.findByIdAndUpdate.mock.calls[0][2]).toEqual({
-        new: true,
+        returnDocument: 'after',
       });
     });
 
@@ -3131,7 +3131,7 @@ describe('AdminService', () => {
       expect(bannerModel.findOneAndUpdate).toHaveBeenCalledWith(
         {},
         expect.any(Object),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     });
 
@@ -3373,7 +3373,7 @@ describe('AdminService', () => {
             link_1: '/shops/promo',
           }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       const [, update] = specificPageBannerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set.image_4).toBeUndefined();
@@ -3434,7 +3434,7 @@ describe('AdminService', () => {
         expect.objectContaining({
           $set: expect.objectContaining({ image_1: 'new-all-brands.png' }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     });
 
@@ -3518,7 +3518,7 @@ describe('AdminService', () => {
             link_2: '/legacy',
           }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       expect(allBrandBannerModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
@@ -3569,7 +3569,7 @@ describe('AdminService', () => {
       expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
         expect.any(Types.ObjectId),
         { mobile: '0812' },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -3583,7 +3583,7 @@ describe('AdminService', () => {
       expect(userModel.findByIdAndUpdate).toHaveBeenCalledWith(
         expect.any(Types.ObjectId),
         { mobile: '0899999999' },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
   });

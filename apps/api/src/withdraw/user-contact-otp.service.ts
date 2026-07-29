@@ -104,7 +104,7 @@ export class UserContactOtpService {
             verified: false,
           },
         },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       )
       .exec();
 
@@ -223,7 +223,7 @@ export class UserContactOtpService {
 
     if (Object.keys(patch).length > 0) {
       await this.userModel
-        .findByIdAndUpdate(userId, { $set: patch }, { new: true })
+        .findByIdAndUpdate(userId, { $set: patch }, { returnDocument: 'after' })
         .exec();
     }
 

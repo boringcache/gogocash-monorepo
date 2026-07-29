@@ -388,7 +388,7 @@ export class AdminService {
           .findOneAndUpdate(
             { _id: adminId, role: previous.role },
             mongoSetUpdate({ role }),
-            { new: true, session },
+            { returnDocument: 'after', session },
           )
           .select('-password')
           .exec();
@@ -531,7 +531,7 @@ export class AdminService {
                 wallet_frozen: { $ne: true },
               },
               { $inc: { withdraw_lock_seq: 1 } },
-              { new: true, session },
+              { returnDocument: 'after', session },
             )
             .exec();
           if (!payoutUser) {
@@ -579,7 +579,7 @@ export class AdminService {
                 ? { approved_by: actorId, approved_at: new Date() }
                 : {}),
             }),
-            { new: true, session },
+            { returnDocument: 'after', session },
           )
           .exec();
         if (!nextWithdraw) {
@@ -1183,7 +1183,7 @@ export class AdminService {
       return this.feeRateModel
         .findOneAndUpdate({ _id: objectId }, mongoSetUpdate(update), {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
         })
         .exec();
     }
@@ -1403,7 +1403,7 @@ export class AdminService {
             ? { note_to_user: updateData.note_to_user }
             : {}),
         }),
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
   }
@@ -1571,7 +1571,7 @@ export class AdminService {
       }
       const saved = await this.offerModel
         .findByIdAndUpdate(requireObjectId(id), mutation, {
-          new: true,
+          returnDocument: 'after',
           ...(session ? { session } : {}),
         })
         .exec();
@@ -1761,7 +1761,7 @@ export class AdminService {
             image: image ?? data.image,
             banner: banner ?? data.banner,
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec();
     } catch (error) {
@@ -1902,7 +1902,11 @@ export class AdminService {
       throw new HttpException({ message: 'Mobile number already in use' }, 400);
     }
     return this.userModel
-      .findByIdAndUpdate(userId, { mobile: normalizedMobile }, { new: true })
+      .findByIdAndUpdate(
+        userId,
+        { mobile: normalizedMobile },
+        { returnDocument: 'after' },
+      )
       .exec();
   }
 
@@ -2283,7 +2287,7 @@ export class AdminService {
         .findOneAndUpdate(
           filter,
           { $set: payload },
-          { upsert: true, new: true },
+          { upsert: true, returnDocument: 'after' },
         )
         .exec();
     } catch (error) {
@@ -2712,7 +2716,7 @@ export class AdminService {
           },
           $unset: { rejection_reason: '' },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     if (!updated) {
@@ -2741,7 +2745,7 @@ export class AdminService {
             rejection_reason: trimmed,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .exec();
     if (!updated) {

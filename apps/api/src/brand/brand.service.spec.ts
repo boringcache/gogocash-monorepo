@@ -125,7 +125,7 @@ describe('BrandService', () => {
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
         expect.any(Object),
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },
@@ -176,7 +176,7 @@ describe('BrandService', () => {
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
         { $set: { disabled: true } },
-        { new: true, session },
+        { returnDocument: 'after', session },
       );
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { brand_id: brandId },

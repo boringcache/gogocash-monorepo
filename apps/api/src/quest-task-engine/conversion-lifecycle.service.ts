@@ -200,7 +200,7 @@ export class QuestConversionLifecycleService {
           ...address,
           conversion_status: status(conversion.conversion_status),
         } as never),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       return { outcome: 'legacy_applied' };
     }
@@ -627,7 +627,7 @@ export class QuestConversionLifecycleService {
     const projected = await this.conversionModel.findOneAndUpdate(
       expectedFilter,
       { $set: enrichConversionWithUserId(projection as never) },
-      { upsert: !existing, new: true, session },
+      { upsert: !existing, returnDocument: 'after', session },
     );
     if (!projected) {
       // Another writer advanced the high-water mark after our snapshot. Do not

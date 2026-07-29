@@ -92,7 +92,7 @@ export class AdminInviteService {
             $set: { leaseOwner, leaseExpiresAt },
             $setOnInsert: { email, activeTokenHash: null },
           },
-          { new: true, upsert: true, setDefaultsOnInsert: true },
+          { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true },
         )
         .exec();
 
@@ -198,7 +198,7 @@ export class AdminInviteService {
               leaseExpiresAt: null,
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         )
         .exec();
       if (!promoted) {
@@ -402,7 +402,7 @@ export class AdminInviteService {
               expiresAt: { $gt: new Date() },
             },
             { $set: { usedAt: new Date() } },
-            { new: true, session },
+            { returnDocument: 'after', session },
           )
           .exec();
 

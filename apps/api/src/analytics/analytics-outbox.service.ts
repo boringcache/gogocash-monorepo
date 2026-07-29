@@ -52,7 +52,7 @@ export class AnalyticsOutboxService {
           available_at: now,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   }
 

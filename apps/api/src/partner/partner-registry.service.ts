@@ -316,7 +316,7 @@ export class PartnerRegistryService {
           deeplink_key: canonical.deeplink_key,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (!updated) {
       // Should be unreachable because we just found `existing`, but a

@@ -121,7 +121,7 @@ export class UserService {
     const user = await this.userModel.findOneAndUpdate(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     return user;
@@ -203,7 +203,7 @@ export class UserService {
             verified_phone_e164: phoneE164,
           },
         },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
@@ -233,7 +233,7 @@ export class UserService {
       return await this.userModel.findByIdAndUpdate(
         id,
         { $set: { [field]: value } },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
@@ -258,7 +258,7 @@ export class UserService {
     return this.userModel.findByIdAndUpdate(
       id,
       { $unset: { [field]: '' } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -273,7 +273,7 @@ export class UserService {
     return this.userModel.findByIdAndUpdate(
       id,
       withCanonicalCountry(updateUserDto),
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -297,7 +297,7 @@ export class UserService {
     // before it can reach the document.
     const safe = pickSelfEditableFields(body);
     return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
-      new: true,
+      returnDocument: 'after',
     });
   }
 
@@ -313,7 +313,11 @@ export class UserService {
       user.avatar_url,
     );
 
-    return this.userModel.findByIdAndUpdate(id, { avatar_url }, { new: true });
+    return this.userModel.findByIdAndUpdate(
+      id,
+      { avatar_url },
+      { returnDocument: 'after' },
+    );
   }
 
   async streamProfileAvatar(id: Types.ObjectId, ref: string) {
@@ -339,7 +343,7 @@ export class UserService {
       // the purge date out indefinitely.
       { _id: new Types.ObjectId(id), deletion_requested_at: null },
       { deletion_requested_at: now, deletion_scheduled_for: scheduledFor },
-      { new: true },
+      { returnDocument: 'after' },
     );
     if (updated) {
       if (this.analytics) {
@@ -382,7 +386,7 @@ export class UserService {
       // Once purged there is nothing to restore.
       { _id: new Types.ObjectId(id), anonymized_at: null },
       { deletion_requested_at: null, deletion_scheduled_for: null },
-      { new: true },
+      { returnDocument: 'after' },
     );
     return { cancelled: true };
   }
@@ -550,7 +554,7 @@ export class UserService {
     return this.userModel.findOneAndUpdate(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 

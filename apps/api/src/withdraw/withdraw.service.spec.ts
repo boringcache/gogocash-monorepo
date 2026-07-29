@@ -2039,7 +2039,7 @@ describe('WithdrawService', () => {
             idempotency_key: 'idem-promote-signature',
           }),
         }),
-        { new: true, session: expect.anything() },
+        { returnDocument: 'after', session: expect.anything() },
       );
     });
 
@@ -2094,7 +2094,7 @@ describe('WithdrawService', () => {
             chain_record_lease_owner: 1,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -2153,7 +2153,7 @@ describe('WithdrawService', () => {
             chain_record_state: 'broadcast',
           }),
         }),
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 
@@ -2278,7 +2278,7 @@ describe('WithdrawService', () => {
             chain_record_lease_until: 1,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       expect(mocks.withdrawModel.updateMany).not.toHaveBeenCalled();
     });
@@ -3740,7 +3740,7 @@ describe('WithdrawService', () => {
             reward_status: true,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 

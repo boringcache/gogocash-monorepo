@@ -677,7 +677,7 @@ export class GototrackService {
         await this.activationEventModel.findByIdAndUpdate(
           activation._id,
           { deeplink },
-          { new: true },
+          { returnDocument: 'after' },
         );
       if (!updatedActivation) {
         throw new BadRequestException(
@@ -968,7 +968,7 @@ export class GototrackService {
         {
           $set: update,
         },
-        { new: true, upsert: true },
+        { returnDocument: 'after', upsert: true },
       )
       .lean();
   }

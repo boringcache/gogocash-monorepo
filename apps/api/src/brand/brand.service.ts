@@ -299,7 +299,7 @@ export class BrandService {
         const updated = await this.brandModel.findByIdAndUpdate(
           brandId,
           mongoSetUpdate(patch),
-          { new: true, runValidators: true },
+          { returnDocument: 'after', runValidators: true },
         );
         if (!updated) throw new NotFoundException('Brand not found.');
         const variantPatch: Partial<Offer> = {};
@@ -340,7 +340,7 @@ export class BrandService {
           const updated = await this.brandModel.findByIdAndUpdate(
             brandId,
             mongoSetUpdate(patch),
-            { new: true, runValidators: true, session },
+            { returnDocument: 'after', runValidators: true, session },
           );
           if (!updated) throw new NotFoundException('Brand not found.');
 
@@ -384,7 +384,7 @@ export class BrandService {
           const brand = await this.brandModel.findByIdAndUpdate(
             brandId,
             { $set: { disabled: true } },
-            { new: true, session },
+            { returnDocument: 'after', session },
           );
           if (!brand) throw new NotFoundException('Brand not found.');
           await this.offerModel.updateMany(

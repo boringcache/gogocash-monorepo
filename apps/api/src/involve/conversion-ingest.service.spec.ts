@@ -215,7 +215,7 @@ describe('ConversionIngestService', () => {
         aff_sub1: `user_id:${HEX24}`,
         user_id: new Types.ObjectId(HEX24),
       }),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   });
 

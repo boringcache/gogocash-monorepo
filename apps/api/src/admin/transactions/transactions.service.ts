@@ -185,7 +185,7 @@ export class TransactionsService {
 
     if (txType === 'conversion') {
       const result = await this.conversionModel
-        .findByIdAndUpdate(objectId, update, { new: true })
+        .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
         .lean()
         .exec();
       if (!result) {
@@ -196,7 +196,7 @@ export class TransactionsService {
 
     if (txType === 'withdrawal') {
       const result = await this.withdrawModel
-        .findByIdAndUpdate(objectId, update, { new: true })
+        .findByIdAndUpdate(objectId, update, { returnDocument: 'after' })
         .lean()
         .exec();
       if (!result) {

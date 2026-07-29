@@ -331,7 +331,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
     expect(model.findByIdAndUpdate).toHaveBeenCalledWith(
       CLAIM_ID,
       { $set: { assigned_to: 'admin-7', status: 'under_review' } },
-      { new: true },
+      { returnDocument: 'after' },
     );
     expect(result).toMatchObject({
       id: CLAIM_ID.toHexString(),
@@ -397,7 +397,7 @@ describe('MissingOrdersService canonical MissionOrder contract', () => {
           },
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     expect(result.notes).toEqual([
       expect.objectContaining({

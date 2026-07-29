@@ -141,7 +141,7 @@ describe('SearchService persistent rules', () => {
           is_active: false,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 

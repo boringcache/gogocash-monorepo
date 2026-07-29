@@ -692,7 +692,7 @@ describe('OfferService', () => {
             disabled: true,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       );
       expect(couponModel.exists).not.toHaveBeenCalled();
     });
@@ -2245,14 +2245,14 @@ describe('OfferService', () => {
       expect(couponModel.findByIdAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('updateCoupon > given an id > then the existing coupon is updated with new:true', async () => {
+    it('updateCoupon > given an id > then the existing coupon is updated with returnDocument after', async () => {
       const id = new Types.ObjectId().toHexString();
       await service.updateCoupon({ ...baseBody(), id });
 
       expect(couponModel.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(couponModel.create).not.toHaveBeenCalled();
       const opts = couponModel.findByIdAndUpdate.mock.calls[0][2];
-      expect(opts).toEqual({ new: true });
+      expect(opts).toEqual({ returnDocument: 'after' });
     });
 
     it('updateCoupon > given link and eligibility > then they are persisted on create', async () => {

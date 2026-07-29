@@ -260,7 +260,7 @@ export class QuestProvisionalScoreReconciliationService {
             expires_at: new Date(now.getTime() + RECONCILIATION_LEASE_MS),
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       if (!lease || lease.owner_token !== ownerToken) return null;
       return lease as unknown as ReconciliationLease;

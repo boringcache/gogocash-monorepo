@@ -66,7 +66,7 @@ export class QuestProvisionalScorePointRefresh {
             expires_at: new Date(now.getTime() + POINT_GAP_SCAN_LEASE_MS),
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) return;

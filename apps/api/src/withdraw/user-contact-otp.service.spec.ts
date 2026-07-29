@@ -225,7 +225,7 @@ describe('UserContactOtpService (#424)', () => {
           birthdate: '1990-01-01',
         }),
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     const setArg = userModel.findByIdAndUpdate.mock.calls[0][1].$set;
     expect(setArg.email).toBeUndefined();
@@ -266,7 +266,7 @@ describe('UserContactOtpService (#424)', () => {
           email_verified: true,
         }),
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     expect(otpModel.deleteOne).toHaveBeenCalled();
   });

@@ -323,7 +323,7 @@ export class QuestMediaQaService {
           qa_cleanup_nonce_hash: command.qa_cleanup_nonce_hash,
         },
         { $set: { qa_cleanup_objects_deleted_at: new Date() } },
-        { new: true },
+        { returnDocument: 'after' },
       );
       if (!marked) {
         throw new ServiceUnavailableException(

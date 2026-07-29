@@ -239,7 +239,7 @@ describe('QuestMediaQaService', () => {
         qa_marker: { $eq: marker },
       }),
       expect.any(Object),
-      { new: true },
+      { returnDocument: 'after' },
     );
     expect(commandModel.deleteMany).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -355,7 +355,7 @@ export async function seedQaAdminMatrix(
           tracking_link: 'https://example.com/qa-matrix-enabled',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     const disabledBrand = await OfferModel.findOneAndUpdate(
       { source: 'manual', offer_id: OFFER_DISABLED_ID },
@@ -375,7 +375,7 @@ export async function seedQaAdminMatrix(
           tracking_link: 'https://example.com/qa-matrix-disabled',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     await OfferModel.findOneAndUpdate(
       { source: 'manual', offer_id: OFFER_PENDING_ID },
@@ -395,7 +395,7 @@ export async function seedQaAdminMatrix(
           tracking_link: 'https://example.com/qa-matrix-pending',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     counts.offers = 3;
 
@@ -603,7 +603,7 @@ export async function seedQaAdminMatrix(
           is_default: true,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     counts.withdrawmethods = 1;
 
@@ -897,7 +897,7 @@ export async function seedQaAdminMatrix(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     await CatalogModel.findOneAndUpdate(
       { slug: 'qa-matrix-draft' },
@@ -923,7 +923,7 @@ export async function seedQaAdminMatrix(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     await CatalogModel.findOneAndUpdate(
       { slug: 'qa-matrix-zero-stock' },
@@ -950,7 +950,7 @@ export async function seedQaAdminMatrix(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     await CatalogModel.findOneAndUpdate(
       { slug: 'qa-matrix-archived' },
@@ -976,7 +976,7 @@ export async function seedQaAdminMatrix(
           ],
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     counts.catalog_products = 4;
 
@@ -994,7 +994,7 @@ export async function seedQaAdminMatrix(
           locale: 'all',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     counts.catalog_banners = 1;
 
@@ -1068,7 +1068,7 @@ export async function seedQaAdminMatrix(
             ...(row.status === 'fulfilled' ? { fulfilled_at: now } : {}),
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       orderCount += 1;
 
@@ -1089,7 +1089,7 @@ export async function seedQaAdminMatrix(
             provider_session_id: `cs_qa_${row.status}`,
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       paymentCount += 1;
     }
@@ -1128,7 +1128,7 @@ export async function seedQaAdminMatrix(
               : {}),
           },
         },
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
     }
     counts.missionorders = missionStatuses.length;

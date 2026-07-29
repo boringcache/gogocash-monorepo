@@ -86,7 +86,7 @@ export class QuestOutboxConsumerService {
         $inc: { attempts: 1 },
         $unset: { last_error: 1 },
       },
-      { new: true, sort: { createdAt: 1 } },
+      { returnDocument: 'after', sort: { createdAt: 1 } },
     );
     if (!leased) return false;
 

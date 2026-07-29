@@ -91,7 +91,7 @@ export class AnalyticsOutboxConsumerService {
         },
         $inc: { attempts: 1 },
       },
-      { new: true, sort: { createdAt: 1 } },
+      { returnDocument: 'after', sort: { createdAt: 1 } },
     );
     if (!leased) return false;
 

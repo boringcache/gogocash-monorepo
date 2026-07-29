@@ -112,7 +112,7 @@ describe('UserService', () => {
             verified_phone_e164: phoneE164,
           },
         },
-        { new: true, runValidators: true },
+        { returnDocument: 'after', runValidators: true },
       );
     });
 
@@ -264,7 +264,7 @@ describe('UserService', () => {
       expect(findByIdAndUpdate).toHaveBeenCalledWith(
         id,
         { avatar_url: 'local-media:avatar.jpg' },
-        { new: true },
+        { returnDocument: 'after' },
       );
     });
 

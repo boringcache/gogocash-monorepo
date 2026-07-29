@@ -90,7 +90,7 @@ export class PosthogPersonDeletionService {
           requested_at: now,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   }
 
@@ -125,7 +125,7 @@ export class PosthogPersonDeletionService {
         },
         $unset: { lease_token: 1, lease_expires_at: 1 },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   }
 
@@ -180,7 +180,7 @@ export class PosthogPersonDeletionService {
         },
         $inc: { attempts: 1 },
       },
-      { new: true, sort: { requested_at: 1 } },
+      { returnDocument: 'after', sort: { requested_at: 1 } },
     );
     if (!leased) return false;
 

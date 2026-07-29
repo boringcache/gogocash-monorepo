@@ -60,7 +60,7 @@ export class OtpService {
     const userOtp = await this.userOtpModel.findOneAndUpdate(
       { email },
       { email, otp: hashOtp(otp), failed_attempts: 0, locked_until: null },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     if (userOtp) {
       const html = await this.branded.renderLoginOtp(otp);
@@ -155,7 +155,7 @@ export class OtpService {
           },
           {
             upsert: true, // Create if doesn't exist
-            new: true, // Return updated document
+            returnDocument: 'after', // Return updated document
             setDefaultsOnInsert: true,
           },
         )

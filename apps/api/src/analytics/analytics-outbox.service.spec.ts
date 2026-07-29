@@ -50,7 +50,7 @@ describe('AnalyticsOutboxService', () => {
             attempts: 0,
           }),
         }),
-        { upsert: true, new: true },
+        { upsert: true, returnDocument: 'after' },
       );
       expect(result.status).toBe('pending');
     });
