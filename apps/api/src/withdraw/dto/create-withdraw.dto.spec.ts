@@ -47,4 +47,52 @@ describe('CreateWithdrawDto validation (V-1)', () => {
     const errors = await errorsFor({});
     expect(errors).toHaveLength(0);
   });
+
+  describe('include_mycashback (#1159 opt-in)', () => {
+    it('given include_mycashback true or false > then validates', async () => {
+      expect(
+        await errorsFor({
+          amount_net: 10,
+          currency: 'THB',
+          include_mycashback: true,
+        }),
+      ).toHaveLength(0);
+      expect(
+        await errorsFor({
+          amount_net: 10,
+          currency: 'THB',
+          include_mycashback: false,
+        }),
+      ).toHaveLength(0);
+    });
+
+    it('given include_mycashback omitted > then validates (default off is server-owned)', async () => {
+      const errors = await errorsFor({ amount_net: 10, currency: 'THB' });
+      expect(hasError(errors, 'include_mycashback')).toBe(false);
+      expect(errors).toHaveLength(0);
+    });
+
+    it('given include_mycashback as a string or number > then validation reports include_mycashback', async () => {
+      expect(
+        hasError(
+          await errorsFor({
+            amount_net: 10,
+            currency: 'THB',
+            include_mycashback: 'true',
+          }),
+          'include_mycashback',
+        ),
+      ).toBe(true);
+      expect(
+        hasError(
+          await errorsFor({
+            amount_net: 10,
+            currency: 'THB',
+            include_mycashback: 1,
+          }),
+          'include_mycashback',
+        ),
+      ).toBe(true);
+    });
+  });
 });
