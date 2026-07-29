@@ -412,51 +412,10 @@ export class PartnerIngestService {
         });
       }
 
-      // Phase 7 optional verifier. When bound, a verification failure is a
-      // per-event rejection with a mapped code. When not bound (Phase 6
-      // only), we accept on provenance presence — the receipt is still
-      // recorded so Phase 7 can back-scan and re-verify if needed.
-      if (this.chainVerifier && partnerConfig.chain_config) {
-        const verifyInput = {
-          partner_key: partner.partner_key,
-          action_key: action.action_key,
-          chain_id: event.chain_id,
-          tx_hash: event.tx_hash,
-          log_index: event.log_index,
-          claimed_recipient: canonicalExternal,
-          chain_config: {
-            chain_id: partnerConfig.chain_config.chain_id,
-            confirmations: partnerConfig.chain_config.confirmations,
-            token_allowlist: partnerConfig.chain_config.token_allowlist,
-          },
-        };
-        const result = await this.chainVerifier.verify(verifyInput);
-        if (result.ok === false) {
-          const rejection = result;
-          return this.recordRejection({
-            partner,
-            event_id: eventId,
-            action_key: actionKey,
-            code: mapVerifierRejection(rejection.reason),
-            message: `On-chain verification failed: ${rejection.reason}${
-              rejection.detail ? ` (${rejection.detail})` : ''
-            }.`,
-            configRevision,
-            occurred_at: occurredAt,
-            external_user_id: canonicalExternal,
-            identity_provider: identityProvider,
-            tx_hash: event.tx_hash,
-            log_index: event.log_index,
-            chain_id: event.chain_id,
-          });
-        }
-      } else if (
-        action.verification_mode === 'chain_receipt' &&
-        !partnerConfig.chain_config
-      ) {
-        // Fail-closed: chain_receipt action without a chain_config is a
-        // partner-registry misconfiguration; reject rather than accept
-        // "unverifiable" provenance.
+      // Phase 7 verifier is mandatory for chain-receipt acceptance. Keep the
+      // port optional at construction so isolated unit tests can omit it, but
+      // fail closed at the money boundary if production wiring ever drifts.
+      if (!partnerConfig.chain_config) {
         return this.recordRejection({
           partner,
           event_id: eventId,
@@ -465,6 +424,50 @@ export class PartnerIngestService {
           message:
             'Partner has no chain_config; refusing to accept chain_receipt event.',
           configRevision,
+        });
+      }
+      if (!this.chainVerifier) {
+        return this.recordRejection({
+          partner,
+          event_id: eventId,
+          action_key: actionKey,
+          code: 'CHAIN_VERIFICATION_FAILED',
+          message:
+            'Chain verifier is unavailable; refusing to accept chain_receipt event.',
+          configRevision,
+        });
+      }
+      const verifyInput = {
+        partner_key: partner.partner_key,
+        action_key: action.action_key,
+        chain_id: event.chain_id,
+        tx_hash: event.tx_hash,
+        log_index: event.log_index,
+        claimed_recipient: canonicalExternal,
+        chain_config: {
+          chain_id: partnerConfig.chain_config.chain_id,
+          confirmations: partnerConfig.chain_config.confirmations,
+          token_allowlist: partnerConfig.chain_config.token_allowlist,
+        },
+      };
+      const result = await this.chainVerifier.verify(verifyInput);
+      if (result.ok === false) {
+        const rejection = result;
+        return this.recordRejection({
+          partner,
+          event_id: eventId,
+          action_key: actionKey,
+          code: mapVerifierRejection(rejection.reason),
+          message: `On-chain verification failed: ${rejection.reason}${
+            rejection.detail ? ` (${rejection.detail})` : ''
+          }.`,
+          configRevision,
+          occurred_at: occurredAt,
+          external_user_id: canonicalExternal,
+          identity_provider: identityProvider,
+          tx_hash: event.tx_hash,
+          log_index: event.log_index,
+          chain_id: event.chain_id,
         });
       }
     }
@@ -575,6 +578,28 @@ export class PartnerIngestService {
     // dedup means we don't double-emit — either way the partner sees the
     // same accepted/duplicate outcome and the ledger only mints once.
     if (partner.env === 'live') {
+      // Re-read the operator brake at the last safe point. A batch can spend
+      // significant time in chain verification, so the snapshot loaded at
+      // batch start is not authoritative enough for a live money-path write.
+      const currentPartnerConfig = await this.loadPartnerOrNull(
+        partner.partner_key,
+      );
+      const currentStatusGate = evaluatePartnerIngestStatus(
+        currentPartnerConfig?.status,
+        partner.env,
+      );
+      if (currentStatusGate.allowed === false) {
+        return this.recordRejection({
+          partner,
+          event_id: eventId,
+          action_key: actionKey,
+          code: 'PARTNER_STATUS_BLOCKED',
+          message: currentStatusGate.message,
+          configRevision:
+            currentPartnerConfig?.config_revision ?? configRevision,
+        });
+      }
+
       await this.emitPartnerOutbox({
         partnerKey: partner.partner_key,
         action,
