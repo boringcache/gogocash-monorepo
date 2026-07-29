@@ -19,6 +19,13 @@ const auth = vi.hoisted(() => ({
 }));
 const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
 const payoutMethods = vi.hoisted(() => ({ saveMethod: vi.fn() }));
+const analytics = vi.hoisted(() => ({
+  trackWithdrawBlocked: vi.fn(),
+  trackWithdrawFailed: vi.fn(),
+  trackWithdrawFormError: vi.fn(),
+  trackWithdrawMethodSelected: vi.fn(),
+  trackWithdrawStarted: vi.fn(),
+}));
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -46,6 +53,8 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException: observability.captureHandledException,
 }));
+
+vi.mock("@mobile/analytics/events", () => analytics);
 
 vi.mock("@mobile/account/customerAccountResource", () => ({
   useCustomerAccountResource: () => ({
@@ -140,6 +149,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
     payoutMethods.saveMethod.mockReset();
+    analytics.trackWithdrawFormError.mockReset();
     globalThis.localStorage.clear();
   });
 
@@ -162,6 +172,83 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       ),
     ).toBeTruthy();
     expect(observability.captureHandledException).not.toHaveBeenCalled();
+    expect(analytics.trackWithdrawFormError).toHaveBeenCalledWith(null, {
+      attemptNumber: 1,
+      errorType: "duplicate_method",
+      fieldName: "payout_account",
+    });
+  });
+
+  it("treats the legacy 409 duplicate message as an expected conflict", async () => {
+    payoutMethods.saveMethod.mockRejectedValue(
+      new ApiError("Account number already exists", 409),
+    );
+
+    renderMethodCreateScreen();
+    enterValidBankMethod();
+    fireEvent.click(screen.getByText("Save Payout Method"));
+
+    expect(
+      await screen.findByText(
+        /This withdrawal method is already saved\. Edit the existing method or use a different account\./,
+      ),
+    ).toBeTruthy();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+    expect(analytics.trackWithdrawFormError).toHaveBeenCalledWith(null, {
+      attemptNumber: 1,
+      errorType: "duplicate_method",
+      fieldName: "payout_account",
+    });
+  });
+
+  it("normalizes formatted account paste before saving", async () => {
+    payoutMethods.saveMethod.mockResolvedValue(undefined);
+
+    renderMethodCreateScreen();
+    fireEvent.change(
+      screen.getByPlaceholderText("Select bank (e.g. SCB, Kasikorn)"),
+      { target: { value: "Bangkok Bank" } },
+    );
+    fireEvent.change(screen.getByPlaceholderText("Account Number"), {
+      target: { value: "123-456 7890" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+      target: { value: "Ada Lovelace" },
+    });
+    fireEvent.click(screen.getByText("Save Payout Method"));
+
+    await waitFor(() =>
+      expect(payoutMethods.saveMethod).toHaveBeenCalledWith(
+        expect.objectContaining({ accountNo: "1234567890" }),
+        undefined,
+      ),
+    );
+  });
+
+  it("shows non-digit account input inline with typed analytics and no exception", async () => {
+    renderMethodCreateScreen();
+    fireEvent.change(
+      screen.getByPlaceholderText("Select bank (e.g. SCB, Kasikorn)"),
+      { target: { value: "Bangkok Bank" } },
+    );
+    fireEvent.change(screen.getByPlaceholderText("Account Number"), {
+      target: { value: "123A456" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Full Name"), {
+      target: { value: "Ada Lovelace" },
+    });
+    fireEvent.click(screen.getByText("Save Payout Method"));
+
+    expect(
+      await screen.findByText(/Account number must contain digits only\./),
+    ).toBeTruthy();
+    expect(payoutMethods.saveMethod).not.toHaveBeenCalled();
+    expect(observability.captureHandledException).not.toHaveBeenCalled();
+    expect(analytics.trackWithdrawFormError).toHaveBeenCalledWith(null, {
+      attemptNumber: 1,
+      errorType: "invalid_format",
+      fieldName: "payout_account",
+    });
   });
 
   it("continues reporting unexpected payout method save failures", async () => {

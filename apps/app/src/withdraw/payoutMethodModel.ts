@@ -14,6 +14,19 @@ export type PayoutMethod = {
 
 export type PayoutMethodDraft = Omit<PayoutMethod, "id">;
 
+export type PayoutAccountValidationReason =
+  "digits_only" | "masked_value" | "unsafe_integer";
+
+export class PayoutAccountValidationError extends Error {
+  constructor(
+    message: string,
+    public readonly reason: PayoutAccountValidationReason,
+  ) {
+    super(message);
+    this.name = "PayoutAccountValidationError";
+  }
+}
+
 const FIXTURE_ACCOUNT_NUMBERS: Record<string, string> = {
   "mock-kbank-default": "1234567890",
   "mock-bangkok-bank": "9876543210",
@@ -51,17 +64,36 @@ export function resolveBankCode(bankName: string): string {
   return "000";
 }
 
+/**
+ * Normalize formatting that banks and password managers commonly paste while
+ * preserving every other character for explicit validation. Silently deleting
+ * letters would turn a typo into a different payout destination.
+ */
+export function normalizeDigitPayoutAccountInput(value: string): string {
+  return value.replace(/[\s-]/g, "");
+}
+
+export function isDigitPayoutAccountInput(value: string): boolean {
+  return /^[0-9]+$/.test(normalizeDigitPayoutAccountInput(value));
+}
+
 export function parseAccountNumberForApi(accountNo: string | number): string {
   if (typeof accountNo === "string") {
     const trimmed = accountNo.trim();
     // Masked display values (****7890) must not be stripped into a wrong suffix.
     if (/[*xX•●]/.test(trimmed)) {
-      throw new Error("Enter the full account number (digits only).");
+      throw new PayoutAccountValidationError(
+        "Enter the full account number (digits only).",
+        "masked_value",
+      );
     }
     // Allow spaces / hyphens from paste or bank formatting; reject anything else.
-    const digits = trimmed.replace(/[\s-]/g, "");
+    const digits = normalizeDigitPayoutAccountInput(trimmed);
     if (!digits || !/^[0-9]+$/.test(digits)) {
-      throw new Error("Account number must contain digits only.");
+      throw new PayoutAccountValidationError(
+        "Account number must contain digits only.",
+        "digits_only",
+      );
     }
     return digits;
   }
@@ -71,7 +103,10 @@ export function parseAccountNumberForApi(accountNo: string | number): string {
     !Number.isSafeInteger(accountNo) ||
     accountNo < 0
   ) {
-    throw new Error("Account number must be a nonnegative safe integer.");
+    throw new PayoutAccountValidationError(
+      "Account number must be a nonnegative safe integer.",
+      "unsafe_integer",
+    );
   }
   return String(accountNo);
 }
@@ -94,7 +129,9 @@ export function parsePayoutAccountForApi(
   return parseAccountNumberForApi(accountNo);
 }
 
-export function mapWithdrawMethodRecordToPayoutMethod(record: WithdrawMethodRecord): PayoutMethod {
+export function mapWithdrawMethodRecordToPayoutMethod(
+  record: WithdrawMethodRecord,
+): PayoutMethod {
   const accountNo = parseAccountNumberForApi(record.account_no);
   return {
     id: record._id,

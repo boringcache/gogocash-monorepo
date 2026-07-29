@@ -94,3 +94,39 @@ export function isOtpCodeExpiredError(error: unknown): boolean {
 export function isOtpCodeError(error: unknown): boolean {
   return isOtpInvalidCodeError(error) || isOtpCodeExpiredError(error);
 }
+
+export type PhoneAuthOperationStep =
+  | "send"
+  | "confirm"
+  | "exchange"
+  | "persist";
+
+export type ExpectedPhoneAuthOutcome =
+  | "invalid-phone"
+  | "code"
+  | "code-expired";
+
+/**
+ * Maps Firebase's user-correctable phone-auth rejections to typed funnel
+ * outcomes. These still emit `login_failed`, but must not enter exception
+ * tracking; network, configuration, SDK, exchange, and persistence failures
+ * deliberately return null so they remain real exceptions.
+ */
+export function toExpectedPhoneAuthOutcome(
+  error: unknown,
+  step: PhoneAuthOperationStep,
+): ExpectedPhoneAuthOutcome | null {
+  if (step === "send" && toSendErrorKind(error) === "invalid-phone") {
+    return "invalid-phone";
+  }
+  if (step !== "confirm") {
+    return null;
+  }
+  if (isOtpCodeExpiredError(error)) {
+    return "code-expired";
+  }
+  if (isOtpInvalidCodeError(error)) {
+    return "code";
+  }
+  return null;
+}
