@@ -5,7 +5,10 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { createWithdrawApi } from "@mobile/withdraw/api";
+import {
+  createWithdrawApi,
+  unwrapWithdrawMethodRecord,
+} from "@mobile/withdraw/api";
 import {
   buildFixturePayoutMethods,
   mapWithdrawMethodRecordToPayoutMethod,
@@ -113,7 +116,12 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
         ? await withdrawApi.updateMethod(existingId, payload)
         : await withdrawApi.createMethod(payload);
 
-      const saved = mapWithdrawMethodRecordToPayoutMethod(response.data);
+      // Edit (PATCH) historically returned the bare record while create wrapped
+      // it in `{ data }`; tolerate either so the save doesn't throw on a write
+      // that already landed on the user's bank details.
+      const saved = mapWithdrawMethodRecordToPayoutMethod(
+        unwrapWithdrawMethodRecord(response),
+      );
       const { methods: nextMethods } = mergePayoutMethodSave(current, saved, existingId);
       queryClient.setQueryData(queryKey, nextMethods);
       return saved;

@@ -39,6 +39,7 @@ import {
 import {
   mapWithdrawClientFailure,
   mapWithdrawFormError,
+  WITHDRAW_CLIENT_FAILURE_REASON,
 } from "@mobile/analytics/withdrawTelemetry";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -202,6 +203,25 @@ function isDuplicateWithdrawMethodError(error: unknown): error is ApiError {
     error.status === 409 &&
     (error.code === WITHDRAW_METHOD_DUPLICATE_CODE ||
       LEGACY_WITHDRAW_METHOD_DUPLICATE_MESSAGES.has(error.message.trim()))
+  );
+}
+
+/**
+ * Expected, handled withdraw outcomes that must stay OUT of Error Tracking:
+ * server-side 4xx business/validation rejections (min amount, insufficient
+ * balance, blocked, invalid method) and the client-side pre-submit guards
+ * (session changed, invalid confirmation, no session store). Genuine crashes
+ * and network/unknown failures still get captured. Mirrors the save path.
+ */
+function isExpectedWithdrawOutcome(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status >= 400 && error.status < 500;
+  }
+  const reason = mapWithdrawClientFailure(error);
+  return (
+    reason === WITHDRAW_CLIENT_FAILURE_REASON.SESSION_CHANGED ||
+    reason === WITHDRAW_CLIENT_FAILURE_REASON.INVALID_CONFIRMATION ||
+    reason === WITHDRAW_CLIENT_FAILURE_REASON.NO_SESSION
   );
 }
 
@@ -1091,9 +1111,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             amount: decision.amount,
             retryEligible: true,
           });
-          captureHandledException(error, {
-            surface: "CustomerMoneyActionScreen.withdraw",
-          });
+          // Expected 4xx / client-guard outcomes stay out of Error Tracking;
+          // the funnel telemetry above still records them.
+          if (!isExpectedWithdrawOutcome(error)) {
+            captureHandledException(error, {
+              surface: "CustomerMoneyActionScreen.withdraw",
+            });
+          }
           setErrors([
             tc(
               userErrorMessageFromUnknown(

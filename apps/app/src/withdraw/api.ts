@@ -28,6 +28,45 @@ export type CreateWithdrawMethodResponse = {
   status: string;
 };
 
+/**
+ * create/update may return either the `{ message, data, status }` envelope or a
+ * bare `WithdrawMethodRecord`. Older API builds returned the bare document from
+ * the edit (PATCH) path while create wrapped it — so the client must tolerate
+ * both to keep old and new API builds working through a contract change.
+ */
+export type WithdrawMethodMutationResponse =
+  WithdrawMethodRecord | CreateWithdrawMethodResponse;
+
+function isWithdrawMethodEnvelope(
+  response: WithdrawMethodMutationResponse,
+): response is CreateWithdrawMethodResponse {
+  const data = (response as Partial<CreateWithdrawMethodResponse>).data;
+  return Boolean(data) && typeof data === "object";
+}
+
+/**
+ * Extract the saved record from whichever shape the API returned, and throw a
+ * real error instead of dereferencing `undefined` when neither shape is
+ * present — the write may have already landed, so callers must surface a
+ * genuine failure rather than a `TypeError` on `record.account_no`.
+ */
+export function unwrapWithdrawMethodRecord(
+  response: WithdrawMethodMutationResponse | null | undefined,
+): WithdrawMethodRecord {
+  if (response && typeof response === "object") {
+    if (isWithdrawMethodEnvelope(response)) {
+      return response.data;
+    }
+    const record = response as WithdrawMethodRecord;
+    if (record._id !== undefined && record.account_no !== undefined) {
+      return record;
+    }
+  }
+  throw new Error(
+    "The payout method API returned an unexpected response shape.",
+  );
+}
+
 export type WithdrawBankTransferRequest = {
   accountName: string;
   accountNumber: string;
@@ -102,13 +141,13 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
       return client.get<WithdrawMethodRecord[]>("/withdraw/methods-list");
     },
     createMethod(body: CreateWithdrawMethodRequest) {
-      return client.post<CreateWithdrawMethodResponse>(
+      return client.post<WithdrawMethodMutationResponse>(
         "/withdraw/methods",
         body,
       );
     },
     updateMethod(id: string, body: Partial<CreateWithdrawMethodRequest>) {
-      return client.patch<CreateWithdrawMethodResponse>(
+      return client.patch<WithdrawMethodMutationResponse>(
         `/withdraw/methods/${id}`,
         body,
       );

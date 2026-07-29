@@ -392,6 +392,36 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     );
   });
 
+  it("does not report an expected 4xx withdraw rejection to error tracking", async () => {
+    // A server-side business rejection (e.g. insufficient balance) is a handled
+    // product outcome, not a crash — it must stay out of Error Tracking while
+    // still surfacing to the user, mirroring the save path's classification.
+    const rejection = new ApiError("Insufficient available balance.", 400);
+    backend.post.mockImplementation((path: string) => {
+      if (path !== "/withdraw/bank-transfer") {
+        throw new Error(`Unexpected POST ${path}`);
+      }
+      return Promise.reject(rejection);
+    });
+
+    renderWithdrawScreen();
+    enterValidWithdrawal();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    expect(
+      await screen.findByText(/Could not complete withdrawal/),
+    ).toBeTruthy();
+    expect(backend.post).toHaveBeenCalledWith(
+      "/withdraw/bank-transfer",
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(observability.captureHandledException).not.toHaveBeenCalledWith(
+      rejection,
+      { surface: "CustomerMoneyActionScreen.withdraw" },
+    );
+  });
+
   it("reuses a persisted command after remount and clears it only after confirmation", async () => {
     const firstError = new Error("network disconnected");
     let bankAttempt = 0;
