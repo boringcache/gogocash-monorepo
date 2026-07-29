@@ -434,7 +434,7 @@ describe("createMobileApiClient auth token selection", () => {
     expect(sessionStore.clearSession).not.toHaveBeenCalled();
   });
 
-  it("given parallel 401s and refresh fails > then clears the session once", async () => {
+  it("given parallel 401s and refresh fails > then clears the session and rejects both waiters", async () => {
     let refreshCalls = 0;
     let resolveRefresh: ((value: Response) => void) | undefined;
     const refreshGate = new Promise<Response>((resolve) => {
