@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  REQUIRED_CLOSED_TEST_API_ENV,
   REQUIRED_EAS_PRODUCTION_ENV_NAMES,
   evaluateLiveProbeResults,
   readPngDimensions,
   runStoreReleaseAgentPreflight,
+  validateAppleAppSiteAssociation,
   validateAssetLinksDocument,
   validatePlayStoreAssets,
 } from "./store-release-agent-preflight.mjs";
@@ -95,6 +97,35 @@ test("store-release agent preflight > given empty assetlinks array > then accept
   assert.deepEqual(validateAssetLinksDocument([]), { ok: true, errors: [] });
 });
 
+test("store-release agent preflight > given empty AASA details > then accepts fail-closed state", () => {
+  assert.deepEqual(
+    validateAppleAppSiteAssociation({
+      applinks: { apps: [], details: [] },
+    }),
+    { ok: true, errors: [] },
+  );
+});
+
+test("store-release agent preflight > given shaped Team ID in AASA > then rejects", () => {
+  const result = validateAppleAppSiteAssociation({
+    applinks: {
+      apps: [],
+      details: [{ appID: "TEAM_ID.co.gogocash.app", paths: ["*"] }],
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /appID|TeamID|placeholder/i);
+});
+
+test("store-release agent preflight > given closed-test API env checklist > then pins settlement pause literals", () => {
+  assert.deepEqual([...REQUIRED_CLOSED_TEST_API_ENV], [
+    "PRODUCTION_CLOSED_TEST_MODE=true",
+    "WITHDRAWALS_ENABLED=true",
+    "WITHDRAWAL_REQUESTS_ENABLED=true",
+    "WITHDRAWAL_SETTLEMENTS_ENABLED=false",
+  ]);
+});
+
 test("store-release agent preflight > given malformed assetlinks fingerprint > then rejects", () => {
   const result = validateAssetLinksDocument([
     {
@@ -154,6 +185,13 @@ test("store-release agent preflight > given live probe responses > then requires
       finalUrl: "https://app.gogocash.co/.well-known/assetlinks.json",
       body: "[]",
     },
+    "https://app.gogocash.co/.well-known/apple-app-site-association": {
+      ok: true,
+      status: 200,
+      finalUrl:
+        "https://app.gogocash.co/.well-known/apple-app-site-association",
+      body: '{"applinks":{"apps":[],"details":[]}}',
+    },
     "https://app.gogocash.co/privacy-notice": {
       ok: true,
       status: 200,
@@ -177,6 +215,80 @@ test("store-release agent preflight > given live probe responses > then requires
   assert.equal(result.errors.length, 0);
 });
 
+test("store-release agent preflight > given live AASA HTML shell > then fails closed", () => {
+  const result = evaluateLiveProbeResults({
+    "https://api.gogocash.co/health": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://api.gogocash.co/health",
+      body: '{"status":"ok"}',
+    },
+    "https://gogocash.co/privacy-policy": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://gogocash.co/privacy-notice": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://gogocash.co/term-of-use": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/term-of-use",
+      body: "<html>terms</html>",
+    },
+    "https://gogocash.co/terms-of-service": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/terms-of-service",
+      body: "<html>tos</html>",
+    },
+    "https://app.gogocash.co/account-deletion": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/account-deletion",
+      body: "<html>delete</html>",
+    },
+    "https://app.gogocash.co/.well-known/assetlinks.json": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/.well-known/assetlinks.json",
+      body: "[]",
+    },
+    "https://app.gogocash.co/.well-known/apple-app-site-association": {
+      ok: true,
+      status: 200,
+      finalUrl:
+        "https://app.gogocash.co/.well-known/apple-app-site-association",
+      body: "<!DOCTYPE html><html><body>spa</body></html>",
+    },
+    "https://app.gogocash.co/privacy-notice": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://app.gogocash.co/term-of-use": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/term-of-use",
+      body: "<html>terms</html>",
+    },
+    "https://app.gogocash.co/terms-of-service": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/terms-of-service",
+      body: "<html>tos</html>",
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /SPA HTML/);
+});
+
 test("store-release agent preflight > given repo tree offline > then play assets and assetlinks pass", () => {
   const result = runStoreReleaseAgentPreflight({
     repoRoot,
@@ -185,5 +297,7 @@ test("store-release agent preflight > given repo tree offline > then play assets
   assert.equal(result.ok, true, result.errors.join("\n"));
   assert.ok(result.checks.playAssets.ok);
   assert.ok(result.checks.assetLinks.ok);
+  assert.ok(result.checks.appleAppSiteAssociation.ok);
   assert.ok(result.checks.listingPrivacyUrl.ok);
+  assert.ok(result.checks.closedTestApiEnvChecklist.ok);
 });

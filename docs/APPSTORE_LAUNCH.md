@@ -25,10 +25,19 @@ TestFlight build, physical-device acceptance, review approval, and live URL.
    `GOOGLE_SERVICE_INFO_PLIST` file secret.
 5. Set `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` in the EAS production environment.
 6. Complete App Privacy, export compliance, reviewer sign-in, screenshots,
-   support URL, privacy URL, age rating, and financial-feature disclosures.
+   support URL, privacy URL, age rating, and financial-feature disclosures —
+   paste kits live in
+   [`apps/app/store/ios/`](../apps/app/store/ios/APP_PRIVACY.md)
+   (`APP_PRIVACY.md`, `DECLARATIONS.md`, `LISTING.md`), pinned by
+   `ios-app-privacy-declarations` tests.
 
 Never paste Apple credentials or two-factor codes into issues, chat, shell
 history, source files, or EAS JSON.
+
+Universal Links: committed
+`public/.well-known/apple-app-site-association` is fail-closed (`details: []`)
+until a real Apple Team ID exists. nginx serves it as `application/json`
+(see `nginx.conf.template`). Do not invent a Team ID.
 
 ## Fail-closed build gate
 

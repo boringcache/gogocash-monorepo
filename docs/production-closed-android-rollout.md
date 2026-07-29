@@ -68,7 +68,8 @@ The API has three independent controls:
 | `WITHDRAWAL_REQUESTS_ENABLED=false`    | Stops new bank-transfer and MiniPay requests.                        |
 | `WITHDRAWAL_SETTLEMENTS_ENABLED=false` | Stops signatures, chain broadcasting, admin approval, and mark-paid. |
 
-Start closed testing with:
+Start closed testing with (also printed by
+`npm run store-release:agent-preflight`):
 
 ```text
 PRODUCTION_CLOSED_TEST_MODE=true

@@ -288,6 +288,34 @@ describe("store launch configuration contract", () => {
     expect(validateAssetLinks([])).toEqual([]);
   });
 
+  it("accepts empty AASA details as an explicit fail-closed state", () => {
+    const aasa = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          mobileRoot,
+          "public/.well-known/apple-app-site-association",
+        ),
+        "utf8",
+      ),
+    ) as { applinks?: { apps?: unknown[]; details?: unknown[] } };
+    expect(aasa.applinks?.apps).toEqual([]);
+    expect(aasa.applinks?.details).toEqual([]);
+  });
+
+  it("nginx serves well-known association files as JSON without SPA fallback", () => {
+    const nginx = fs.readFileSync(
+      path.join(mobileRoot, "nginx.conf.template"),
+      "utf8",
+    );
+    expect(nginx).toContain("location = /.well-known/assetlinks.json");
+    expect(nginx).toContain(
+      "location = /.well-known/apple-app-site-association",
+    );
+    expect(nginx).toMatch(
+      /apple-app-site-association[\s\S]*?default_type application\/json/,
+    );
+  });
+
   it("committed store configuration contains no semantic launch violations", () => {
     expect(validateEasConfig(eas)).toEqual([]);
     expect(validateAssetLinks(assetlinks)).toEqual([]);
