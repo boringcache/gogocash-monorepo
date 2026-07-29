@@ -141,12 +141,28 @@ jobs:
 
       - uses: depot/setup-action@v1
 
+      # Depot CI cannot authenticate to ghcr.io with GITHUB_TOKEN — Packages
+      # rejects GitHub App tokens. A classic/fine-grained PAT with write:packages
+      # must live in the Depot CI secret GHCR_TOKEN (see docs/depot.md).
+      - name: Require GHCR_TOKEN for Depot CI
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN:-}" ]; then
+            echo "::error::GHCR_TOKEN is required for Depot CI → GHCR publish. GITHUB_TOKEN cannot authenticate to ghcr.io (https://depot.dev/docs/ci/compatibility). Create a PAT with write:packages and set it via: depot ci secrets set GHCR_TOKEN"
+            exit 1
+          fi
+          echo "GHCR_TOKEN is present; value omitted."
+
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GHCR_TOKEN != '' && secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+          # PAT owner username (not the org slug). Override with GHCR_USERNAME
+          # when the token belongs to a bot/machine user.
+          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Bake immutable candidates
         uses: depot/bake-action@v1
