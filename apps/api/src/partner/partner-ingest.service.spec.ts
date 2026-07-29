@@ -1,5 +1,5 @@
 import { getModelToken } from '@nestjs/mongoose';
-import { Test, TestingModule } from '@nestjs/testing';
+import { Test, TestingModule, type Provider } from '@nestjs/testing';
 import { Types } from 'mongoose';
 
 import { QuestOutbox } from 'src/quest-task-engine/schemas/quest-outbox.schema';
@@ -192,10 +192,7 @@ async function makeService(
   } as unknown as UserIdentityService;
   const outboxModel = overrides?.outboxModel ?? new InMemoryOutboxModel();
   const breaker = overrides?.breaker ?? passingBreaker();
-  const providers: Array<
-    | typeof PartnerIngestService
-    | { provide: unknown; useValue: unknown }
-  > = [
+  const providers: Provider[] = [
     PartnerIngestService,
     { provide: getModelToken(PartnerEventReceipt.name), useValue: model },
     { provide: getModelToken(QuestOutbox.name), useValue: outboxModel },
