@@ -120,6 +120,25 @@ describe("Play Store launch readiness", () => {
     expect(assetlinks).toEqual([]);
   });
 
+  it("gototrack profile > given Route C device-proof lane > then internal APK is ON against api.dev and never submittable", () => {
+    // Route C (#953): prove GoGoTrack on a sideload APK without arming
+    // PACKAGE_USAGE_STATS on GoGoCash Alpha. Prefer api.dev (founder lane).
+    const gt = easJson.build.gototrack;
+    expect(gt).toBeDefined();
+    expect(gt.distribution).toBe("internal");
+    expect(gt.channel).toBe("gototrack");
+    expect(gt.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("1");
+    expect(gt.env.EXPO_PUBLIC_API_URL).toBe("https://api.dev.gogocash.co");
+    expect(gt.env.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(
+      "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    );
+    expect(easJson.submit.gototrack).toBeUndefined();
+    // Store profiles must stay pinned OFF — never reuse this for Alpha/beta.
+    expect(easJson.build.production.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(easJson.build.closedtest.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(easJson.build.beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+  });
+
   it("gototrack usage-access > given a store build > then the plugin actively strips the module-manifest permissions", () => {
     // PACKAGE_USAGE_STATS is a Play review landmine, and (field bug
     // 2026-07-11) the gototrack-detector LOCAL MODULE's library manifest
@@ -149,5 +168,17 @@ describe("Play Store launch readiness", () => {
     expect(doc).toContain("Data safety");
     expect(doc.toLowerCase()).toContain("account deletion");
     expect(doc).toContain("google-services");
+  });
+
+  it("launch runbook > given specialUse FGS > then PLAYSTORE_LAUNCH does not claim the service is missing", () => {
+    // #953 Phase 6 — the module library manifest already declares
+    // GototrackMonitorService + PROPERTY_SPECIAL_USE_FGS_SUBTYPE; the old
+    // "plugin doesn't add yet" line was a stale rejection risk.
+    const doc = fs.readFileSync(
+      path.join(repoRoot, "docs/PLAYSTORE_LAUNCH.md"),
+      "utf8",
+    );
+    expect(doc).not.toMatch(/plugin doesn't add yet/i);
+    expect(doc).toMatch(/GototrackMonitorService|module library manifest/i);
   });
 });
