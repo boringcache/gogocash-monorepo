@@ -273,7 +273,7 @@ export class PartnerIngestService {
       partnerConfig.status,
       partner.env,
     );
-    if (!statusGate.allowed) {
+    if (statusGate.allowed === false) {
       return this.recordRejection({
         partner,
         event_id: eventId,
