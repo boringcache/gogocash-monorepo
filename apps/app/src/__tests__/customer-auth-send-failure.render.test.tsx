@@ -108,6 +108,32 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     expect(screen.queryByText(toastErrorMessages.requestFailed)).toBeNull();
   });
 
+  // #1187 — Firebase's SMS anti-abuse status arrived as the unmapped code
+  // `auth/error-code:-39`, so the user got generic copy and Error Tracking got a
+  // recurring issue for a provider-side refusal we cannot fix in code.
+  it("given sendPhoneOtp rejects with auth/error-code:-39 > then shows the SMS-unavailable copy and skips Error Tracking", async () => {
+    sendPhoneOtp.mockRejectedValue(
+      Object.assign(new Error("Firebase: Error (auth/error-code:-39)."), {
+        code: "auth/error-code:-39",
+      }),
+    );
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    enterPhonePrivacyAndAge();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(authSendErrorMessages.smsUnavailable),
+      ).toBeTruthy();
+    });
+    // Gated for the full quota window, not retried into the abuse budget.
+    expect(screen.getByText("05:00")).toBeTruthy();
+    expect(captureHandledException).not.toHaveBeenCalled();
+    expect(screen.queryByText(toastErrorMessages.requestFailed)).toBeNull();
+    expect(screen.queryByLabelText("Verification code")).toBeNull();
+  });
+
   it("given sendPhoneOtp rejects with auth/invalid-app-credential > then shows the security-check copy", async () => {
     sendPhoneOtp.mockRejectedValue(
       Object.assign(new Error("rejected"), {

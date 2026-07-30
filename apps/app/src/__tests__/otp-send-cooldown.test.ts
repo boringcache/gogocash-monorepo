@@ -13,6 +13,15 @@ describe("otpSendCooldown", () => {
     expect(OTP_RATE_LIMIT_COOLDOWN_SECONDS).toBe(5 * 60);
   });
 
+  // #1187 — Firebase's SMS quota clears on its own clock, so retries only burn
+  // more abuse budget; gate it as hard as an explicit rate limit.
+  it("nextOtpSendCooldownSeconds > given sms-unavailable > then applies the 5 minute gate", () => {
+    expect(nextOtpSendCooldownSeconds("sms-unavailable", 0)).toBe(
+      OTP_RATE_LIMIT_COOLDOWN_SECONDS,
+    );
+    expect(nextOtpSendCooldownSeconds("sms-unavailable", 600)).toBe(600);
+  });
+
   it("nextOtpSendCooldownSeconds > given security-check > then applies a short retry gate", () => {
     expect(nextOtpSendCooldownSeconds("security-check", 0)).toBe(
       OTP_SECURITY_CHECK_COOLDOWN_SECONDS,

@@ -8,6 +8,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import {
   createWithdrawApi,
   unwrapWithdrawMethodRecord,
+  unwrapWithdrawMethodRecords,
 } from "@mobile/withdraw/api";
 import {
   buildFixturePayoutMethods,
@@ -39,7 +40,7 @@ async function fetchPayoutMethods(apiUrl: string): Promise<PayoutMethod[]> {
     throw new Error("No mobile session store is available.");
   }
   const withdrawApi = createWithdrawApi(client);
-  const records = await withdrawApi.listMethods();
+  const records = unwrapWithdrawMethodRecords(await withdrawApi.listMethods());
   return records.map(mapWithdrawMethodRecordToPayoutMethod);
 }
 

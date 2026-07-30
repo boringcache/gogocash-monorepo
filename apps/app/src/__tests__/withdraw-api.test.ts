@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createWithdrawApi,
   unwrapWithdrawMethodRecord,
+  unwrapWithdrawMethodRecords,
   type WithdrawBaseClient,
 } from "@mobile/withdraw/api";
 import {
@@ -187,6 +188,69 @@ describe("createWithdrawApi", () => {
       );
     },
   );
+
+  // #1189 / #1192 — the same defect fingerprinted twice: WebKit reported
+  // "undefined is not an object (evaluating 't.account_no')" and V8 reported
+  // "Cannot read properties of undefined (reading 'account_no')". Both were the
+  // mapper dereferencing a record the API never sent.
+  it("unwrapWithdrawMethodRecords > given a bare array > returns the rows", () => {
+    const rows = [
+      {
+        _id: "method-1",
+        account_name: "Demo",
+        account_no: "0891234567",
+        bank_name: "SCB",
+      },
+    ];
+
+    expect(unwrapWithdrawMethodRecords(rows)).toBe(rows);
+  });
+
+  it("unwrapWithdrawMethodRecords > given the { message, data, status } envelope > returns data", () => {
+    const rows = [
+      {
+        _id: "method-1",
+        account_name: "Demo",
+        account_no: "0891234567",
+        bank_name: "SCB",
+      },
+    ];
+
+    expect(
+      unwrapWithdrawMethodRecords({
+        message: "Withdraw method list",
+        data: rows,
+        status: "success",
+      }),
+    ).toBe(rows);
+  });
+
+  it.each([null, undefined, {}, { data: null }, { message: "ok" }])(
+    "unwrapWithdrawMethodRecords > given an unexpected shape %p > throws a real error",
+    (response) => {
+      expect(() => unwrapWithdrawMethodRecords(response as never)).toThrow(
+        /unexpected response shape/i,
+      );
+    },
+  );
+
+  it.each([[[null]], [[undefined]], [[{ account_name: "Demo" }]]])(
+    "unwrapWithdrawMethodRecords > given a malformed row %p > throws instead of a TypeError on account_no",
+    (rows) => {
+      expect(() => unwrapWithdrawMethodRecords(rows as never)).toThrow(
+        /unexpected record shape/i,
+      );
+    },
+  );
+
+  it("mapWithdrawMethodRecordToPayoutMethod > given a missing record > names the contract break", () => {
+    expect(() =>
+      mapWithdrawMethodRecordToPayoutMethod(undefined as never),
+    ).toThrow(/unexpected record shape/i);
+    expect(() => mapWithdrawMethodRecordToPayoutMethod(null as never)).toThrow(
+      /unexpected record shape/i,
+    );
+  });
 
   it("submitBankTransfer > given idempotency key > posts bank-transfer body with header", async () => {
     const client = createBaseClient();

@@ -129,9 +129,20 @@ export function parsePayoutAccountForApi(
   return parseAccountNumberForApi(accountNo);
 }
 
+/**
+ * The declared parameter type is not a runtime guarantee — this is an API seam,
+ * and the assertion that create and edit shared one response shape is exactly
+ * what let `undefined` reach here and throw `TypeError: ... reading
+ * 'account_no'` (#1189, #1192). Name the contract break instead.
+ */
 export function mapWithdrawMethodRecordToPayoutMethod(
   record: WithdrawMethodRecord,
 ): PayoutMethod {
+  if (!record || typeof record !== "object") {
+    throw new Error(
+      "The payout method API returned an unexpected record shape.",
+    );
+  }
   const accountNo = parseAccountNumberForApi(record.account_no);
   return {
     id: record._id,

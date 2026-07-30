@@ -28,6 +28,18 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     expect(translateCopy("Date Range", "th")).toBe("ช่วงวันที่");
   });
 
+  // #1187 — new send-error copy must not ship English-only to a Thai-first base.
+  it("translates the SMS-unavailable auth copy from the overlay catalog", () => {
+    expect(
+      translateCopy(
+        "We can't send SMS codes right now. Please try again later or sign in with email.",
+        "th",
+      ),
+    ).toBe(
+      "ขณะนี้ระบบไม่สามารถส่งรหัส SMS ได้ กรุณาลองใหม่ภายหลัง หรือเข้าสู่ระบบด้วยอีเมล",
+    );
+  });
+
   it("translates customer coupon actions and details", () => {
     expect(translateCopy("Use coupon", "th")).toBe("ใช้คูปอง");
     expect(translateCopy("Read terms & conditions", "th")).toBe(

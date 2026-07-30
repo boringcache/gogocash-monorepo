@@ -18,6 +18,36 @@ describe("toSendErrorKind", () => {
     expect(sendErrorCopy["rate-limit"]).toBe(authSendErrorMessages.rateLimit);
   });
 
+  // #1187 — "Firebase: Error (auth/error-code:-39)." is Firebase's SMS
+  // anti-abuse / regional-suspension status, which the web SDK has no message
+  // template for. It reached users as the generic request-failed toast.
+  it("given Firebase SMS quota / carrier suspension > then maps to sms-unavailable", () => {
+    expect(toSendErrorKind(firebaseError("auth/error-code:-39"))).toBe(
+      "sms-unavailable",
+    );
+    expect(toSendErrorKind(firebaseError("auth/quota-exceeded"))).toBe(
+      "sms-unavailable",
+    );
+    // Native SDKs carry the same status in the message instead of the code.
+    expect(
+      toSendErrorKind(
+        new Error("An internal error has occurred. [ Error Code: 39 ]"),
+      ),
+    ).toBe("sms-unavailable");
+    expect(
+      toSendErrorKind(new Error("Firebase: Error (auth/error-code:-39).")),
+    ).toBe("sms-unavailable");
+    expect(sendErrorCopy["sms-unavailable"]).toBe(
+      authSendErrorMessages.smsUnavailable,
+    );
+  });
+
+  it("given an explicit rate limit > then it stays rate-limit, not sms-unavailable", () => {
+    expect(toSendErrorKind(firebaseError("auth/too-many-requests"))).toBe(
+      "rate-limit",
+    );
+  });
+
   it("given reCAPTCHA, Play Integrity, and domain failures > then maps to security-check", () => {
     for (const code of [
       "auth/invalid-app-credential",
@@ -93,6 +123,29 @@ describe("toExpectedPhoneAuthOutcome", () => {
         "confirm",
       ),
     ).toBe("code-expired");
+  });
+
+  // #1187 — provider-side SMS refusals must leave Error Tracking (there is no
+  // defect to fix) while still emitting login_failed for funnel monitoring.
+  it("classifies a send-step SMS quota refusal as an expected outcome", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(firebaseError("auth/error-code:-39"), "send"),
+    ).toBe("sms-unavailable");
+  });
+
+  it("keeps the same code on the exception path outside the send step", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/error-code:-39"),
+        "confirm",
+      ),
+    ).toBeNull();
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/error-code:-39"),
+        "exchange",
+      ),
+    ).toBeNull();
   });
 
   it("keeps unexpected Firebase and downstream failures on the exception path", () => {

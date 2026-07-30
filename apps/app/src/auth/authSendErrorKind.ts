@@ -3,6 +3,7 @@ import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 /** OTP-send failures keep the user on the phone step; copy depends on the error kind. */
 export type SendErrorKind =
   | "rate-limit"
+  | "sms-unavailable"
   | "security-check"
   | "redirect-state"
   | "invalid-phone"
@@ -12,6 +13,7 @@ export type SendErrorKind =
 
 export const sendErrorCopy: Record<SendErrorKind, string> = {
   "rate-limit": authSendErrorMessages.rateLimit,
+  "sms-unavailable": authSendErrorMessages.smsUnavailable,
   "security-check": authSendErrorMessages.securityCheck,
   "redirect-state": authSendErrorMessages.redirectStateLost,
   "invalid-phone": authSendErrorMessages.invalidPhone,
@@ -32,10 +34,36 @@ const SECURITY_CHECK_CODES = new Set([
   "auth/missing-client-identifier",
 ]);
 
+/**
+ * Firebase's SMS anti-abuse layer. `-39` is its internal TOO_MANY_ATTEMPTS /
+ * quota-exceeded status; the web SDK has no message template for it, so it
+ * arrives as the unmapped code `auth/error-code:-39` ("Firebase: Error
+ * (auth/error-code:-39)."), and the native SDKs wrap the same status in the
+ * message text. It also fires for whole carriers/regions Firebase has
+ * temporarily suspended, so it is not necessarily this user's attempt count.
+ */
+const SMS_UNAVAILABLE_CODES = new Set([
+  "auth/error-code:-39",
+  "auth/quota-exceeded",
+]);
+const SMS_UNAVAILABLE_MESSAGE_PATTERN = /error[\s_-]?code:?\s*-?39\b/i;
+
+function isSmsUnavailableError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && SMS_UNAVAILABLE_CODES.has(code)) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : "";
+  return SMS_UNAVAILABLE_MESSAGE_PATTERN.test(message);
+}
+
 export function toSendErrorKind(error: unknown): SendErrorKind {
   const code = (error as { code?: unknown } | null)?.code;
   if (code === "auth/too-many-requests") {
     return "rate-limit";
+  }
+  if (isSmsUnavailableError(error)) {
+    return "sms-unavailable";
   }
   if (typeof code === "string" && SECURITY_CHECK_CODES.has(code)) {
     return "security-check";
@@ -103,6 +131,7 @@ export type PhoneAuthOperationStep =
 
 export type ExpectedPhoneAuthOutcome =
   | "invalid-phone"
+  | "sms-unavailable"
   | "code"
   | "code-expired";
 
@@ -116,8 +145,18 @@ export function toExpectedPhoneAuthOutcome(
   error: unknown,
   step: PhoneAuthOperationStep,
 ): ExpectedPhoneAuthOutcome | null {
-  if (step === "send" && toSendErrorKind(error) === "invalid-phone") {
-    return "invalid-phone";
+  if (step === "send") {
+    const sendKind = toSendErrorKind(error);
+    if (sendKind === "invalid-phone") {
+      return "invalid-phone";
+    }
+    // Firebase SMS quota / regional suspension is a provider-side refusal, not
+    // a defect on our side: there is no stack to fix and no repro to chase.
+    // `login_failed` still carries the kind, so SMS deliverability stays
+    // measurable in the funnel without reopening an Error Tracking issue.
+    if (sendKind === "sms-unavailable") {
+      return "sms-unavailable";
+    }
   }
   if (step !== "confirm") {
     return null;
