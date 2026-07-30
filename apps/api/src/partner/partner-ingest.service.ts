@@ -16,8 +16,9 @@ import {
 import type { PartnerEventInputDto } from './dto/partner-events.dto';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
+import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
+import { buildPartnerActionOutboxDoc } from './partner-outbox-emit';
 import {
-  PARTNER_ACTION_SOURCE_TYPE,
   type PartnerAction,
   type PartnerEventOutcome,
 } from './partner-program.contract';
@@ -140,6 +141,12 @@ export class PartnerIngestService {
     @Optional()
     @Inject(CELO_ACTION_VERIFIER)
     private readonly chainVerifier: CeloActionVerifier | null = null,
+    // Optional: promote identity-quarantine receipts on partner retry when
+    // the user linked after the original park. Production always binds it.
+    // Explicit @Inject — SWC does not emit design:type metadata reliably.
+    @Optional()
+    @Inject(PartnerIdentityReattributionService)
+    private readonly identityReattributor: PartnerIdentityReattributionService | null = null,
   ) {}
 
   async ingestBatch(input: {
@@ -248,6 +255,44 @@ export class PartnerIngestService {
       .findOne({ partner_key: partner.partner_key, event_id: eventId })
       .lean();
     if (alreadySeen) {
+      // Identity may have linked after we parked PARTNER_IDENTITY_UNLINKED.
+      // Promote on retry so a failed/raced link()-time reattribute cannot
+      // permanently black-hole the award behind `duplicate`.
+      if (
+        alreadySeen.outcome === 'quarantined' &&
+        alreadySeen.quarantine_reason === 'PARTNER_IDENTITY_UNLINKED' &&
+        this.identityReattributor &&
+        alreadySeen.identity_provider &&
+        alreadySeen.external_user_id
+      ) {
+        const identity = await this.identities.findByProviderExternal(
+          alreadySeen.identity_provider,
+          alreadySeen.external_user_id,
+        );
+        if (identity?.user_id) {
+          const promoted =
+            await this.identityReattributor.promoteIdentityQuarantineReceipt({
+              receipt: alreadySeen as typeof alreadySeen & {
+                _id: Types.ObjectId;
+                partner_key: string;
+                credential_env: 'live' | 'sandbox';
+                event_id: string;
+                action_key: string;
+                config_revision: number;
+              },
+              userId:
+                identity.user_id instanceof Types.ObjectId
+                  ? identity.user_id
+                  : new Types.ObjectId(String(identity.user_id)),
+            });
+          if (promoted) {
+            return {
+              event_id: eventId,
+              outcome: 'accepted',
+            };
+          }
+        }
+      }
       return {
         event_id: eventId,
         outcome: 'duplicate',
@@ -646,50 +691,23 @@ export class PartnerIngestService {
         'QuestOutbox model is not bound; refusing to accept live partner event without an outbox row.',
       );
     }
-    // source_event_id shape MUST match apps/api/src/quest-task-engine consumers
-    // (see quest-task-progress.service.ts effectForEvent 'partner_action'
-    // branch). `v<config_revision>` versions the payload against the frozen
-    // registry snapshot so a later action config change doesn't retro-emit
-    // under stale rules.
-    const sourceEventId = `partner:${input.partnerKey}:${input.context.event_id}:v${input.configRevision}`;
-    const occurredAt =
-      input.context.occurred_at instanceof Date
-        ? input.context.occurred_at
-        : new Date();
-    const availableAt = new Date(
-      occurredAt.getTime() + input.action.settlement_hold_hours * 3_600_000,
-    );
-    // `payload.rank_bearing` is authoritative: quest-task-progress reads it to
-    // route the ledger idempotency key between the rank-bearing (`quest:`)
-    // and display-only (`partnersoft:`) namespaces. We NEVER write a
-    // Conversion here — partner events don't have affiliate provider ids and
-    // the quest engine's affiliate branch is fenced by source_type.
-    const payload: Record<string, unknown> = {
-      user_id: input.userId.toHexString(),
-      partner_key: input.partnerKey,
-      action_key: input.action.action_key,
-      rank_bearing: input.action.rank_bearing,
-      verification_mode: input.action.verification_mode,
-      value_kind: input.action.value_kind,
-      amount_minor: input.context.amount,
-      tx_hash: input.context.tx_hash,
-      log_index: input.context.log_index,
-      chain_id: input.context.chain_id,
-      settlement_hold_hours: input.action.settlement_hold_hours,
-    };
+    // source_event_id / payload shape is shared with identity-quarantine
+    // promotion via buildPartnerActionOutboxDoc — do not inline a second copy.
     try {
-      await this.outboxModel.create({
-        source_type: PARTNER_ACTION_SOURCE_TYPE,
-        source_event_id: sourceEventId,
-        aggregate_id: input.userId.toHexString(),
-        event_type: 'partner_action_recorded',
-        transition_version: 1,
-        occurred_at: occurredAt,
-        payload,
-        status: 'pending',
-        attempts: 0,
-        available_at: availableAt,
-      });
+      await this.outboxModel.create(
+        buildPartnerActionOutboxDoc({
+          partnerKey: input.partnerKey,
+          action: input.action,
+          eventId: input.context.event_id,
+          userId: input.userId,
+          configRevision: input.configRevision,
+          occurredAt: input.context.occurred_at,
+          amountMinor: input.context.amount,
+          txHash: input.context.tx_hash,
+          logIndex: input.context.log_index,
+          chainId: input.context.chain_id,
+        }),
+      );
     } catch (error) {
       // Duplicate source_event_id — either a retry of an in-flight ingest or
       // a partner replaying the same event_id under the same config_revision.
