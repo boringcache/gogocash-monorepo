@@ -72,7 +72,7 @@ Append one row per exact artifact. Do not overwrite failed or superseded rows.
 
 | Date      | Source SHA | Platform/profile              | EAS build ID | App version/build | EAS environment | Artifact hash | Store track/build | Signing/config hash | Device/OS | API host                  | Owner | Result/evidence |
 | --------- | ---------- | ----------------------------- | ------------ | ----------------- | --------------- | ------------- | ----------------- | ------------------- | --------- | ------------------------- | ----- | --------------- |
-| _pending_ |            | Android / `production-closed` |              |                   | `production`    |               | Play `alpha`      |                     |           | `https://api.gogocash.co` |       |                 |
+| _pending_ |            | Android / `production-closed` |              |                   | `production`    |               | Play `GoGoCash Alpha` |                     |           | `https://api.gogocash.co` |       |                 |
 | _pending_ |            | iOS / `production`            |              |                   | `production`    |               | TestFlight        |                     |           | `https://api.gogocash.co` |       |                 |
 
 ## Privacy and release policy

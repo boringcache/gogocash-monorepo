@@ -20,7 +20,7 @@ Android compute on Depot uses `eas build --local` — see
 | `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
 | `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
-| `production-closed` | inherits production config, isolated OTA channel, Play closed track                             |
+| `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
 
 The `beta` profile exists only for rollback/reproduction of the former lane.
 New closed-track and store submissions use `production-closed` or `production`;

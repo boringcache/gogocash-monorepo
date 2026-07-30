@@ -40,7 +40,8 @@ Only after:
 
 1. L0-01 production Firebase files are in EAS `production`
 2. `eas build --profile production-closed` succeeds
-3. `eas submit --profile production-closed --id <BUILD_ID>` lands on Play `alpha`
+3. `eas submit --profile production-closed --id <BUILD_ID>` lands on Play
+   closed-testing track `GoGoCash Alpha`
 4. Founder has the real Play opt-in URL
 
 ## Dry-run first

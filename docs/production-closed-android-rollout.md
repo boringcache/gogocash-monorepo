@@ -12,7 +12,8 @@ or money movement by itself.
 - EAS environment: `production`.
 - API and web: `https://api.gogocash.co` and `https://app.gogocash.co`.
 - Runtime: app version `0.3.1`; OTA channel `production-closed`.
-- Play submit profile: `production-closed`; Android track `alpha`.
+- Play submit profile: `production-closed`; Android track `GoGoCash Alpha`
+  (closed testing — not the system track named `alpha`).
 - GoGoTrack and GoGoPass: disabled.
 
 Never use `--latest` for submission. Record the reviewed build ID and submit
