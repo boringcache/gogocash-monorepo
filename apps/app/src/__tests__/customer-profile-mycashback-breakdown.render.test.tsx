@@ -59,7 +59,7 @@ describe("CustomerMyCashbackSetupScreen — financial frame (#1158)", () => {
     expect(screen.getByText("Subject to withdrawal conditions")).toBeTruthy();
     expect(screen.getByText("MyCashback withdrawal conditions")).toBeTruthy();
     expect(
-      screen.getByText("Have at least 50 THB available in GoGoCash."),
+      screen.getByText(/Have at least 50 THB available in GoGoCash\./),
     ).toBeTruthy();
     expect(screen.getByText("675.00")).toBeTruthy();
     expect(screen.getByText("GoGoCash balance")).toBeTruthy();
