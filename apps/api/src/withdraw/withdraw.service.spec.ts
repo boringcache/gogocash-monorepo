@@ -4050,6 +4050,72 @@ describe('WithdrawService', () => {
     });
   });
 
+  // #1222 — Support triages bank details from SAVED payout methods
+  // (withdrawMethodModel), not from past withdraw REQUESTS (withdrawList). A
+  // member who saved a method but never completed a withdrawal has an empty
+  // withdrawList yet still has real methods here. Omitting this field (or
+  // swapping the sources) makes admin show "No bank accounts" and blocks
+  // payout verification.
+  describe('listCheckWithdrawNew saved payout methods (#1222)', () => {
+    it('listCheckWithdrawNew > given saved methods and empty withdraw history > then returns withdrawMethods sorted defaults-first', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      const savedMethods = [
+        {
+          _id: new Types.ObjectId(),
+          user_id: userId,
+          account_no: '1234567890',
+          account_name: 'Alice Smith',
+          bank_name: 'Kasikorn Bank',
+          bank_code: '004',
+          is_default: true,
+          method: 'bank_transfer',
+        },
+        {
+          _id: new Types.ObjectId(),
+          user_id: userId,
+          account_no: '9876543210',
+          account_name: 'Alice Smith',
+          bank_name: 'Bangkok Bank',
+          bank_code: '002',
+          is_default: false,
+          method: 'bank_transfer',
+        },
+      ];
+      const sort = jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(savedMethods),
+      });
+      mocks.withdrawMethodModel.find.mockReturnValue({ sort });
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        email: 'member@gogocash.co',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ max_cap: 5, system: 30 }),
+      });
+      mocks.conversionModel.aggregate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([]),
+      });
+      mocks.userMyCashbackModel.findById.mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      });
+      // Empty withdraw REQUEST history — the pre-fix failure mode for admin.
+      mocks.withdrawModel.find.mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([]),
+        }),
+      });
+
+      const result = await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      expect(result.withdrawList).toEqual([]);
+      expect(result.withdrawMethods).toEqual(savedMethods);
+      expect(mocks.withdrawMethodModel.find).toHaveBeenCalledWith({
+        user_id: userId,
+      });
+      expect(sort).toHaveBeenCalledWith({ is_default: -1, createdAt: -1 });
+    });
+  });
+
   describe('listCheckWithdrawNew MyCashback-only admin subject', () => {
     it('listCheckWithdrawNew > given a MyCashback id with no linked User > then returns an empty shell (not 401)', async () => {
       const mcbId = new Types.ObjectId().toString();
