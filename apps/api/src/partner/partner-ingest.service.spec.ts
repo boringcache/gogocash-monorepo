@@ -10,6 +10,7 @@ import type { CeloActionVerifier } from './chain/celo-action-verifier';
 import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
+import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
 import { PartnerIngestService } from './partner-ingest.service';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerEventReceipt } from './schemas/partner-event-receipt.schema';
@@ -55,6 +56,38 @@ class InMemoryReceiptModel {
       lean: jest.fn().mockResolvedValue(match ?? null),
     };
   });
+
+  findOneAndUpdate = jest.fn(
+    async (
+      filter: Record<string, unknown>,
+      update: { $set?: Record<string, unknown> },
+    ) => {
+      const match = this.rows.find((r) =>
+        Object.entries(filter).every(
+          ([k, v]) => (r as Record<string, unknown>)[k] === v,
+        ),
+      );
+      if (!match) return null;
+      Object.assign(match, update.$set ?? {});
+      return match;
+    },
+  );
+
+  updateOne = jest.fn(
+    async (
+      filter: Record<string, unknown>,
+      update: { $set?: Record<string, unknown> },
+    ) => {
+      const match = this.rows.find((r) =>
+        Object.entries(filter).every(
+          ([k, v]) => (r as Record<string, unknown>)[k] === v,
+        ),
+      );
+      if (!match) return { modifiedCount: 0 };
+      Object.assign(match, update.$set ?? {});
+      return { modifiedCount: 1 };
+    },
+  );
 }
 
 /**
@@ -184,6 +217,7 @@ async function makeService(
     outboxModel?: InMemoryOutboxModel;
     breaker?: PartnerCircuitBreakerService;
     chainVerifier?: CeloActionVerifier | null;
+    withIdentityReattributor?: boolean;
   },
 ): Promise<{
   service: PartnerIngestService;
@@ -203,6 +237,9 @@ async function makeService(
     { provide: UserIdentityService, useValue: identities },
     { provide: PartnerCircuitBreakerService, useValue: breaker },
   ];
+  if (overrides?.withIdentityReattributor) {
+    providers.push(PartnerIdentityReattributionService);
+  }
   if (overrides && 'chainVerifier' in overrides) {
     providers.push({
       provide: CELO_ACTION_VERIFIER,
@@ -935,6 +972,69 @@ describe('PartnerIngestService', () => {
       // (already-seen check), so the outbox emitter must not run twice.
       expect(second.outcomes[0]!.outcome).toBe('duplicate');
       expect(outboxModel.rows).toHaveLength(1);
+    });
+
+    it('given a PARTNER_IDENTITY_UNLINKED quarantine whose wallet later links > then retry promotes to accepted with one outbox', async () => {
+      // Concrete trigger: partner posts before the user links → quarantine;
+      // link() reattribute may have failed or raced; partner retries after
+      // the identity exists. Without promote-on-retry the early duplicate
+      // path permanently black-holes the award.
+      const model = new InMemoryReceiptModel();
+      await model.create({
+        partner_key: 'minipay',
+        credential_env: 'live',
+        event_id: 'evt-pre-link-retry',
+        action_key: 'signup',
+        outcome: 'quarantined',
+        quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+        user_id: null,
+        identity_provider: 'minipay',
+        external_user_id: KNOWN_WALLET,
+        occurred_at: new Date(),
+        amount_minor: null,
+        tx_hash: null,
+        log_index: null,
+        chain_id: null,
+        config_revision: 3,
+      });
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service, outboxModel } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+        { withIdentityReattributor: true },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-pre-link-retry',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]).toMatchObject({
+        event_id: 'evt-pre-link-retry',
+        outcome: 'accepted',
+      });
+      expect(model.rows[0]).toMatchObject({
+        outcome: 'accepted',
+        quarantine_reason: null,
+        user_id: RESOLVED_USER_ID,
+      });
+      expect(outboxModel.rows).toHaveLength(1);
+      expect(outboxModel.rows[0]!.source_event_id).toBe(
+        'partner:minipay:evt-pre-link-retry:v3',
+      );
     });
 
     it('is display-only for a non-rank-bearing action so the quest engine does not route it to the leaderboard namespace', async () => {
