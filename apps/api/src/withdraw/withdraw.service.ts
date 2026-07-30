@@ -2504,6 +2504,64 @@ export class WithdrawService {
       .lean();
   }
 
+  /**
+   * Book the opt-in MyCashback companion under the earn-to-unlock gate.
+   * Throws BadRequest when include was requested but floors/fee/1A fail —
+   * never silently skip a requested companion.
+   */
+  private async createGatedMyCashbackCompanion(
+    userId: string,
+    mongoUserId: Types.ObjectId,
+    createWithdrawDto: {
+      address?: string;
+      account_name?: string;
+      bank_name?: string;
+      account_number?: string;
+      tx_hash?: string;
+      method?: string;
+      currency?: string;
+      amount_total?: number;
+      rate?: number;
+    },
+    parentWithdrawId: Types.ObjectId,
+    session: ClientSession,
+    options: {
+      ggcWithdrawFeeThb: number;
+      availableGgcThb?: number;
+    },
+  ): Promise<Types.ObjectId | undefined> {
+    const myCashback = await this.checkWithdrawMyCashback(userId);
+    let availableGgcThb = options.availableGgcThb;
+    if (availableGgcThb == null) {
+      const balance = await this.checkWithdraw(userId);
+      availableGgcThb = Number(balance.netAmountTHB || 0);
+    }
+    const built = buildAutoMyCashbackWithdrawFields(
+      createWithdrawDto,
+      mongoUserId,
+      myCashback,
+      parentWithdrawId,
+      {
+        availableGgcThb,
+        ggcWithdrawFeeThb: options.ggcWithdrawFeeThb,
+      },
+    );
+    if (built.gateBlocked) {
+      throw new BadRequestException({
+        message:
+          built.gateMessage ??
+          'MyCashback cannot be included with this withdrawal.',
+      });
+    }
+    if (!built.fields) {
+      return undefined;
+    }
+    const [created] = await this.withdrawModel.create([built.fields], {
+      session,
+    });
+    return created?._id;
+  }
+
   async checkWithdrawMyCashback(
     id: string,
     // `mycashback_linked_ids` is part of this contract on purpose (#810): it is
@@ -3197,32 +3255,30 @@ export class WithdrawService {
               'The signed withdrawal changed before it could be submitted.',
             );
           }
-          let autoRecord: { _id: Types.ObjectId } | undefined;
+          let autoRecordId: Types.ObjectId | undefined;
           if (
             shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
           ) {
-            const myCashback = await this.checkWithdrawMyCashback(id);
-            const autoFields = buildAutoMyCashbackWithdrawFields(
+            const feeRate = await this.feeRateModel.findOne().exec();
+            autoRecordId = await this.createGatedMyCashbackCompanion(
+              id,
+              new Types.ObjectId(user._id),
               {
                 ...createWithdrawDto,
                 amount_total: amountNet,
                 method,
                 tx_hash: transactionHash,
               },
-              new Types.ObjectId(user._id),
-              myCashback,
               promoted._id,
+              session,
+              {
+                ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
+              },
             );
-            if (autoFields) {
-              const [created] = await this.withdrawModel.create([autoFields], {
-                session,
-              });
-              autoRecord = created;
-            }
           }
           return {
             record: promoted,
-            autoRecordId: autoRecord?._id,
+            autoRecordId,
             replayed: false,
           };
         }
@@ -3309,24 +3365,22 @@ export class WithdrawService {
         );
         let autoRecordId: Types.ObjectId | undefined;
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
-          const myCashback = await this.checkWithdrawMyCashback(id);
-          const autoFields = buildAutoMyCashbackWithdrawFields(
+          const feeRate = await this.feeRateModel.findOne().exec();
+          autoRecordId = await this.createGatedMyCashbackCompanion(
+            id,
+            new Types.ObjectId(user._id),
             {
               ...createWithdrawDto,
               amount_total: amountNet,
               method,
               tx_hash: transactionHash,
             },
-            new Types.ObjectId(user._id),
-            myCashback,
             record._id,
+            session,
+            {
+              ggcWithdrawFeeThb: Number(feeRate?.fee_withdraw_thb ?? 0),
+            },
           );
-          if (autoFields) {
-            const [autoRecord] = await this.withdrawModel.create([autoFields], {
-              session,
-            });
-            autoRecordId = autoRecord?._id;
-          }
         }
         return { record, autoRecordId, replayed: false };
       });
@@ -4685,20 +4739,21 @@ export class WithdrawService {
           );
         }
         if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
-          const myCashback = await this.checkWithdrawMyCashback(id);
-          const autoFields = buildAutoMyCashbackWithdrawFields(
+          await this.createGatedMyCashbackCompanion(
+            id,
+            new Types.ObjectId(user._id),
             {
               ...createWithdrawDto,
               amount_total: amountNet,
               method: 'bank_transfer',
             },
-            new Types.ObjectId(user._id),
-            myCashback,
             record._id,
+            session,
+            {
+              ggcWithdrawFeeThb: Number(preview.final_fee ?? 0),
+              availableGgcThb: availableBalance,
+            },
           );
-          if (autoFields) {
-            await this.withdrawModel.create([autoFields], { session });
-          }
         }
 
         const actorLabel = user.username || user.email || String(user._id);

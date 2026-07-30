@@ -85,6 +85,7 @@ import {
 } from "@mobile/withdraw/withdrawWalletGate";
 import {
   resolveMyCashbackInclusionAmount,
+  resolveMyCashbackInclusionBlocker,
   resolveWithdrawReceiveTotalTHB,
 } from "@mobile/withdraw/mycashbackWithdrawInclusion";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
@@ -247,6 +248,8 @@ const withdrawCopy = {
   receiveLabel: "You will receive",
   myCashbackToggleLabel: "Withdraw from MyCashback",
   myCashbackSummaryLabel: "MyCashback included",
+  myCashbackEarnHint:
+    "Earn available GoGoCash cashback first (min 50 THB available, withdraw at least 25 THB GGC + 25 THB MyCashback).",
   gogocashAmountLabel: "GoGoCash amount",
   withdrawCta: "Withdraw",
   backToWallet: "Back to Wallet",
@@ -528,11 +531,27 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // the customer. Recomputing from only `discount` can disagree with changed fees or balances.
   const feePreview = appliedFeePreview ?? localFeePreview;
   const gogocashYouWillReceive = feePreview?.you_will_receive ?? null;
+  const ggcWithdrawFeeForMcbGate =
+    feePreview?.final_fee ?? withdrawFee;
   const myCashbackIncludedTHB = resolveMyCashbackInclusionAmount(
     Number.isNaN(parsedWithdrawAmount) ? 0 : parsedWithdrawAmount,
     linkedMyCashbackTHB,
     includeMyCashback && !isMiniPayWithdraw,
+    knownBalance,
+    ggcWithdrawFeeForMcbGate,
   );
+  const myCashbackInclusionBlocker =
+    includeMyCashback && !isMiniPayWithdraw
+      ? resolveMyCashbackInclusionBlocker({
+          gogocashWithdrawAmount: Number.isNaN(parsedWithdrawAmount)
+            ? 0
+            : parsedWithdrawAmount,
+          availableMyCashbackTHB: linkedMyCashbackTHB,
+          includeMyCashback: true,
+          availableGgcThb: knownBalance,
+          ggcWithdrawFeeThb: ggcWithdrawFeeForMcbGate,
+        })
+      : null;
   const showMyCashbackToggle =
     mode === "withdraw" &&
     !isMiniPayWithdraw &&
@@ -1280,6 +1299,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                         {formatThb(linkedMyCashbackTHB ?? 0)} THB{" "}
                         {tc("available")}
                       </Text>
+                      {includeMyCashback && myCashbackInclusionBlocker ? (
+                        <Text
+                          style={[styles.availableCaption, { color: colors.danger }]}
+                          testID="withdraw-mycashback-gate-blocker"
+                        >
+                          {myCashbackInclusionBlocker}
+                        </Text>
+                      ) : includeMyCashback ? null : (
+                        <Text style={styles.availableCaption}>
+                          {tc(withdrawCopy.myCashbackEarnHint)}
+                        </Text>
+                      )}
                     </View>
                     <View
                       style={[
