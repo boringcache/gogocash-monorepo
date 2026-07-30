@@ -15,6 +15,7 @@ import {
   Landmark as BankIcon,
   Smartphone as PhoneIcon,
   Wallet as CryptoIcon,
+  BadgePercent as CouponIcon,
   Plus as PlusIcon,
   Save as SaveIcon,
   AlertCircle as AlertIcon,
@@ -24,6 +25,7 @@ import {
 } from "@mobile/theme/icons";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   resolvePayoutMethodTabs,
   type PayoutMethodTab,
@@ -271,8 +273,8 @@ const withdrawCopy = {
   totalLabel: "Total Withdrawal Amount",
   activeBalanceLabel: "Active Balance",
   feeLabel: "Withdraw Fee",
-  couponLabel: "Fee coupon code",
-  couponPlaceholder: "Enter coupon code",
+  couponLabel: "Discount code",
+  couponPlaceholder: "Enter discount code",
   couponApply: "Apply",
   couponRemove: "Remove",
   couponDiscountLabel: "Coupon discount",
@@ -306,7 +308,8 @@ type SelectOption = { value: string; label: string; sublabel?: string };
  * Tap-to-expand select that stands in for the web's MUI dropdowns (react-native has no native
  * <select>). Closed it reads as a bordered bar + chevron (web parity); tapping expands the options
  * inline below so it never clips inside the scroll view. `hasError` paints the brand-danger border
- * while nothing is selected — mirrors the web's red "Select your bank" empty state.
+ * while nothing is selected — mirrors the web's red "Select your bank" empty state. Callers can
+ * opt into a static confirmed-value row when one option is the only possible choice.
  */
 function MoneyActionSelect({
   value,
@@ -315,6 +318,7 @@ function MoneyActionSelect({
   onSelect,
   accessibilityLabel,
   hasError = false,
+  staticWhenSingleOption = false,
   testID,
 }: {
   value: string | null;
@@ -323,6 +327,7 @@ function MoneyActionSelect({
   onSelect: (value: string) => void;
   accessibilityLabel?: string;
   hasError?: boolean;
+  staticWhenSingleOption?: boolean;
   testID?: string;
 }) {
   const styles = useThemedStyles(createMoneyActionScreenStyles);
@@ -330,6 +335,26 @@ function MoneyActionSelect({
   const [open, setOpen] = useState(false);
   const selected = options.find((option) => option.value === value) ?? null;
   const showError = hasError && !selected;
+  const onlyOption =
+    staticWhenSingleOption && options.length === 1 ? options[0] : null;
+
+  if (onlyOption) {
+    return (
+      <View style={styles.selectWrap}>
+        <View
+          accessibilityLabel={`${accessibilityLabel ?? placeholder}: ${onlyOption.label}`}
+          accessible
+          style={[styles.selectBar, styles.selectBarStatic]}
+          testID={testID}
+        >
+          <Text numberOfLines={1} style={styles.selectValue}>
+            {onlyOption.label}
+          </Text>
+          <SuccessIcon color={colors.primaryDark} size={18} />
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.selectWrap}>
@@ -392,6 +417,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const stackMyCashbackToggle = shouldStackWithdrawMyCashbackToggle(width);
+  const stackCouponField = width < 480;
   const env = getMobileEnv();
   const queryClient = useQueryClient();
   const withdrawFormAttemptRef = useRef(0);
@@ -426,6 +452,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     useState<WithdrawFeePreviewResponse | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
+  const [couponFocused, setCouponFocused] = useState(false);
   /** #1159 — opt-in; default OFF so MCB is never invisible. */
   const [includeMyCashback, setIncludeMyCashback] = useState(false);
   const couponApplyGenerationRef = useRef(0);
@@ -1396,8 +1423,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 <Text style={styles.fieldLabel}>
                   {tc(withdrawCopy.methodLabel)}
                 </Text>
-                {/* Single option today (Bank Transfer); the selector + `withdrawMethod` state are
-                    the seam for adding Cryptocurrency later, matching the web method dropdown. */}
+                {/* One available method is a confirmed value, not a decision. The
+                    selector becomes interactive automatically when MiniPay adds a
+                    second option. */}
                 <MoneyActionSelect
                   accessibilityLabel={tc(withdrawCopy.methodLabel)}
                   onSelect={(method) => {
@@ -1437,6 +1465,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       : []),
                   ]}
                   placeholder={tc(withdrawCopy.bankTransfer)}
+                  staticWhenSingleOption
                   testID="withdraw-method-select"
                   value={withdrawMethod}
                 />
@@ -1517,52 +1546,135 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </View>
               </View>
 
-              <View style={styles.fieldBlock}>
-                <Text style={styles.fieldLabel}>
-                  {tc(withdrawCopy.couponLabel)}
-                </Text>
-                <View style={styles.minRow}>
-                  <TextInput
-                    autoCapitalize="characters"
-                    editable={!appliedCouponCode && !couponApplying}
-                    onChangeText={setCouponInput}
-                    placeholder={tc(withdrawCopy.couponPlaceholder)}
-                    placeholderTextColor={colors.muted}
-                    style={[styles.amountInput, { flex: 1, marginBottom: 0 }]}
-                    value={couponInput}
-                  />
+              <View style={styles.couponCard}>
+                <View style={styles.couponHeader}>
+                  <View style={styles.couponIcon}>
+                    <CouponIcon
+                      color={colors.primaryDark}
+                      size={20}
+                      strokeWidth={typography.iconStrokeWidth}
+                    />
+                  </View>
+                  <View style={styles.couponHeadingCopy}>
+                    <View style={styles.couponTitleRow}>
+                      <Text style={styles.fieldLabel}>
+                        {tc(withdrawCopy.couponLabel)}
+                      </Text>
+                      <View style={styles.optionalPill}>
+                        <Text style={styles.optionalPillText}>{tc("Optional")}</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.couponHelper}>
+                      {tc(
+                        "Apply a valid code to reduce the withdrawal fee. Your balance stays unchanged.",
+                      )}
+                    </Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.couponInputRow,
+                    stackCouponField ? styles.couponInputRowStacked : null,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.couponInputShell,
+                      stackCouponField
+                        ? styles.couponInputShellStacked
+                        : styles.couponInputShellInline,
+                      couponFocused ? styles.couponInputShellFocused : null,
+                      couponError ? styles.couponInputShellError : null,
+                      appliedCouponCode ? styles.couponInputShellApplied : null,
+                    ]}
+                  >
+                    {appliedCouponCode ? (
+                      <SuccessIcon color={colors.primaryDark} size={19} />
+                    ) : (
+                      <CouponIcon
+                        color={couponError ? colors.danger : colors.muted}
+                        size={19}
+                      />
+                    )}
+                    <TextInput
+                      accessibilityLabel={tc(withdrawCopy.couponLabel)}
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      editable={!appliedCouponCode && !couponApplying}
+                      onBlur={() => setCouponFocused(false)}
+                      onChangeText={(value) => {
+                        setCouponInput(value);
+                        if (couponError) setCouponError(null);
+                      }}
+                      onFocus={() => setCouponFocused(true)}
+                      placeholder={tc(withdrawCopy.couponPlaceholder)}
+                      placeholderTextColor={colors.muted}
+                      style={styles.couponInput}
+                      testID="withdraw-coupon-input"
+                      value={couponInput}
+                    />
+                  </View>
                   {appliedCouponCode ? (
-                    <Pressable
+                    <MotionPressable
+                      accessibilityLabel={tc(withdrawCopy.couponRemove)}
                       accessibilityRole="button"
                       onPress={handleRemoveCoupon}
-                      style={styles.manageButton}
+                      pressScale={0.98}
+                      style={[
+                        styles.couponActionButton,
+                        styles.couponRemoveButton,
+                        stackCouponField ? styles.couponActionButtonStacked : null,
+                      ]}
                     >
-                      <Text style={styles.manageButtonText}>
+                      <Text style={[styles.couponActionText, styles.couponRemoveText]}>
                         {tc(withdrawCopy.couponRemove)}
                       </Text>
-                    </Pressable>
+                    </MotionPressable>
                   ) : (
-                    <Pressable
+                    <MotionPressable
+                      accessibilityLabel={tc(withdrawCopy.couponApply)}
                       accessibilityRole="button"
-                      disabled={couponApplying}
+                      accessibilityState={{
+                        busy: couponApplying,
+                        disabled: couponApplying || couponInput.trim().length === 0,
+                      }}
+                      disabled={couponApplying || couponInput.trim().length === 0}
                       onPress={handleApplyCoupon}
-                      style={styles.manageButton}
+                      pressScale={0.98}
+                      style={[
+                        styles.couponActionButton,
+                        stackCouponField ? styles.couponActionButtonStacked : null,
+                        couponApplying || couponInput.trim().length === 0
+                          ? styles.couponActionButtonDisabled
+                          : null,
+                      ]}
                     >
-                      <Text style={styles.manageButtonText}>
-                        {couponApplying ? "…" : tc(withdrawCopy.couponApply)}
+                      <Text style={styles.couponActionText}>
+                        {couponApplying ? tc("Applying…") : tc(withdrawCopy.couponApply)}
                       </Text>
-                    </Pressable>
+                    </MotionPressable>
                   )}
                 </View>
                 {couponError ? (
-                  <Text style={[styles.minText, { color: colors.danger }]}>
-                    {couponError}
-                  </Text>
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[styles.couponStatus, styles.couponStatusError]}
+                  >
+                    <AlertIcon color={colors.danger} size={16} />
+                    <Text style={styles.couponErrorText}>{couponError}</Text>
+                  </View>
                 ) : null}
                 {appliedCouponCode ? (
-                  <Text style={styles.minText}>
-                    {appliedCouponCode} · −{formatThb(displayDiscount)} THB
-                  </Text>
+                  <View
+                    accessibilityLiveRegion="polite"
+                    style={[styles.couponStatus, styles.couponStatusApplied]}
+                  >
+                    <SuccessIcon color={colors.primaryDark} size={16} />
+                    <Text style={styles.couponAppliedText}>
+                      {appliedCouponCode} {tc("applied")} · {tc("You save")}{" "}
+                      {formatThb(displayDiscount)} THB
+                    </Text>
+                  </View>
                 ) : null}
               </View>
 
@@ -2718,6 +2830,165 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     fieldBlock: {
       gap: 12,
     },
+    couponCard: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.md,
+    },
+    couponHeader: {
+      alignItems: "flex-start",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    couponIcon: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderRadius: radii.sm,
+      flexShrink: 0,
+      height: 40,
+      justifyContent: "center",
+      width: 40,
+    },
+    couponHeadingCopy: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    couponTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    couponHelper: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    optionalPill: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+    },
+    optionalPillText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: "600",
+    },
+    couponInputRow: {
+      alignItems: "stretch",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    couponInputRowStacked: {
+      flexDirection: "column",
+    },
+    couponInputShell: {
+      alignItems: "center",
+      backgroundColor: colors.field,
+      borderColor: colors.borderStrong,
+      borderRadius: radii.md,
+      borderWidth: 1.5,
+      flexDirection: "row",
+      gap: spacing.sm,
+      minHeight: 52,
+      paddingHorizontal: spacing.md,
+    },
+    couponInputShellInline: {
+      flex: 1,
+    },
+    couponInputShellStacked: {
+      width: "100%",
+    },
+    couponInputShellFocused: {
+      borderColor: colors.primary,
+      boxShadow: "0 0 0 3px rgba(0, 204, 153, 0.12)",
+    },
+    couponInputShellError: {
+      borderColor: colors.danger,
+    },
+    couponInputShellApplied: {
+      backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
+      borderColor: colors.primaryDark,
+    },
+    couponInput: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+      letterSpacing: 0.7,
+      minHeight: 48,
+      outlineColor: "transparent",
+      outlineWidth: 0,
+      paddingVertical: 0,
+    },
+    couponActionButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 52,
+      minWidth: 112,
+      paddingHorizontal: spacing.lg,
+    },
+    couponActionButtonStacked: {
+      width: "100%",
+    },
+    couponActionButtonDisabled: {
+      opacity: 0.42,
+    },
+    couponActionText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    couponRemoveButton: {
+      backgroundColor: colors.card,
+      borderColor: colors.primaryDark,
+    },
+    couponRemoveText: {
+      color: colors.primaryDark,
+    },
+    couponStatus: {
+      alignItems: "center",
+      borderRadius: radii.sm,
+      flexDirection: "row",
+      gap: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    couponStatusError: {
+      backgroundColor: pickThemed(colors, "#FFF4F4", colors.field),
+    },
+    couponStatusApplied: {
+      backgroundColor: pickThemed(colors, "#EAFBF5", colors.primarySoft),
+    },
+    couponErrorText: {
+      color: colors.danger,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "500",
+    },
+    couponAppliedText: {
+      color: colors.primaryDark,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+    },
     myCashbackToggleRow: {
       alignItems: "center",
       flexDirection: "row",
@@ -2760,6 +3031,9 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     selectBarError: {
       borderColor: colors.danger,
+    },
+    selectBarStatic: {
+      backgroundColor: colors.fieldMuted,
     },
     selectValue: {
       color: colors.ink,

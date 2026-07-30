@@ -245,11 +245,15 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     );
   });
 
-  it("right-aligns cashback metric amounts at the card bottom across the three-up row", () => {
+  it("features lifetime cashback above a right-aligned three-card balance row", () => {
     const metricCardBlock = walletSource.slice(
       walletSource.indexOf("function WalletMetricCard"),
       walletSource.indexOf("function FilterPill"),
     );
+    expect(walletSource).toContain("featuredMetric");
+    expect(walletSource).toContain("secondaryMetrics");
+    expect(walletSource).toContain("metricCardFeatured");
+    expect(walletSource).toContain("Confirmed earnings");
     expect(metricCardBlock).toContain("metricAmountRow");
     expect(metricCardBlock).not.toContain("metricAmountWrap");
     expect(walletSource).toContain("walletMetricRow");
@@ -272,13 +276,12 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     );
     expect(walletSource).toMatch(/const useCompact =\s*\n?\s*compact \|\| walletMetricRowIsCramped/);
     expect(walletSource).toMatch(/walletMetricColumn:[\s\S]*?flexDirection: "column"/);
-    expect(walletSource).toMatch(/metricCardCompact:[\s\S]*?flexDirection: "row"/);
+    expect(walletSource).toMatch(/metricCompactContent:[\s\S]*?flexDirection: "row"/);
     expect(walletSource).toMatch(/metricAmountRowCompact:[\s\S]*?marginLeft: "auto"/);
     // The compact card must not reuse the bottom-anchored amount row (marginTop:
     // "auto" + width 100% belong to the desktop stacked card only).
-    expect(walletSource).toMatch(
-      /compact \? styles\.metricAmountRowCompact : styles\.metricAmountRow/,
-    );
+    expect(walletSource).toContain("styles.metricAmountRowCompact");
+    expect(walletSource).toContain("styles.metricAmountRowFeatured");
     // Row hierarchy: the label reads normal-weight; only the amount + currency
     // stay bold (design feedback 2026-07-10). Desktop labels keep their 700.
     expect(walletSource).toMatch(/metricLabelCompact:[\s\S]*?fontWeight: "400"/);

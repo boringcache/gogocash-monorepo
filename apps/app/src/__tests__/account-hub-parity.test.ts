@@ -60,8 +60,8 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Total Cashback Available: 3,180.24");
     expect(designFile).toContain("Last Updated: 28 Mar 2026 07:00");
     expect(designFile).toContain("webWalletCashbackSummary");
-    expect(designFile).toContain("A simple snapshot of your rewards");
-    expect(designFile).toContain("Every purchase we’re tracking for cashback");
+    expect(designFile).toContain("A clear breakdown of confirmed cashback");
+    expect(designFile).toContain("Lifetime cashback confirmed");
     expect(designFile).toContain("3,504.60");
     expect(designFile).toContain("633.60");
     expect(designFile).toContain("THB");

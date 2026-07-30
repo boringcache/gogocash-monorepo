@@ -1,13 +1,21 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { isMiniPayRuntimeMock } = vi.hoisted(() => ({
+  isMiniPayRuntimeMock: vi.fn(() => false),
+}));
 
 // Withdraw renders inside AccountPageShell, whose chrome reaches expo-localization (the
 // native `expo` global is absent under happy-dom). Device locale is not under test — stub
 // it at the seam (same pattern as customer-wallet.render.test.tsx).
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+
+vi.mock("@mobile/auth/minipaySiwe", () => ({
+  isMiniPayRuntime: isMiniPayRuntimeMock,
 }));
 
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
@@ -31,6 +39,10 @@ function renderWithdrawScreen() {
 // "Total Withdrawal Amount" breakdown (Active Balance / Withdraw Fee / You will receive).
 // CTA is "Withdraw".
 describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => {
+  beforeEach(() => {
+    isMiniPayRuntimeMock.mockReturnValue(false);
+  });
+
   it("withdraw form > renders the web Withdraw page copy + structure", () => {
     renderWithdrawScreen();
 
@@ -39,6 +51,10 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.getByText(/Available Amount/)).toBeTruthy();
     expect(screen.getByText("Withdrawal Method")).toBeTruthy();
     expect(screen.getAllByText("Bank Transfer").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Withdrawal Method" })).toBeNull();
+    expect(screen.getByTestId("withdraw-method-select").getAttribute("aria-label")).toContain(
+      "Bank Transfer",
+    );
     // The fixture mirrors a persisted default payout method. The form should
     // hydrate it instead of presenting the selector as missing/invalid.
     expect(screen.getByText("Kasikorn Bank")).toBeTruthy();
@@ -50,10 +66,25 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.getByText("Withdraw Fee")).toBeTruthy();
     expect(screen.getByText("You will receive")).toBeTruthy();
     expect(screen.getByText("Remaining cashback")).toBeTruthy();
-    expect(screen.getByText("Fee coupon code")).toBeTruthy();
+    expect(screen.getByText("Discount code")).toBeTruthy();
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByTestId("withdraw-coupon-input")).toBeTruthy();
 
     // CTA is the web "Withdraw" (was "Confirm & Dispatch").
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("withdraw method > given multiple methods > then restores the interactive selector", () => {
+    isMiniPayRuntimeMock.mockReturnValue(true);
+    renderWithdrawScreen();
+
+    const methodSelect = screen.getByRole("button", {
+      name: "Withdrawal Method",
+    });
+    fireEvent.click(methodSelect);
+
+    expect(screen.getByRole("button", { name: "Bank Transfer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "MiniPay (Crypto)" })).toBeTruthy();
   });
 
   it("withdraw form > 'You will receive' reflects the entered amount minus the withdraw fee", () => {
