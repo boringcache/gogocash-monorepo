@@ -427,7 +427,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
       target: { value: "1000" },
     });
-    const couponInput = screen.getByPlaceholderText("Enter coupon code");
+    const couponInput = screen.getByPlaceholderText("Enter discount code");
     fireEvent.change(couponInput, { target: { value: "save10" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
@@ -456,7 +456,7 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       await pendingPreview;
     });
 
-    expect(await screen.findByText("SAVE-CANON · −17.00 THB")).toBeTruthy();
+    expect(await screen.findByText("SAVE-CANON applied · You save 17.00 THB")).toBeTruthy();
     expect((couponInput as HTMLInputElement).value).toBe("SAVE-CANON");
     expect(screen.getByText("Minimum withdrawal: 900.00 THB")).toBeTruthy();
     expect(screen.getByText("42.00")).toBeTruthy();
@@ -511,11 +511,11 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.change(screen.getByPlaceholderText("0.00"), {
       target: { value: "1000" },
     });
-    fireEvent.change(screen.getByPlaceholderText("Enter coupon code"), {
+    fireEvent.change(screen.getByPlaceholderText("Enter discount code"), {
       target: { value: "limited" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    await screen.findByText("LIMITED · −5.00 THB");
+    await screen.findByText("LIMITED applied · You save 5.00 THB");
 
     fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
     fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));

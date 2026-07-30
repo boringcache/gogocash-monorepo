@@ -924,13 +924,13 @@ export const webWalletAccessibleSummary =
   "Wallet — Cashback Summary Total Cashback Available: 3,180.24. Last Updated: 28 Mar 2026 07:00.";
 
 export const webWalletCashbackSummary = {
-  title: "Cashback Summary",
+  title: "Cashback overview",
   subtitle:
-    "A simple snapshot of your rewards — what we’re tracking, what’s withdrawable, and what you’ve already received.",
+    "A clear breakdown of confirmed cashback, balances available to withdraw, and payouts already sent.",
   metrics: [
     {
       label: "Total Accumulated",
-      hint: "Every purchase we’re tracking for cashback, all in one place.",
+      hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
       amount: "3,504.60",
       currency: "THB",
       primary: true,

@@ -1,5 +1,6 @@
 import { Link } from "expo-router";
 import {
+  BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
   CalendarDays as CalendarIcon,
   Check as CheckIcon,
@@ -604,14 +605,17 @@ function WalletCashbackSummary({
   liveMetrics: WalletMetricView[] | null;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   const [helpOpen, setHelpOpen] = useState(false);
   const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
   const metrics = liveMetrics ?? webWalletCashbackSummary.metrics;
-  // Mobile stays compact unconditionally; desktop falls back to the same stacked
-  // rows when its pane cannot seat the cards side by side.
+  const featuredMetric = metrics.find((metric) => metric.primary) ?? metrics[0];
+  const secondaryMetrics = metrics.filter((metric) => metric !== featuredMetric);
+  // The featured lifetime total gets the full row. Mobile keeps the remaining
+  // balances compact; desktop only stacks them when three cards cannot fit.
   const useCompact =
-    compact || walletMetricRowIsCramped(metricRowWidth, metrics.length);
+    compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
   return (
     <View
       // #810 — the design-parity label embeds the fixture total ("Total Cashback
@@ -636,8 +640,9 @@ function WalletCashbackSummary({
           hitSlop={8}
           onPress={() => setHelpOpen((isOpen) => !isOpen)}
           pressScale={0.96}
+          style={styles.cashbackHelpButton}
         >
-          <HelpCircleIcon color="#7089A5" size={28} strokeWidth={2.4} />
+          <HelpCircleIcon color={colors.primaryDark} size={20} strokeWidth={2} />
         </MotionPressable>
       </View>
       {helpOpen ? (
@@ -649,24 +654,42 @@ function WalletCashbackSummary({
           ))}
         </View>
       ) : null}
-      <View
-        onLayout={(event) => {
-          const { width } = event.nativeEvent.layout;
-          // Only on change — an unconditional setState here would re-render on
-          // every layout pass.
-          setMetricRowWidth((current) => (current === width ? current : width));
-        }}
-        style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
-      >
-        {metrics.map((metric) => (
-          <WalletMetricCard compact={useCompact} key={metric.label} metric={metric} />
-        ))}
+      <View style={styles.walletMetricLayout}>
+        {featuredMetric ? (
+          <WalletMetricCard
+            compact={false}
+            featured
+            featuredCompact={compact}
+            metric={featuredMetric}
+          />
+        ) : null}
+        <View
+          onLayout={(event) => {
+            const { width } = event.nativeEvent.layout;
+            setMetricRowWidth((current) => (current === width ? current : width));
+          }}
+          style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
+        >
+          {secondaryMetrics.map((metric) => (
+            <WalletMetricCard compact={useCompact} key={metric.label} metric={metric} />
+          ))}
+        </View>
       </View>
     </View>
   );
 }
 
-function WalletMetricCard({ compact, metric }: { compact: boolean; metric: WalletMetric }) {
+function WalletMetricCard({
+  compact,
+  featured = false,
+  featuredCompact = false,
+  metric,
+}: {
+  compact: boolean;
+  featured?: boolean;
+  featuredCompact?: boolean;
+  metric: WalletMetric;
+}) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -691,50 +714,96 @@ function WalletMetricCard({ compact, metric }: { compact: boolean; metric: Walle
     metric.label === "Withdrawable — GoGoCash" &&
     (metric.amountTHB === undefined || metric.amountTHB > 0);
 
-  return (
-    <View
-      style={[
-        styles.metricCard,
-        metric.primary ? styles.metricCardPrimary : null,
-        compact ? styles.metricCardCompact : null,
-      ]}
-    >
+  const metricContent = (
+    <>
       <View style={[styles.metricTopRow, compact ? styles.metricTopRowCompact : null]}>
         <View
           style={[
             styles.metricIcon,
             metric.primary ? styles.metricIconPrimary : null,
             compact ? styles.metricIconCompact : null,
+            featured ? styles.metricIconFeatured : null,
           ]}
         >
           <Icon
             color={metric.primary ? colors.white : colors.primaryDark}
-            size={compact ? 16 : 20}
+            size={featured ? 22 : compact ? 16 : 20}
             strokeWidth={typography.iconStrokeWidth}
           />
         </View>
         <View style={styles.metricCopy}>
           <Text
             numberOfLines={2}
-            style={[styles.metricLabel, compact ? styles.metricLabelCompact : null]}
+            style={[
+              styles.metricLabel,
+              compact ? styles.metricLabelCompact : null,
+              featured ? styles.metricLabelFeatured : null,
+            ]}
           >
-            {tc(metric.label)}
+            {featured ? tc("Lifetime cashback") : tc(metric.label)}
           </Text>
-          {compact ? null : <Text style={styles.metricHint}>{tc(metric.hint)}</Text>}
+          {featured || !compact ? (
+            <Text style={[styles.metricHint, featured ? styles.metricHintFeatured : null]}>
+              {tc(metric.hint)}
+            </Text>
+          ) : null}
         </View>
       </View>
-      <View style={compact ? styles.metricAmountRowCompact : styles.metricAmountRow}>
+      <View
+        style={
+          featured
+            ? styles.metricAmountRowFeatured
+            : compact
+              ? styles.metricAmountRowCompact
+              : styles.metricAmountRow
+        }
+      >
         <Text
           adjustsFontSizeToFit
           numberOfLines={1}
-          style={[styles.metricAmount, compact ? styles.metricAmountCompact : null]}
+          style={[
+            styles.metricAmount,
+            compact ? styles.metricAmountCompact : null,
+            featured ? styles.metricAmountFeatured : null,
+            featuredCompact ? styles.metricAmountFeaturedCompact : null,
+          ]}
         >
           {metric.amount}
         </Text>
-        <Text style={[styles.metricCurrency, compact ? styles.metricCurrencyCompact : null]}>
+        <Text
+          style={[
+            styles.metricCurrency,
+            compact ? styles.metricCurrencyCompact : null,
+            featured ? styles.metricCurrencyFeatured : null,
+          ]}
+        >
           {metric.currency}
         </Text>
       </View>
+    </>
+  );
+
+  return (
+    <View
+      style={[
+        styles.metricCard,
+        featured ? null : styles.metricCardSecondary,
+        metric.primary ? styles.metricCardPrimary : null,
+        compact ? styles.metricCardCompact : null,
+        featured ? styles.metricCardFeatured : null,
+      ]}
+    >
+      {compact ? <View style={styles.metricCompactContent}>{metricContent}</View> : metricContent}
+      {featured ? (
+        <View style={styles.metricTrustPill}>
+          <BadgeCheckIcon
+            color={colors.primaryDark}
+            size={16}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+          <Text style={styles.metricTrustText}>{tc("Confirmed earnings")}</Text>
+        </View>
+      ) : null}
       {showWithdrawCta ? (
         <Link asChild href="/withdraw">
           <MotionPressable
@@ -923,6 +992,17 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: typography.body,
     lineHeight: 24,
   },
+  cashbackHelpButton: {
+    alignItems: "center",
+    backgroundColor: colors.primarySoft,
+    borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.18)", colors.borderStrong),
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    flexShrink: 0,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
   // Help panel mirrors the withdraw screen's helpPanel/helpLine treatment.
   cashbackHelpPanel: {
     backgroundColor: colors.background,
@@ -938,8 +1018,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: 13,
     lineHeight: 19,
   },
-  // Desktop: one row, three equal cards; stretch + marginTop:auto on the amount
-  // row keep the amounts baseline-aligned even when hint copy lengths differ.
+  walletMetricLayout: {
+    gap: spacing.sm,
+  },
+  // Desktop: three secondary cards share one row below the featured lifetime total.
   walletMetricRow: {
     alignItems: "stretch",
     flexDirection: "row",
@@ -957,13 +1039,24 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderColor: colors.border,
     borderRadius: radii.md,
     borderWidth: 1,
-    flex: 1,
     gap: spacing.md,
     // #1226 — flex:1 with no floor let four cards squeeze to ~115px, which broke
     // the labels mid-word. The row switches to the stacked layout before any card
     // is pushed under this.
     minWidth: WALLET_METRIC_MIN_CARD_WIDTH,
     padding: spacing.md,
+  },
+  metricCardSecondary: {
+    flex: 1,
+  },
+  metricCardFeatured: {
+    backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
+    borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.28)", colors.borderStrong),
+    boxShadow: "0 12px 28px rgba(0, 93, 70, 0.08)",
+    flexShrink: 0,
+    gap: spacing.md,
+    minWidth: 0,
+    padding: spacing.lg,
   },
   // Compact card is itself a row: [icon | label] … [amount currency]. Tight
   // paddings + the original compact type scale — the amount block is fixed
@@ -994,11 +1087,16 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontWeight: "600",
   },
   metricCardCompact: {
+    gap: spacing.sm,
+    minWidth: 0,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  metricCompactContent: {
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
+    width: "100%",
   },
   metricTopRowCompact: {
     alignItems: "center",
@@ -1010,12 +1108,22 @@ function createWalletScreenStyles(colors: ThemeColors) {
     height: 30,
     width: 30,
   },
+  metricIconFeatured: {
+    borderRadius: 14,
+    height: 48,
+    width: 48,
+  },
   // Normal-weight label — in the compact row only the amount + currency carry
   // the bold emphasis (design feedback 2026-07-10).
   metricLabelCompact: {
     fontSize: 13,
     fontWeight: "400",
     lineHeight: 17,
+  },
+  metricLabelFeatured: {
+    fontSize: 16,
+    fontWeight: "700",
+    lineHeight: 22,
   },
   metricAmountRowCompact: {
     alignItems: "baseline",
@@ -1031,7 +1139,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: 11,
   },
   metricCardPrimary: {
-    backgroundColor: pickThemed(colors, "#E4F8F9", colors.primarySoft),
+    backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
     borderColor: "rgba(0, 204, 153, 0.25)",
   },
   metricTopRow: {
@@ -1068,6 +1176,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: typography.body,
     lineHeight: 22,
   },
+  metricHintFeatured: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
   metricAmountRow: {
     alignItems: "baseline",
     flexDirection: "row",
@@ -1076,6 +1188,11 @@ function createWalletScreenStyles(colors: ThemeColors) {
     marginTop: "auto",
     width: "100%",
   },
+  metricAmountRowFeatured: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
   metricAmount: {
     color: colors.primaryDark,
     fontFamily: typography.family,
@@ -1083,12 +1200,42 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontWeight: "800",
     textAlign: "right",
   },
+  metricAmountFeatured: {
+    fontSize: 40,
+    lineHeight: 48,
+    textAlign: "left",
+  },
+  metricAmountFeaturedCompact: {
+    fontSize: 34,
+    lineHeight: 42,
+  },
   metricCurrency: {
     color: colors.primaryDark,
     fontFamily: typography.family,
     fontSize: typography.body,
     fontWeight: "600",
     textAlign: "right",
+  },
+  metricCurrencyFeatured: {
+    fontSize: 14,
+    paddingBottom: 5,
+    textAlign: "left",
+  },
+  metricTrustPill: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: pickThemed(colors, "#DDF7EF", colors.field),
+    borderRadius: radii.chip,
+    flexDirection: "row",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  metricTrustText: {
+    color: colors.primaryDark,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "600",
   },
   transactionArea: {
     gap: spacing.md,
