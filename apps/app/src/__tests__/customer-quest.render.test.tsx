@@ -358,6 +358,25 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
     expect(questSource).toMatch(/tabText:[\s\S]*?fontWeight: "400"/);
   });
 
+  // #1227 — the task pill trailed a dollar-circle icon (imported under the alias
+  // `CoinIcon`, which is how a `$` mark survived review on a THB product) while
+  // the leaderboard beside it used the ฿ QuestCoinIcon. One unit, two currencies.
+  it("given the task points pill > then it renders no dollar glyph", () => {
+    // Assert against code with comments stripped: a bare grep would also match
+    // the note explaining the removal, which is prose, not a receipt.
+    const code = questSource
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    expect(code).not.toMatch(/CircleDollarSign/);
+    expect(code).not.toMatch(/<CoinIcon/);
+  });
+
+  it("given the leaderboard > then the ฿ QuestCoinIcon still renders", () => {
+    // The fix removes the wrong mark, not the right one.
+    expect(questSource).toContain("QuestCoinIcon");
+    expect(questSource).toMatch(/<QuestCoinIcon size=\{18\} \/>/);
+  });
+
   it("imports haptics and fires impact() on the quest CTAs", () => {
     // Wired onto the EXISTING tab-select + View Points handlers (selection/confirm cue),
     // not a new path.
