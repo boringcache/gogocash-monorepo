@@ -42,15 +42,15 @@ npm run store-release:agent-preflight:live
 | ----------------------------------------- | ----- | -------------- | --------------------------------------------------------------------------------------------------------- |
 | Play listing asset dimensions             | Repo  | ✅             | Contract in `scripts/store-release-agent-preflight.mjs`                                                     |
 | Legal + account-deletion public URLs      | Repo  | ✅             | Live probe 2026-07-29 — `evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`           |
-| Production API `/health`                  | Repo  | ✅ (health)   | `{"status":"ok"}` — exact Railway SHA still needs founder/release alignment                               |
+| Production API `/health`                  | Repo  | ✅             | `{"status":"ok"}` on tip `44a9c59b` — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
 | Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
 | EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
 | L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
-| AASA fail-closed + nginx JSON MIME        | Repo  | ✅ committed | `apple-app-site-association` `details: []` + nginx locations; **live** needs app-web deploy after promote |
+| AASA fail-closed + nginx JSON MIME        | Repo  | ✅ preview + production live | preview digest pin `18e7b1f9…` + prod GitHub deploy on tip `44a9c59b` — `issue-1124-preview-app-digest-pin-*` + `issue-1124-production-promote-*` |
 | Closed-test API env name checklist        | Repo  | ✅ printed    | Agent preflight prints exact Railway literals; apply/restart still founder                                  |
-| Promote dry-run (refreshed)               | Repo  | ✅ PROMOTABLE | `main` `5bdb8fd3` → preview (23) → production (10); founder push only — see evidence                       |
+| Promote `preview → production`            | Repo  | ✅ shipped    | FF 39 commits → `44a9c59b`; Railway api/admin/mobile SUCCESS; live preflight PASS — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
 
 ## Human gates
 
