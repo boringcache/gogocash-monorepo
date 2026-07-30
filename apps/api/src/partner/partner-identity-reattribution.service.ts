@@ -203,7 +203,7 @@ export class PartnerIdentityReattributionService {
           quarantine_reason: null,
         },
       },
-      { new: true },
+      { returnDocument: 'after' },
     );
     return updated != null;
   }
