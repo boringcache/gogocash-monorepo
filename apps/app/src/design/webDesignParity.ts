@@ -1089,8 +1089,8 @@ export const webProfileInfoCashbackCard = {
   breakdownTitle: "BALANCE BREAKDOWN",
   rows: [
     {
-      label: "Linked My Cashback",
-      subtitle: "My Cashback Balance",
+      label: "MyCashback balance",
+      subtitle: "Subject to withdrawal conditions",
       amount: "675.00",
     },
     { label: "GoGoCash balance", subtitle: "GoGoCash", amount: "2,505.24" },
