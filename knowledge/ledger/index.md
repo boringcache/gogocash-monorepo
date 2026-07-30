@@ -21,3 +21,4 @@ Answering "where is my cashback?" means walking
 - [wallet-state](./wallet-state.md) — reading wallet responses without misinterpreting empty
 - [reconciliation](./reconciliation.md) — the runbooks for missing or stuck conversions
 - [withdraw-method-identity](./withdraw-method-identity.md) — unique payout-method index; audit before apply
+- [mycashback-withdraw-gate](./mycashback-withdraw-gate.md) — MCB companion earn-to-unlock floors + GGC-only fee

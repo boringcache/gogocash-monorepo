@@ -24,6 +24,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Shared activation rate-limit budget** — Both activate routes share one budget so they cannot drift apart. `knowledge/gototrack/rate-limit-budget.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
 - **Conversion net (fee + Max cap)** — Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure. `knowledge/ledger/conversion-net.md`
+- **MyCashback withdraw earn-to-unlock gate** — MCB companion withdraw requires available GGC floors, 1A unlock, and GGC-only fee coverage. `knowledge/ledger/mycashback-withdraw-gate.md`
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
@@ -102,6 +103,7 @@ Money-path concepts. Getting these wrong costs real money.
 ## ledger
 
 - **Conversion net (fee + Max cap)** — Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure. `knowledge/ledger/conversion-net.md`
+- **MyCashback withdraw earn-to-unlock gate** — MCB companion withdraw requires available GGC floors, 1A unlock, and GGC-only fee coverage. `knowledge/ledger/mycashback-withdraw-gate.md`
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -1867,6 +1868,13 @@ describe('WithdrawService', () => {
       mocks.userModel.findOneAndUpdate.mockResolvedValue({
         _id: new Types.ObjectId(VALID_USER_ID),
       });
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 0,
+          minimum_withdraw_thb: 25,
+        }),
+      );
       jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
         data: [{ conversion_id: 1 }],
         netAmount: 1000,
@@ -1876,8 +1884,8 @@ describe('WithdrawService', () => {
         .spyOn(mocks.service, 'createRecordOnChain')
         .mockResolvedValue('0xrecord' as never);
       jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
-        availableTHB: 0,
-        availableUSD: 30,
+        availableTHB: 40,
+        availableUSD: 0,
         conversionIdMyCashback: [MCB_DOC_ID],
       } as never);
       mocks.withdrawModel.create
@@ -1891,13 +1899,13 @@ describe('WithdrawService', () => {
       });
     };
 
-    it('create > given include_mycashback true and client omits mycashback_id > then auto MCB record uses server ids', async () => {
+    it('create > given include_mycashback true and THB earn-to-unlock passes > then auto MCB record uses server ids', async () => {
       setupCreateWithMcb();
 
       await mocks.service.create(
         {
-          amount_net: 10,
-          currency: 'USDT',
+          amount_net: 25,
+          currency: 'THB',
           chain: 137,
           conversion_ids: [1],
           include_mycashback: true,
@@ -1910,11 +1918,35 @@ describe('WithdrawService', () => {
       const autoRecord = mocks.withdrawModel.create.mock.calls[1][0][0];
       // The companion may reserve at most the server-validated command amount,
       // even when the account has more MyCashback available.
-      expect(autoRecord.amount_net).toBe(10);
+      expect(autoRecord.amount_net).toBe(25);
+      expect(autoRecord.percent_fee).toBe(0);
       expect(autoRecord.method).toBe('on_chain');
       expect(String(autoRecord.parent_withdraw_id)).toBe('w-main');
       expect(autoRecord.mycashback_id.map(String)).toEqual([MCB_DOC_ID]);
       expect(autoRecord.mycashback_id).not.toBeUndefined();
+    });
+
+    it('create > given include_mycashback true and available GGC below 50 > then rejects', async () => {
+      setupCreateWithMcb();
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        data: [{ conversion_id: 1 }],
+        netAmount: 40,
+        netAmountTHB: 40,
+      } as never);
+
+      await expect(
+        mocks.service.create(
+          {
+            amount_net: 25,
+            currency: 'THB',
+            chain: 137,
+            conversion_ids: [1],
+            include_mycashback: true,
+          } as never,
+          VALID_USER_ID,
+          'idem-mcb-blocked',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('create > given include_mycashback omitted > then does not book MyCashback companion (#1159)', async () => {
@@ -1923,8 +1955,8 @@ describe('WithdrawService', () => {
 
       await mocks.service.create(
         {
-          amount_net: 10,
-          currency: 'USDT',
+          amount_net: 25,
+          currency: 'THB',
           chain: 137,
           conversion_ids: [1],
         } as never,
