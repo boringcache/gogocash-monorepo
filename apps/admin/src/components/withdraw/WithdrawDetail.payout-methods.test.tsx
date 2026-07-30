@@ -13,6 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams("tab=withdraw"),
+  fetcherPost: vi.fn(async (args: string | [string, unknown]) => {
+    const url = Array.isArray(args) ? args[0] : args;
+    if (String(url).includes("list-check-admin")) {
+      return mocks.detail;
+    }
+    return {};
+  }),
   detail: {
     user: {
       _id: "u-1",
@@ -53,13 +60,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/axios/client", () => ({
   fetcher: vi.fn(async () => []),
-  fetcherPost: vi.fn(async (args: string | [string, unknown]) => {
-    const url = Array.isArray(args) ? args[0] : args;
-    if (String(url).includes("list-check-admin")) {
-      return mocks.detail;
-    }
-    return {};
-  }),
+  fetcherPost: mocks.fetcherPost,
 }));
 
 vi.mock("@/lib/api/adminModulesApi", () => ({
@@ -103,6 +104,7 @@ function renderDetail() {
 
 beforeEach(() => {
   mocks.searchParams = new URLSearchParams("tab=withdraw");
+  mocks.fetcherPost.mockClear();
   mocks.detail.withdrawList = [];
   mocks.detail.withdrawMethods = [
     {
@@ -134,11 +136,11 @@ describe("WithdrawDetail > Withdrawal Methods panel (#1222)", () => {
   it("given saved payout methods and empty withdraw history > then shows account_no and default badge", async () => {
     renderDetail();
 
+    // Heading mounts with the tab; wait for query-backed account_no instead.
     await waitFor(() => {
-      expect(screen.getByText("Withdrawal Methods")).toBeInTheDocument();
+      expect(screen.getByText("1234567890")).toBeInTheDocument();
     });
 
-    expect(screen.getByText("1234567890")).toBeInTheDocument();
     expect(screen.getByText("9876543210")).toBeInTheDocument();
     expect(screen.getByText("Kasikorn Bank")).toBeInTheDocument();
     expect(screen.getByText("Bangkok Bank")).toBeInTheDocument();
@@ -162,11 +164,22 @@ describe("WithdrawDetail > Withdrawal Methods panel (#1222)", () => {
 
     renderDetail();
 
+    // Empty methods also renders "No bank accounts" before the query lands, so
+    // wait for the list-check-admin fetch before asserting the empty state.
     await waitFor(() => {
-      expect(screen.getByText("Withdrawal Methods")).toBeInTheDocument();
+      expect(mocks.fetcherPost).toHaveBeenCalled();
     });
+    expect(
+      mocks.fetcherPost.mock.calls.some((call) =>
+        String(Array.isArray(call[0]) ? call[0][0] : call[0]).includes(
+          "list-check-admin",
+        ),
+      ),
+    ).toBe(true);
 
-    expect(screen.getByText("No bank accounts")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("No bank accounts")).toBeInTheDocument();
+    });
     expect(screen.queryByText("1111222233")).not.toBeInTheDocument();
     expect(screen.queryByText("Should Not Appear")).not.toBeInTheDocument();
   });

@@ -42,8 +42,10 @@ vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: (...args: unknown[]) => exchangeFirebaseIdToken(...args),
 }));
 
+import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import { authEmailNoticeMessages } from "@mobile/i18n/toastMessages";
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
@@ -52,6 +54,17 @@ function readStoredSession(): Record<string, unknown> | null {
 
 function openEmailForm() {
   render(createElement(CustomerAuthScreen, { mode: "login" }));
+  fireEvent.click(screen.getByText("Use email instead"));
+}
+
+function openEmailFormWithToast() {
+  render(
+    createElement(
+      ToastProvider,
+      {},
+      createElement(CustomerAuthScreen, { mode: "login" }),
+    ),
+  );
   fireEvent.click(screen.getByText("Use email instead"));
 }
 
@@ -181,6 +194,31 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
       expect(sendEmailPasswordReset).toHaveBeenCalledWith("locked@example.com");
     });
     // Recovery must never sign the user in or exchange a token.
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
+  });
+
+  // #1220 — unknown-email must resolve to the SAME neutral notice as success.
+  // A distinct "email not found" toast would let an attacker probe which emails
+  // have accounts (enumeration). Migrated lockouts also land here when Firebase
+  // collapses missing credentials into auth/user-not-found / invalid-credential.
+  it("Forgot password > given unknown email > then shows the same neutral reset notice as success", async () => {
+    sendEmailPasswordReset.mockRejectedValue(
+      Object.assign(new Error("missing"), { code: "auth/user-not-found" }),
+    );
+
+    openEmailFormWithToast();
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "nobody@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(authEmailNoticeMessages.resetEmailSent),
+      ).toBeTruthy();
+    });
+    expect(screen.queryByText(/not found|doesn't exist|no account/i)).toBeNull();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
   });
