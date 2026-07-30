@@ -675,6 +675,18 @@ export class AdminController {
         updateAdminDto.tracking_link.toString() !== 'undefined'
           ? updateAdminDto.tracking_link
           : undefined,
+      // #1203 — Info from partner always posts these; dropping them here made
+      // Affiliate brand name / network saves look green while Mongo stayed stale.
+      affiliate_network_id:
+        updateAdminDto.affiliate_network_id !== undefined &&
+        updateAdminDto.affiliate_network_id.toString() !== 'undefined'
+          ? String(updateAdminDto.affiliate_network_id).trim()
+          : undefined,
+      deeplink_store_id:
+        updateAdminDto.deeplink_store_id !== undefined &&
+        updateAdminDto.deeplink_store_id.toString() !== 'undefined'
+          ? String(updateAdminDto.deeplink_store_id).trim()
+          : undefined,
       product_type: resolveProductTypeUpdate({
         product_types: updateAdminDto.product_types,
         product_type: updateAdminDto.product_type,

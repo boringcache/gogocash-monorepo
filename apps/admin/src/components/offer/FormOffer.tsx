@@ -79,7 +79,6 @@ import {
   highestCashbackPercent,
   productTypeDraftToEntry,
   productTypeEntryToDraft,
-  serializeOfferProductTypes,
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import { appendUpsizePatchFields } from "@/lib/offerUpsizeSave";
@@ -423,11 +422,6 @@ const FormOffer = ({
     form.commission_store,
     form.deeplink_store_id,
   ]);
-
-  /** Per-line tracking URLs only when there are product-type rows and “all product types” is off. */
-  const usePerProductTrackingLinks =
-    (form.product_types ?? []).some((r) => !r.is_tagline) &&
-    !form.all_product_types;
 
   const affiliateSelectOptions = useMemo<IdLabelOption[]>(
     () => AFFILIATE_NETWORKS.map((n) => ({ id: n.id, label: n.name })),
@@ -1118,8 +1112,8 @@ const FormOffer = ({
     }
   };
   // Info from partner: read-only by default with its own Edit → Cancel/Save
-  // (mirrors the Policy section). Save persists the affiliate network/store and
-  // the tracking link(s) via a partial PATCH plus the deeplink mutation.
+  // (mirrors the Policy section). Save persists the brand-level affiliate
+  // network/store + tracking_link; the API regenerates app_deeplink (#1203).
   const [editingTracking, setEditingTracking] = useState(false);
   const [savingTracking, setSavingTracking] = useState(false);
   const [trackingSnapshot, setTrackingSnapshot] = useState<{
@@ -1184,24 +1178,13 @@ const FormOffer = ({
         form.affiliate_network_id.trim() || "involve_asia",
       );
       fd.append("deeplink_store_id", form.deeplink_store_id.trim() || "global");
-      // Per-product tracking URLs live in product_types — persist them too.
-      if (usePerProductTrackingLinks) {
-        fd.append(
-          "product_types",
-          JSON.stringify(serializeOfferProductTypes(form.product_types ?? [])),
-        );
-        fd.append("all_product_types", String(form.all_product_types));
-      } else {
-        // Single-link mode (#518): persist the raw partner tracking URL. The
-        // GoGoCash app deeplink is auto-generated server-side from offer
-        // metadata (affiliate network / advertiser store / rate) — the same
-        // generator the create flow uses (#517) — so there is no manual
-        // deeplink mutation. Only send a real URL: the API keeps the existing
-        // tracking_link when the value is empty, so an accidental blank never
-        // wipes it.
-        const raw = affiliateUrlDraft.trim();
-        if (raw) fd.append("tracking_link", raw);
-      }
+      // Brand-level only (#1203/#1204): one affiliate tracking URL per offer.
+      // Product-type rows differ by cashback rate, not by tracking URL. The
+      // GoGoCash app deeplink is regenerated server-side from network/store/rate.
+      // Only send a real URL: the API keeps the existing tracking_link when the
+      // value is empty, so an accidental blank never wipes it.
+      const raw = affiliateUrlDraft.trim();
+      if (raw) fd.append("tracking_link", raw);
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -1215,14 +1198,12 @@ const FormOffer = ({
           ...prev.snapshot,
           affiliate_network_id: form.affiliate_network_id,
           deeplink_store_id: form.deeplink_store_id,
-          ...(usePerProductTrackingLinks
-            ? { product_types: form.product_types }
-            : {}),
         },
       }));
       // Clear the local raw-URL override so the field re-reads from the
       // now-refreshed offer.tracking_link after fetchOffers.
       setAffiliateUrlOverride(null);
+      setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
       toast.success("Partner info updated successfully");
@@ -4268,7 +4249,7 @@ const FormOffer = ({
           )}
         </section>
 
-        {/* Tracking links — one per product-type row (brand / line), or single offer row */}
+        {/* Brand-level partner tracking (#1203/#1204) */}
         <div
           id="offer-section-tracking"
           className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-700 dark:bg-gray-800/30 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
@@ -4305,13 +4286,10 @@ const FormOffer = ({
               Info from partner
             </h4>
             <p className="mt-1 max-w-3xl text-sm leading-relaxed text-gray-500 dark:text-gray-400">
-              Choose network and advertiser, then set the app URL users open
-              from this offer. Per–product-type URLs appear when you add product
-              lines below and turn off{" "}
-              <span className="font-medium text-gray-700 dark:text-gray-300">
-                all product types
-              </span>
-              .
+              Choose network and advertiser, then set the brand-level affiliate
+              tracking URL. The GoGoCash app link regenerates from partner data
+              on save. Product types only change cashback rates — not tracking
+              URLs.
             </p>
           </div>
           {trackingSaveError && (
@@ -4454,75 +4432,44 @@ const FormOffer = ({
                   </datalist>
                 </div>
               </div>
-              {usePerProductTrackingLinks ? (
-                <ul className="mt-4 space-y-4">
-                  {(form.product_types ?? []).map((row, i) => {
-                    if (row.is_tagline) return null;
-                    const label =
-                      row.name.trim() || `Brand / product line ${i + 1}`;
-                    return (
-                      <li key={i}>
-                        <FieldLabel
-                          label={`Tracking link — ${label}`}
-                          description="URL opened in the app for this product type (e.g. gogocash.app/...)."
-                        />
-                        <Input
-                          type="url"
-                          name={`product_type_deeplink_${i}`}
-                          placeholder="https://gogocash.app/open/offer/..."
-                          value={row.deeplink ?? ""}
-                          onChange={(e) => {
-                            const next = [...(form.product_types ?? [])];
-                            next[i] = { ...next[i], deeplink: e.target.value };
-                            setForm({ ...form, product_types: next });
-                          }}
-                          disabled={isLoading}
-                          autoComplete="off"
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="mt-4 space-y-4">
-                  <div>
-                    <FieldLabel
-                      label="Affiliate tracking URL"
-                      description="Raw partner tracking URL. The GoGoCash app link is auto-generated from this on save (shared generator with Create Brand — #517/#518)."
-                    />
-                    <Input
-                      type="url"
-                      name="offer_affiliate_tracking_url"
-                      placeholder="https://…"
-                      value={affiliateUrlDraft}
-                      onChange={(e) =>
-                        setAffiliateUrlOverride(
-                          offer
-                            ? { offerId: offer._id, value: e.target.value }
-                            : null,
-                        )
-                      }
-                      disabled={isLoading}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div>
-                    <FieldLabel
-                      label="GoGoCash app tracking link"
-                      description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
-                    />
-                    <input
-                      type="url"
-                      name="offer_deeplink_preview"
-                      value={partnerPreviewDeeplink}
-                      readOnly
-                      aria-label="GoGoCash app tracking link (auto-generated)"
-                      className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-                      autoComplete="off"
-                    />
-                  </div>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <FieldLabel
+                    label="Affiliate tracking URL"
+                    description="Raw partner tracking URL for this brand. The GoGoCash app link regenerates from network, advertiser store, and rate on save (#517/#518/#1203)."
+                  />
+                  <Input
+                    type="url"
+                    name="offer_affiliate_tracking_url"
+                    placeholder="https://…"
+                    value={affiliateUrlDraft}
+                    onChange={(e) =>
+                      setAffiliateUrlOverride(
+                        offer
+                          ? { offerId: offer._id, value: e.target.value }
+                          : null,
+                      )
+                    }
+                    disabled={isLoading}
+                    autoComplete="off"
+                  />
                 </div>
-              )}
+                <div>
+                  <FieldLabel
+                    label="GoGoCash app tracking link"
+                    description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
+                  />
+                  <input
+                    type="url"
+                    name="offer_deeplink_preview"
+                    value={partnerPreviewDeeplink}
+                    readOnly
+                    aria-label="GoGoCash app tracking link (auto-generated)"
+                    className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                    autoComplete="off"
+                  />
+                </div>
+              </div>
             </>
           ) : (
             <div className="mt-5 space-y-4">
@@ -4544,66 +4491,47 @@ const FormOffer = ({
                   <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                     {advertiserSelectOptions.find(
                       (o) => o.id === form.deeplink_store_id,
-                    )?.label ?? "—"}
+                    )?.label ??
+                      (form.deeplink_store_id.trim()
+                        ? form.deeplink_store_id
+                        : "—")}
                   </dd>
                 </div>
               </dl>
-              {usePerProductTrackingLinks ? (
-                <ul className="space-y-3">
-                  {(form.product_types ?? []).map((row, i) => {
-                    if (row.is_tagline) return null;
-                    const label =
-                      row.name.trim() || `Brand / product line ${i + 1}`;
-                    return (
-                      <li key={i}>
-                        <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                          Tracking link — {label}
-                        </p>
-                        <p className="mt-0.5 text-sm break-all text-gray-900 dark:text-gray-100">
-                          {row.deeplink?.trim() ? row.deeplink : "—"}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                // #746 — the read-only summary previously showed a single
-                // "Tracking link" bound to the GoGoCash app deeplink, so an admin
-                // could not see the raw partner URL without entering Edit. Mirror
-                // the Create Brand / edit-mode two-spot model in this state too.
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                      Affiliate tracking URL
+              {/* #746 / #1204 — brand-level only: raw partner URL + generated
+                  app link. Product-type rows never own their own tracking URL. */}
+              <div className="space-y-4">
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                    Affiliate tracking URL
+                  </p>
+                  <div className="mt-0.5 flex items-start">
+                    <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                      {affiliateUrlDraft.trim() ? affiliateUrlDraft : "—"}
                     </p>
-                    <div className="mt-0.5 flex items-start">
-                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
-                        {affiliateUrlDraft.trim() ? affiliateUrlDraft : "—"}
-                      </p>
-                      <CopyButton
-                        value={affiliateUrlDraft}
-                        title="Copy affiliate tracking URL"
-                        iconClassName="h-3.5 w-3.5"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                      GoGoCash app tracking link
-                    </p>
-                    <div className="mt-0.5 flex items-start">
-                      <p className="text-sm break-all text-gray-900 dark:text-gray-100">
-                        {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
-                      </p>
-                      <CopyButton
-                        value={offerDeeplinkDraft}
-                        title="Copy GoGoCash app tracking link"
-                        iconClassName="h-3.5 w-3.5"
-                      />
-                    </div>
+                    <CopyButton
+                      value={affiliateUrlDraft}
+                      title="Copy affiliate tracking URL"
+                      iconClassName="h-3.5 w-3.5"
+                    />
                   </div>
                 </div>
-              )}
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                    GoGoCash app tracking link
+                  </p>
+                  <div className="mt-0.5 flex items-start">
+                    <p className="text-sm break-all text-gray-900 dark:text-gray-100">
+                      {offerDeeplinkDraft.trim() ? offerDeeplinkDraft : "—"}
+                    </p>
+                    <CopyButton
+                      value={offerDeeplinkDraft}
+                      title="Copy GoGoCash app tracking link"
+                      iconClassName="h-3.5 w-3.5"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

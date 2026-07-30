@@ -740,7 +740,10 @@ describe("FormOffer behavior", () => {
     expect(mocks.fetchOffers).toHaveBeenCalledTimes(1);
   });
 
-  it("per-product mode still serializes product_types and omits tracking_link", async () => {
+  // #1203 / #1204 — product-type rows only differ by rate; tracking is brand-
+  // level. Per-product "Tracking link — …" rows hid the real affiliate URL
+  // save and cluttered the UI with identical links.
+  it("with product types > Info from partner stays brand-level and saves tracking_link", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
       Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
     );
@@ -748,16 +751,21 @@ describe("FormOffer behavior", () => {
       defaultOptions: { queries: { retry: false } },
     });
     const perProductForm: OfferRequestForm = {
-      ...form("offer-1", 5),
+      // Seed commission_store to the per-row max so the sync-during-render
+      // pass does not loop (same pattern as the prior per-product save test).
+      ...form("offer-1", 2.8),
       all_product_types: false,
-      // commission_store seeded to the per-row max (5) so the component's
-      // "sync commission_store to highest row cashback" adjust-during-render
-      // pass is already satisfied and does not re-render in a loop.
       product_types: [
         {
-          name: "Shoes",
-          commission_info: "5",
-          deeplink: "https://partner.example/shoes",
+          name: "OPPO Find X9",
+          commission_info: "2.8",
+          deeplink: "https://invl.us/clnovxc",
+          is_tagline: false,
+        },
+        {
+          name: "OPPO A6T",
+          commission_info: "2.1",
+          deeplink: "https://invl.us/clnovxc",
           is_tagline: false,
         },
       ],
@@ -765,20 +773,23 @@ describe("FormOffer behavior", () => {
     const user = userEvent.setup();
     render(root(queryClient, perProductForm, offer()));
 
-    await user.click(
-      within(section("offer-section-tracking")).getByRole("button", {
-        name: "Edit",
-      }),
-    );
+    const tracking = within(section("offer-section-tracking"));
+    expect(tracking.getByText("Affiliate tracking URL")).toBeInTheDocument();
+    expect(tracking.queryByText(/Tracking link —/i)).toBeNull();
 
-    // No single-link raw URL field in per-product mode.
-    expect(trackingInput("offer_affiliate_tracking_url")).toBeNull();
+    await user.click(tracking.getByRole("button", { name: "Edit" }));
 
-    await user.click(
-      within(section("offer-section-tracking")).getByRole("button", {
-        name: "Save changes",
-      }),
-    );
+    expect(trackingInput("offer_affiliate_tracking_url")).not.toBeNull();
+    expect(trackingInput("product_type_deeplink_0")).toBeNull();
+    expect(tracking.queryByText(/Tracking link —/i)).toBeNull();
+
+    const raw = trackingInput("offer_affiliate_tracking_url");
+    if (!raw) throw new Error("Expected brand-level affiliate URL input");
+    fireEvent.change(raw, {
+      target: { value: "https://invl.me/clnovxq" },
+    });
+
+    await user.click(tracking.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => {
       expect(mocks.patch).toHaveBeenCalledWith(
@@ -790,9 +801,10 @@ describe("FormOffer behavior", () => {
       );
     });
     const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
-    expect(submitted.get("product_types")).not.toBeNull();
-    expect(submitted.get("all_product_types")).toBe("false");
-    expect(submitted.get("tracking_link")).toBeNull();
+    expect(submitted.get("tracking_link")).toBe("https://invl.me/clnovxq");
     expect(submitted.get("affiliate_network_id")).toBe("involve_asia");
+    expect(submitted.get("deeplink_store_id")).toBe("global");
+    // Partner-info save must not rewrite product_types just to carry deeplinks.
+    expect(submitted.get("product_types")).toBeNull();
   });
 });

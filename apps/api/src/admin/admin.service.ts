@@ -113,6 +113,10 @@ import {
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { requireProductTypeRowsField } from 'src/offer/product-type.util';
 import { assertSafeTrackingLink } from 'src/offer/safe-tracking-link';
+import {
+  bestPercentFromPartnerRates,
+  buildSuggestedAppDeeplink,
+} from './commission-management/commission-partner.util';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -1292,6 +1296,66 @@ export class AdminService {
     }
   }
 
+  /**
+   * #1203 — when Info from partner touches tracking_link / network / store,
+   * rewrite `app_deeplink` with the shared generator so the read-only GoGoCash
+   * app link cannot stay stuck on a stale saved URL.
+   */
+  private partnerInfoAppDeeplinkPatch(
+    offer: {
+      _id?: unknown;
+      lookup_value?: string | null;
+      currency?: string | null;
+      commission_store?: number | null;
+      commissions?: unknown;
+      affiliate_network_id?: string | null;
+      deeplink_store_id?: string | null;
+    },
+    updateData: AdminOfferUpdateData,
+  ): { app_deeplink: string } | Record<string, never> {
+    const touchingPartnerInfo =
+      updateData.tracking_link !== undefined ||
+      updateData.affiliate_network_id !== undefined ||
+      updateData.deeplink_store_id !== undefined;
+    if (!touchingPartnerInfo) return {};
+
+    const affiliateNetworkId =
+      (updateData.affiliate_network_id ?? offer.affiliate_network_id ?? '')
+        .toString()
+        .trim() || 'involve_asia';
+    const deeplinkStoreId =
+      updateData.deeplink_store_id !== undefined
+        ? updateData.deeplink_store_id
+        : offer.deeplink_store_id;
+    const commissionStore =
+      updateData.commission_store ?? offer.commission_store ?? 0;
+    const commissions = (
+      Array.isArray(offer.commissions) ? offer.commissions : []
+    ) as Array<Record<string, unknown> | string | number | null>;
+    const fromPartner = bestPercentFromPartnerRates(commissions);
+    const bestRatePercent =
+      fromPartner > 0
+        ? Math.round(fromPartner * 100) / 100
+        : Number(commissionStore) || 0;
+    const lookupValue =
+      typeof updateData.lookup_value === 'string'
+        ? updateData.lookup_value.trim() || offer.lookup_value
+        : offer.lookup_value;
+
+    return {
+      app_deeplink: buildSuggestedAppDeeplink({
+        offerId: String(offer._id ?? ''),
+        lookupValue: lookupValue ?? String(offer._id ?? ''),
+        currency: offer.currency ?? 'THB',
+        commissions,
+        commissionStore: Number(commissionStore) || 0,
+        affiliateNetworkId,
+        bestRatePercent,
+        deeplinkStoreId,
+      }),
+    };
+  }
+
   private async updateOfferLegacy(
     id: string,
     updateData: AdminOfferUpdateData,
@@ -1363,6 +1427,7 @@ export class AdminService {
           ...(updateData.deeplink_store_id !== undefined
             ? { deeplink_store_id: updateData.deeplink_store_id }
             : {}),
+          ...this.partnerInfoAppDeeplinkPatch(offer, updateData),
           // Partial updates (brand info, T&C, …) must not wipe product rows.
           ...(updateData.product_type !== undefined
             ? {
@@ -1488,6 +1553,7 @@ export class AdminService {
         ...(updateData.deeplink_store_id !== undefined
           ? { deeplink_store_id: updateData.deeplink_store_id }
           : {}),
+        ...this.partnerInfoAppDeeplinkPatch(offer, updateData),
         ...(updateData.product_type !== undefined
           ? {
               product_type: coerceProductTypeForPersist(
