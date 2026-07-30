@@ -12,6 +12,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  mintFallbackOrigin,
   mintUserTrackingLink,
   registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
@@ -48,6 +49,25 @@ describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
   it("returns empty for a blank tracking link", () => {
     expect(appendUserAffSub("", "660f0000abc")).toBe("");
     expect(appendUserAffSub("   ", "660f0000abc")).toBe("");
+  });
+});
+
+describe("mintFallbackOrigin (#1236 follow-up)", () => {
+  it("maps our own RateLimitGuard code to 'self'", () => {
+    expect(mintFallbackOrigin("RATE_LIMITED")).toBe("self");
+  });
+
+  it("maps Involve's provider-cap code to 'provider'", () => {
+    expect(mintFallbackOrigin("PROVIDER_RATE_LIMITED")).toBe("provider");
+  });
+
+  it("returns null for codes without a 429 self/provider distinction", () => {
+    // Narrow by design: server_error already carries the disambiguating status
+    // (#1215), so a non-429 PROVIDER_* code must not re-group that issue.
+    expect(mintFallbackOrigin(undefined)).toBeNull();
+    expect(mintFallbackOrigin("")).toBeNull();
+    expect(mintFallbackOrigin("MISSING_AUTH")).toBeNull();
+    expect(mintFallbackOrigin("PROVIDER_REJECTED")).toBeNull();
   });
 });
 
@@ -360,6 +380,49 @@ describe("mintUserTrackingLink", () => {
         expect(reasons).toEqual([expectedReason]);
       },
     );
+
+    it.each([["RATE_LIMITED"], ["PROVIDER_RATE_LIMITED"]])(
+      "given the shared client rejects 429 with code %s > carries the code in the fallback detail",
+      async (code) => {
+        // Both our own RateLimitGuard and Involve's provider cap return 429; the
+        // API error `code` is the only signal that tells the two apart, so it must
+        // reach the fail-closed caller for the fingerprint split.
+        const calls: Array<{
+          reason: string;
+          detail?: { status?: number; code?: string };
+        }> = [];
+        sharedClientMocks.post.mockRejectedValue(
+          Object.assign(new Error("HTTP 429"), { status: 429, code }),
+        );
+
+        await mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason, detail) => calls.push({ reason, detail }),
+        });
+
+        expect(calls).toEqual([
+          { reason: "rate_limited", detail: { status: 429, code } },
+        ]);
+      },
+    );
+
+    it("given a 429 with no API code (raw-fetch seam) > omits code from the detail", async () => {
+      const calls: Array<{
+        reason: string;
+        detail?: { status?: number; code?: string };
+      }> = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+      expect(calls).toEqual([
+        { reason: "rate_limited", detail: { status: 429 } },
+      ]);
+    });
 
     it("given the shared client classifies a status-0 failure > reports network_error", async () => {
       const reasons: string[] = [];
