@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -67,7 +70,7 @@ describe("Profile social links — the Link buttons do something", () => {
   it("given an unlinked provider > then tapping Link runs the link flow, not a coming-soon toast", async () => {
     renderPanel();
 
-    fireEvent.click(screen.getByRole("button", { name: "Link with Gmail" }));
+    fireEvent.click(screen.getByRole("button", { name: "Link with Google" }));
 
     await waitFor(() => {
       expect(controller.link).toHaveBeenCalledWith("google");
@@ -93,6 +96,42 @@ describe("Profile social links — the Link buttons do something", () => {
     expect(toastShow).toHaveBeenCalledWith("Account unlinked.");
   });
 
+  // #1225 — presentation guards. The Linked pill used to be the same solid
+  // primary fill as the Link CTA (state indistinguishable from action) and the
+  // Unlink control was blue underlined text, i.e. a stray hyperlink.
+  it("given the social rows > then Linked reads as status and Unlink as a bordered control", () => {
+    const panelSource = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), "../components/ProfileInfoPanel.tsx"),
+      "utf8",
+    );
+    // Comments explaining each fix necessarily name the value being removed, so
+    // assert against code only — a grep that also reads prose is not a receipt.
+    const styleBlock = (name: string) =>
+      (panelSource.match(new RegExp(` {2}${name}: \\{[\\s\\S]*?\\n {2}\\}`))?.[0] ?? "").replace(
+        /\/\/.*$/gm,
+        "",
+      );
+
+    const linkedPill = styleBlock("linkedPill");
+    expect(linkedPill).toContain("backgroundColor: colors.primarySoft");
+    expect(linkedPill).not.toContain("backgroundColor: colors.primary,");
+
+    const unlinkText = styleBlock("unlinkText");
+    expect(unlinkText).not.toContain("textDecorationLine");
+    expect(unlinkText).not.toContain("colors.link");
+
+    // Row alignment: the actions group must not bottom-align against a centred row.
+    const actions = styleBlock("linkedAccountActions");
+    expect(actions).toContain('alignItems: "center"');
+    expect(actions).not.toContain("alignSelf");
+
+    // Desktop pair fills the card; no hardcoded 48% width, no native-hostile calc().
+    const desktopRow = styleBlock("socialRowDesktop");
+    expect(desktopRow).toContain("flexGrow: 1");
+    expect(desktopRow).toContain('width: "auto"');
+    expect(desktopRow).not.toContain("calc(");
+  });
+
   // can_unlink: false means the API would refuse — offering the button anyway
   // would promise a lockout it is going to reject.
   it("given a linked provider that cannot be unlinked > then no Unlink control is offered", () => {
@@ -102,7 +141,7 @@ describe("Profile social links — the Link buttons do something", () => {
     };
     renderPanel();
 
-    expect(screen.queryByRole("button", { name: "Unlink Link with Gmail" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unlink Link with Google" })).toBeNull();
     expect(screen.getAllByText("Linked").length).toBeGreaterThan(0);
   });
 

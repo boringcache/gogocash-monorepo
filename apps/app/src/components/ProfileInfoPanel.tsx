@@ -190,7 +190,9 @@ const PROFILE_SOCIAL_PROVIDERS: {
   label: string;
   provider: SocialLinkProvider;
 }[] = [
-  { brand: "google", label: "Link with Gmail", provider: "google" },
+  // #1225 — "Gmail" named the wrong thing: the provider is Google OAuth, and
+  // linking grants a Google identity, not a mailbox.
+  { brand: "google", label: "Link with Google", provider: "google" },
   { brand: "facebook", label: "Link with Facebook", provider: "facebook" },
   { brand: "line", label: "Link with Line", provider: "line" },
   { brand: "telegram", label: "Link with Telegram", provider: "telegram" },
@@ -289,7 +291,7 @@ function ProfileSocialLinkSection() {
   return (
     <View style={styles.linkSectionCard}>
       <Text style={styles.socialHeading}>
-        {tc("Link to your Social Media for Easy in One-click!")}
+        {tc("Link your accounts for one-click sign-in")}
       </Text>
       <View style={styles.socialGrid}>
         {PROFILE_SOCIAL_PROVIDERS.map((provider) => {
@@ -320,8 +322,9 @@ function ProfileSocialLinkSection() {
                       accessibilityLabel={`${tc("Unlink")} ${tc(provider.label)}`}
                       accessibilityRole="button"
                       disabled={isBusy}
+                      hitSlop={8}
                       onPress={() => void handlePress(provider.provider)}
-                      style={styles.linkInline}
+                      style={styles.unlinkButton}
                     >
                       <Text style={styles.unlinkText}>
                         {isBusy ? tc("Unlinking…") : tc("Unlink")}
@@ -1026,11 +1029,6 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontWeight: "500",
     minWidth: 220,
   },
-  linkInline: {
-    // Web: suppress the orange UA focus outline (these are text/link affordances).
-    outlineColor: "transparent",
-    outlineWidth: 0,
-  },
   myCashbackLinkCta: {
     color: colors.link,
     fontFamily: typography.family,
@@ -1078,30 +1076,53 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     minWidth: 0,
   },
   linkedAccountActions: {
+    // #1225 — no alignSelf: "flex-end". It bottom-aligned this group inside the
+    // 48px row while the unlinked rows' Link pill centred, so linked providers
+    // visibly sat lower than their neighbours. The row's alignItems governs.
     alignItems: "center",
-    alignSelf: "flex-end",
     flexDirection: "row",
     flexShrink: 0,
-    gap: 12,
+    gap: 8,
   },
+  // #1225 — status, not a CTA. This used to be the same solid `colors.primary`
+  // pill as the Link button, so a state and an action were indistinguishable
+  // apart from the word inside them.
   linkedPill: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primarySoft,
     borderRadius: radii.chip,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 6,
   },
   linkedPillText: {
-    color: colors.white,
+    // Neutral ink, not primaryDark: on the light `primarySoft` (#D8F8EF) tint
+    // #00AA80 lands at 2.63:1, under the 4.5:1 AA floor for 13px text. The tint
+    // itself carries the "linked" semantic; ink passes in both themes (9.9:1
+    // light, 9.7:1 dark).
+    color: colors.ink,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "600",
   },
+  // #1225 — a real secondary control. Was `colors.link` + underline, i.e. a
+  // stray blue hyperlink beside a green pill, sharing its colour with the
+  // unrelated `Connected` link on the MyCashBack card above.
+  unlinkButton: {
+    alignItems: "center",
+    borderColor: colors.border,
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 32,
+    // Web: suppress the orange UA focus outline; the border carries the affordance.
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    paddingHorizontal: 12,
+  },
   unlinkText: {
-    color: colors.link,
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 12,
-    fontWeight: "500",
-    textDecorationLine: "underline",
+    fontWeight: "600",
   },
   socialHeading: {
     color: colors.ink,
@@ -1127,8 +1148,15 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     paddingRight: 8,
     width: "100%",
   },
+  // #1225 — was a hardcoded `width: "48%"` inside a `gap: 8` container, which
+  // left a ragged ~4% + 8px gutter matching no spacing token and stopped the
+  // pair filling the card. Basis 50% minus half the gap, then grow to fill.
   socialRowDesktop: {
-    width: "48%",
+    flexBasis: "48%",
+    flexGrow: 1,
+    // Overrides socialRow's `width: "100%"`, which would otherwise force one row
+    // per line. No calc() here — Yoga on native does not parse it.
+    width: "auto",
   },
   socialRowLeft: {
     alignItems: "center",

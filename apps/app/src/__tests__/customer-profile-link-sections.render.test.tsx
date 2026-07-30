@@ -138,9 +138,9 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
 
   it("profile > given the social block > then shows the launch providers and hides Apple/X", () => {
     renderPanel();
-    expect(screen.getByText("Link to your Social Media for Easy in One-click!")).toBeTruthy();
+    expect(screen.getByText("Link your accounts for one-click sign-in")).toBeTruthy();
     for (const label of [
-      "Link with Gmail",
+      "Link with Google",
       "Link with Facebook",
       "Link with Line",
       "Link with Telegram",
