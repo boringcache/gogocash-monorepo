@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -38,6 +39,7 @@ import {
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
+  type AffiliateMintReservationFailureCode,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
@@ -213,6 +215,95 @@ function isDuplicateKeyError(error: unknown): boolean {
     'code' in error &&
     (error as { code?: unknown }).code === 11000
   );
+}
+
+/**
+ * Involve HTTP status from an axios-shaped failure.
+ * Prefers the transport status; falls back to Involve's body `status_code`.
+ */
+function providerHttpStatus(error: unknown): number | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const response = (
+    error as {
+      response?: { status?: unknown; data?: { status_code?: unknown } };
+    }
+  ).response;
+  if (typeof response?.status === 'number' && response.status > 0) {
+    return response.status;
+  }
+  if (
+    typeof response?.data?.status_code === 'number' &&
+    response.data.status_code > 0
+  ) {
+    return response.data.status_code;
+  }
+  return null;
+}
+
+/**
+ * Definitive provider rejections where Involve could not have minted a link.
+ *
+ * Timeouts / 5xx / network drops stay uncertain (`provider_started` fenced)
+ * because the provider may have acted. A clear 4xx body (e.g. Lazada CPS 422
+ * "Program is not available in Involve Asia") did not mint — safe to reclaim
+ * so Shop Now is not permanently 503'd for that user×offer (#1232).
+ *
+ * 401 is excluded: the mint path retries once with a fresh token, and a failed
+ * refresh mid-flight remains uncertain by design.
+ */
+function isDefinitiveProviderRejection(error: unknown): boolean {
+  const status = providerHttpStatus(error);
+  if (status === null) return false;
+  if (status === 401) return false;
+  return status >= 400 && status < 500;
+}
+
+function providerRejectionFailureCode(
+  status: number,
+): AffiliateMintReservationFailureCode {
+  if (status === 422) return 'provider_program_unavailable';
+  if (status === 404) return 'provider_offer_not_found';
+  if (status === 429) return 'provider_rate_limited';
+  return 'provider_rejected';
+}
+
+function providerRejectionException(
+  status: number,
+  error: unknown,
+): HttpException {
+  const messageFromBody = (() => {
+    if (typeof error !== 'object' || error === null) return undefined;
+    const message = (error as { response?: { data?: { message?: unknown } } })
+      .response?.data?.message;
+    return typeof message === 'string' && message.trim()
+      ? message.trim()
+      : undefined;
+  })();
+  if (status === 422) {
+    return new UnprocessableEntityException({
+      message:
+        messageFromBody ||
+        'This cashback program is not available right now. Please try another shop.',
+      code: 'PROVIDER_PROGRAM_UNAVAILABLE',
+    });
+  }
+  if (status === 429) {
+    return new HttpException(
+      {
+        message:
+          'Cashback tracking is busy right now. Please try again in a moment.',
+        code: 'PROVIDER_RATE_LIMITED',
+      },
+      429,
+    );
+  }
+  return new BadGatewayException({
+    message:
+      messageFromBody ||
+      "We couldn't start cashback tracking for this shop. Please try again later.",
+    code: 'PROVIDER_REJECTED',
+    upstreamStatusCode: status,
+  });
 }
 
 @Injectable()
@@ -951,6 +1042,47 @@ export class InvolveService {
     return result.matchedCount === 1;
   }
 
+  /**
+   * Reclaim a `provider_started` fence after a definitive Involve 4xx.
+   *
+   * Only the owning attempt may reclaim; uncertain failures (timeout / 5xx /
+   * mid-flight 401) must keep the fence so we never double-mint.
+   */
+  private async markProviderRejectedReclaimable(
+    identity: DestinationIdentity,
+    ownerToken: string,
+    attemptToken: string,
+    failureCode: AffiliateMintReservationFailureCode,
+  ): Promise<boolean> {
+    const now = new Date();
+    const result = await this.mintReservationCollection().updateOne(
+      {
+        _id: reservationId(identity),
+        status: 'provider_started',
+        owner_token: ownerToken,
+        attempt_token: attemptToken,
+      },
+      {
+        $set: {
+          status: 'pre_mint_failed',
+          pre_mint_failed_at: now,
+          failure_code: failureCode,
+          expires_at: new Date(
+            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+          updated_at: now,
+        },
+        // Lift the uncertain fence: Involve confirmed no mint, so remint must
+        // be able to reclaim via reclaimPreMintFailedReservation (which
+        // requires provider_started_at absent — same gate as auth failures).
+        $unset: {
+          provider_started_at: '',
+        },
+      },
+    );
+    return result.matchedCount === 1;
+  }
+
   private async markProviderStarted(
     identity: DestinationIdentity,
     ownerToken: string,
@@ -1191,13 +1323,32 @@ export class InvolveService {
       );
     }
 
-    // From this point on the provider may have acted. Every failure leaves the
-    // durable provider_started record in place, which is intentionally not
-    // reclaimable: blindly retrying could mint a second external link.
-    const deep = await this.createDeeplinkInvolveWithToken(
-      providerInput,
-      token,
-    );
+    // From this point on the provider may have acted. Uncertain failures
+    // (timeout / 5xx / mid-flight 401) leave the durable provider_started
+    // fence in place so we never double-mint. Definitive 4xx rejections
+    // (Involve did not mint — e.g. 422 program unavailable) are reclaimed to
+    // pre_mint_failed so Shop Now is not permanently 503'd (#1232).
+    let deep: ResponseGenerateDeeplink;
+    try {
+      deep = await this.createDeeplinkInvolveWithToken(providerInput, token);
+    } catch (error) {
+      if (isDefinitiveProviderRejection(error)) {
+        const status = providerHttpStatus(error) ?? 400;
+        const reclaimed = await this.markProviderRejectedReclaimable(
+          identity,
+          ownerToken,
+          attemptToken,
+          providerRejectionFailureCode(status),
+        ).catch(() => false);
+        if (!reclaimed) {
+          this.logger.warn(
+            `Affiliate definitive provider rejection (${status}) could not reclaim reservation; leaving fence in place.`,
+          );
+        }
+        throw providerRejectionException(status, error);
+      }
+      throw error;
+    }
     const trackedDeeplink = canonicalTrackedDestination(
       deep.data.tracking_link,
     );

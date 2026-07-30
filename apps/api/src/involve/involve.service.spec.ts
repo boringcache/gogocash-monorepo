@@ -1275,6 +1275,68 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
 
+    it('createAffiliate > given Involve 422 program unavailable > then reclaims and remints instead of permanent 503 (#1232)', async () => {
+      // Production Lazada CPS (offer 116955730846111): Involve returns
+      // HTTP 422 "Program is not available in Involve Asia". Before this fix
+      // that left a durable provider_started fence (no expires_at) so every
+      // later Shop Now for that user×offer hard-503'd forever — PostHog
+      // affiliate_mint_fallback:server_error on app.gogocash.co/shop/….
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      cache.get.mockResolvedValue('provider-token');
+      const programUnavailable = Object.assign(
+        new Error('Request failed with status code 422'),
+        {
+          response: {
+            status: 422,
+            data: {
+              status: 'error',
+              message: 'Program is not available in Involve Asia',
+            },
+          },
+        },
+      );
+      mockedAxios.post.mockRejectedValueOnce(programUnavailable);
+      const dto = {
+        offer_id: 116955730846111,
+        merchant_id: 116955730846111,
+        deeplink: 'https://merchant.example/lazada-program-unavailable',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 422 });
+
+      const failed = Array.from(reservationStore.values())[0];
+      expect(failed).toMatchObject({
+        status: 'pre_mint_failed',
+        failure_code: 'provider_program_unavailable',
+      });
+      expect(failed.expires_at).toBeInstanceOf(Date);
+      // Fence lifted: definitive 422 means Involve did not mint — same reclaim
+      // shape as auth pre-mint failures (provider_started_at must be absent).
+      expect(failed).not.toHaveProperty('provider_started_at');
+
+      mockedAxios.post.mockClear();
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          data: { tracking_link: 'https://track.example/lazada-recovered' },
+        },
+      });
+      deeplinkModel.create.mockResolvedValue({ _id: 'lazada-recovered-cache' });
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).resolves.toEqual({ _id: 'lazada-recovered-cache' });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      expect(Array.from(reservationStore.values())[0]).toMatchObject({
+        status: 'committed',
+        tracked_deeplink: 'https://track.example/lazada-recovered',
+      });
+    });
+
     it('keeps both provider requests fenced as provider_started across one 401 refresh', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);

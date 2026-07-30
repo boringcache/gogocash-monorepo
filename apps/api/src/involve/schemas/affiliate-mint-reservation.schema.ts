@@ -16,6 +16,14 @@ export type AffiliateMintReservationStatus =
   | 'provider_succeeded'
   | 'committed';
 
+/** Why a reservation entered `pre_mint_failed` (safe to reclaim). */
+export type AffiliateMintReservationFailureCode =
+  | 'upstream_auth_failed'
+  | 'provider_program_unavailable'
+  | 'provider_offer_not_found'
+  | 'provider_rate_limited'
+  | 'provider_rejected';
+
 export type AffiliateMintReservationDocument =
   HydratedDocument<AffiliateMintReservation>;
 
@@ -79,8 +87,17 @@ export class AffiliateMintReservation {
   @Prop({ type: Date })
   pre_mint_failed_at?: Date;
 
-  @Prop({ type: String })
-  failure_code?: 'upstream_auth_failed';
+  @Prop({
+    type: String,
+    enum: [
+      'upstream_auth_failed',
+      'provider_program_unavailable',
+      'provider_offer_not_found',
+      'provider_rate_limited',
+      'provider_rejected',
+    ],
+  })
+  failure_code?: AffiliateMintReservationFailureCode;
 
   @Prop({ type: String })
   tracked_deeplink?: string;
