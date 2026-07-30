@@ -47,10 +47,12 @@ import {
 } from './dto/update-admin.dto';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
+import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import {
   AcceptInviteDto,
   AdminForgotPasswordDto,
   AdminResetPasswordDto,
+  ClosedBetaInviteDto,
   InviteAdminUserDto,
 } from './dto/admin-auth.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
@@ -312,6 +314,7 @@ export class AdminController {
     private readonly adminService: AdminService,
     private readonly userAdminService: UserAdminService,
     private readonly adminInviteService: AdminInviteService,
+    private readonly closedBetaInviteService: ClosedBetaInviteService,
   ) {}
 
   @Public()
@@ -344,6 +347,19 @@ export class AdminController {
       body.role,
       requireAdminActor(req),
     );
+  }
+
+  // GH #1157 / GGC-202 — closed-beta Play invite (EN/TH). Template already
+  // exists on EmailService; this is the superadmin batch send seam.
+  @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @Roles('superadmin')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: ClosedBetaInviteDto })
+  @Post('closed-beta/invite')
+  inviteClosedBeta(@Body(adminAuthValidation) body: ClosedBetaInviteDto) {
+    return this.closedBetaInviteService.sendInvites(body);
   }
 
   @Public()

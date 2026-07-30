@@ -49,8 +49,8 @@ npm run store-release:agent-preflight:live
 | L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
 | AASA fail-closed + nginx JSON MIME        | Repo  | ✅ preview + production live | preview digest pin `18e7b1f9…` + prod GitHub deploy on tip `44a9c59b` — `issue-1124-preview-app-digest-pin-*` + `issue-1124-production-promote-*` |
-| Closed-test API env name checklist        | Repo  | ✅ printed    | Agent preflight prints exact Railway literals; apply/restart still founder                                  |
-| Promote `preview → production`            | Repo  | ✅ shipped / ◐ re-promote | Tip `44a9c59b` live; `main` at `78295cbb` (#1190+#1194) needs admin attestation then re-promote — `evidence/delivery/issue-1190-promote-attestation-*` |
+| Closed-beta invite send path (#1157)      | Repo  | ✅ API | `POST /admin/closed-beta/invite` + dryRun; see `docs/closed-beta-invite-email.md` — send only after Play opt-in URL exists |
+| Promote `preview → production`            | Repo  | ✅ shipped | Tip `d808f53e` (aligned main/preview/production 2026-07-30); #1203/#1204 + promote evidence on tip |
 
 ## Human gates
 

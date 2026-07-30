@@ -24,6 +24,10 @@ eas build --platform android --profile production-closed
 eas submit --platform android --profile production-closed --id <BUILD_ID>
 ```
 
+After Play accepts the AAB and you have the opt-in URL, send cohort invites
+via `POST /admin/closed-beta/invite` (dry-run first) — see
+[closed-beta-invite-email.md](./closed-beta-invite-email.md).
+
 The submit profile owns the Play track. Do not add an unsupported `--track`
 override to the command.
 

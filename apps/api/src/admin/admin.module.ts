@@ -9,6 +9,7 @@ import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
+import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { EmailModule } from 'src/email/email.module';
 import { AdminToken, AdminTokenSchema } from './schemas/admin-token.schema';
 import {
@@ -296,6 +297,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     AdminService,
     UserAdminService,
     AdminInviteService,
+    ClosedBetaInviteService,
     DashboardService,
     TransactionsService,
     WalletsService,

@@ -4,6 +4,7 @@ import { AdminController } from './admin.controller';
 import { AdminService } from './admin.service';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
+import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import { ListMyCashbackUsersDto } from './dto/update-admin.dto';
 
 /**
@@ -25,6 +26,7 @@ describe('AdminController', () => {
     Record<string, jest.Mock>;
   let userAdminService: Record<string, jest.Mock>;
   let adminInviteService: Record<string, jest.Mock>;
+  let closedBetaInviteService: Record<string, jest.Mock>;
 
   const RETURN = Symbol('service-return');
   const adminRequest = (user?: Record<string, unknown>) =>
@@ -88,10 +90,15 @@ describe('AdminController', () => {
       resetPassword: stub(),
     };
 
+    closedBetaInviteService = {
+      sendInvites: stub(),
+    };
+
     controller = new AdminController(
       adminService as unknown as AdminService,
       userAdminService as unknown as UserAdminService,
       adminInviteService as unknown as AdminInviteService,
+      closedBetaInviteService as unknown as ClosedBetaInviteService,
     );
   });
 
@@ -126,6 +133,22 @@ describe('AdminController', () => {
         'support',
         { id: 'admin-root', label: 'root@gogocash.co' },
       );
+    });
+  });
+
+  describe('inviteClosedBeta', () => {
+    it('inviteClosedBeta > given a closed-beta batch body > then it forwards the body to ClosedBetaInviteService', () => {
+      const body = {
+        url: 'https://play.google.com/apps/testing/co.gogocash.app',
+        appVersion: '0.3.1',
+        dryRun: true,
+        recipients: [{ email: 't@example.com', locale: 'th' }],
+      };
+
+      const result = controller.inviteClosedBeta(body as never);
+
+      expect(closedBetaInviteService.sendInvites).toHaveBeenCalledWith(body);
+      expect(result).toBe(RETURN);
     });
   });
 
