@@ -33,6 +33,7 @@ import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
+import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   mapCheckWithdrawToWalletMetrics,
@@ -74,6 +75,7 @@ export function CustomerWalletScreen() {
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const accountDataSource = getMobileEnv().accountDataSource;
   const walletResource = useCustomerAccountResource({
     fixtureData: webWalletCashbackSummary,
     resourceId: "wallet",
@@ -112,41 +114,47 @@ export function CustomerWalletScreen() {
         )
       : null;
 
-  const walletShellWhileLoading = walletResource.status === "loading";
+  // #1196 — hold the summary until list-check is ready so Total Accumulated
+  // never paints withdrawable net, then flips when aggregates arrive.
+  const walletSummaryBlocking = isWalletSummaryShellBlocking({
+    accountDataSource,
+    walletStatus: walletResource.status,
+    txStatus: txResource.status,
+  });
+  const walletShellWhileLoading =
+    walletResource.status === "loading" ||
+    (accountDataSource === "backend" && txResource.status === "loading");
 
   // wallet_viewed (PH-2.4): fire once per mount, only after metrics resolve —
   // banded amounts only, never the raw THB figures over the wire as event props.
   const walletViewedFiredRef = useRef(false);
   useEffect(() => {
     if (walletViewedFiredRef.current) return;
-    if (walletShellWhileLoading || !liveMetrics) return;
+    if (walletSummaryBlocking || !liveMetrics) return;
     walletViewedFiredRef.current = true;
     trackWalletViewed(null, {
       balanceTHB: metricExtras.approvedAmountTHB ?? 0,
       pendingTHB: metricExtras.pendingAmountTHB ?? 0,
     });
-  }, [walletShellWhileLoading, liveMetrics, metricExtras.approvedAmountTHB, metricExtras.pendingAmountTHB]);
+  }, [
+    walletSummaryBlocking,
+    liveMetrics,
+    metricExtras.approvedAmountTHB,
+    metricExtras.pendingAmountTHB,
+  ]);
 
-  if (isWalletResourceBlocking(walletResource.status)) {
+  if (walletSummaryBlocking) {
+    const blockingWallet = isWalletResourceBlocking(walletResource.status);
     return (
       <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
         {isDesktop ? null : <WalletHeader />}
+        {walletShellWhileLoading ? <WalletSupportBanner compact={!isDesktop} /> : null}
         <CustomerAccountResourceState
           embedded
           loadingSkeleton={<WalletSkeleton />}
-          resource={walletResource}
-          resourceLabel="wallet"
+          resource={blockingWallet ? walletResource : txResource}
+          resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}
         />
-      </AccountPageShell>
-    );
-  }
-
-  if (walletShellWhileLoading) {
-    return (
-      <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
-        {isDesktop ? null : <WalletHeader />}
-        <WalletSupportBanner compact={!isDesktop} />
-        <WalletSkeleton />
       </AccountPageShell>
     );
   }
@@ -157,24 +165,13 @@ export function CustomerWalletScreen() {
       {isDesktop ? null : <WalletHeader />}
       <WalletSupportBanner compact={!isDesktop} />
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
-      {/* #964 — list-check failures used to look like "no conversions" (empty
-          illustration). Surface load/error the same way as the wallet totals. */}
-      {isWalletResourceBlocking(txResource.status) ? (
-        <CustomerAccountResourceState
-          embedded
-          loadingSkeleton={<WalletSkeleton />}
-          resource={txResource}
-          resourceLabel="wallet transactions"
-        />
-      ) : (
-        <WalletTransactions
-          rows={txRows}
-          onRefresh={() => {
-            walletResource.retry();
-            txResource.retry();
-          }}
-        />
-      )}
+      <WalletTransactions
+        rows={txRows}
+        onRefresh={() => {
+          walletResource.retry();
+          txResource.retry();
+        }}
+      />
     </AccountPageShell>
   );
 }

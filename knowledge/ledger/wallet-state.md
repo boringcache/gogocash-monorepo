@@ -8,7 +8,16 @@ timestamp: 2026-07-27T00:00:00Z
 
 # Wallet state
 
-The wallet reads from `POST /withdraw/check` via `useCustomerAccountResource`.
+The wallet summary merges three resources via `useCustomerAccountResource`:
+
+1. `POST /withdraw/check` → withdrawable GoGoCash `netAmountTHB`
+2. `POST /withdraw/list-check` → Total Accumulated (approved), pending, withdrawn
+3. `POST /withdraw/check-my-cashback` → linked MyCashback withdrawable
+
+In backend mode the summary shell waits for list-check before painting metrics
+(`isWalletSummaryShellBlocking`). Total Accumulated must **not** fall back to
+`netAmountTHB` — that flicker was #1196. After withdraw, invalidate all three
+wallet money keys (`invalidateCustomerWalletQueries`).
 
 ## The empty-vs-zero trap
 

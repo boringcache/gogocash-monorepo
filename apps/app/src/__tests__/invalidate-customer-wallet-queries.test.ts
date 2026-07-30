@@ -5,7 +5,7 @@ import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCusto
 import { resolveCustomerAccountResourceQueryKey } from "@mobile/account/customerAccountResourceQueryKey";
 
 describe("invalidateCustomerWalletQueries", () => {
-  it("invalidates only wallet customer-account-resource queries", async () => {
+  it("invalidateCustomerWalletQueries > given money-path refresh > then invalidates wallet + list-check + MyCashback", async () => {
     const queryClient = new QueryClient();
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
 
@@ -14,6 +14,20 @@ describe("invalidateCustomerWalletQueries", () => {
       endpoint: "/withdraw/check",
       regionCode: "TH",
       resourceId: "wallet",
+      sessionScope: "user-a",
+    });
+    const txKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl: "https://api.test",
+      endpoint: "/withdraw/list-check",
+      regionCode: "TH",
+      resourceId: "walletTransactions",
+      sessionScope: "user-a",
+    });
+    const mcbKey = resolveCustomerAccountResourceQueryKey({
+      apiUrl: "https://api.test",
+      endpoint: "/withdraw/check-my-cashback",
+      regionCode: "TH",
+      resourceId: "walletMyCashback",
       sessionScope: "user-a",
     });
     const profileKey = resolveCustomerAccountResourceQueryKey({
@@ -25,6 +39,8 @@ describe("invalidateCustomerWalletQueries", () => {
     });
 
     queryClient.setQueryData(walletKey, { netAmountTHB: 1000 });
+    queryClient.setQueryData(txKey, { allConversions: [], withdrawList: [] });
+    queryClient.setQueryData(mcbKey, { availableTHB: 1 });
     queryClient.setQueryData(profileKey, { name: "Demo" });
 
     await invalidateCustomerWalletQueries(queryClient);
@@ -34,6 +50,8 @@ describe("invalidateCustomerWalletQueries", () => {
       | undefined;
 
     expect(predicate?.({ queryKey: walletKey })).toBe(true);
+    expect(predicate?.({ queryKey: txKey })).toBe(true);
+    expect(predicate?.({ queryKey: mcbKey })).toBe(true);
     expect(predicate?.({ queryKey: profileKey })).toBe(false);
   });
 });

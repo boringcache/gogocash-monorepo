@@ -194,6 +194,13 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toContain("<WalletSkeleton />");
   });
 
+  it("holds the cashback summary until list-check is ready in backend mode (#1196)", () => {
+    // Total Accumulated / Withdrawn come from list-check. Rendering them from
+    // /withdraw/check alone caused the navigate-away reload amount flip.
+    expect(walletSource).toContain("isWalletSummaryShellBlocking");
+    expect(walletSource).toContain("walletSummaryGate");
+  });
+
   it("passes WalletSkeleton to the shared resource state's opt-in loadingSkeleton for blocking states", () => {
     // Loading/error/offline/disabled still delegate to CustomerAccountResourceState (owned
     // centrally), but that shared component accepts an opt-in loadingSkeleton prop (B3
@@ -299,8 +306,7 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // The transactions list consumes mapped rows via a prop (not the module-level mock).
     expect(walletSource).toContain("rows={txRows}");
     expect(walletSource).toContain("fixtureData: WALLET_TX_ROWS");
-    // #964 — list-check load/error must not collapse to the empty illustration.
-    expect(walletSource).toContain("isWalletResourceBlocking(txResource.status)");
-    expect(walletSource).toContain('resourceLabel="wallet transactions"');
+    // #964/#1196 — list-check load/error blocks the summary shell (not empty illustration).
+    expect(walletSource).toContain('resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}');
   });
 });

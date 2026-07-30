@@ -209,7 +209,9 @@ describe("wallet_viewed wiring (CustomerWalletScreen)", () => {
       /useEffect\(\(\) => \{[\s\S]*?trackWalletViewed[\s\S]*?\}, \[[\s\S]*?\]\);/,
     )?.[0];
     expect(effectBlock).toBeTruthy();
-    expect(effectBlock).toMatch(/walletShellWhileLoading|isWalletResourceBlocking/);
+    expect(effectBlock).toMatch(
+      /walletSummaryBlocking|walletShellWhileLoading|isWalletResourceBlocking/,
+    );
   });
 });
 
