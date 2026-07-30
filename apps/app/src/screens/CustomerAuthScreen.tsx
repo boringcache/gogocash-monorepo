@@ -2665,7 +2665,15 @@ function createAuthScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
   },
   cardDesktop: {
-    height: webAuthPage.desktop.cardHeight,
+    // #1228 — minHeight, not height. A fixed 690 (the hero frame's size) plus
+    // `card`'s overflow:hidden cropped the bottom of the form once it grew past
+    // the design's original length: country + phone + BOTH consents (privacy +
+    // the Thai age attestation, which wraps) + Sign in + email link + divider +
+    // two social buttons. The page ScrollView scrolls the page, not the card
+    // interior, so the clipped social buttons were unreachable — a sign-in
+    // blocker. The card now grows; `heroFrame` keeps the fixed 690 and the row's
+    // align-items:stretch leaves it alone because its height is not auto.
+    minHeight: webAuthPage.desktop.cardHeight,
     maxWidth: webAuthPage.desktop.formCardWidth,
     width: webAuthPage.desktop.formCardWidth,
   },
