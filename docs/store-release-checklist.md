@@ -36,7 +36,21 @@ Run offline any time; add `--live` for public URL probes:
 ```bash
 npm run store-release:agent-preflight
 npm run store-release:agent-preflight:live
+npm run store-release:eas-capability
 ```
+
+### EAS capability (M1 / GGC-208)
+
+`npm run store-release:eas-capability` fails closed when `EXPO_TOKEN` is empty
+or unset, otherwise confirms `eas whoami --non-interactive` resolves and prints
+**only** the account handle — never the token. Run it first on a fresh Cloud
+Agent boot before any `eas env:list`, `eas build`, or `eas submit`.
+
+`EXPO_TOKEN` lives on the **Cursor Cloud env `gogocash`** (created at expo.dev →
+Account → Access Tokens) and is founder-owned; it must never be pasted into chat
+or committed to git. It **injects only on a new agent boot** — a token added to
+the Cloud env does not reach an agent that was already running, which is the
+detail that most often looks like "the token isn't set" when it is.
 
 | Gate                                      | Owner | Current status | Required evidence                                                                                         |
 | ----------------------------------------- | ----- | -------------- | --------------------------------------------------------------------------------------------------------- |
@@ -45,6 +59,7 @@ npm run store-release:agent-preflight:live
 | Production API `/health`                  | Repo  | ✅             | `{"status":"ok"}` on tip `44a9c59b` — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
 | Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
 | EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
+| EAS agent capability (M1 / GGC-208)       | Repo + Founder | ◐ token founder-owned | `npm run store-release:eas-capability` — fails closed without `EXPO_TOKEN`; else `eas whoami` handle only, no token print |
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
 | L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
