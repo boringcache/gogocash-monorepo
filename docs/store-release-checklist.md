@@ -50,7 +50,7 @@ npm run store-release:agent-preflight:live
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
 | AASA fail-closed + nginx JSON MIME        | Repo  | ✅ preview + production live | preview digest pin `18e7b1f9…` + prod GitHub deploy on tip `44a9c59b` — `issue-1124-preview-app-digest-pin-*` + `issue-1124-production-promote-*` |
 | Closed-test API env name checklist        | Repo  | ✅ printed    | Agent preflight prints exact Railway literals; apply/restart still founder                                  |
-| Promote `preview → production`            | Repo  | ✅ shipped    | FF 39 commits → `44a9c59b`; Railway api/admin/mobile SUCCESS; live preflight PASS — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
+| Promote `preview → production`            | Repo  | ✅ shipped / ◐ re-promote | Tip `44a9c59b` live; `main` at `78295cbb` (#1190+#1194) needs admin attestation then re-promote — `evidence/delivery/issue-1190-promote-attestation-*` |
 
 ## Human gates
 
