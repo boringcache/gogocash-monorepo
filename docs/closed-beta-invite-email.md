@@ -55,3 +55,7 @@ curl -sS -X POST https://api.gogocash.co/admin/closed-beta/invite \
 
 Inspect `results[].userId` before flipping `dryRun` to `false`. Cohort emails
 live on GitHub #1156 — do not commit PII into the repo.
+
+## CI note
+
+Operator send path lands on `main` via PR; cohort PII never enters git.
