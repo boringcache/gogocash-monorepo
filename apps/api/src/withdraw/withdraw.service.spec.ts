@@ -292,6 +292,25 @@ describe('WithdrawService', () => {
     expect(mocks.service).toBeDefined();
   });
 
+  it('previewWithdrawFee > given unsupported THB precision > then rejects before producing a quote', async () => {
+    await expect(
+      mocks.service.previewWithdrawFee(
+        {
+          amount: 88.394,
+          currency: 'THB',
+          method: 'bank_transfer',
+        },
+        VALID_USER_ID,
+      ),
+    ).rejects.toMatchObject({
+      response: {
+        message: 'THB withdrawal amounts must use at most 2 decimal places.',
+      },
+      status: 400,
+    });
+    expect(mocks.feeRateModel.findOne).not.toHaveBeenCalled();
+  });
+
   describe('withdrawals kill-switch (WITHDRAWALS_ENABLED)', () => {
     const originalFlag = process.env.WITHDRAWALS_ENABLED;
     const originalRequestsFlag = process.env.WITHDRAWAL_REQUESTS_ENABLED;
@@ -1043,6 +1062,28 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
+    it('createManualWithdrawRequest > given one token micro-unit above balance > then rejects without an epsilon overdraft', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1 } as never);
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { ...dto, currency: 'USDC', amount: 1.000001 },
+          VALID_USER_ID,
+          'manual-idem-micro-unit',
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
     it.each(['USDT', 'USDC', 'cUSD'] as const)(
       'createManualWithdrawRequest > given %s within balance > then persists a CELO manual-mode pending record',
       async (currency) => {
@@ -1402,6 +1443,84 @@ describe('WithdrawService', () => {
         expect.anything(),
       );
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given displayed full THB balance with fractional satang > then reserves the cent-denominated amount', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'nattinan',
+      });
+      mocks.userModel.findOneAndUpdate.mockResolvedValue({ _id: userId });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 50,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest.spyOn(mocks.service, 'checkWithdraw').mockResolvedValue({
+        netAmount: 2.5,
+        netAmountTHB: 88.386,
+      } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: new Types.ObjectId(),
+          amount_net: 88.39,
+          withdraw_fee_final: 20,
+        },
+      ]);
+
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            account_name: 'Nattinan',
+            account_number: '3244343886',
+            amount_net: 88.39,
+            amount_total: 88.39,
+            bank_name: 'Siam Commercial Bank',
+            currency: 'THB',
+          } as never,
+          VALID_USER_ID,
+          'idem-thb-full-balance',
+        ),
+      ).resolves.toMatchObject({
+        data: expect.objectContaining({ amount_net: 88.39 }),
+      });
+
+      const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
+      expect(persisted.amount_net).toBe(88.39);
+      expect(persisted.amount_total).toBe(88.39);
+    });
+
+    it('createBankTransfer > given a fractional-satang THB request > then rejects before balance or persistence', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        username: 'nattinan',
+      });
+
+      await expect(
+        mocks.service.createBankTransfer(
+          {
+            account_name: 'Nattinan',
+            account_number: '3244343886',
+            amount_net: 88.394,
+            amount_total: 88.394,
+            bank_name: 'Siam Commercial Bank',
+            currency: 'THB',
+          } as never,
+          VALID_USER_ID,
+          'idem-thb-fractional-satang',
+        ),
+      ).rejects.toMatchObject({
+        response: {
+          message: 'THB withdrawal amounts must use at most 2 decimal places.',
+        },
+        status: 400,
+      });
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
     });
 
     it('createBankTransfer > given server MyCashback > then companion is linked and classified as bank transfer', async () => {

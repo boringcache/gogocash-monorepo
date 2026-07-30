@@ -212,7 +212,14 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         key: { expires_at: 1 },
         expireAfterSeconds: 0,
         partialFilterExpression: {
-          status: { $in: ['reserved', 'committed', 'pre_mint_failed'] },
+          status: {
+            $in: [
+              'reserved',
+              'committed',
+              'pre_mint_failed',
+              'provider_rejected',
+            ],
+          },
         },
       });
       expect(

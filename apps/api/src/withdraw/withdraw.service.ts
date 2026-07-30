@@ -35,6 +35,9 @@ import {
 } from './withdraw-gate';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
+  hasWithdrawCurrencyPrecision,
+  isWithdrawAmountAboveAvailableBalance,
+  normalizeWithdrawAmount,
   normalizeWithdrawFeeCouponCode,
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
@@ -499,6 +502,15 @@ export class WithdrawService {
   }
 
   async previewWithdrawFee(dto: PreviewWithdrawFeeDto, userId: string) {
+    const currency = String(dto.currency || 'THB').toUpperCase();
+    if (!hasWithdrawCurrencyPrecision(dto.amount, currency)) {
+      throw new BadRequestException(
+        currency === 'THB'
+          ? 'THB withdrawal amounts must use at most 2 decimal places.'
+          : 'Withdrawal amounts must use at most 6 decimal places.',
+      );
+    }
+    const amount = normalizeWithdrawAmount(dto.amount, currency);
     const fee = await this.feeRateModel.findOne().exec();
     if (!fee) {
       throw new HttpException(
@@ -510,7 +522,6 @@ export class WithdrawService {
       );
     }
 
-    const currency = dto.currency || 'THB';
     const method = dto.method || 'bank_transfer';
     const balance = await this.checkWithdraw(userId);
     const availableBalance =
@@ -537,7 +548,7 @@ export class WithdrawService {
 
     const preview = resolveWithdrawFeePreview({
       feeRate: fee,
-      amount: dto.amount,
+      amount,
       availableBalance,
       currency,
       method,
@@ -2996,8 +3007,8 @@ export class WithdrawService {
    * {@link checkWithdraw} — which already reconciles pending/approved/paid
    * withdrawals — and refuses any request above it, so a client-supplied
    * `amount_net` can never forge a payout larger than the funds actually owed.
-   * Currency-aware: THB compares against the THB payout, all $-pegged tokens
-   * (USD/USDT/USDC) against the USD payout. The 1e-6 epsilon absorbs float dust.
+   * Currency-aware: THB compares canonical satang, while $-pegged tokens
+   * (USD/USDT/USDC) compare exact six-decimal minor units.
    */
   private async assertWithinBalance(
     userId: string,
@@ -3005,20 +3016,25 @@ export class WithdrawService {
     currency: string | undefined,
   ) {
     const balance = await this.checkWithdraw(userId);
+    const normalizedCurrency = currency?.toUpperCase();
     const available =
-      currency === 'THB'
+      normalizedCurrency === 'THB'
         ? Number(balance?.netAmountTHB ?? 0)
         : Number(balance?.netAmount ?? 0);
     const requested = Number(amount ?? 0);
     if (
       !Number.isFinite(requested) ||
       requested <= 0 ||
-      requested > available + 1e-6
+      isWithdrawAmountAboveAvailableBalance({
+        amount: requested,
+        availableBalance: available,
+        currency: normalizedCurrency ?? 'USD',
+      })
     ) {
       throw new WithdrawBlockedError(
         'insufficient_balance',
         requested,
-        `Requested amount exceeds available balance (${available.toFixed(2)} ${currency === 'THB' ? 'THB' : 'USD'})`,
+        `Requested amount exceeds available balance (${available.toFixed(2)} ${normalizedCurrency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
@@ -3825,6 +3841,7 @@ export class WithdrawService {
     // every CUSD branch unreachable and pushed cUSD rows into the fiat FX
     // converter — which 503s, because "cUSD" is not an exchangerate-api base.
     const currency = dto.currency.toUpperCase();
+    const amount = normalizeWithdrawAmount(dto.amount, currency);
     const idempotencyKey = idempotencyKeyRaw?.trim()
       ? requireTrimmedString(idempotencyKeyRaw, 128, 'Idempotency-Key header')
       : null;
@@ -3843,7 +3860,7 @@ export class WithdrawService {
       .update(
         JSON.stringify({
           address: canonicalAddress,
-          amount: dto.amount,
+          amount,
           currency,
           method: 'minipay_manual',
         }),
@@ -3890,11 +3907,15 @@ export class WithdrawService {
           const availableUsd = Number(balance?.netAmount ?? 0);
           if (
             !Number.isFinite(availableUsd) ||
-            dto.amount > availableUsd + 1e-6
+            isWithdrawAmountAboveAvailableBalance({
+              amount,
+              availableBalance: availableUsd,
+              currency,
+            })
           ) {
             throw new WithdrawBlockedError(
               'insufficient_balance',
-              dto.amount,
+              amount,
               `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
             );
           }
@@ -3911,8 +3932,8 @@ export class WithdrawService {
                 tx_hash: '',
                 tx_hash_record: '',
                 percent_fee: 0,
-                amount_total: dto.amount,
-                amount_net: dto.amount,
+                amount_total: amount,
+                amount_net: amount,
                 method: 'minipay_manual',
                 currency,
                 chain: 'CELO',
@@ -3933,14 +3954,14 @@ export class WithdrawService {
         this.captureWithdrawRequested({
           userId,
           withdrawMethod: 'minipay_manual',
-          amount: dto.amount,
+          amount,
           currency,
           withdrawalId: String(command.record._id),
         });
         this.alertOpsWithdrawRequested({
           userId,
           withdrawMethod: 'minipay_manual',
-          amount: command.record.amount_net ?? dto.amount,
+          amount: command.record.amount_net ?? amount,
           currency,
           withdrawalId: String(command.record._id),
         });
@@ -4523,7 +4544,15 @@ export class WithdrawService {
       ['THB', 'USD'] as const,
       'withdraw currency',
     );
-    const amountNet = Number(createWithdrawDto.amount_net ?? 0);
+    const requestedAmountNet = Number(createWithdrawDto.amount_net ?? 0);
+    if (!hasWithdrawCurrencyPrecision(requestedAmountNet, currency)) {
+      throw new BadRequestException(
+        currency === 'THB'
+          ? 'THB withdrawal amounts must use at most 2 decimal places.'
+          : 'USD withdrawal amounts must use at most 6 decimal places.',
+      );
+    }
+    const amountNet = normalizeWithdrawAmount(requestedAmountNet, currency);
     const accountName = requireTrimmedString(
       createWithdrawDto.account_name,
       160,

@@ -69,12 +69,17 @@ import {
 // data list. The screen has no Animated timelines and no icon-only sub-44px button (the back
 // control is a full-width >=44px text action), so reduce-motion + hitSlop have no target here.
 const moneyActionSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerMoneyActionScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerMoneyActionScreen.tsx",
+  ),
+  "utf8",
 );
 
 function renderWithdrawScreen() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
@@ -125,11 +130,15 @@ describe("resolveWithdrawAvailableBalance", () => {
   });
 
   it("fixtures mode > given no local deduction > then returns fixture net amount", () => {
-    expect(resolveWithdrawAvailableBalance("fixtures", null, 0, 3180.24)).toBe(3180.24);
+    expect(resolveWithdrawAvailableBalance("fixtures", null, 0, 3180.24)).toBe(
+      3180.24,
+    );
   });
 
   it("fixtures mode > given local deduction after submit > then subtracts from fixture only", () => {
-    expect(resolveWithdrawAvailableBalance("fixtures", null, 500, 3180.24)).toBe(2680.24);
+    expect(
+      resolveWithdrawAvailableBalance("fixtures", null, 500, 3180.24),
+    ).toBe(2680.24);
   });
 });
 
@@ -147,7 +156,10 @@ describe("shouldStackWithdrawMyCashbackToggle (#1207)", () => {
 
 describe("evaluateWithdraw", () => {
   it("approves a valid amount within balance with a selected method", () => {
-    expect(evaluateWithdraw("500.00", 3180.24, true, false)).toEqual({ ok: true, amount: 500 });
+    expect(evaluateWithdraw("500.00", 3180.24, true, false)).toEqual({
+      ok: true,
+      amount: 500,
+    });
   });
 
   it("rejects an amount over the available balance", () => {
@@ -166,7 +178,10 @@ describe("evaluateWithdraw", () => {
   });
 
   it("blocks a second submission once already submitted (no double-deduct)", () => {
-    expect(evaluateWithdraw("500.00", 3180.24, true, true)).toEqual({ ok: false, error: null });
+    expect(evaluateWithdraw("500.00", 3180.24, true, true)).toEqual({
+      ok: false,
+      error: null,
+    });
   });
 
   it("rejects an amount below the minimum withdrawal (web parity: 300 THB floor)", () => {
@@ -181,7 +196,38 @@ describe("evaluateWithdraw", () => {
   });
 
   it("approves an amount at the minimum withdrawal", () => {
-    expect(evaluateWithdraw("300", 3180.24, true, false, 300)).toEqual({ ok: true, amount: 300 });
+    expect(evaluateWithdraw("300", 3180.24, true, false, 300)).toEqual({
+      ok: true,
+      amount: 300,
+    });
+  });
+
+  it("approves the displayed full THB balance when raw balance contains fractional satang", () => {
+    expect(evaluateWithdraw("88.39", 88.386, true, false, 50)).toEqual({
+      ok: true,
+      amount: 88.39,
+    });
+  });
+
+  it("still rejects a withdrawal one satang above the available THB balance", () => {
+    expect(evaluateWithdraw("88.40", 88.39, true, false, 50)).toEqual({
+      ok: false,
+      error: "Insufficient available balance.",
+    });
+  });
+
+  it("preserves sub-cent precision for non-THB token withdrawals", () => {
+    expect(evaluateWithdraw("1.000001", 1, true, false, 0.01, "USDC")).toEqual({
+      ok: false,
+      error: "Insufficient available balance.",
+    });
+  });
+
+  it("rejects a THB request with unsupported fractional-satang precision", () => {
+    expect(evaluateWithdraw("88.394", 88.39, true, false, 50)).toEqual({
+      ok: false,
+      error: "Please enter a valid withdrawal amount.",
+    });
   });
 
   it("refuses silently when the balance is unknown (null) — NEVER a false insufficient verdict", () => {
@@ -189,9 +235,15 @@ describe("evaluateWithdraw", () => {
     // evaluateWithdraw told funded members "Insufficient available balance." A null balance means
     // "not resolved yet" (the form is gated by blockWithdrawForm) and must decline WITHOUT the
     // insufficient copy — no error banner, no withdraw_form_error telemetry.
-    expect(evaluateWithdraw("100", null, true, false, 50)).toEqual({ ok: false, error: null });
+    expect(evaluateWithdraw("100", null, true, false, 50)).toEqual({
+      ok: false,
+      error: null,
+    });
     // Even for a large amount, unknown balance must not surface "insufficient".
-    expect(evaluateWithdraw("999999", null, true, false)).toEqual({ ok: false, error: null });
+    expect(evaluateWithdraw("999999", null, true, false)).toEqual({
+      ok: false,
+      error: null,
+    });
   });
 
   it("still reports a real insufficient balance when the balance IS known and too low", () => {
@@ -205,7 +257,9 @@ describe("evaluateWithdraw", () => {
 
 describe("withdraw confirm button is guarded after success (source)", () => {
   it("disables the Confirm & Dispatch action once a withdrawal has succeeded", () => {
-    expect(moneyActionSource).toContain("disabled={!!successMsg || withdrawing}");
+    expect(moneyActionSource).toContain(
+      "disabled={!!successMsg || withdrawing}",
+    );
   });
 });
 
@@ -221,7 +275,9 @@ describe("withdraw success refreshes shared wallet cache (source)", () => {
   });
 
   it("backend withdraw success does not locally decrement balance (wallet query is source of truth)", () => {
-    expect(moneyActionSource).not.toContain("setBalance((current) => Math.max(0, current - decision.amount))");
+    expect(moneyActionSource).not.toContain(
+      "setBalance((current) => Math.max(0, current - decision.amount))",
+    );
   });
 });
 
@@ -245,7 +301,9 @@ describe("CustomerMoneyActionScreen (render)", () => {
     fireEvent.change(amountInput, { target: { value: "100" } });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
-    expect(screen.getByText(/Minimum withdrawal is 300\.00 THB\./)).toBeTruthy();
+    expect(
+      screen.getByText(/Minimum withdrawal is 300\.00 THB\./),
+    ).toBeTruthy();
     expect(screen.queryByText(/\{min\}/)).toBeNull();
   });
 });
@@ -340,7 +398,9 @@ describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
 
 describe("CustomerMoneyActionScreen — Wave B foundations adopted (source signals)", () => {
   it("wraps the amount form in KeyboardAwareScreen so the numeric keyboard never covers the field", () => {
-    expect(moneyActionSource).toContain('from "@mobile/components/KeyboardAwareScreen"');
+    expect(moneyActionSource).toContain(
+      'from "@mobile/components/KeyboardAwareScreen"',
+    );
     expect(moneyActionSource).toContain("<KeyboardAwareScreen");
   });
 

@@ -16,16 +16,20 @@ const { openURL } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Linking: { openURL },
-  Platform: { OS: "web", select: (spec: { web?: unknown; default?: unknown }) =>
-    spec.web ?? spec.default,
+  Platform: {
+    OS: "web",
+    select: (spec: { web?: unknown; default?: unknown }) =>
+      spec.web ?? spec.default,
   },
 }));
 
 const {
+  activateManualTrackingLink,
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
 } = vi.hoisted(() => ({
+  activateManualTrackingLink: vi.fn(),
   appendUserAffSub: vi.fn((link: string) => `${link}&aff_sub=user_id%3Aabc`),
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
@@ -34,6 +38,7 @@ const {
 const captureHandledException = vi.hoisted(() => vi.fn());
 
 vi.mock("@mobile/api/affiliateDeeplink", () => ({
+  activateManualTrackingLink,
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
@@ -82,7 +87,10 @@ describe("D9 affiliate click-out helpers", () => {
     unregisterAnalyticsAdapter("PH");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+      ),
     );
     await writeGranularConsent({ product_analytics: true });
   });
@@ -185,7 +193,10 @@ describe("D9 affiliate click-out helpers", () => {
 
   it("PH-2.1 journey_id > cashback_activation_started mints a journey_id carried through deeplink_generated/link_opened", () => {
     const { capture } = makeAdapter();
-    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
+    trackCashbackActivationStarted(null, {
+      brandId: "shop-1",
+      source: "shop_detail",
+    });
     trackAffiliateLinkOpened(null, {
       brandId: "shop-1",
       openMethod: "external",
@@ -204,8 +215,14 @@ describe("D9 affiliate click-out helpers", () => {
 
   it("PH-2.1 journey_id > each new cashback_activation_started mints a fresh journey_id", () => {
     const { capture } = makeAdapter();
-    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
-    trackCashbackActivationStarted(null, { brandId: "shop-2", source: "shop_detail" });
+    trackCashbackActivationStarted(null, {
+      brandId: "shop-1",
+      source: "shop_detail",
+    });
+    trackCashbackActivationStarted(null, {
+      brandId: "shop-2",
+      source: "shop_detail",
+    });
 
     const [first, second] = capture.mock.calls.filter(
       (call) => call[0] === "cashback_activation_started",
@@ -215,7 +232,10 @@ describe("D9 affiliate click-out helpers", () => {
 
   it("PH-2.1 journey_id > cashback_activation_abandoned carries the same journey_id", () => {
     const { capture } = makeAdapter();
-    trackCashbackActivationStarted(null, { brandId: "shop-1", source: "shop_detail" });
+    trackCashbackActivationStarted(null, {
+      brandId: "shop-1",
+      source: "shop_detail",
+    });
     trackCashbackActivationAbandoned(null, {
       brandId: "shop-1",
       lastStage: "login_required",
@@ -260,13 +280,17 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     unregisterAnalyticsAdapter("PH");
     openURL.mockReset();
     openURL.mockResolvedValue(undefined);
+    activateManualTrackingLink.mockReset();
     mintUserTrackingLink.mockReset();
     registerXtraClick.mockReset();
     registerXtraClick.mockResolvedValue(true);
     captureHandledException.mockReset();
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+      ),
     );
     await writeGranularConsent({ product_analytics: true });
   });
@@ -278,7 +302,9 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
 
   it("given mint success > emits link_opened (server owns deeplink_generated)", async () => {
     const { capture } = makeAdapter();
-    mintUserTrackingLink.mockImplementation(async () => "https://invl.me/minted");
+    mintUserTrackingLink.mockImplementation(
+      async () => "https://invl.me/minted",
+    );
 
     await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
 

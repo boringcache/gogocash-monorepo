@@ -49,6 +49,7 @@ import {
   type ShopTermsViewModel,
 } from "@mobile/account/policyResource";
 import {
+  activateManualTrackingLink,
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
@@ -147,6 +148,7 @@ type ShopDetail = Omit<
   noteToUser?: string;
   offerId?: number;
   policyCategoryId?: string;
+  source?: "involve" | "optimise" | "manual" | "accesstrade";
   /** Live offers set this from `extra_cashback_tag`; only `true` shows the badge (#472). */
   showExtraCashbackTag?: boolean;
   /** Admin "Expire in {n} days" tag; null/absent when off. */
@@ -376,6 +378,21 @@ export function CustomerShopDetailScreen({
       void openMerchantUrl();
       return;
     }
+    if (shop.source === "manual") {
+      // Admin-curated offers already contain a publisher tracking link. Their
+      // catalogue ids are synthetic, so sending them to Involve's mint API
+      // returns 422. The dedicated endpoint decorates the stored link and
+      // persists a per-click attribution receipt without a paid provider call.
+      redirectFallbackRef.current = shop.trackingUrl;
+      mintedLinkRef.current = activateManualTrackingLink({
+        apiUrl: getMobileEnv().apiUrl,
+        offerId: shop.offerId,
+        onFallback: reportMintFallback,
+      });
+      setRedirecting(true);
+      void openMerchantUrl();
+      return;
+    }
     redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
@@ -545,11 +562,7 @@ export function CustomerShopDetailScreen({
 
   const shopPageContent = (
     <>
-      <ShopHero
-        isDesktop={isDesktop}
-        onShopNow={handleShopNow}
-        shop={shop}
-      />
+      <ShopHero isDesktop={isDesktop} onShopNow={handleShopNow} shop={shop} />
       <View
         style={[styles.detailGrid, isDesktop ? styles.detailGridDesktop : null]}
       >

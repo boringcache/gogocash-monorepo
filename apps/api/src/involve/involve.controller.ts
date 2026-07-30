@@ -14,6 +14,7 @@ import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { sanitizePostbackQuery } from './involve-postback.mapper';
 import {
+  ActivateManualOfferDto,
   // ConversionData,
   CreateAffiliateAiDto,
   CreateAffiliateDto,
@@ -231,6 +232,30 @@ export class InvolveController {
     // `offer_id` needs no `+`: @IsInt on the DTO plus the global ValidationPipe
     // (main.ts) means it arrives as a number or never reaches this handler.
     return this.involveService.registerXtraClick(
+      user?.sub as string,
+      dto.offer_id,
+    );
+  }
+
+  /**
+   * Admin-created offers already contain a publisher tracking link, but their
+   * catalogue ids are synthetic and must never reach `/deeplink/generate`.
+   * The service decorates the stored link with the authenticated member plus a
+   * durable activation receipt used by postback attribution.
+   */
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(XTRA_CLICK_RATE_LIMIT)
+  @ApiBody({ type: ActivateManualOfferDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiResponse({ status: 201, description: 'Manual offer click activated' })
+  @Post('manual-click')
+  activateManualOffer(
+    @Body() dto: ActivateManualOfferDto,
+    @Req() req: Request,
+  ): Promise<{ activationEventId: string; deeplink: string }> {
+    const user = req['user'] as { sub?: string } | undefined;
+    return this.involveService.activateManualOffer(
       user?.sub as string,
       dto.offer_id,
     );

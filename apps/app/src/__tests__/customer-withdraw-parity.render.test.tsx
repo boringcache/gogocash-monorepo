@@ -13,7 +13,9 @@ vi.mock("expo-localization", () => ({
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
 
 function renderWithdrawScreen() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
@@ -25,8 +27,9 @@ function renderWithdrawScreen() {
 
 // The Expo /withdraw screen (mode="withdraw") must mirror the web MyWalletWithdraw form step:
 // a centered amount with a green underline + "Available Amount", a "Withdrawal Method" + a
-// "Select your bank" selector, "Minimum withdrawal" + "Manage Method", and a "Total Withdrawal
-// Amount" breakdown (Active Balance / Withdraw Fee / You will receive). CTA is "Withdraw".
+// bank selector hydrated from the saved default, "Minimum withdrawal" + "Manage Method", and a
+// "Total Withdrawal Amount" breakdown (Active Balance / Withdraw Fee / You will receive).
+// CTA is "Withdraw".
 describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => {
   it("withdraw form > renders the web Withdraw page copy + structure", () => {
     renderWithdrawScreen();
@@ -36,7 +39,10 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.getByText(/Available Amount/)).toBeTruthy();
     expect(screen.getByText("Withdrawal Method")).toBeTruthy();
     expect(screen.getAllByText("Bank Transfer").length).toBeGreaterThan(0);
-    expect(screen.getByText("Select your bank")).toBeTruthy();
+    // The fixture mirrors a persisted default payout method. The form should
+    // hydrate it instead of presenting the selector as missing/invalid.
+    expect(screen.getByText("Kasikorn Bank")).toBeTruthy();
+    expect(screen.queryByText("Select your bank")).toBeNull();
     expect(screen.getByText(/Minimum withdrawal/)).toBeTruthy();
     expect(screen.getByText("Manage Method")).toBeTruthy();
     expect(screen.getByText("Total Withdrawal Amount")).toBeTruthy();

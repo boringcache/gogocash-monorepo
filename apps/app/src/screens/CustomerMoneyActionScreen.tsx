@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -61,7 +61,11 @@ import {
   shouldAcceptCouponPreview,
 } from "@mobile/withdraw/couponApplyGeneration";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
-import { localWithdrawFeePreview } from "@mobile/withdraw/withdrawFeePreview";
+import {
+  hasWithdrawCurrencyPrecision,
+  isWithdrawAmountAboveAvailableBalance,
+  localWithdrawFeePreview,
+} from "@mobile/withdraw/withdrawFeePreview";
 import {
   clearPendingWithdrawCommand,
   fingerprintWithdrawEffect,
@@ -158,12 +162,16 @@ export function parseWithdrawAmount(input: string): number {
 export type WithdrawDecision =
   { ok: true; amount: number } | { ok: false; error: string | null };
 
+const WITHDRAW_METHOD_REQUIRED_MESSAGE =
+  "Select a payout method before confirming withdrawal.";
+
 export function evaluateWithdraw(
   input: string,
   balance: number | null,
   hasMethod: boolean,
   alreadySubmitted: boolean,
   min = 0,
+  currency = "THB",
 ): WithdrawDecision {
   if (alreadySubmitted) {
     return { ok: false, error: null };
@@ -179,18 +187,26 @@ export function evaluateWithdraw(
   if (Number.isNaN(amount) || amount <= 0) {
     return { ok: false, error: "Please enter a valid withdrawal amount." };
   }
+  if (!hasWithdrawCurrencyPrecision(amount, currency)) {
+    return { ok: false, error: "Please enter a valid withdrawal amount." };
+  }
   if (amount < min) {
     // Return a parameterized template (not a pre-interpolated string) so tc() can reverse-resolve it
     // to Thai; the render site substitutes {min} with the formatted floor AFTER translation.
     return { ok: false, error: "Minimum withdrawal is {min} THB." };
   }
-  if (amount > balance) {
+  const exceedsBalance = isWithdrawAmountAboveAvailableBalance(
+    amount,
+    balance,
+    currency,
+  );
+  if (exceedsBalance) {
     return { ok: false, error: "Insufficient available balance." };
   }
   if (!hasMethod) {
     return {
       ok: false,
-      error: "Select a payout method before confirming withdrawal.",
+      error: WITHDRAW_METHOD_REQUIRED_MESSAGE,
     };
   }
   return { ok: true, amount };
@@ -393,8 +409,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const isEditingMethod = Boolean(editMethod);
 
   const [selectedMethodId, setSelectedMethodId] = useState("");
-  // Web parity: the bank starts unselected (the "Select your bank" red empty state) so the
-  // Withdraw button stays disabled until a payout target is chosen.
+  const [
+    withdrawMethodValidationAttempted,
+    setWithdrawMethodValidationAttempted,
+  ] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState("");
   const [withdrawMethod, setWithdrawMethod] = useState("bank_transfer");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -509,10 +527,33 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // Notifications
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
+  const clearWithdrawMethodValidation = useCallback(() => {
+    setWithdrawMethodValidationAttempted(false);
+    setErrors((current) =>
+      current.filter(
+        (message) => message !== tc(WITHDRAW_METHOD_REQUIRED_MESSAGE),
+      ),
+    );
+  }, [tc]);
   // Web: track which editable input has focus so we can swap its wrapper border to brand green
   // (and suppress the orange OS-accent UA outline). Keyed per field since several inputs coexist.
   const [focusedField, setFocusedField] = useState<string | null>(null);
   const selectedMethod = methods.find((m) => m.id === selectedMethodId);
+
+  useEffect(() => {
+    if (
+      selectedMethodId &&
+      methods.some((method) => method.id === selectedMethodId)
+    ) {
+      return;
+    }
+    const defaultMethodId =
+      methods.find((method) => method.isDefault)?.id ?? "";
+    setSelectedMethodId(defaultMethodId);
+    if (defaultMethodId) {
+      clearWithdrawMethodValidation();
+    }
+  }, [clearWithdrawMethodValidation, methods, selectedMethodId]);
   // "You will receive" = entered amount minus the flat withdraw fee (never negative).
   // null when no valid positive amount is entered yet, so the row reads "—" instead of a
   // misleading "0.00 THB" on the empty form.
@@ -536,8 +577,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // the customer. Recomputing from only `discount` can disagree with changed fees or balances.
   const feePreview = appliedFeePreview ?? localFeePreview;
   const gogocashYouWillReceive = feePreview?.you_will_receive ?? null;
-  const ggcWithdrawFeeForMcbGate =
-    feePreview?.final_fee ?? withdrawFee;
+  const ggcWithdrawFeeForMcbGate = feePreview?.final_fee ?? withdrawFee;
   const myCashbackIncludedTHB = resolveMyCashbackInclusionAmount(
     Number.isNaN(parsedWithdrawAmount) ? 0 : parsedWithdrawAmount,
     linkedMyCashbackTHB,
@@ -920,10 +960,14 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       isMiniPayWithdraw ? miniPayReady : !!selectedMethod,
       !!successMsg,
       decisionMin,
+      isMiniPayWithdraw ? manualCurrency : "THB",
     );
     if (!decision.ok) {
       // error === null means "already submitted" — silently ignore the repeat tap (no buzz).
       if (decision.error) {
+        if (decision.error === WITHDRAW_METHOD_REQUIRED_MESSAGE) {
+          setWithdrawMethodValidationAttempted(true);
+        }
         // Error buzz on a rejected attempt (invalid amount / insufficient / no method).
         haptics.error();
         withdrawFormAttemptRef.current += 1;
@@ -1313,7 +1357,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       </Text>
                       {includeMyCashback && myCashbackInclusionBlocker ? (
                         <Text
-                          style={[styles.availableCaption, { color: colors.danger }]}
+                          style={[
+                            styles.availableCaption,
+                            { color: colors.danger },
+                          ]}
                           testID="withdraw-mycashback-gate-blocker"
                         >
                           {myCashbackInclusionBlocker}
@@ -1433,12 +1480,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     </Text>
                   </View>
                 ) : (
-                  /* hasError shows the brand-danger border while empty — web parity with the
-                      red "Select your bank" required-field state shown on the reference design. */
+                  /* Only show the required-field border after a rejected submit. A saved
+                      default method is hydrated above and should never look invalid on load. */
                   <MoneyActionSelect
                     accessibilityLabel={tc(withdrawCopy.bankPlaceholder)}
-                    hasError
-                    onSelect={setSelectedMethodId}
+                    hasError={withdrawMethodValidationAttempted}
+                    onSelect={(methodId) => {
+                      setSelectedMethodId(methodId);
+                      clearWithdrawMethodValidation();
+                    }}
                     options={methods.map((m) => ({
                       value: m.id,
                       label: m.bankName,
@@ -1527,8 +1577,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                   </Text>
                   <Text style={styles.totalRowValue}>
                     {displayBalance === null
-                    ? "—"
-                    : `${formatThb(displayBalance)} THB`}
+                      ? "—"
+                      : `${formatThb(displayBalance)} THB`}
                   </Text>
                 </View>
                 {Number.isFinite(parsedWithdrawAmount) &&

@@ -18,7 +18,19 @@ const auth = vi.hoisted(() => ({
   },
 }));
 const observability = vi.hoisted(() => ({ captureHandledException: vi.fn() }));
-const payoutMethods = vi.hoisted(() => ({ saveMethod: vi.fn() }));
+const payoutMethods = vi.hoisted(() => ({
+  methods: [
+    {
+      accountName: "Ada Lovelace",
+      accountNo: "1234567890",
+      bankName: "Bangkok Bank",
+      id: "bank-1",
+      isDefault: true,
+      type: "bank" as const,
+    },
+  ],
+  saveMethod: vi.fn(),
+}));
 const analytics = vi.hoisted(() => ({
   trackWithdrawBlocked: vi.fn(),
   trackWithdrawFailed: vi.fn(),
@@ -72,16 +84,7 @@ vi.mock("@mobile/account/customerAccountResource", () => ({
 vi.mock("@mobile/withdraw/usePayoutMethods", () => ({
   usePayoutMethods: () => ({
     findMethodById: vi.fn(),
-    methods: [
-      {
-        accountName: "Ada Lovelace",
-        accountNo: "1234567890",
-        bankName: "Bangkok Bank",
-        id: "bank-1",
-        isDefault: true,
-        type: "bank",
-      },
-    ],
+    methods: payoutMethods.methods,
     saveMethod: payoutMethods.saveMethod,
     status: "ready",
   }),
@@ -99,13 +102,17 @@ function renderWithdrawScreen() {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const renderTree = () =>
     createElement(
       QueryClientProvider,
       { client: queryClient },
       createElement(CustomerMoneyActionScreen, { mode: "withdraw" }),
-    ),
-  );
+    );
+  const rendered = render(renderTree());
+  return {
+    ...rendered,
+    rerenderWithdraw: () => rendered.rerender(renderTree()),
+  };
 }
 
 function renderMethodCreateScreen() {
@@ -148,6 +155,16 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     auth.getSession.mockReset();
     auth.getSession.mockResolvedValue(auth.session);
     observability.captureHandledException.mockReset();
+    payoutMethods.methods = [
+      {
+        accountName: "Ada Lovelace",
+        accountNo: "1234567890",
+        bankName: "Bangkok Bank",
+        id: "bank-1",
+        isDefault: true,
+        type: "bank",
+      },
+    ];
     payoutMethods.saveMethod.mockReset();
     analytics.trackWithdrawFormError.mockReset();
     globalThis.localStorage.clear();
@@ -265,6 +282,128 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
         { surface: "CustomerMoneyActionScreen.saveMethod" },
       ),
     );
+  });
+
+  it("hydrates the persisted default payout method before withdrawal", async () => {
+    backend.post.mockImplementation((path: string) => {
+      if (path === "/withdraw/bank-transfer") {
+        return Promise.resolve({
+          data: { _id: "withdraw-default", status: "pending" },
+          message: "Withdraw request created",
+          status: "success",
+        });
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    renderWithdrawScreen();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("withdraw-bank-select").textContent).toContain(
+        "Bangkok Bank",
+      ),
+    );
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "1000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    await waitFor(() =>
+      expect(backend.post).toHaveBeenCalledWith(
+        "/withdraw/bank-transfer",
+        expect.objectContaining({
+          account_number: "1234567890",
+          bank_name: "Bangkok Bank",
+        }),
+        expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
+      ),
+    );
+  });
+
+  it("clears method validation when a persisted default hydrates after submit", async () => {
+    payoutMethods.methods = [];
+    const rendered = renderWithdrawScreen();
+
+    const selector = screen.getByTestId("withdraw-bank-select");
+    const initialClassName = selector.className;
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "1000" },
+    });
+
+    expect(selector.className).toBe(initialClassName);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("withdraw-bank-select").className).not.toBe(
+        initialClassName,
+      ),
+    );
+    const validationClassName = screen.getByTestId(
+      "withdraw-bank-select",
+    ).className;
+    expect(backend.post).not.toHaveBeenCalled();
+
+    payoutMethods.methods = [
+      {
+        accountName: "Ada Lovelace",
+        accountNo: "1234567890",
+        bankName: "Bangkok Bank",
+        id: "bank-1",
+        isDefault: true,
+        type: "bank",
+      },
+    ];
+    rendered.rerenderWithdraw();
+
+    await waitFor(() =>
+      expect(screen.getByTestId("withdraw-bank-select").textContent).toContain(
+        "Bangkok Bank",
+      ),
+    );
+    expect(screen.getByTestId("withdraw-bank-select").className).not.toBe(
+      validationClassName,
+    );
+  });
+
+  it("clears method validation after manually selecting a late non-default method", async () => {
+    payoutMethods.methods = [];
+    const rendered = renderWithdrawScreen();
+    fireEvent.change(screen.getByPlaceholderText("0.00"), {
+      target: { value: "1000" },
+    });
+    const selector = screen.getByTestId("withdraw-bank-select");
+    const initialClassName = selector.className;
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("withdraw-bank-select").className).not.toBe(
+        initialClassName,
+      ),
+    );
+    const validationClassName = screen.getByTestId(
+      "withdraw-bank-select",
+    ).className;
+
+    payoutMethods.methods = [
+      {
+        accountName: "Ada Lovelace",
+        accountNo: "1234567890",
+        bankName: "Bangkok Bank",
+        id: "bank-1",
+        isDefault: false,
+        type: "bank",
+      },
+    ];
+    rendered.rerenderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "Select your bank" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bangkok Bank" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("withdraw-bank-select").className).not.toBe(
+        validationClassName,
+      ),
+    );
+    expect(backend.post).not.toHaveBeenCalled();
   });
 
   it("locks coupon input in flight, renders the authoritative quote, and submits its canonical code", async () => {

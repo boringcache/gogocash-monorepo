@@ -10,6 +10,62 @@ export type WithdrawFeePreview = {
   coupon?: { code: string; name: string; id?: string };
 };
 
+const THB_MINOR_UNIT_SCALE = 100;
+const TOKEN_MINOR_UNIT_SCALE = 1_000_000;
+
+function withdrawCurrencyScale(currency: string): number {
+  return currency.toUpperCase() === "THB"
+    ? THB_MINOR_UNIT_SCALE
+    : TOKEN_MINOR_UNIT_SCALE;
+}
+
+export function toThbMinorUnits(value: number): number {
+  return Math.round(value * THB_MINOR_UNIT_SCALE);
+}
+
+export function toWithdrawMinorUnits(value: number, currency: string): number {
+  return Math.round(value * withdrawCurrencyScale(currency));
+}
+
+export function hasWithdrawCurrencyPrecision(
+  value: number,
+  currency: string,
+): boolean {
+  if (!Number.isFinite(value)) {
+    return false;
+  }
+  const normalized =
+    toWithdrawMinorUnits(value, currency) / withdrawCurrencyScale(currency);
+  const tolerance =
+    Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(normalized)) * 4;
+  return Math.abs(value - normalized) <= tolerance;
+}
+
+export function isWithdrawAmountAboveAvailableBalance(
+  amount: number,
+  availableBalance: number,
+  currency: string,
+): boolean {
+  if (!Number.isFinite(amount) || !Number.isFinite(availableBalance)) {
+    return true;
+  }
+  return (
+    toWithdrawMinorUnits(amount, currency) >
+    toWithdrawMinorUnits(availableBalance, currency)
+  );
+}
+
+export function isThbAmountAboveAvailableBalance(
+  amount: number,
+  availableBalance: number,
+): boolean {
+  return isWithdrawAmountAboveAvailableBalance(amount, availableBalance, "THB");
+}
+
+function fromThbMinorUnits(value: number): number {
+  return value / THB_MINOR_UNIT_SCALE;
+}
+
 export function localWithdrawFeePreview(input: {
   amount: number;
   availableBalance: number;
@@ -17,29 +73,42 @@ export function localWithdrawFeePreview(input: {
   minWithdraw: number;
   discount?: number;
 }): WithdrawFeePreview | { ok: false; reason: string } {
-  const amount = input.amount;
-  if (!(amount > 0) || Number.isNaN(amount)) {
+  const amountMinor = toThbMinorUnits(input.amount);
+  const availableBalanceMinor = toThbMinorUnits(input.availableBalance);
+  const minWithdrawMinor = toThbMinorUnits(input.minWithdraw);
+  const baseFeeMinor = Math.max(0, toThbMinorUnits(input.baseFee));
+
+  if (
+    !Number.isFinite(input.amount) ||
+    !Number.isFinite(input.availableBalance) ||
+    !hasWithdrawCurrencyPrecision(input.amount, "THB") ||
+    amountMinor <= 0
+  ) {
     return { ok: false, reason: "invalid_amount" };
   }
-  if (amount < input.minWithdraw) {
+  if (amountMinor < minWithdrawMinor) {
     return { ok: false, reason: "below_minimum" };
   }
-  if (amount > input.availableBalance) {
+  if (amountMinor > availableBalanceMinor) {
     return { ok: false, reason: "insufficient_balance" };
   }
-  const discount = Math.min(
-    Math.max(0, input.discount ?? 0),
-    Math.max(0, input.baseFee),
+  const discountMinor = Math.min(
+    Math.max(0, toThbMinorUnits(input.discount ?? 0)),
+    baseFeeMinor,
   );
-  const finalFee = Math.max(0, input.baseFee - discount);
+  const finalFeeMinor = Math.max(0, baseFeeMinor - discountMinor);
   return {
-    available_balance: input.availableBalance,
-    min_withdraw: input.minWithdraw,
-    base_fee: input.baseFee,
-    discount,
-    final_fee: finalFee,
-    you_will_receive: Math.max(0, amount - finalFee),
-    remaining_cashback: Math.max(0, input.availableBalance - amount),
+    available_balance: fromThbMinorUnits(availableBalanceMinor),
+    min_withdraw: fromThbMinorUnits(minWithdrawMinor),
+    base_fee: fromThbMinorUnits(baseFeeMinor),
+    discount: fromThbMinorUnits(discountMinor),
+    final_fee: fromThbMinorUnits(finalFeeMinor),
+    you_will_receive: fromThbMinorUnits(
+      Math.max(0, amountMinor - finalFeeMinor),
+    ),
+    remaining_cashback: fromThbMinorUnits(
+      Math.max(0, availableBalanceMinor - amountMinor),
+    ),
     currency: "THB",
   };
 }

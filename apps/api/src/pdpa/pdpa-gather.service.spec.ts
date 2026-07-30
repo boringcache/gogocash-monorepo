@@ -134,12 +134,29 @@ function makeService(options?: {
       owner_token: 'secret-owner-fence',
       attempt_token: 'secret-attempt-fence',
       failure_code: 'upstream_auth_failed',
+      provider_rejected_at: new Date('2026-07-17T00:00:10Z'),
+      provider_status_code: 422,
       lease_expires_at: new Date('2026-07-17T01:00:00Z'),
       tracked_deeplink: 'https://track.example/safe',
       committed_at: new Date('2026-07-17T00:00:00Z'),
       expires_at: new Date('2026-10-15T00:00:00Z'),
       created_at: new Date('2026-07-17T00:00:00Z'),
       updated_at: new Date('2026-07-17T00:00:00Z'),
+    },
+  ]);
+  const gototrackActivationEventModel = makeFindLean([
+    {
+      _id: new Types.ObjectId('507f1f77bcf86cd799439014'),
+      user_id: USER_ID,
+      offer_id: 116955730846111,
+      merchant_id: '116955730846111',
+      provider_offer_id: 4648,
+      provider_merchant_id: 103494,
+      source: 'shop_detail_manual',
+      deeplink: `https://invl.me/manual?aff_sub=user_id%3A${USER_ID}`,
+      expires_at: new Date('2026-08-16T00:00:00Z'),
+      createdAt: new Date('2026-07-17T00:00:00Z'),
+      updatedAt: new Date('2026-07-17T00:00:00Z'),
     },
   ]);
   const gototrackSettingsModel = makeFindLean({
@@ -158,6 +175,7 @@ function makeService(options?: {
     socialRewardModel as never,
     deeplinkModel as never,
     affiliateMintReservationModel as never,
+    gototrackActivationEventModel as never,
     gototrackSettingsModel as never,
   );
 
@@ -173,6 +191,7 @@ function makeService(options?: {
     socialRewardModel,
     deeplinkModel,
     affiliateMintReservationModel,
+    gototrackActivationEventModel,
     gototrackSettingsModel,
   };
 }
@@ -191,6 +210,7 @@ describe('PdpaGatherService', () => {
       socialRewardModel,
       deeplinkModel,
       affiliateMintReservationModel,
+      gototrackActivationEventModel,
       gototrackSettingsModel,
     } = makeService();
 
@@ -220,6 +240,10 @@ describe('PdpaGatherService', () => {
     expect(deeplinkModel.find).toHaveBeenCalledWith({ user_id: oid });
     expect(affiliateMintReservationModel.find).toHaveBeenCalledWith({
       user_id: oid,
+    });
+    expect(gototrackActivationEventModel.find).toHaveBeenCalledWith({
+      user_id: USER_ID,
+      source: 'shop_detail_manual',
     });
     expect(gototrackSettingsModel.findOne).toHaveBeenCalledWith({
       user_id: USER_ID,
@@ -269,6 +293,8 @@ describe('PdpaGatherService', () => {
         destination_url: 'https://merchant.example/?coupon=SAVE',
         status: 'committed',
         tracked_deeplink: 'https://track.example/safe',
+        provider_rejected_at: new Date('2026-07-17T00:00:10Z'),
+        provider_status_code: 422,
       }),
     ]);
     expect(bundle.affiliateMintReservations[0]).not.toHaveProperty('_id');
@@ -289,6 +315,24 @@ describe('PdpaGatherService', () => {
     );
     expect(bundle.affiliateMintReservations[0]).not.toHaveProperty(
       'failure_code',
+    );
+    expect(bundle.manualOfferActivations).toEqual([
+      {
+        id: '507f1f77bcf86cd799439014',
+        offer_id: 116955730846111,
+        merchant_id: '116955730846111',
+        source: 'shop_detail_manual',
+        deeplink: `https://invl.me/manual?aff_sub=user_id%3A${USER_ID}`,
+        expires_at: new Date('2026-08-16T00:00:00Z'),
+        createdAt: new Date('2026-07-17T00:00:00Z'),
+        updatedAt: new Date('2026-07-17T00:00:00Z'),
+      },
+    ]);
+    expect(bundle.manualOfferActivations[0]).not.toHaveProperty(
+      'provider_offer_id',
+    );
+    expect(bundle.manualOfferActivations[0]).not.toHaveProperty(
+      'provider_merchant_id',
     );
     expect(bundle.gototrackSettings?.enabled).toBe(true);
     // Quests have no user key — never gathered.

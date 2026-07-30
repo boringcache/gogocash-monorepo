@@ -8,7 +8,9 @@ import {
   IsNotEmpty,
   IsNumber,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -106,6 +108,20 @@ export class RegisterXtraClickDto {
   @IsInt()
   @IsNotEmpty()
   @ApiProperty({ description: "Involve's numeric offer id for the Xtra shop." })
+  offer_id: number;
+}
+
+/**
+ * `POST /involve/manual-click` — activate an admin-curated, already-tracked
+ * offer without sending its synthetic catalogue ids to Involve's paid mint
+ * endpoint. User identity and the tracking URL are both resolved server-side.
+ */
+export class ActivateManualOfferDto {
+  @IsInt()
+  @IsNotEmpty()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  @ApiProperty({ description: 'Numeric id of the approved manual offer.' })
   offer_id: number;
 }
 

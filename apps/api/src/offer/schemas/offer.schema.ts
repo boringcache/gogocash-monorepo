@@ -120,6 +120,18 @@ export class Offer {
   @Prop()
   tracking_link: string;
 
+  /**
+   * Explicit provider identity for an admin-created tracking link. Manual
+   * catalogue ids are synthetic and must never be accepted as Involve ids.
+   * Both fields are required by the manual activation path and are configured
+   * only after the affiliate dashboard/link owner is verified.
+   */
+  @Prop({ required: false, type: Number })
+  provider_offer_id?: number;
+
+  @Prop({ required: false, type: Number })
+  provider_merchant_id?: number;
+
   @Prop()
   commission_tracking: string;
 

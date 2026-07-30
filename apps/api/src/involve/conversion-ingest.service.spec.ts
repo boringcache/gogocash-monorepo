@@ -253,7 +253,17 @@ describe('ConversionIngestService', () => {
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
-    function buildService(deeplinkExists: boolean) {
+    function buildService(
+      deeplinkExists: boolean,
+      activation?: {
+        _id: Types.ObjectId;
+        user_id: string;
+        source: string;
+        expires_at: Date;
+        provider_offer_id?: number;
+        provider_merchant_id?: number;
+      },
+    ) {
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
         findOneAndUpdate: jest.fn(
@@ -273,14 +283,53 @@ describe('ConversionIngestService', () => {
           Promise.resolve(deeplinkExists ? { _id: 'dl1' } : null),
         ),
       };
+      const activationEventModel = activation
+        ? {
+            findOne: jest.fn((filter: Record<string, unknown>) => {
+              const matchesId = String(filter._id) === String(activation._id);
+              const matchesUser =
+                filter.user_id === undefined ||
+                filter.user_id === activation.user_id;
+              const matchesSource =
+                filter.source === undefined ||
+                filter.source === activation.source;
+              const matchesProviderOffer =
+                filter.provider_offer_id === undefined ||
+                filter.provider_offer_id === activation.provider_offer_id;
+              const matchesExpiry =
+                filter.expires_at === undefined ||
+                activation.expires_at > new Date();
+              const row =
+                matchesId &&
+                matchesUser &&
+                matchesSource &&
+                matchesProviderOffer &&
+                matchesExpiry
+                  ? activation
+                  : null;
+              const query = {
+                lean: () => Promise.resolve(row),
+                select: () => query,
+              };
+              return query;
+            }),
+          }
+        : undefined;
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
         deeplinkModel as never,
         undefined,
         undefined,
+        undefined,
+        activationEventModel as never,
       );
-      return { service, captured, deeplinkModel };
+      return {
+        service,
+        captured,
+        deeplinkModel,
+        activationEventModel,
+      };
     }
 
     const query = {
@@ -304,6 +353,73 @@ describe('ConversionIngestService', () => {
       await service.upsertFromPostback(query);
       expect(captured[0].conversion_status).toBe('quarantined');
       expect(captured[0].flag_reason).toBe('unmatched_attribution');
+    });
+
+    it('given a valid manual-offer activation receipt > accepts the postback without a matching synthetic offer id', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const { service, captured } = buildService(false, {
+        _id: activationId,
+        user_id: USER_HEX,
+        source: 'shop_detail_manual',
+        provider_offer_id: 1,
+        provider_merchant_id: 77,
+        expires_at: new Date(Date.now() + 60_000),
+      });
+
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub2: activationId.toHexString(),
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'approved',
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: activationId,
+      });
+    });
+
+    it('given a manual receipt bound to another provider offer > quarantines the postback', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const { service, captured } = buildService(false, {
+        _id: activationId,
+        user_id: USER_HEX,
+        source: 'shop_detail_manual',
+        provider_offer_id: 2,
+        provider_merchant_id: 77,
+        expires_at: new Date(Date.now() + 60_000),
+      });
+
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub2: activationId.toHexString(),
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_identity_mismatch',
+      });
+    });
+
+    it('given a manual receipt whose provider merchant conflicts with the catalogue > quarantines the postback', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const { service, captured } = buildService(false, {
+        _id: activationId,
+        user_id: USER_HEX,
+        source: 'shop_detail_manual',
+        provider_offer_id: 1,
+        provider_merchant_id: 88,
+        expires_at: new Date(Date.now() + 60_000),
+      });
+
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub2: activationId.toHexString(),
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_identity_mismatch',
+      });
     });
 
     it('given a postback with no parsable aff_sub > is quarantined without a mint lookup', async () => {
@@ -763,6 +879,80 @@ describe('ConversionIngestService', () => {
       expect(notifications.dispatch).not.toHaveBeenCalled();
       // The row still persists for ops review — quarantine, not silent drop.
       expect(conversionModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('uses the post-linkage quarantine for analytics and notification side effects', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const persisted: Record<string, unknown>[] = [];
+      const localConversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_filter: unknown, doc: Record<string, unknown>) => {
+            persisted.push(doc);
+            return Promise.resolve(doc);
+          },
+        ),
+      };
+      const localOfferModel = {
+        findOne: jest.fn(() => ({
+          select: () => ({
+            lean: () => Promise.resolve({ merchant_id: 77 }),
+          }),
+        })),
+      };
+      const localDeeplinkModel = {
+        exists: jest.fn().mockResolvedValue({ _id: 'issued-mint' }),
+      };
+      const activation = {
+        _id: activationId,
+        user_id: HEX24,
+        source: 'shop_detail_manual',
+        provider_offer_id: 100,
+        provider_merchant_id: 88,
+        expires_at: new Date(Date.now() + 60_000),
+      };
+      const localActivationModel = {
+        findOne: jest.fn(() => ({
+          select: () => ({
+            lean: () => Promise.resolve(activation),
+          }),
+          lean: () => Promise.resolve(activation),
+        })),
+      };
+      const localAnalytics = {
+        capture: jest.fn().mockResolvedValue(undefined),
+      };
+      const localNotifications = {
+        dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+      };
+      const localService = new ConversionIngestService(
+        localConversionModel as never,
+        localOfferModel as never,
+        localDeeplinkModel as never,
+        undefined,
+        localAnalytics as never,
+        localNotifications as never,
+        localActivationModel as never,
+      );
+
+      await expect(
+        localService.upsertFromPostback(
+          trackedPostback({
+            aff_sub2: activationId.toHexString(),
+            conversion_id: '9105',
+          }),
+        ),
+      ).resolves.toBe('upserted');
+
+      expect(persisted[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_identity_mismatch',
+      });
+      expect(localNotifications.dispatch).not.toHaveBeenCalled();
+      expect(localAnalytics.capture).toHaveBeenCalledWith(
+        'conversion_recorded',
+        expect.objectContaining({ userId: HEX24 }),
+        expect.objectContaining({ status: 'quarantined' }),
+      );
     });
   });
 });
