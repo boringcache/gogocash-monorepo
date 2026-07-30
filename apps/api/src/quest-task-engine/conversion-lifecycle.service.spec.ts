@@ -6,6 +6,16 @@ import { QuestConversionLifecycleService } from './conversion-lifecycle.service'
 describe('QuestConversionLifecycleService', () => {
   const originalEnv = process.env;
   const conversionObjectId = new Types.ObjectId();
+  const activationObjectId = new Types.ObjectId();
+  const manualAttribution = {
+    attribution_source: 'shop_detail_manual',
+    activation_event_id: activationObjectId,
+    catalog_offer_id: 116955730846111,
+    catalog_offer_source: 'manual',
+    catalog_max_cap: 250,
+    catalog_currency: 'THB',
+    catalog_policy_version: 1785412800000,
+  };
 
   afterEach(() => {
     process.env = originalEnv;
@@ -108,7 +118,7 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
   });
 
-  it('updates a legacy Involve row by raw conversion id while task-v2 is off', async () => {
+  it('inserts a legacy Involve row by raw conversion id while keeping identity write-once', async () => {
     const mocks = makeService();
     mocks.transactions.enabled = false;
     mocks.transactions.durableJournalRequired.mockResolvedValue(false);
@@ -118,15 +128,178 @@ describe('QuestConversionLifecycleService', () => {
     });
 
     expect(mocks.transactions.assertReady).not.toHaveBeenCalled();
-    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
-      { conversion_id: 9001 },
+    const [filter, update, options] =
+      mocks.conversionModel.findOneAndUpdate.mock.calls[0];
+    expect(filter).toEqual(
       expect.objectContaining({
         conversion_id: 9001,
+        $and: expect.arrayContaining([
+          { source: 'involve' },
+          { provider_account: 'publisher-th' },
+          { provider_conversion_id: '9001' },
+          { offer_id: 10 },
+          { merchant_id: 20 },
+          { aff_sub1: 'user_id:68bf99fed9667685c1637607' },
+        ]),
+      }),
+    );
+    expect(update.$setOnInsert).toEqual(
+      expect.objectContaining({
         source: 'involve',
         provider_account: 'publisher-th',
         provider_conversion_id: '9001',
+        offer_id: 10,
+        merchant_id: 20,
+        aff_sub1: 'user_id:68bf99fed9667685c1637607',
       }),
-      { upsert: true, returnDocument: 'after' },
+    );
+    for (const field of [
+      'source',
+      'provider_account',
+      'provider_conversion_id',
+      'offer_id',
+      'merchant_id',
+      'user_id',
+      'aff_sub1',
+      'activation_event_id',
+      'catalog_offer_id',
+    ]) {
+      expect(update.$set).not.toHaveProperty(field);
+    }
+    expect(options).toEqual({ upsert: true, returnDocument: 'after' });
+  });
+
+  it('quarantines a conflicting concurrent winner before mutable money fields can be overwritten', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    const winner = conversion({
+      ...manualAttribution,
+      user_id: new Types.ObjectId('68bf99fed9667685c1637608'),
+      aff_sub1: 'user_id:68bf99fed9667685c1637608',
+      activation_event_id: new Types.ObjectId('507f1f77bcf86cd799439015'),
+    });
+    mocks.conversionModel.findOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winner);
+    mocks.conversionModel.findOneAndUpdate.mockRejectedValueOnce(
+      Object.assign(new Error('duplicate conversion identity'), {
+        code: 11000,
+      }),
+    );
+
+    await expect(
+      mocks.service.ingest(conversion(manualAttribution)),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+    const [filter, update] =
+      mocks.conversionModel.findOneAndUpdate.mock.calls[0];
+    expect(filter.$and).toEqual(
+      expect.arrayContaining([
+        { activation_event_id: activationObjectId },
+        { catalog_offer_id: 116955730846111 },
+        { aff_sub1: 'user_id:68bf99fed9667685c1637607' },
+      ]),
+    );
+    for (const field of [
+      'offer_id',
+      'merchant_id',
+      'user_id',
+      'aff_sub1',
+      'activation_event_id',
+      'attribution_source',
+      'catalog_offer_id',
+      'catalog_max_cap',
+    ]) {
+      expect(update.$set).not.toHaveProperty(field);
+    }
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'immutable_attribution_conflict',
+        }),
+      }),
+      { upsert: true },
+    );
+  });
+
+  it('keeps the manual attribution bundle write-once on the legacy path', async () => {
+    const mocks = makeService(current(manualAttribution));
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          ...manualAttribution,
+          catalog_offer_id: 116955730846112,
+        }),
+      ),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'immutable_attribution_conflict',
+        }),
+      }),
+      { upsert: true },
+    );
+  });
+
+  it('atomically backfills first manual attribution on a legacy conversion', async () => {
+    const mocks = makeService(current());
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion(manualAttribution)),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_id: 9001,
+        $and: expect.arrayContaining([
+          { activation_event_id: { $exists: false } },
+          { catalog_offer_id: { $exists: false } },
+          { catalog_max_cap: { $exists: false } },
+          { user_id: { $exists: false } },
+        ]),
+      }),
+      {
+        $set: expect.objectContaining(manualAttribution),
+      },
+      { upsert: false, returnDocument: 'after' },
+    );
+  });
+
+  it('quarantines when the legacy first-attribution CAS loses', async () => {
+    const mocks = makeService(current());
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    mocks.conversionModel.findOneAndUpdate.mockResolvedValue(null);
+
+    await expect(
+      mocks.service.ingest(conversion(manualAttribution)),
+    ).resolves.toMatchObject({ outcome: 'quarantined' });
+
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'immutable_attribution_conflict',
+        }),
+      }),
+      { upsert: true },
+    );
+  });
+
+  it('includes manual policy fields in the lifecycle payload hash', () => {
+    const mocks = makeService();
+    expect(mocks.service.payloadHash(conversion(manualAttribution))).not.toBe(
+      mocks.service.payloadHash(
+        conversion({ ...manualAttribution, catalog_max_cap: 251 }),
+      ),
     );
   });
 
@@ -403,6 +576,66 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(mocks.transitionModel.create).not.toHaveBeenCalled();
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+  });
+
+  it('quarantines a receipt or catalogue policy change on the durable path', async () => {
+    const mocks = makeService(
+      current({
+        ...manualAttribution,
+        conversion_status: 'approved',
+        lifecycle_transition_version: 1,
+      }),
+    );
+
+    await expect(
+      mocks.service.ingest(
+        conversion({
+          ...manualAttribution,
+          catalog_offer_id: 116955730846112,
+          conversion_status: 'approved',
+        }),
+        { provider_transition_version: 2 },
+      ),
+    ).resolves.toMatchObject({
+      outcome: 'quarantined',
+      high_water_version: 1,
+    });
+
+    expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.quarantineModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          reason: 'immutable_attribution_conflict',
+        }),
+      }),
+      expect.objectContaining({ session: mocks.session }),
+    );
+  });
+
+  it('preserves the stored manual policy when a status update omits the bundle', async () => {
+    const mocks = makeService(
+      current({
+        ...manualAttribution,
+        conversion_status: 'pending',
+        lifecycle_transition_version: 1,
+      }),
+    );
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' }), {
+        provider_transition_version: 2,
+        occurred_at: new Date('2026-07-17T02:00:00.000Z'),
+      }),
+    ).resolves.toMatchObject({ outcome: 'applied' });
+
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $set: expect.objectContaining(manualAttribution),
+      }),
+      expect.anything(),
+    );
   });
 
   it('advances an explicit higher provider version even when its payload is unchanged', async () => {

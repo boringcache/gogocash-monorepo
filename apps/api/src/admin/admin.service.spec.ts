@@ -1453,8 +1453,13 @@ describe('AdminService', () => {
       expect(offerLookup.localField).toBeUndefined();
       expect(offerLookup.foreignField).toBeUndefined();
       expect(offerLookup.let).toEqual({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
+        oid: { $ifNull: ['$catalog_offer_id', '$offer_id'] },
+        src: {
+          $ifNull: [
+            '$catalog_offer_source',
+            { $ifNull: ['$source', 'involve'] },
+          ],
+        },
       });
       const innerMatch = offerLookup.pipeline.find((s: any) => s.$match).$match;
       expect(innerMatch.$expr.$and).toEqual(
@@ -1465,7 +1470,7 @@ describe('AdminService', () => {
       );
       expect(offerLookup.pipeline.some((s: any) => s.$limit === 1)).toBe(true);
       // The single-offer join keeps $unwind (preserveNullAndEmptyArrays) and
-      // the max_cap $ifNull fallback unchanged.
+      // the max-cap stage now pins manual rows to their click-time policy.
       const unwind = pipeline.find(
         (s: any) => s.$unwind && s.$unwind.path === '$offer',
       ).$unwind;
@@ -1473,7 +1478,21 @@ describe('AdminService', () => {
       const capFields = pipeline.find(
         (s: any) => s.$addFields && s.$addFields.max_cap,
       ).$addFields;
-      expect(capFields.max_cap).toEqual({ $ifNull: ['$offer.max_cap', 100] });
+      expect(capFields.max_cap).toEqual({
+        $cond: [
+          {
+            $or: [
+              { $eq: ['$catalog_offer_source', 'manual'] },
+              { $eq: ['$attribution_source', 'shop_detail_manual'] },
+            ],
+          },
+          { $ifNull: ['$catalog_max_cap', null] },
+          { $ifNull: ['$offer.max_cap', 100] },
+        ],
+      });
+      expect(capFields.catalog_policy_resolved).toEqual(
+        expect.objectContaining({ $cond: expect.any(Array) }),
+      );
     });
   });
 

@@ -132,6 +132,13 @@ export class Offer {
   @Prop({ required: false, type: Number })
   provider_merchant_id?: number;
 
+  /**
+   * Durable reservation on the Involve provider row. Catalogue sync must keep
+   * this row disabled while its tuple is owned by a manual financial policy.
+   */
+  @Prop({ required: false, type: Number })
+  manual_policy_reserved_by_offer_id?: number;
+
   @Prop()
   commission_tracking: string;
 

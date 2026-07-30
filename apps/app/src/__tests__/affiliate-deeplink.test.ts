@@ -98,6 +98,29 @@ describe("activateManualTrackingLink", () => {
     ).resolves.toBeNull();
     expect(onFallback).toHaveBeenCalledWith("invalid_url");
   });
+
+  it.each([
+    [401, "unauthorized"],
+    [429, "rate_limited"],
+    [503, "server_error"],
+  ])(
+    "given manual activation HTTP %i > reports %s with the status attached",
+    async (status, expectedReason) => {
+      const calls: Array<{ reason: string; status?: number }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status }),
+      );
+
+      await activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback: (reason, detail) =>
+          calls.push({ reason, status: detail?.status }),
+      });
+
+      expect(calls).toEqual([{ reason: expectedReason, status }]);
+    },
+  );
 });
 
 describe("mintUserTrackingLink", () => {

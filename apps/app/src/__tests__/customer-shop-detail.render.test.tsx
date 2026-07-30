@@ -496,6 +496,29 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
   });
 
+  it("manual offer ignores a spoofed Xtra route marker and still uses manual activation", () => {
+    merchantResourceState.data = {
+      _id: "manual-spoofed-xtra",
+      merchant_id: 116955730846111,
+      offer_name: "Manual Merchant",
+      offer_id: 116955730846111,
+      source: "manual",
+      tracking_link: "https://invl.me/manual-link",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Manual Merchant" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 116955730846111 }),
+    );
+    expect(couponRedirectMocks.registerXtraClick).not.toHaveBeenCalled();
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+  });
+
   it("fails closed when Shop Now minting fails, then discloses an explicit unattributed continue", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {

@@ -131,6 +131,87 @@ function stable(value: unknown): unknown {
   return value instanceof Date ? value.toISOString() : value;
 }
 
+const IMMUTABLE_ATTRIBUTION_FIELDS = [
+  'activation_event_id',
+  'attribution_source',
+  'catalog_offer_id',
+  'catalog_offer_source',
+  'catalog_max_cap',
+  'catalog_currency',
+  'catalog_policy_version',
+] as const;
+const IMMUTABLE_FINANCIAL_IDENTITY_FIELDS = [
+  'source',
+  'provider_account',
+  'provider_conversion_id',
+  'offer_id',
+  'merchant_id',
+  'user_id',
+  'aff_sub1',
+] as const;
+
+function immutableAttributionBundle(
+  conversion: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    IMMUTABLE_ATTRIBUTION_FIELDS.flatMap((field) =>
+      conversion[field] === undefined ? [] : [[field, conversion[field]]],
+    ),
+  );
+}
+
+function immutableFinancialIdentityBundle(
+  conversion: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.flatMap((field) =>
+      conversion[field] === undefined ? [] : [[field, conversion[field]]],
+    ),
+  );
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === 11000
+  );
+}
+
+function immutableAttributionConflict(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): boolean {
+  return IMMUTABLE_ATTRIBUTION_FIELDS.some((field) => {
+    if (existing[field] === undefined || incoming[field] === undefined) {
+      return false;
+    }
+    return String(existing[field]) !== String(incoming[field]);
+  });
+}
+
+function immutableFinancialIdentityConflict(
+  existing: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): boolean {
+  return IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.some((field) => {
+    if (existing[field] === undefined || incoming[field] === undefined) {
+      return false;
+    }
+    return String(existing[field]) !== String(incoming[field]);
+  });
+}
+
+function preserveImmutableAttribution(
+  existing: Record<string, unknown> | null,
+  incoming: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...incoming,
+    ...(existing ? immutableAttributionBundle(existing) : {}),
+  };
+}
+
 @Injectable()
 export class QuestConversionLifecycleService {
   /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
@@ -171,6 +252,7 @@ export class QuestConversionLifecycleService {
             base_payout: number(conversion.base_payout),
             bonus_payout: number(conversion.bonus_payout),
             quest_synthetic_reward: conversion.quest_synthetic_reward === true,
+            ...immutableAttributionBundle(conversion),
           }),
         ),
       )
@@ -193,15 +275,147 @@ export class QuestConversionLifecycleService {
         conversion.conversion_id !== null
           ? { conversion_id: conversion.conversion_id }
           : address;
-      await this.conversionModel.findOneAndUpdate(
+      const existing = (await this.conversionModel.findOne(
         legacyCompatibleFilter,
+      )) as unknown as Record<string, unknown> | null;
+      if (
+        existing &&
+        (immutableAttributionConflict(existing, conversion) ||
+          immutableFinancialIdentityConflict(existing, conversion))
+      ) {
+        return this.quarantineImmutableTimestamp(
+          address,
+          0,
+          conversion,
+          'immutable_attribution_conflict',
+        );
+      }
+      const canonicalConversion = preserveImmutableAttribution(
+        existing,
         enrichConversionWithUserId({
           ...conversion,
           ...address,
           conversion_status: status(conversion.conversion_status),
         } as never),
-        { upsert: true, returnDocument: 'after' },
       );
+      const immutableBundle = immutableAttributionBundle(canonicalConversion);
+      const immutableFinancialBundle =
+        immutableFinancialIdentityBundle(canonicalConversion);
+      const immutableInsertBundle = {
+        ...immutableFinancialBundle,
+        ...immutableBundle,
+      };
+      const mutableProjection = { ...canonicalConversion };
+      for (const field of [
+        ...IMMUTABLE_ATTRIBUTION_FIELDS,
+        ...IMMUTABLE_FINANCIAL_IDENTITY_FIELDS,
+      ]) {
+        delete mutableProjection[field];
+      }
+      if (existing) {
+        const attributionBackfillFields = IMMUTABLE_ATTRIBUTION_FIELDS.filter(
+          (field) =>
+            existing[field] === undefined &&
+            immutableBundle[field] !== undefined,
+        );
+        const financialIdentityBackfillFields =
+          IMMUTABLE_FINANCIAL_IDENTITY_FIELDS.filter(
+            (field) =>
+              existing[field] === undefined &&
+              canonicalConversion[field] !== undefined,
+          );
+        const backfillFields = [
+          ...attributionBackfillFields,
+          ...financialIdentityBackfillFields,
+        ];
+        const updated = await this.conversionModel.findOneAndUpdate(
+          {
+            ...legacyCompatibleFilter,
+            ...(backfillFields.length > 0
+              ? {
+                  $and: backfillFields.map((field) => ({
+                    [field]: { $exists: false },
+                  })),
+                }
+              : {}),
+          },
+          {
+            $set: {
+              ...mutableProjection,
+              ...Object.fromEntries(
+                attributionBackfillFields.map((field) => [
+                  field,
+                  immutableBundle[field],
+                ]),
+              ),
+              ...Object.fromEntries(
+                financialIdentityBackfillFields.map((field) => [
+                  field,
+                  immutableFinancialBundle[field],
+                ]),
+              ),
+            },
+          },
+          { upsert: false, returnDocument: 'after' },
+        );
+        if (!updated && backfillFields.length > 0) {
+          return this.quarantineImmutableTimestamp(
+            address,
+            0,
+            conversion,
+            'immutable_attribution_conflict',
+          );
+        }
+      } else {
+        const firstWriteFilter = {
+          ...legacyCompatibleFilter,
+          $and: Object.entries(immutableInsertBundle).map(([field, value]) => ({
+            [field]: value,
+          })),
+        };
+        try {
+          await this.conversionModel.findOneAndUpdate(
+            firstWriteFilter,
+            {
+              $set: mutableProjection,
+              ...(Object.keys(immutableInsertBundle).length > 0
+                ? { $setOnInsert: immutableInsertBundle }
+                : {}),
+            },
+            { upsert: true, returnDocument: 'after' },
+          );
+        } catch (error) {
+          if (!isDuplicateKeyError(error)) throw error;
+          const winner = (await this.conversionModel.findOne(
+            legacyCompatibleFilter,
+          )) as unknown as Record<string, unknown> | null;
+          if (
+            !winner ||
+            immutableAttributionConflict(winner, canonicalConversion) ||
+            immutableFinancialIdentityConflict(winner, canonicalConversion)
+          ) {
+            return this.quarantineImmutableTimestamp(
+              address,
+              0,
+              conversion,
+              'immutable_attribution_conflict',
+            );
+          }
+          const retried = await this.conversionModel.findOneAndUpdate(
+            firstWriteFilter,
+            { $set: mutableProjection },
+            { upsert: false, returnDocument: 'after' },
+          );
+          if (!retried) {
+            return this.quarantineImmutableTimestamp(
+              address,
+              0,
+              conversion,
+              'immutable_attribution_conflict',
+            );
+          }
+        }
+      }
       return { outcome: 'legacy_applied' };
     }
 
@@ -392,6 +606,7 @@ export class QuestConversionLifecycleService {
       base_payout: number(conversion.base_payout),
       bonus_payout: number(conversion.bonus_payout),
       quest_synthetic_reward: conversion.quest_synthetic_reward === true,
+      ...immutableAttributionBundle(conversion),
     };
   }
 
@@ -479,6 +694,19 @@ export class QuestConversionLifecycleService {
     const incomingConversionAt = immutableConversionDate(
       conversion.datetime_conversion,
     );
+    if (
+      existing &&
+      (immutableAttributionConflict(existing, conversion) ||
+        immutableFinancialIdentityConflict(existing, conversion))
+    ) {
+      return this.quarantineImmutableTimestamp(
+        address,
+        highWater,
+        conversion,
+        'immutable_attribution_conflict',
+        session,
+      );
+    }
     if (!storedConversionAt && !incomingConversionAt) {
       return this.quarantineImmutableTimestamp(
         address,
@@ -504,7 +732,7 @@ export class QuestConversionLifecycleService {
     }
     const conversionAt = storedConversionAt ?? incomingConversionAt!;
     const canonicalConversion = {
-      ...conversion,
+      ...preserveImmutableAttribution(existing, conversion),
       datetime_conversion: conversionAt,
     };
     const hash = this.payloadHash(canonicalConversion);
@@ -707,7 +935,7 @@ export class QuestConversionLifecycleService {
     highWater: number,
     conversion: Record<string, unknown>,
     reason: string,
-    session: ClientSession,
+    session?: ClientSession,
   ): Promise<ConversionLifecycleOutcome> {
     const ambiguityKey = createHash('sha256')
       .update(
@@ -726,7 +954,7 @@ export class QuestConversionLifecycleService {
           status: 'pending',
         },
       },
-      { upsert: true, session },
+      { upsert: true, ...(session ? { session } : {}) },
     );
     return { outcome: 'quarantined', high_water_version: highWater };
   }

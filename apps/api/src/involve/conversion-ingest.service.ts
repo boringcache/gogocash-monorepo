@@ -54,12 +54,65 @@ const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
 const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
 const MANUAL_ACTIVATION_IDENTITY_MISMATCH_REASON =
   'manual_activation_identity_mismatch';
+const MANUAL_ACTIVATION_EXPIRED_REASON = 'manual_activation_expired';
+const ACTIVATION_RECEIPT_UNRESOLVED_REASON = 'activation_receipt_unresolved';
+const MANUAL_ACTIVATION_RECEIPT_REQUIRED_REASON =
+  'manual_activation_receipt_required';
+const INTERNAL_ATTRIBUTION_FIELDS = [
+  'activation_event_id',
+  'attribution_source',
+  'catalog_offer_id',
+  'catalog_offer_source',
+  'catalog_max_cap',
+  'catalog_currency',
+  'catalog_policy_version',
+  'user_id',
+] as const;
 
-type ManualOfferActivationIdentity = {
+type ManualCatalogPolicy = {
+  catalog_offer_id: number;
+  catalog_offer_source: 'manual';
+  catalog_max_cap: number;
+  catalog_currency: string;
+  catalog_policy_version: number;
+};
+
+type ManualOfferActivationIdentity = ManualCatalogPolicy & {
   _id: Types.ObjectId;
+  offer_id: number;
   provider_offer_id: number;
   provider_merchant_id: number;
 };
+
+function resolveManualCatalogPolicy(
+  value: Record<string, unknown>,
+): ManualCatalogPolicy | null {
+  const catalogOfferId = Number(value.catalog_offer_id);
+  const catalogMaxCap = Number(value.catalog_max_cap);
+  const catalogCurrency = String(value.catalog_currency ?? '')
+    .trim()
+    .toUpperCase();
+  const catalogPolicyVersion = Number(value.catalog_policy_version);
+  if (
+    !Number.isSafeInteger(catalogOfferId) ||
+    catalogOfferId <= 0 ||
+    value.catalog_offer_source !== 'manual' ||
+    !Number.isFinite(catalogMaxCap) ||
+    catalogMaxCap < 0 ||
+    !/^[A-Z]{3,8}$/.test(catalogCurrency) ||
+    !Number.isSafeInteger(catalogPolicyVersion) ||
+    catalogPolicyVersion <= 0
+  ) {
+    return null;
+  }
+  return {
+    catalog_offer_id: catalogOfferId,
+    catalog_offer_source: 'manual',
+    catalog_max_cap: catalogMaxCap,
+    catalog_currency: catalogCurrency,
+    catalog_policy_version: catalogPolicyVersion,
+  };
+}
 
 @Injectable()
 export class ConversionIngestService {
@@ -93,6 +146,23 @@ export class ConversionIngestService {
       .select('merchant_id')
       .lean();
     return offer?.merchant_id ?? 0;
+  }
+
+  private async hasManualProviderBinding(
+    providerOfferId: number,
+    providerMerchantId: number,
+  ): Promise<boolean> {
+    const binding = await this.offerModel
+      .findOne({
+        source: 'manual',
+        provider_offer_id: providerOfferId,
+        ...(providerMerchantId > 0
+          ? { provider_merchant_id: providerMerchantId }
+          : {}),
+      })
+      .select('_id')
+      .lean();
+    return binding !== null;
   }
 
   /**
@@ -164,8 +234,17 @@ export class ConversionIngestService {
         expires_at: { $gt: new Date() },
       })
       .lean<ManualOfferActivationIdentity | null>();
+    const policy = activation
+      ? resolveManualCatalogPolicy(
+          activation as unknown as Record<string, unknown>,
+        )
+      : null;
     if (
       !activation ||
+      !Number.isSafeInteger(activation.offer_id) ||
+      activation.offer_id <= 0 ||
+      !policy ||
+      policy.catalog_offer_id !== activation.offer_id ||
       !Number.isInteger(activation.provider_offer_id) ||
       !Number.isInteger(activation.provider_merchant_id) ||
       activation.provider_merchant_id <= 0
@@ -214,17 +293,49 @@ export class ConversionIngestService {
       return 'skipped';
     }
 
+    const manualProviderBound =
+      Number.isInteger(providerOfferId) &&
+      (await this.hasManualProviderBinding(providerOfferId, merchantId));
+    let attributionCandidate = payload;
+    let persistedManualIdentityMatches = false;
+    if (
+      manualActivation === null &&
+      !manualIdentityMatches &&
+      claimedUserId !== null &&
+      affSub2 &&
+      OBJECT_ID_HEX_24.test(affSub2)
+    ) {
+      const recovered = await this.recoverPersistedManualAttribution(
+        payload,
+        affSub2,
+      );
+      if (recovered) {
+        attributionCandidate = recovered;
+        persistedManualIdentityMatches = true;
+      }
+    }
+
     let matched = false;
     if (claimedUserId !== null && typeof payload.offer_id === 'number') {
-      matched = await this.hasIssuedMint(claimedUserId, payload.offer_id);
-      if (!matched) matched = manualIdentityMatches;
+      if (manualProviderBound) {
+        // A provider identity bound to a manual catalogue row must never
+        // downgrade to an ordinary/Xtra mint and therefore to the provider or
+        // global cap. It needs either the live receipt or the exact immutable
+        // attribution already stored on this conversion.
+        matched = manualIdentityMatches || persistedManualIdentityMatches;
+      } else {
+        matched = await this.hasIssuedMint(claimedUserId, payload.offer_id);
+        if (!matched) {
+          matched = manualIdentityMatches || persistedManualIdentityMatches;
+        }
+      }
     }
     // Three distinct triage buckets, all unattributable but not equally
     // interesting: an explicit guest sentinel is expected anonymous traffic; no
     // parsable user is the hand-pasted-link signature; a parsable user with no
     // mint is the forgery/mismatch signature.
     const attributed = applyAttributionQuarantine(
-      payload,
+      attributionCandidate,
       matched,
       claimedUserId === null
         ? isGuestAffSub(affSub)
@@ -441,17 +552,21 @@ export class ConversionIngestService {
       authoritative: true,
     },
   ): Promise<Record<string, unknown> | null> {
-    const conversionId = conversion.conversion_id;
+    const providerConversion = { ...conversion };
+    for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
+      delete providerConversion[field];
+    }
+    const conversionId = providerConversion.conversion_id;
     if (conversionId === undefined || conversionId === null) {
       return null;
     }
 
     const status =
-      typeof conversion.conversion_status === 'string'
-        ? conversion.conversion_status
+      typeof providerConversion.conversion_status === 'string'
+        ? providerConversion.conversion_status
         : undefined;
     const normalized: Record<string, unknown> = {
-      ...conversion,
+      ...providerConversion,
       conversion_status: normalizeConversionStatus(status),
     };
 
@@ -471,17 +586,27 @@ export class ConversionIngestService {
         enriched,
         lifecycleOptions,
       );
+      const sideEffectPayload =
+        outcome.outcome === 'quarantined'
+          ? this.quarantineActivationMismatch(
+              enriched,
+              'lifecycle_quarantined',
+              { lifecycle_outcome: 'quarantined' },
+            )
+          : enriched;
       if (isAuthoritativePull) {
         this.captureAuthoritativeConversionRecorded(
-          enriched as Record<string, unknown>,
+          sideEffectPayload as Record<string, unknown>,
           outcome.outcome === 'applied' || outcome.outcome === 'legacy_applied',
         );
       }
-      await this.enqueueProvisionalScore(enriched, {
-        authoritative: lifecycleOptions.authoritative === true,
-        transitionVersion: outcome.transition_version,
-      });
-      return enriched;
+      if (outcome.outcome !== 'quarantined') {
+        await this.enqueueProvisionalScore(enriched, {
+          authoritative: lifecycleOptions.authoritative === true,
+          transitionVersion: outcome.transition_version,
+        });
+      }
+      return sideEffectPayload;
     }
 
     await this.conversionModel.findOneAndUpdate(
@@ -538,9 +663,9 @@ export class ConversionIngestService {
    *    That shape is a replay (someone else's activation id pinned onto your
    *    click), and the safe posture is to never credit until ops reviews.
    *
-   * No activation found and non-hex aff_sub2 are both no-ops — the row still
-   * credits on aff_sub1 alone, which is how legacy traffic without Phase D
-   * decoration continues to work.
+   * A non-hex aff_sub2 is legacy/no-receipt traffic and remains a no-op. A
+   * valid receipt-shaped id that cannot be resolved is quarantined because TTL
+   * deletion must not turn a formerly manual click into global-cap credit.
    */
   private quarantineActivationMismatch<T extends Record<string, unknown>>(
     payload: T,
@@ -577,14 +702,50 @@ export class ConversionIngestService {
     >,
   >(payload: T): Promise<T> {
     if (!this.activationEventModel) return payload;
+    const providerSource = String(payload.source ?? 'involve')
+      .trim()
+      .toLowerCase();
+    if (providerSource !== 'involve') return payload;
     const affSub2 =
       typeof payload.aff_sub2 === 'string' ? payload.aff_sub2.trim() : '';
-    if (!OBJECT_ID_HEX_24.test(affSub2)) return payload;
+    if (!OBJECT_ID_HEX_24.test(affSub2)) {
+      const providerOfferId = Number(payload.offer_id);
+      const providerMerchantId = Number(payload.merchant_id);
+      const providerIsBoundToManualPolicy =
+        Number.isSafeInteger(providerOfferId) &&
+        providerOfferId > 0 &&
+        (await this.hasManualProviderBinding(
+          providerOfferId,
+          Number.isSafeInteger(providerMerchantId) && providerMerchantId > 0
+            ? providerMerchantId
+            : 0,
+        ));
+      if (!providerIsBoundToManualPolicy) return payload;
+
+      const recovered = await this.recoverPersistedManualAttribution(payload);
+      if (recovered) return recovered;
+      return this.quarantineActivationMismatch(
+        payload,
+        MANUAL_ACTIVATION_RECEIPT_REQUIRED_REASON,
+        { manual_activation_receipt_required: true },
+      );
+    }
 
     const activation = await this.activationEventModel
       .findOne({ _id: new Types.ObjectId(affSub2) })
       .lean();
-    if (!activation) return payload;
+    if (!activation) {
+      const recovered = await this.recoverPersistedManualAttribution(
+        payload,
+        affSub2,
+      );
+      if (recovered) return recovered;
+      return this.quarantineActivationMismatch(
+        payload,
+        ACTIVATION_RECEIPT_UNRESOLVED_REASON,
+        { activation_unresolved: true },
+      );
+    }
 
     const claimedUserId = parseUserIdFromAffSub1(
       typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined,
@@ -603,9 +764,35 @@ export class ConversionIngestService {
 
     if (claimedUserId === activationUserId) {
       if (activation.source === MANUAL_OFFER_ACTIVATION_SOURCE) {
+        if (
+          !(activation.expires_at instanceof Date) ||
+          activation.expires_at.getTime() <= Date.now()
+        ) {
+          const recovered = await this.recoverPersistedManualAttribution(
+            payload,
+            affSub2,
+          );
+          if (recovered) return recovered;
+          return this.quarantineActivationMismatch(
+            payload,
+            MANUAL_ACTIVATION_EXPIRED_REASON,
+            { activation_expired: true },
+          );
+        }
+        const catalogPolicy = resolveManualCatalogPolicy(
+          activation as unknown as Record<string, unknown>,
+        );
+        const catalogOfferId = Number(activation.offer_id);
         const providerOfferId = Number(activation.provider_offer_id);
         const providerMerchantId = Number(activation.provider_merchant_id);
         if (
+          !Number.isSafeInteger(catalogOfferId) ||
+          catalogOfferId <= 0 ||
+          !catalogPolicy ||
+          catalogPolicy.catalog_offer_id !== catalogOfferId ||
+          String(payload.currency ?? 'THB')
+            .trim()
+            .toUpperCase() !== catalogPolicy.catalog_currency ||
           !Number.isInteger(providerOfferId) ||
           providerOfferId <= 0 ||
           !Number.isInteger(providerMerchantId) ||
@@ -631,6 +818,13 @@ export class ConversionIngestService {
         ...payload,
         attribution_source: attributionSource,
         activation_event_id: new Types.ObjectId(affSub2),
+        ...(activation.source === MANUAL_OFFER_ACTIVATION_SOURCE
+          ? {
+              ...resolveManualCatalogPolicy(
+                activation as unknown as Record<string, unknown>,
+              )!,
+            }
+          : {}),
       };
     }
 
@@ -641,5 +835,58 @@ export class ConversionIngestService {
         activation_user_id: activationUserId,
       },
     );
+  }
+
+  private async recoverPersistedManualAttribution<
+    T extends Record<string, unknown>,
+  >(payload: T, activationId?: string): Promise<T | null> {
+    if (payload.conversion_id === undefined || payload.conversion_id === null) {
+      return null;
+    }
+    const existing = await this.conversionModel
+      .findOne({
+        conversion_id: payload.conversion_id,
+        $or: [{ source: 'involve' }, { source: { $exists: false } }],
+      })
+      .select(
+        'offer_id merchant_id user_id aff_sub1 activation_event_id attribution_source catalog_offer_id catalog_offer_source catalog_max_cap catalog_currency catalog_policy_version',
+      )
+      .lean<Record<string, unknown> | null>();
+    const policy = existing ? resolveManualCatalogPolicy(existing) : null;
+    const claimedUserId = parseUserIdFromAffSub1(
+      typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined,
+    );
+    const storedUserId = existing?.user_id
+      ? String(existing.user_id)
+      : parseUserIdFromAffSub1(
+          typeof existing?.aff_sub1 === 'string'
+            ? existing.aff_sub1
+            : undefined,
+        );
+    const storedActivationId = String(existing?.activation_event_id ?? '');
+    if (
+      !existing ||
+      !policy ||
+      !claimedUserId ||
+      !storedUserId ||
+      claimedUserId !== storedUserId ||
+      !OBJECT_ID_HEX_24.test(storedActivationId) ||
+      (activationId !== undefined && storedActivationId !== activationId) ||
+      existing.attribution_source !== MANUAL_OFFER_ACTIVATION_SOURCE ||
+      Number(existing.offer_id) !== Number(payload.offer_id) ||
+      Number(existing.merchant_id) !== Number(payload.merchant_id) ||
+      policy.catalog_currency !==
+        String(payload.currency ?? 'THB')
+          .trim()
+          .toUpperCase()
+    ) {
+      return null;
+    }
+    return {
+      ...payload,
+      ...policy,
+      attribution_source: MANUAL_OFFER_ACTIVATION_SOURCE,
+      activation_event_id: new Types.ObjectId(storedActivationId),
+    };
   }
 }

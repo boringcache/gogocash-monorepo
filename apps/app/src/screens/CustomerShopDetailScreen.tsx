@@ -343,6 +343,24 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
     allowSearchFallbackRef.current = true;
+    // Manual catalogue identity is authoritative over the route's query marker:
+    // `?xtra=1` is client-controlled and must never route a synthetic manual id
+    // into Xtra registration.
+    if (shop.source === "manual") {
+      // Admin-curated offers already contain a publisher tracking link. Their
+      // catalogue ids are synthetic, so sending them to Involve's mint API
+      // returns 422. The dedicated endpoint decorates the stored link and
+      // persists a per-click attribution receipt without a paid provider call.
+      redirectFallbackRef.current = shop.trackingUrl;
+      mintedLinkRef.current = activateManualTrackingLink({
+        apiUrl: getMobileEnv().apiUrl,
+        offerId: shop.offerId,
+        onFallback: reportMintFallback,
+      });
+      setRedirecting(true);
+      void openMerchantUrl();
+      return;
+    }
     // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
     // with a per-user `aff_sub` appended. No create-affiliate mint, so the Involve
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
@@ -374,21 +392,6 @@ export function CustomerShopDetailScreen({
       });
       redirectFallbackRef.current = attributed;
       mintedLinkRef.current = Promise.resolve(attributed);
-      setRedirecting(true);
-      void openMerchantUrl();
-      return;
-    }
-    if (shop.source === "manual") {
-      // Admin-curated offers already contain a publisher tracking link. Their
-      // catalogue ids are synthetic, so sending them to Involve's mint API
-      // returns 422. The dedicated endpoint decorates the stored link and
-      // persists a per-click attribution receipt without a paid provider call.
-      redirectFallbackRef.current = shop.trackingUrl;
-      mintedLinkRef.current = activateManualTrackingLink({
-        apiUrl: getMobileEnv().apiUrl,
-        offerId: shop.offerId,
-        onFallback: reportMintFallback,
-      });
       setRedirecting(true);
       void openMerchantUrl();
       return;

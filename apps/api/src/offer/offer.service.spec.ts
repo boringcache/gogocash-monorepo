@@ -105,6 +105,7 @@ describe('OfferService', () => {
       findByIdAndUpdate: jest.fn().mockReturnValue({
         exec: jest.fn().mockResolvedValue({}),
       }),
+      findOneAndDelete: jest.fn().mockResolvedValue({ _id: 'deleted-offer' }),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
       findOne: jest.fn(),
       create: jest.fn().mockResolvedValue([{ _id: 'created-offer' }]),
@@ -411,7 +412,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id',
+        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id',
       );
     });
 
@@ -1214,8 +1215,6 @@ describe('OfferService', () => {
         legacy(),
       );
       const id = new Types.ObjectId().toHexString();
-      offerModel.findById.mockResolvedValue({ _id: id });
-      offerModel.findByIdAndDelete.mockResolvedValue({ _id: id });
 
       await expect(service.removeOffer(id)).resolves.toEqual({
         message: 'Offer deleted successfully',
@@ -1237,9 +1236,40 @@ describe('OfferService', () => {
       expect(searchBoostModel.deleteMany).toHaveBeenCalledWith({
         offer_id: id,
       });
-      expect(offerModel.findByIdAndDelete).toHaveBeenCalledWith(id);
+      expect(offerModel.findOneAndDelete).toHaveBeenCalledWith({
+        _id: new Types.ObjectId(id),
+        $nor: [
+          {
+            source: 'manual',
+            provider_offer_id: { $type: 'number' },
+            provider_merchant_id: { $type: 'number' },
+          },
+        ],
+      });
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(policyMediaCleanup.processRequest).not.toHaveBeenCalled();
+    });
+
+    it('removeOffer > refuses to free a provider identity while manual receipts may still exist', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      const id = new Types.ObjectId().toHexString();
+      offerModel.findOneAndDelete.mockResolvedValue(null);
+      offerModel.findById.mockResolvedValue({
+        _id: id,
+        source: 'manual',
+        provider_offer_id: 4648,
+        provider_merchant_id: 103494,
+      });
+
+      await expect(service.removeOffer(id)).rejects.toThrow(
+        'Provider-bound manual offers must be disabled, not deleted',
+      );
+      expect(offerModel.findOneAndDelete).toHaveBeenCalled();
+      expect(favoriteOfferModel.deleteMany).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(searchBoostModel.deleteMany).not.toHaveBeenCalled();
     });
 
     it('removeOffer > journals tracked media and removes every owner reference in one transaction before cleanup', async () => {
@@ -1292,7 +1322,16 @@ describe('OfferService', () => {
         { session: { id: 'integrity-session' } },
       );
       expect(offerModel.deleteOne).toHaveBeenCalledWith(
-        { _id: new Types.ObjectId(id) },
+        {
+          _id: new Types.ObjectId(id),
+          $nor: [
+            {
+              source: 'manual',
+              provider_offer_id: { $type: 'number' },
+              provider_merchant_id: { $type: 'number' },
+            },
+          ],
+        },
         { session: { id: 'integrity-session' } },
       );
       expect(policyMediaCleanup.processRequest).toHaveBeenCalledWith(

@@ -1,6 +1,7 @@
 import {
   DEFAULT_CONFIRM_DAYS,
   DEFAULT_TRACKING_DAYS,
+  resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
 } from './tracking-period.util';
 
@@ -122,5 +123,36 @@ describe('resolveTrackingPeriod', () => {
       expect(resolved.tracking_subtitle).toBe('from the following month');
       expect(resolved.confirm_subtitle).toBe('after validation');
     }
+  });
+});
+
+describe('resolveManualActivationRetentionMs', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  it('retains the receipt through the configured tracking and confirmation windows', () => {
+    expect(
+      resolveManualActivationRetentionMs({
+        tracking_period_mode: 'manual',
+        tracking_days: 45,
+        confirm_days: 120,
+      }),
+    ).toBe((45 + 120) * DAY_MS);
+  });
+
+  it('uses the same safe defaults as the public tracking-period contract', () => {
+    expect(resolveManualActivationRetentionMs({})).toBe(
+      (DEFAULT_TRACKING_DAYS + DEFAULT_CONFIRM_DAYS) * DAY_MS,
+    );
+  });
+
+  it('uses the combined displayed window once for two-step offers', () => {
+    expect(
+      resolveManualActivationRetentionMs({
+        tracking_period_mode: 'manual',
+        tracking_days: 365,
+        confirm_days: 365,
+        flow_type: 'two_step',
+      }),
+    ).toBe(365 * DAY_MS);
   });
 });

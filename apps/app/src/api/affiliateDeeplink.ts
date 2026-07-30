@@ -284,7 +284,10 @@ export async function activateManualTrackingLink({
   apiUrl: string;
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
-  onFallback?: (reason: MintFallbackReason) => void;
+  onFallback?: (
+    reason: MintFallbackReason,
+    detail?: MintFallbackDetail,
+  ) => void;
   timeoutMs?: number;
 }): Promise<string | null> {
   if (!offerId) {
@@ -352,7 +355,7 @@ export async function activateManualTrackingLink({
   } catch (error) {
     const status = readHttpStatus(error);
     if (status !== null) {
-      onFallback?.(fallbackReasonForStatus(status));
+      onFallback?.(fallbackReasonForStatus(status), { status });
     } else if (
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"

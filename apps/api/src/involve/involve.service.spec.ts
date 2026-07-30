@@ -162,7 +162,7 @@ const destinationIndex = (overrides: Record<string, unknown> = {}) => ({
 describe('InvolveService', () => {
   let service: InvolveService;
   let cache: AnyMockMap;
-  let offerModel: AnyMockMap;
+  let offerModel: Record<string, any>;
   let deeplinkModel: DeeplinkModelMock;
   let userModel: AnyMockMap;
   let categoryModel: AnyMockMap;
@@ -188,6 +188,11 @@ describe('InvolveService', () => {
 
     cache = { get: jest.fn(), set: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
+      collection: {
+        createIndex: jest
+          .fn()
+          .mockResolvedValue('manual_offer_provider_identity_unique_v1'),
+      },
       updateOne: jest.fn().mockResolvedValue({}),
       findOne: jest.fn().mockReturnValue(query(null)),
       find: jest.fn(),
@@ -2042,6 +2047,10 @@ describe('InvolveService', () => {
   describe('activateManualOffer', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
+    beforeEach(() => {
+      feeRateModel.findOne.mockReturnValue(query({ max_cap: 500 }));
+    });
+
     it('decorates the authoritative manual link and persists a per-click receipt without contacting Involve', async () => {
       const activationCollection = {
         createIndex: jest.fn().mockResolvedValue('manual-ttl'),
@@ -2059,6 +2068,12 @@ describe('InvolveService', () => {
           merchant_id: 116955730846111,
           provider_offer_id: 4648,
           provider_merchant_id: 103494,
+          tracking_period_mode: 'manual',
+          tracking_days: 45,
+          confirm_days: 120,
+          max_cap: 250,
+          currency: 'THB',
+          updatedAt: new Date('2026-07-30T12:00:00.000Z'),
           tracking_link: 'https://invl.me/manual-link',
           status: 'approved',
           disabled: false,
@@ -2083,6 +2098,22 @@ describe('InvolveService', () => {
           partialFilterExpression: { source: 'shop_detail_manual' },
         },
       );
+      expect(offerModel.collection.createIndex).toHaveBeenCalledWith(
+        {
+          source: 1,
+          provider_offer_id: 1,
+          provider_merchant_id: 1,
+        },
+        {
+          name: 'manual_offer_provider_identity_unique_v1',
+          unique: true,
+          partialFilterExpression: {
+            source: 'manual',
+            provider_offer_id: { $type: 'number' },
+            provider_merchant_id: { $type: 'number' },
+          },
+        },
+      );
       expect(activationCollection.insertOne).toHaveBeenCalledWith(
         expect.objectContaining({
           user_id: USER_HEX,
@@ -2090,9 +2121,25 @@ describe('InvolveService', () => {
           offer_id: 116955730846111,
           provider_offer_id: 4648,
           provider_merchant_id: 103494,
-          deeplink: result.deeplink,
+          catalog_offer_id: 116955730846111,
+          catalog_offer_source: 'manual',
+          catalog_max_cap: 250,
+          catalog_currency: 'THB',
+          catalog_policy_version: new Date(
+            '2026-07-30T12:00:00.000Z',
+          ).getTime(),
+          tracking_days: 45,
+          confirm_days: 120,
+          retention_days: 165,
+          deeplink: 'https://invl.me/manual-link',
           expires_at: expect.any(Date),
         }),
+      );
+      const receipt = activationCollection.insertOne.mock.calls[0][0];
+      expect(receipt.deeplink).not.toContain(USER_HEX);
+      expect(receipt.deeplink).not.toContain(result.activationEventId);
+      expect(receipt.expires_at.getTime() - receipt.createdAt.getTime()).toBe(
+        (45 + 120) * 24 * 60 * 60 * 1000,
       );
       expect(mockedAxios.post).not.toHaveBeenCalled();
     });
@@ -2137,12 +2184,44 @@ describe('InvolveService', () => {
 
     it('fails closed before writing when the source-scoped TTL cannot be established', async () => {
       const activationCollection = {
-        createIndex: jest
-          .fn()
-          .mockRejectedValue(new Error('index unavailable')),
+        createIndex: jest.fn().mockRejectedValue(
+          Object.assign(new Error('secret Mongo URI must not leak'), {
+            code: 85,
+            codeName: 'IndexOptionsConflict',
+          }),
+        ),
         insertOne: jest.fn(),
       };
       deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      const warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'name=Error code=85 codeName=IndexOptionsConflict',
+        ),
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain('secret Mongo URI');
+    });
+
+    it('fails closed before writing when provider-policy uniqueness cannot be established', async () => {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn(),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      offerModel.collection.createIndex.mockRejectedValue(
+        Object.assign(new Error('duplicate manual provider tuple'), {
+          code: 11000,
+          codeName: 'DuplicateKey',
+        }),
+      );
 
       await expect(
         service.activateManualOffer(USER_HEX, 116955730846111),
@@ -2167,6 +2246,8 @@ describe('InvolveService', () => {
           merchant_id: 116955730846111,
           provider_offer_id: 4648,
           provider_merchant_id: 103494,
+          currency: 'THB',
+          updatedAt: new Date('2026-07-30T12:00:00.000Z'),
           tracking_link: 'https://invl.me/manual-link',
           status: 'approved',
           disabled: false,
@@ -2182,6 +2263,31 @@ describe('InvolveService', () => {
 
       expect(activationCollection.createIndex).toHaveBeenCalledTimes(2);
       expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails closed when the click-time financial policy cannot be snapshotted', async () => {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn(),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      offerModel.findOne.mockReturnValue(
+        query({
+          source: 'manual',
+          offer_id: 116955730846111,
+          merchant_id: 116955730846111,
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+          tracking_link: 'https://invl.me/manual-link',
+          status: 'approved',
+          disabled: false,
+        }),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
     });
 
     it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
@@ -2316,6 +2422,24 @@ describe('InvolveService', () => {
       offerModel.findOne.mockReturnValue(query(null));
 
       await expect(service.registerXtraClick(USER_HEX, 999999)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a disabled provider row reserved for manual policy > refuses to create standard Xtra evidence', async () => {
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(
+          matchesMongoFilter(filter, {
+            ...involveOffer,
+            disabled: true,
+          })
+            ? { ...involveOffer, disabled: true }
+            : null,
+        ),
+      );
+
+      await expect(service.registerXtraClick(USER_HEX, 4242)).rejects.toThrow(
         NotFoundException,
       );
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
@@ -2588,8 +2712,13 @@ describe('InvolveService', () => {
         (s) => s.$lookup && s.$lookup.from === 'offers',
       )?.$lookup as Record<string, any>;
       expect(lookup.let).toMatchObject({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
+        oid: { $ifNull: ['$catalog_offer_id', '$offer_id'] },
+        src: {
+          $ifNull: [
+            '$catalog_offer_source',
+            { $ifNull: ['$source', 'involve'] },
+          ],
+        },
       });
       const andClauses = (lookup.pipeline as Array<Record<string, any>>).find(
         (s) => s.$match,
@@ -2619,6 +2748,7 @@ describe('InvolveService', () => {
   describe('findAll (Involve catalog sync, H2)', () => {
     function primeFindAll() {
       offerModel.updateMany = jest.fn().mockResolvedValue({});
+      offerModel.aggregate.mockResolvedValue([]);
       offerModel.find.mockReturnValue({
         select: jest.fn().mockReturnValue({
           exec: jest.fn().mockResolvedValue([]),
@@ -2667,15 +2797,28 @@ describe('InvolveService', () => {
       ).not.toHaveBeenCalled();
       expect(offerModel.updateOne).toHaveBeenCalledWith(
         { source: { $in: ['involve', null] }, offer_id: 1 },
-        {
-          $set: expect.objectContaining({
-            offer_id: 1,
-            categories: 'Travel',
-            source: 'involve',
-            type: 'new',
-            disabled: false,
-          }),
-        },
+        [
+          {
+            $set: expect.objectContaining({
+              offer_id: 1,
+              categories: 'Travel',
+              source: 'involve',
+              type: 'new',
+              disabled: {
+                $cond: [
+                  {
+                    $eq: [
+                      { $type: '$manual_policy_reserved_by_offer_id' },
+                      'number',
+                    ],
+                  },
+                  true,
+                  false,
+                ],
+              },
+            }),
+          },
+        ],
         { upsert: true },
       );
       expect(categoryModel.updateOne).toHaveBeenCalledWith(
@@ -2700,6 +2843,58 @@ describe('InvolveService', () => {
         expect(filter.offer_id).toBeDefined();
         expect(update.$set.source).toBe('involve');
       }
+    });
+
+    it('findAll > given a provider tuple reserved by a manual offer > keeps the provider row disabled during sync', async () => {
+      primeFindAll();
+      offerModel.aggregate.mockResolvedValue([
+        { provider_offer_id: 1, provider_merchant_id: 77 },
+      ]);
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 1,
+              merchant_id: 77,
+              offer_name: 'Reserved provider row',
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      const update = offerModel.updateOne.mock.calls.find(
+        (call) => call[0]?.offer_id === 1 && call[2]?.upsert === true,
+      )?.[1];
+      expect(update.$set.disabled).toBe(true);
+    });
+
+    it('findAll > given a durable provider reservation newer than the pre-loop snapshot > keeps the row disabled', async () => {
+      primeFindAll();
+      offerModel.aggregate.mockResolvedValue([]);
+      offerModel.findOne.mockReturnValue(
+        query({
+          _id: new Types.ObjectId(),
+          offer_id: 1,
+          source: 'involve',
+          manual_policy_reserved_by_offer_id: 116955730846111,
+        }),
+      );
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [{ offer_id: 1, merchant_id: 77, offer_name: 'Lazada' }],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      const update = offerModel.updateOne.mock.calls.find(
+        (call) => call[0]?.offer_id === 1 && call[2]?.upsert === true,
+      )?.[1];
+      expect(update.$set.disabled).toBe(true);
     });
 
     it('findAll > replaces tracked media by journaling and clearing structured proof in the same session', async () => {
@@ -2862,6 +3057,7 @@ describe('InvolveService', () => {
     // was a no-op when ids was empty; this preserves that.
     it('findAll > given the sync returns no offers > then the disable updateMany never runs (no $nin:[] catalog wipe)', async () => {
       offerModel.updateMany = jest.fn().mockResolvedValue({});
+      offerModel.aggregate.mockResolvedValue([]);
       offerModel.find.mockReturnValue({
         select: jest.fn().mockReturnValue({
           exec: jest.fn().mockResolvedValue([]),

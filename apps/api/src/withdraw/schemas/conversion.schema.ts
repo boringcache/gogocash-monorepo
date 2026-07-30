@@ -22,6 +22,33 @@ export class Conversion {
   @Prop({ required: true, index: true })
   offer_id: number;
 
+  /**
+   * GoGoCash catalogue identity whose customer-facing financial policy applies
+   * to this conversion. Manual offers keep the provider identity above for
+   * reconciliation while these fields pin their curated `max_cap`.
+   */
+  @Prop({ type: Number, required: false })
+  catalog_offer_id?: number;
+
+  @Prop({ type: String, required: false, enum: ['manual'] })
+  catalog_offer_source?: 'manual';
+
+  /** Write-once financial policy disclosed when the manual click was issued. */
+  @Prop({ type: Number, required: false, min: 0 })
+  catalog_max_cap?: number;
+
+  @Prop({
+    type: String,
+    required: false,
+    uppercase: true,
+    minlength: 3,
+    maxlength: 8,
+  })
+  catalog_currency?: string;
+
+  @Prop({ type: Number, required: false, min: 1 })
+  catalog_policy_version?: number;
+
   @Prop({ required: true })
   offer_name: string;
 
@@ -66,6 +93,13 @@ export class Conversion {
   // Parsed user reference (recommended)
   @Prop({ type: Types.ObjectId, required: false, index: true })
   user_id?: Types.ObjectId;
+
+  /** Verified click receipt linkage used to establish catalogue attribution. */
+  @Prop({ type: String, required: false })
+  attribution_source?: string;
+
+  @Prop({ type: Types.ObjectId, required: false })
+  activation_event_id?: Types.ObjectId;
 
   // Advertiser subs (Shopee)
   @Prop({ required: false })
