@@ -44,12 +44,12 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       availableGgcThb: 49,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('available_ggc_below_floor');
-      expect(result.message).toContain(
+    expect(result).toMatchObject({
+      reason: 'available_ggc_below_floor',
+      message: expect.stringContaining(
         String(MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB),
-      );
-    }
+      ),
+    });
   });
 
   it('given GGC withdraw below 25 floor > then blocks', () => {
@@ -59,10 +59,10 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       availableMcbThb: 24,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('ggc_withdraw_below_floor');
-      expect(result.message).toContain(String(MCB_WITHDRAW_MIN_GGC_AMOUNT_THB));
-    }
+    expect(result).toMatchObject({
+      reason: 'ggc_withdraw_below_floor',
+      message: expect.stringContaining(String(MCB_WITHDRAW_MIN_GGC_AMOUNT_THB)),
+    });
   });
 
   it('given paired MCB below 25 floor > then blocks', () => {
@@ -71,12 +71,12 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       availableMcbThb: 20,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('mcb_below_floor');
-      expect(result.message).toContain(
+    expect(result).toMatchObject({
+      reason: 'mcb_below_floor',
+      message: expect.stringContaining(
         String(MCB_WITHDRAW_MIN_MCB_INCLUDED_THB),
-      );
-    }
+      ),
+    });
   });
 
   it('given available GGC below paired MCB (1A) > then blocks', () => {
@@ -88,9 +88,7 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       ggcWithdrawFeeThb: 20,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('available_ggc_below_mcb');
-    }
+    expect(result).toMatchObject({ reason: 'available_ggc_below_mcb' });
   });
 
   it('given GGC withdraw less than fee > then blocks', () => {
@@ -100,9 +98,7 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       ggcWithdrawFeeThb: 30,
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('ggc_cannot_cover_fee');
-    }
+    expect(result).toMatchObject({ reason: 'ggc_cannot_cover_fee' });
   });
 
   it('given non-THB currency > then blocks', () => {
@@ -111,9 +107,7 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
       currency: 'USDT',
     });
     expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('currency_not_thb');
-    }
+    expect(result).toMatchObject({ reason: 'currency_not_thb' });
   });
 
   it('given MCB greater than GGC withdraw > then caps at GGC amount when floors pass', () => {

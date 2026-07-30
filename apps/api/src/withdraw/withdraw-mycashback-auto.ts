@@ -65,7 +65,7 @@ export function resolveAutoMyCashbackWithdrawAmount(
       availableMcbThb: currencyNorm === 'THB' ? available : 0,
       ggcWithdrawFeeThb: gateContext.ggcWithdrawFeeThb,
     });
-    if (!gate.ok) {
+    if (gate.ok === false) {
       return {
         amount: 0,
         gateBlocked: true,
@@ -103,29 +103,29 @@ export function buildAutoMyCashbackWithdrawFields(
   snapshot: MyCashbackWithdrawSnapshot,
   parentWithdrawId?: Types.ObjectId,
   gateContext?: MyCashbackCompanionGateContext,
-):
-  | {
-      fields: {
-        user_id: Types.ObjectId;
-        status: 'pending';
-        address: string;
-        account_name: string;
-        bank_name: string;
-        account_number: string;
-        tx_hash: string;
-        tx_hash_record: string;
-        percent_fee: number;
-        amount_total: number;
-        amount_net: number;
-        method: string;
-        currency: string;
-        rate: number;
-        conversion_id: number[];
-        mycashback_id: Types.ObjectId[];
-        parent_withdraw_id?: Types.ObjectId;
-      };
-    }
-  | { fields: null; gateBlocked?: boolean; gateMessage?: string } {
+): {
+  fields: {
+    user_id: Types.ObjectId;
+    status: 'pending';
+    address: string;
+    account_name: string;
+    bank_name: string;
+    account_number: string;
+    tx_hash: string;
+    tx_hash_record: string;
+    percent_fee: number;
+    amount_total: number;
+    amount_net: number;
+    method: string;
+    currency: string;
+    rate: number;
+    conversion_id: number[];
+    mycashback_id: Types.ObjectId[];
+    parent_withdraw_id?: Types.ObjectId;
+  } | null;
+  gateBlocked?: boolean;
+  gateMessage?: string;
+} {
   const resolved = resolveAutoMyCashbackWithdrawAmount(
     createWithdrawDto.currency,
     createWithdrawDto.amount_total,
