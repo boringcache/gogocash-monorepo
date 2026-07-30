@@ -429,4 +429,51 @@ describe("D9 friction > observability choke point", () => {
       }),
     );
   });
+
+  it("captureHandledException > forwards caller context (status/ids/fingerprint) to PH", () => {
+    // Regression for the affiliate mint fallback: the call site attaches these
+    // so PostHog can tell a 503 provider outage from a one-off 429 and group
+    // each reason separately. Previously emitExceptionTelemetry dropped them, so
+    // properties.status was null on every event and grouping never reached PH.
+    const { captureException } = makeAdapter();
+    captureHandledException(new Error("affiliate_mint_fallback:server_error"), {
+      offerId: 339,
+      merchantId: 7339,
+      status: 503,
+      $exception_fingerprint: "affiliate_mint_fallback:server_error",
+    });
+
+    expect(captureException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "affiliate_mint_fallback:server_error",
+      }),
+      expect.objectContaining({
+        offerId: 339,
+        merchantId: 7339,
+        status: 503,
+        $exception_fingerprint: "affiliate_mint_fallback:server_error",
+        severity: "error",
+      }),
+    );
+  });
+
+  it("captureHandledException > redacts sensitive keys in forwarded context", () => {
+    // Forwarding caller context must not weaken the zero-secret-leak contract:
+    // the PH path redacts by key the same way the Sentry beforeSend hook does.
+    const { captureException } = makeAdapter();
+    captureHandledException(new Error("boom"), {
+      offerId: 339,
+      email: "member@example.com",
+      access_token: "super-secret",
+    });
+
+    expect(captureException).toHaveBeenCalledWith(
+      expect.any(Error),
+      expect.objectContaining({
+        offerId: 339,
+        email: "[Filtered]",
+        access_token: "[Filtered]",
+      }),
+    );
+  });
 });

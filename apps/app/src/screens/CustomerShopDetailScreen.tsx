@@ -320,9 +320,17 @@ export function CustomerShopDetailScreen({
     // Keyed by reason so a provider outage (affiliate_mint_fallback:server_error)
     // groups separately, with the HTTP status attached so 503 (reservation lock)
     // is distinguishable from a one-off upstream 500.
+    //
+    // The reason lives in the Error message, but every reason minifies to a
+    // byte-identical frame, so PostHog collapses all five into one issue and a
+    // lone 429 reopens an already-resolved provider-outage issue (#1236). Pin a
+    // stable per-reason `$exception_fingerprint` so each reason is its own issue
+    // that resolves independently. captureHandledException forwards this (and the
+    // offerId/merchantId/status context) through to the PH adapter.
     captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
       offerId: shop.offerId,
       merchantId: shop.merchantId,
+      $exception_fingerprint: `affiliate_mint_fallback:${reason}`,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
     });
   };

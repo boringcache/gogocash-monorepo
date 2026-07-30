@@ -1380,7 +1380,13 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect.objectContaining({
         message: "affiliate_mint_fallback:http_error",
       }),
-      expect.objectContaining({ merchantId: 7339, offerId: 339 }),
+      expect.objectContaining({
+        merchantId: 7339,
+        offerId: 339,
+        // Stable per-reason grouping key so a 429/500/network blip never
+        // reopens a resolved provider-outage issue (#1236).
+        $exception_fingerprint: "affiliate_mint_fallback:http_error",
+      }),
     );
     expect(openUrl).not.toHaveBeenCalled();
     expect(
@@ -1430,6 +1436,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
           merchantId: 7339,
           offerId: 339,
           status: 503,
+          $exception_fingerprint: "affiliate_mint_fallback:server_error",
         }),
       );
     });

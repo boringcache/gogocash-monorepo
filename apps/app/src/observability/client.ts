@@ -103,8 +103,21 @@ function emitExceptionTelemetry(
     const platform =
       Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
 
+    // Forward the caller's context so the PH Error Tracking side actually has
+    // the properties the call sites attach (e.g. affiliate mint fallback's
+    // status/offerId/merchantId and its $exception_fingerprint grouping key).
+    // Previously only the fixed allow-list below was forwarded, so `status` was
+    // null on every event and per-reason grouping never reached PostHog. Redact
+    // it the same way the Sentry path does so the zero-secret-leak contract
+    // holds; the derived fields below still win on key collision.
+    const forwardedContext =
+      context && typeof context === "object"
+        ? (redactTelemetryValue(context) as Record<string, unknown>)
+        : undefined;
+
     const phAdapter = getRegisteredAnalyticsAdapter("PH");
     phAdapter?.captureException?.(error, {
+      ...forwardedContext,
       release,
       platform,
       severity: "error",
