@@ -435,7 +435,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("webProfileInfoCashbackCard");
     expect(designFile).toContain("See your withdrawable total and how it splits by source.");
     expect(designFile).toContain("AVAILABLE TO WITHDRAW");
-    expect(designFile).toContain("Linked My Cashback");
+    expect(designFile).toContain("MyCashback balance");
     expect(designFile).toContain("675.00");
     expect(designFile).toContain("GoGoCash balance");
     expect(designFile).toContain("2,505.24");
