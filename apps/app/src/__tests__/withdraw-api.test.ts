@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createWithdrawApi,
+  unwrapWithdrawMethodRecord,
   type WithdrawBaseClient,
 } from "@mobile/withdraw/api";
 import {
@@ -147,6 +148,45 @@ describe("createWithdrawApi", () => {
     expect(client.post).not.toHaveBeenCalled();
     expect(client.get).not.toHaveBeenCalled();
   });
+
+  it("unwrapWithdrawMethodRecord > given the { message, data, status } envelope > returns data (create shape)", () => {
+    const record = {
+      _id: "method-1",
+      account_name: "Demo",
+      account_no: "0891234567",
+      bank_name: "SCB",
+    };
+
+    expect(
+      unwrapWithdrawMethodRecord({
+        message: "Withdraw method created",
+        data: record,
+        status: "success",
+      }),
+    ).toBe(record);
+  });
+
+  it("unwrapWithdrawMethodRecord > given a bare document > returns it (legacy edit shape)", () => {
+    // Older API builds returned the bare Mongoose document from PATCH; the
+    // client must not read `.data` off it and throw on `account_no`.
+    const record = {
+      _id: "method-2",
+      account_name: "Demo",
+      account_no: "1234567890",
+      bank_name: "PromptPay",
+    };
+
+    expect(unwrapWithdrawMethodRecord(record)).toBe(record);
+  });
+
+  it.each([null, undefined, {}, { message: "ok", status: "success" }])(
+    "unwrapWithdrawMethodRecord > given an unexpected shape %p > throws a real error instead of dereferencing undefined",
+    (response) => {
+      expect(() => unwrapWithdrawMethodRecord(response as never)).toThrow(
+        /unexpected response shape/i,
+      );
+    },
+  );
 
   it("submitBankTransfer > given idempotency key > posts bank-transfer body with header", async () => {
     const client = createBaseClient();

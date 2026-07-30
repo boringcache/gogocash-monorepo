@@ -3169,7 +3169,10 @@ describe('WithdrawService', () => {
     });
 
     it('updateMethodData > given a method id + caller > then updates only the caller-owned row (scoped findOneAndUpdate, not findByIdAndUpdate)', async () => {
-      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+        _id: METHOD_ID,
+        account_no: '00123',
+      });
 
       await mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
         account_no: '00123',
@@ -3188,6 +3191,52 @@ describe('WithdrawService', () => {
         mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0][1].$set
           .account_no,
       ).toBe('00123');
+    });
+
+    it('updateMethodData > given a successful update > then wraps the record in the same { message, data, status } envelope as create', async () => {
+      // Contract parity with createWithdrawMethod: the client reads
+      // `response.data`, so edit must not return the bare Mongoose document.
+      const updatedDoc = {
+        _id: METHOD_ID,
+        account_no: '00123',
+        account_name: 'Demo',
+        bank_name: 'SCB',
+      };
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(updatedDoc);
+
+      const result = await mocks.service.updateMethodData(
+        METHOD_ID,
+        VALID_USER_ID,
+        { account_no: '00123' } as never,
+      );
+
+      expect(result).toEqual({
+        message: 'Withdraw method updated',
+        data: updatedDoc,
+        status: 'success',
+      });
+    });
+
+    it('updateMethodData > given a malformed method id > then throws NotFoundException without a query', async () => {
+      await expect(
+        mocks.service.updateMethodData('not-an-objectid', VALID_USER_ID, {
+          account_no: '00123',
+        } as never),
+      ).rejects.toBeInstanceOf(NotFoundException);
+
+      expect(mocks.withdrawMethodModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('updateMethodData > given no matching owned row > then throws NotFoundException instead of returning null', async () => {
+      // A silent null looked like a lost save to the client even though the
+      // method simply did not exist / was not owned by the caller.
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+          account_no: '00123',
+        } as never),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('updateMethodData > given a duplicate-key race > then returns the stable duplicate conflict', async () => {

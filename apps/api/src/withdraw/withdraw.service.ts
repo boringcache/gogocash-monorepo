@@ -4962,7 +4962,11 @@ export class WithdrawService {
     userId: string,
     updateData: Partial<CreateWithdrawMethod>,
   ) {
-    if (!isValidObjectId(id)) return null;
+    // A bad/non-owned id must fail loudly, not resolve to `null` — the client
+    // reads the returned record, so a silent null looks like a lost save.
+    if (!isValidObjectId(id)) {
+      throw new NotFoundException('Withdraw method not found');
+    }
     const patch: Partial<CreateWithdrawMethod> = {};
     if (updateData.account_no !== undefined) {
       patch.account_no = updateData.account_no;
@@ -4979,8 +4983,9 @@ export class WithdrawService {
     if (updateData.is_default !== undefined) {
       patch.is_default = updateData.is_default;
     }
+    let updated: unknown;
     try {
-      return await this.withdrawMethodModel.findOneAndUpdate(
+      updated = await this.withdrawMethodModel.findOneAndUpdate(
         mongoFilter({
           _id: requireObjectId(id),
           user_id: requireObjectId(userId, 'user id'),
@@ -4994,6 +4999,18 @@ export class WithdrawService {
       }
       throw error;
     }
+    // No match means the method does not exist or is not owned by this caller.
+    if (!updated) {
+      throw new NotFoundException('Withdraw method not found');
+    }
+    // Match createWithdrawMethod's envelope so the client reads the same
+    // `{ message, data, status }` shape on both create and edit (issue: edit
+    // save returned the bare document, so `response.data` was undefined).
+    return {
+      message: 'Withdraw method updated',
+      data: updated,
+      status: 'success',
+    };
   }
 
   private async assertLegacyRankPayoutWinner(
