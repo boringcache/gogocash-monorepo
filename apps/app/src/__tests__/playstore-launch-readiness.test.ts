@@ -49,8 +49,11 @@ describe("Play Store launch readiness", () => {
     expect(easJson.build.production.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
       "true",
     );
+    // Closed testing lives on the custom Play track "GoGoCash Alpha"
+    // (Thailand). The system track named "alpha" has no countries and
+    // rejects supply with "Release in track targeting no countries".
     expect(easJson.submit["production-closed"].android).toMatchObject({
-      track: "alpha",
+      track: "GoGoCash Alpha",
       releaseStatus: "completed",
     });
   });
