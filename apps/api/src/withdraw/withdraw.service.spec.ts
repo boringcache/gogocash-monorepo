@@ -4140,6 +4140,7 @@ describe('WithdrawService', () => {
       expect(result).toMatchObject({
         myCashbackOnly: true,
         withdrawList: [],
+        withdrawMethods: [],
         allConversions: [],
         user: {
           email: 'mcb@example.com',

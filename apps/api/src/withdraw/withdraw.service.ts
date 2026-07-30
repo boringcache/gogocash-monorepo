@@ -1952,6 +1952,9 @@ export class WithdrawService {
       data: {},
       fee,
       withdrawList: [],
+      // Same contract as the linked-user path (#1222): saved payout methods are
+      // distinct from withdraw history. An unclaimed MyCashback shell has none.
+      withdrawMethods: [],
       withdrawSumByCurrency: {
         pending: {},
         approved: {},
