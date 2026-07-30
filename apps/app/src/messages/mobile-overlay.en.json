@@ -548,5 +548,11 @@
   "mobileShopNowSearchOnGoogle": "Search on Google",
   "mobileShopNowContinueWithoutCashback": "Continue without cashback",
   "mobilePayoutAccountDigitsOnly": "Account number must contain digits only.",
-  "mobilePayoutMethodDuplicate": "This withdrawal method is already saved. Edit the existing method or use a different account."
+  "mobilePayoutMethodDuplicate": "This withdrawal method is already saved. Edit the existing method or use a different account.",
+  "mobileMyCashbackBalanceLabel": "MyCashback balance",
+  "mobileMyCashbackConditionalBalanceHint": "Subject to withdrawal conditions",
+  "mobileMyCashbackWithdrawalConditionsTitle": "MyCashback withdrawal conditions",
+  "mobileMyCashbackWithdrawalConditionAvailable": "Have at least 50 THB available in GoGoCash.",
+  "mobileMyCashbackWithdrawalConditionMinimums": "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
+  "mobileMyCashbackWithdrawalConditionCoverage": "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee."
 }

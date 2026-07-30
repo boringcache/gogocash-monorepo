@@ -226,7 +226,11 @@ describe("resolveProfileCashbackBreakdownRows (live rows)", () => {
         linkedMyCashbackTHB: 675,
       }),
     ).toEqual([
-      { label: "Linked My Cashback", subtitle: "My Cashback Balance", amount: "675.00" },
+      {
+        label: "MyCashback balance",
+        subtitle: "Subject to withdrawal conditions",
+        amount: "675.00",
+      },
       { label: "GoGoCash balance", subtitle: "GoGoCash", amount: "85.53" },
     ]);
   });

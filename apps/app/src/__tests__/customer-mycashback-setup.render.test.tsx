@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { createElement, type ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,6 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileMyCashbackLinkSection } from "@mobile/components/ProfileMyCashbackLinkSection";
 import { CustomerMyCashbackSetupScreen } from "@mobile/screens/CustomerMyCashbackSetupScreen";
+
+const setupScreenSource = readFileSync(
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerMyCashbackSetupScreen.tsx",
+  ),
+  "utf8",
+);
 
 const accountDataSource = vi.hoisted(() => ({ current: "backend" as string }));
 const liveLinkedAccounts = vi.hoisted(() => ({
@@ -48,6 +60,13 @@ describe("CustomerMyCashbackSetupScreen (#1119)", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("setup > uses the AccountPageShell scroll owner so the last card clears the bottom nav (#1207)", () => {
+    expect(setupScreenSource).not.toMatch(/<ScrollView/);
+    expect(setupScreenSource).toContain(
+      '<View style={styles.content} testID="mycashback-setup-content">',
+    );
   });
 
   it("setup > given the page > then shows title, intro, and link section", () => {

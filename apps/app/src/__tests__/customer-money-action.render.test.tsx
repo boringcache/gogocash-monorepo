@@ -52,6 +52,7 @@ import {
   evaluateWithdraw,
   parseWithdrawAmount,
   resolveWithdrawAvailableBalance,
+  shouldStackWithdrawMyCashbackToggle,
 } from "@mobile/screens/CustomerMoneyActionScreen";
 
 // Bug-hunt fixes for CustomerMoneyActionScreen:
@@ -129,6 +130,18 @@ describe("resolveWithdrawAvailableBalance", () => {
 
   it("fixtures mode > given local deduction after submit > then subtracts from fixture only", () => {
     expect(resolveWithdrawAvailableBalance("fixtures", null, 500, 3180.24)).toBe(2680.24);
+  });
+});
+
+describe("shouldStackWithdrawMyCashbackToggle (#1207)", () => {
+  it("stacks the label and switch on a 320px phone so Thai copy keeps the full row width", () => {
+    expect(shouldStackWithdrawMyCashbackToggle(320)).toBe(true);
+    expect(shouldStackWithdrawMyCashbackToggle(359)).toBe(true);
+  });
+
+  it("keeps the aligned row layout at the 360px breakpoint and above", () => {
+    expect(shouldStackWithdrawMyCashbackToggle(360)).toBe(false);
+    expect(shouldStackWithdrawMyCashbackToggle(390)).toBe(false);
   });
 });
 

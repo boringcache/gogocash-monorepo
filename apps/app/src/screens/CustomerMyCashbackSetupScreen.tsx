@@ -1,5 +1,5 @@
 import { Link } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 
@@ -48,10 +48,10 @@ export function CustomerMyCashbackSetupScreen() {
             </Link>
           </View>
         )}
-        <ScrollView
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-        >
+        {/* AccountPageShell owns vertical scrolling and reserves the floating
+            bottom-nav clearance. A nested ScrollView trapped the last card
+            underneath the nav on short phones (#1207). */}
+        <View style={styles.content} testID="mycashback-setup-content">
           <Text style={styles.title}>{tc("MyCashBack Setup")}</Text>
           <Text style={styles.intro}>
             {tc(
@@ -60,7 +60,7 @@ export function CustomerMyCashbackSetupScreen() {
           </Text>
           {showFinancialFrame ? <ProfileCashbackSummaryCard /> : null}
           <ProfileMyCashbackLinkSection />
-        </ScrollView>
+        </View>
       </View>
     </AccountPageShell>
   );

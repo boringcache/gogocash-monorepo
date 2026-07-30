@@ -55,7 +55,12 @@ describe("CustomerMyCashbackSetupScreen — financial frame (#1158)", () => {
     renderSetup();
 
     expect(screen.getByText("760.53")).toBeTruthy();
-    expect(screen.getByText("Linked My Cashback")).toBeTruthy();
+    expect(screen.getByText("MyCashback balance")).toBeTruthy();
+    expect(screen.getByText("Subject to withdrawal conditions")).toBeTruthy();
+    expect(screen.getByText("MyCashback withdrawal conditions")).toBeTruthy();
+    expect(
+      screen.getByText(/Have at least 50 THB available in GoGoCash\./),
+    ).toBeTruthy();
     expect(screen.getByText("675.00")).toBeTruthy();
     expect(screen.getByText("GoGoCash balance")).toBeTruthy();
     expect(screen.getByText("85.53")).toBeTruthy();
@@ -68,7 +73,8 @@ describe("CustomerMyCashbackSetupScreen — financial frame (#1158)", () => {
     renderSetup();
 
     expect(screen.queryByText("760.53")).toBeNull();
-    expect(screen.queryByText("Linked My Cashback")).toBeNull();
+    expect(screen.queryByText("MyCashback balance")).toBeNull();
+    expect(screen.queryByText("MyCashback withdrawal conditions")).toBeNull();
     expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
   });
 
@@ -76,7 +82,8 @@ describe("CustomerMyCashbackSetupScreen — financial frame (#1158)", () => {
     renderSetup();
 
     expect(screen.getByText("85.53")).toBeTruthy();
-    expect(screen.queryByText("Linked My Cashback")).toBeNull();
+    expect(screen.getByText("MyCashback withdrawal conditions")).toBeTruthy();
+    expect(screen.queryByText("MyCashback balance")).toBeNull();
     expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
   });
 });

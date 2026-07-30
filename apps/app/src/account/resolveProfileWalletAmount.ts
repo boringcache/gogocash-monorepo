@@ -81,8 +81,8 @@ export function resolveProfileCashbackBreakdownRows<T>(
 
   return [
     {
-      label: "Linked My Cashback",
-      subtitle: "My Cashback Balance",
+      label: "MyCashback balance",
+      subtitle: "Subject to withdrawal conditions",
       amount: formatBreakdownAmountTHB(live.linkedMyCashbackTHB),
     },
     {
