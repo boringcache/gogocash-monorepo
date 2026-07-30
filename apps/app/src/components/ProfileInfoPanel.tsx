@@ -419,7 +419,7 @@ export function ProfileCashbackSummaryCard() {
       <View style={[styles.profileCashbackTop, isCompact ? styles.profileCashbackTopCompact : null]}>
         <View
           accessibilityLabel={tc("MyCashback withdrawal conditions")}
-          accessibilityRole="summary"
+          accessible
           style={styles.profileCashbackConditionsNotice}
           testID="mycashback-withdrawal-conditions"
         >
