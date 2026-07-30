@@ -39,7 +39,7 @@ git push origin d808f53e24ff7b0327a6d6381edeadbe641e4e03:preview
 | Check | Result |
 | --- | --- |
 | Push `preview` | `d808f53e..7e03bdd6` |
-| Railway `gogocash-api-preview` | SUCCESS |
+| Railway `gogocash-api-preview` | SUCCESS `bbe9ab85-2a07-41a1-815f-4303e78747f1` |
 | Railway `gogocash-admin-preview` | SKIPPED (path filter) |
 | `GET https://api-preview.gogocash.co/health` | 200 `{"status":"ok"}` |
 | `GET https://admin-preview.gogocash.co/` | 307 → `/signin` |
