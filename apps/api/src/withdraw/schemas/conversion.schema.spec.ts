@@ -37,6 +37,29 @@ describe('Conversion schema source default', () => {
     expect(makeDoc().network_account).toBeUndefined();
   });
 
+  it('Conversion > preserves verified manual catalogue attribution fields', () => {
+    const activationId = new mongoose.Types.ObjectId();
+    const doc = makeDoc({
+      attribution_source: 'shop_detail_manual',
+      activation_event_id: activationId,
+      catalog_offer_id: 116955730846111,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 250,
+      catalog_currency: 'thb',
+      catalog_policy_version: 1785412800000,
+    });
+
+    expect(doc.toObject()).toMatchObject({
+      attribution_source: 'shop_detail_manual',
+      activation_event_id: activationId,
+      catalog_offer_id: 116955730846111,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 250,
+      catalog_currency: 'THB',
+      catalog_policy_version: 1785412800000,
+    });
+  });
+
   it('Conversion > given an out-of-enum source > then validation reports it', async () => {
     await expect(makeDoc({ source: 'bogus' }).validate()).rejects.toMatchObject(
       {

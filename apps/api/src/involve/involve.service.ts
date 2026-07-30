@@ -34,6 +34,21 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.util';
 import {
+  buildConversionMaxCapExpression,
+  buildConversionOfferLookupVariables,
+  buildConversionPolicyResolvedExpression,
+} from 'src/withdraw/conversion-offer-identity.util';
+import {
+  resolveManualActivationRetentionMs,
+  resolveTrackingPeriod,
+  type TrackingPeriodFields,
+} from 'src/offer/tracking-period.util';
+import {
+  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
+  MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+} from 'src/offer/manual-offer-provider-identity';
+import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
@@ -89,7 +104,6 @@ const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
 const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
-const MANUAL_OFFER_ACTIVATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const INVOLVE_LOGO_FIELDS = [
   'logo',
   'logo_desktop',
@@ -138,6 +152,26 @@ function commandOwnedProviderDisplacement(
     );
   }
   return value as CommandOwnedStoredMediaAsset;
+}
+
+function sanitizedIndexErrorContext(error: unknown): string {
+  const candidate =
+    typeof error === 'object' && error !== null
+      ? (error as { code?: unknown; codeName?: unknown; name?: unknown })
+      : {};
+  const name =
+    typeof candidate.name === 'string' && candidate.name.trim()
+      ? candidate.name.trim()
+      : 'unknown';
+  const code =
+    typeof candidate.code === 'number' || typeof candidate.code === 'string'
+      ? String(candidate.code)
+      : 'unknown';
+  const codeName =
+    typeof candidate.codeName === 'string' && candidate.codeName.trim()
+      ? candidate.codeName.trim()
+      : 'unknown';
+  return `name=${name} code=${code} codeName=${codeName}`;
 }
 
 function providerGroupReplacesAsset(
@@ -320,6 +354,7 @@ export class InvolveService {
   private destinationIdentityIndexPromise: Promise<boolean> | null = null;
   private reservationRetentionIndexPromise: Promise<boolean> | null = null;
   private manualActivationRetentionIndexPromise: Promise<boolean> | null = null;
+  private manualProviderIdentityIndexPromise: Promise<boolean> | null = null;
   private readonly inFlightAffiliateMints = new Map<
     string,
     Promise<DeeplinkCacheRow>
@@ -348,8 +383,38 @@ export class InvolveService {
     // records longer, while mint correctness remains enforced by reservations.
     void this.ensureMintReservationRetentionIndex();
     // Manual activation receipts contain user-linked outbound URLs. Refuse new
-    // receipts if their source-scoped TTL cannot be established.
+    // receipts unless both retention and one-policy-per-provider invariants hold.
     void this.ensureManualActivationRetentionIndex();
+    void this.ensureManualProviderIdentityIndex();
+  }
+
+  async ensureManualProviderIdentityIndex(): Promise<boolean> {
+    if (this.manualProviderIdentityIndexPromise) {
+      return this.manualProviderIdentityIndexPromise;
+    }
+    this.manualProviderIdentityIndexPromise = (async () => {
+      try {
+        await this.offerModel.collection.createIndex(
+          MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
+          {
+            name: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+            unique: true,
+            partialFilterExpression:
+              MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+          },
+        );
+        return true;
+      } catch (error) {
+        this.logger.warn(
+          'Manual offer provider identity index is unavailable; new receipts remain disabled. ' +
+            sanitizedIndexErrorContext(error),
+        );
+        return false;
+      } finally {
+        this.manualProviderIdentityIndexPromise = null;
+      }
+    })();
+    return this.manualProviderIdentityIndexPromise;
   }
 
   async ensureManualActivationRetentionIndex(): Promise<boolean> {
@@ -371,9 +436,10 @@ export class InvolveService {
             },
           );
         return true;
-      } catch {
+      } catch (error) {
         this.logger.warn(
-          'Manual offer activation retention index is unavailable; new receipts remain disabled.',
+          'Manual offer activation retention index is unavailable; new receipts remain disabled. ' +
+            sanitizedIndexErrorContext(error),
         );
         return false;
       } finally {
@@ -759,7 +825,11 @@ export class InvolveService {
     //      route exists to prevent.
     const offer = await this.offerModel
       .findOne(
-        { offer_id: offerId, source: AFFILIATE_SOURCE },
+        {
+          offer_id: offerId,
+          source: AFFILIATE_SOURCE,
+          disabled: { $ne: true },
+        },
         'offer_id merchant_id tracking_link',
       )
       .lean<{
@@ -826,9 +896,13 @@ export class InvolveService {
     if (!Number.isSafeInteger(offerId) || offerId <= 0) {
       throw new BadRequestException('offer_id must be a positive safe integer');
     }
-    if (!(await this.ensureManualActivationRetentionIndex())) {
+    const [retentionReady, providerIdentityReady] = await Promise.all([
+      this.ensureManualActivationRetentionIndex(),
+      this.ensureManualProviderIdentityIndex(),
+    ]);
+    if (!retentionReady || !providerIdentityReady) {
       throw new ServiceUnavailableException(
-        'Manual offer activation retention is temporarily unavailable',
+        'Manual offer activation safety controls are temporarily unavailable',
       );
     }
 
@@ -840,14 +914,20 @@ export class InvolveService {
           status: 'approved',
           disabled: { $ne: true },
         },
-        'offer_id merchant_id tracking_link provider_offer_id provider_merchant_id',
+        'offer_id merchant_id tracking_link provider_offer_id provider_merchant_id tracking_period_mode tracking_days confirm_days validation_terms flow_type max_cap currency updatedAt',
       )
-      .lean<{
-        merchant_id?: number;
-        tracking_link?: string;
-        provider_offer_id?: number;
-        provider_merchant_id?: number;
-      } | null>();
+      .lean<
+        | (TrackingPeriodFields & {
+            merchant_id?: number;
+            tracking_link?: string;
+            provider_offer_id?: number;
+            provider_merchant_id?: number;
+            max_cap?: number;
+            currency?: string;
+            updatedAt?: Date;
+          })
+        | null
+      >();
     if (!offer) {
       throw new NotFoundException('Manual offer not found');
     }
@@ -870,7 +950,34 @@ export class InvolveService {
     );
     tracked.searchParams.set('aff_sub2', activationId.toHexString());
     const deeplink = canonicalTrackedDestination(tracked.toString());
+    const storedDestination = canonicalTrackedDestination(offer.tracking_link);
     const now = new Date();
+    const trackingPeriod = resolveTrackingPeriod(offer);
+    const retentionMs = resolveManualActivationRetentionMs(offer);
+    const retentionDays = retentionMs / (24 * 60 * 60 * 1000);
+    const fee = await this.feeRateModel
+      .findOne({}, 'max_cap')
+      .lean<{ max_cap?: number } | null>();
+    const catalogMaxCap =
+      typeof offer.max_cap === 'number' && Number.isFinite(offer.max_cap)
+        ? offer.max_cap
+        : fee?.max_cap;
+    const catalogPolicyVersion = offer.updatedAt?.getTime();
+    const catalogCurrency = String(offer.currency ?? '')
+      .trim()
+      .toUpperCase();
+    if (
+      typeof catalogMaxCap !== 'number' ||
+      !Number.isFinite(catalogMaxCap) ||
+      catalogMaxCap < 0 ||
+      !/^[A-Z]{3,8}$/.test(catalogCurrency) ||
+      !Number.isSafeInteger(catalogPolicyVersion) ||
+      Number(catalogPolicyVersion) <= 0
+    ) {
+      throw new ServiceUnavailableException(
+        'Manual offer financial policy is incomplete',
+      );
+    }
 
     try {
       await this.deeplinkModel.db
@@ -885,11 +992,17 @@ export class InvolveService {
           network_merchant_id: Number(offer.merchant_id ?? offerId),
           provider_offer_id: Number(offer.provider_offer_id),
           provider_merchant_id: Number(offer.provider_merchant_id),
+          catalog_offer_id: offerId,
+          catalog_offer_source: 'manual',
+          catalog_max_cap: catalogMaxCap,
+          catalog_currency: catalogCurrency,
+          catalog_policy_version: Number(catalogPolicyVersion),
+          tracking_days: trackingPeriod.tracking_days,
+          confirm_days: trackingPeriod.confirm_days,
+          retention_days: retentionDays,
           source: MANUAL_OFFER_ACTIVATION_SOURCE,
-          deeplink,
-          expires_at: new Date(
-            now.getTime() + MANUAL_OFFER_ACTIVATION_RETENTION_MS,
-          ),
+          deeplink: storedDestination,
+          expires_at: new Date(now.getTime() + retentionMs),
           createdAt: now,
           updatedAt: now,
         } as GototrackActivationEvent & {
@@ -1903,6 +2016,54 @@ export class InvolveService {
     });
   }
 
+  private manualProviderIdentityKey(
+    providerOfferId: unknown,
+    providerMerchantId: unknown,
+  ): string | null {
+    const offerId = Number(providerOfferId);
+    const merchantId = Number(providerMerchantId);
+    if (
+      !Number.isSafeInteger(offerId) ||
+      offerId <= 0 ||
+      !Number.isSafeInteger(merchantId) ||
+      merchantId <= 0
+    ) {
+      return null;
+    }
+    return `${offerId}:${merchantId}`;
+  }
+
+  private async reservedManualProviderIdentities(): Promise<Set<string>> {
+    const rows = await this.offerModel.aggregate<{
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+    }>([
+      {
+        $match: {
+          source: 'manual',
+          provider_offer_id: { $type: 'number' },
+          provider_merchant_id: { $type: 'number' },
+        },
+      },
+      {
+        $project: {
+          _id: 0,
+          provider_offer_id: 1,
+          provider_merchant_id: 1,
+        },
+      },
+    ]);
+    return new Set(
+      rows.flatMap((row) => {
+        const key = this.manualProviderIdentityKey(
+          row.provider_offer_id,
+          row.provider_merchant_id,
+        );
+        return key ? [key] : [];
+      }),
+    );
+  }
+
   private async findAllLegacy() {
     const res = await this.getOfferAll();
     let allOffers = res.data.data;
@@ -1914,19 +2075,39 @@ export class InvolveService {
       res.data.nextPage = nextOffers.data.nextPage;
     }
     const offers = Array.isArray(allOffers) ? allOffers : [];
+    const reservedProviderIdentities =
+      await this.reservedManualProviderIdentities();
     const ids = [];
     for (const offer of offers) {
       ids.push(offer.offer_id);
+      const providerIdentityKey = this.manualProviderIdentityKey(
+        offer.offer_id,
+        offer.merchant_id,
+      );
       await this.offerModel.updateOne(
         { source: { $in: ['involve', null] }, offer_id: offer.offer_id },
-        {
-          $set: {
-            ...offer,
-            source: 'involve',
-            type: 'new',
-            disabled: false,
+        [
+          {
+            $set: {
+              ...offer,
+              source: 'involve',
+              type: 'new',
+              disabled: {
+                $cond: [
+                  {
+                    $eq: [
+                      { $type: '$manual_policy_reserved_by_offer_id' },
+                      'number',
+                    ],
+                  },
+                  true,
+                  providerIdentityKey !== null &&
+                    reservedProviderIdentities.has(providerIdentityKey),
+                ],
+              },
+            },
           },
-        },
+        ],
         { upsert: true },
       );
     }
@@ -1967,9 +2148,15 @@ export class InvolveService {
     }
     // Save or update many offers in MongoDB
     const offers = Array.isArray(allOffers) ? allOffers : [];
+    const reservedProviderIdentities =
+      await this.reservedManualProviderIdentities();
     const ids = [];
     for (const offer of offers) {
       ids.push(offer.offer_id);
+      const providerIdentityKey = this.manualProviderIdentityKey(
+        offer.offer_id,
+        offer.merchant_id,
+      );
       const cleanupRequestKey = `involve-media-sync:${offer.offer_id}:v1`;
       let shouldProcessCleanup = false;
       // Scope the upsert to the Involve namespace: offer_id is only unique
@@ -2085,7 +2272,14 @@ export class InvolveService {
                 ...assignment,
                 source: 'involve',
                 type: 'new',
-                disabled: false,
+                disabled:
+                  typeof (
+                    current as unknown as {
+                      manual_policy_reserved_by_offer_id?: unknown;
+                    } | null
+                  )?.manual_policy_reserved_by_offer_id === 'number' ||
+                  (providerIdentityKey !== null &&
+                    reservedProviderIdentities.has(providerIdentityKey)),
               },
               ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
             },
@@ -2484,7 +2678,7 @@ export class InvolveService {
           // byte-identical to the previous hardcoded literal.
           $lookup: {
             from: 'offers',
-            let: { oid: '$offer_id', src: { $ifNull: ['$source', 'involve'] } },
+            let: buildConversionOfferLookupVariables(),
             pipeline: [
               {
                 $match: {
@@ -2504,7 +2698,8 @@ export class InvolveService {
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
         {
           $addFields: {
-            max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+            max_cap: buildConversionMaxCapExpression(fee.max_cap),
+            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
           },
         },
         {
@@ -2567,6 +2762,7 @@ export class InvolveService {
             sale_amount: 1,
             add_point: 1,
             payoutNew: 1,
+            catalog_policy_resolved: 1,
             _id: 1,
           },
         },

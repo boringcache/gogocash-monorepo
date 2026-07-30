@@ -14,7 +14,7 @@ import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { Model, Types } from 'mongoose';
+import { Model, type QueryFilter, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
@@ -251,7 +251,7 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id';
+  '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -977,9 +977,26 @@ export class OfferService implements OnApplicationBootstrap {
     }
     return this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
-        const offer = await this.offerModel.findById(id);
-        if (!offer) throw new NotFoundException('Offer not found');
         const offerObjectId = new Types.ObjectId(id);
+        const deletedOffer = await this.offerModel.findOneAndDelete({
+          _id: offerObjectId,
+          $nor: [
+            {
+              source: 'manual',
+              provider_offer_id: { $type: 'number' },
+              provider_merchant_id: { $type: 'number' },
+            },
+          ],
+        } as unknown as QueryFilter<Offer>);
+        if (!deletedOffer) {
+          const survivingOffer = await this.offerModel.findById(id);
+          if (!survivingOffer) {
+            throw new NotFoundException('Offer not found');
+          }
+          throw new ConflictException(
+            'Provider-bound manual offers must be disabled, not deleted',
+          );
+        }
         await Promise.all([
           this.favoriteOfferModel.deleteMany({ offer_id: offerObjectId }),
           this.topBrandConfigModel.updateOne(
@@ -994,7 +1011,6 @@ export class OfferService implements OnApplicationBootstrap {
           ),
           this.searchBoostModel.deleteMany({ offer_id: id }),
         ]);
-        await this.offerModel.findByIdAndDelete(id);
         return { message: 'Offer deleted successfully' };
       },
       enforced: () => this.removeOfferWithIntegrity(id),
@@ -1015,6 +1031,9 @@ export class OfferService implements OnApplicationBootstrap {
           .session(session)
           .lean();
         if (!offer) return;
+        this.assertOfferMayBeHardDeleted(
+          offer as unknown as Record<string, unknown>,
+        );
         const assets = commandOwnedOfferAssets(
           offer as unknown as Record<string, unknown>,
         );
@@ -1060,7 +1079,16 @@ export class OfferService implements OnApplicationBootstrap {
         );
         await this.searchBoostModel.deleteMany({ offer_id: id }, { session });
         const deleted = await this.offerModel.deleteOne(
-          { _id: offerObjectId },
+          {
+            _id: offerObjectId,
+            $nor: [
+              {
+                source: 'manual',
+                provider_offer_id: { $type: 'number' },
+                provider_merchant_id: { $type: 'number' },
+              },
+            ],
+          } as unknown as QueryFilter<Offer>,
           { session },
         );
         if (deleted.deletedCount !== 1) {
@@ -1106,6 +1134,18 @@ export class OfferService implements OnApplicationBootstrap {
           }
         : {}),
     };
+  }
+
+  private assertOfferMayBeHardDeleted(offer: Record<string, unknown>): void {
+    if (
+      offer.source === 'manual' &&
+      typeof offer.provider_offer_id === 'number' &&
+      typeof offer.provider_merchant_id === 'number'
+    ) {
+      throw new ConflictException(
+        'Provider-bound manual offers must be disabled, not deleted',
+      );
+    }
   }
 
   async createAdminOffer(

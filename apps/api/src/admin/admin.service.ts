@@ -60,6 +60,11 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import {
+  buildConversionMaxCapExpression,
+  buildConversionOfferLookupVariables,
+  buildConversionPolicyResolvedExpression,
+} from 'src/withdraw/conversion-offer-identity.util';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
 import { ALL_BRAND_BANNER_MODEL } from 'src/offer/schemas/banner.schema';
@@ -1018,10 +1023,7 @@ export class AdminService {
           // $$src === 'involve', i.e. byte-identical to the previous behaviour.
           $lookup: {
             from: 'offers',
-            let: {
-              oid: '$offer_id',
-              src: { $ifNull: ['$source', 'involve'] },
-            },
+            let: buildConversionOfferLookupVariables(),
             pipeline: [
               {
                 $match: {
@@ -1041,7 +1043,8 @@ export class AdminService {
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
         {
           $addFields: {
-            max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+            max_cap: buildConversionMaxCapExpression(fee.max_cap),
+            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
           },
         },
         {
@@ -1104,6 +1107,7 @@ export class AdminService {
             sale_amount: 1,
             add_point: 1,
             payoutNew: 1,
+            catalog_policy_resolved: 1,
             _id: 1,
           },
         },

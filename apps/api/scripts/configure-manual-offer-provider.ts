@@ -12,7 +12,23 @@
  *     --provider-merchant-id=103494
  */
 import 'dotenv/config';
-import { MongoClient, ObjectId } from 'mongodb';
+import { MongoClient, ObjectId, type IndexDescriptionInfo } from 'mongodb';
+import {
+  GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
+  MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+} from '../src/gototrack/schemas/gototrack-activation-event.schema';
+import {
+  manualOfferProviderAuditToken,
+  manualOfferTrackingLinkFingerprint,
+  type ManualOfferProviderAuditInput,
+} from '../src/offer/manual-offer-provider-audit';
+import { buildInvalidManualCatalogPolicyExpression } from '../src/offer/manual-catalog-policy-audit';
+import {
+  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+  MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS,
+  MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+} from '../src/offer/manual-offer-provider-identity';
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -78,8 +94,17 @@ async function main(): Promise<void> {
       source?: string | null;
       status?: string;
       disabled?: boolean;
+      tracking_link?: string;
+      max_cap?: number;
+      currency?: string;
+      flow_type?: string;
+      tracking_period_mode?: string;
+      tracking_days?: number;
+      confirm_days?: number;
+      updatedAt?: Date;
       provider_offer_id?: number;
       provider_merchant_id?: number;
+      manual_policy_reserved_by_offer_id?: number;
     }>('offers');
     const manual = await offers.findOne({
       offer_id: manualOfferId,
@@ -111,6 +136,119 @@ async function main(): Promise<void> {
         'Manual offer already has a different provider identity; refusing overwrite.',
       );
     }
+    const conflictingManual = await offers.findOne({
+      _id: { $ne: manual._id },
+      source: 'manual',
+      provider_offer_id: providerOfferId,
+      provider_merchant_id: providerMerchantId,
+    });
+    if (conflictingManual) {
+      throw new Error(
+        'Another manual offer already owns this provider identity; refusing an ambiguous financial-policy binding.',
+      );
+    }
+    const activationEvents = database.collection(
+      GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
+    );
+    const conflictingLiveReceipt = await activationEvents.findOne({
+      source: MANUAL_OFFER_ACTIVATION_SOURCE,
+      provider_offer_id: providerOfferId,
+      provider_merchant_id: providerMerchantId,
+      offer_id: { $ne: manualOfferId },
+      expires_at: { $gt: new Date() },
+    });
+    if (conflictingLiveReceipt) {
+      throw new Error(
+        'An unexpired manual activation already binds this provider identity to another offer; wait for expiry or run a reviewed migration.',
+      );
+    }
+    const incompleteTargetReceiptCount = await activationEvents.countDocuments({
+      source: MANUAL_OFFER_ACTIVATION_SOURCE,
+      offer_id: manualOfferId,
+      expires_at: { $gt: new Date() },
+      $expr: buildInvalidManualCatalogPolicyExpression({
+        expectedCatalogOfferId: manualOfferId,
+      }),
+    });
+    const incompleteConversionPolicyFilter = {
+      attribution_source: MANUAL_OFFER_ACTIVATION_SOURCE,
+      $expr: buildInvalidManualCatalogPolicyExpression({
+        compareConversionCurrency: true,
+      }),
+    };
+    const conversions = database.collection('conversions');
+    const [
+      incompleteManualConversionPolicyCount,
+      approvedIncompleteManualConversionPolicyCount,
+    ] = await Promise.all([
+      conversions.countDocuments(incompleteConversionPolicyFilter),
+      conversions.countDocuments({
+        ...incompleteConversionPolicyFilter,
+        conversion_status: 'approved',
+      }),
+    ]);
+    let activationIndexes: IndexDescriptionInfo[] = [];
+    try {
+      activationIndexes = await activationEvents.listIndexes().toArray();
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (code !== 26) throw error;
+    }
+    const existingRetentionIndex = activationIndexes.find(
+      (index) => index.name === MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+    );
+    const retentionIndexReady =
+      existingRetentionIndex?.key?.expires_at === 1 &&
+      existingRetentionIndex.expireAfterSeconds === 0 &&
+      existingRetentionIndex.partialFilterExpression?.source ===
+        MANUAL_OFFER_ACTIVATION_SOURCE;
+    const existingProviderIdentityIndex = (
+      await offers.listIndexes().toArray()
+    ).find((index) => index.name === MANUAL_OFFER_PROVIDER_IDENTITY_INDEX);
+    const providerIdentityIndexReady =
+      existingProviderIdentityIndex?.unique === true &&
+      existingProviderIdentityIndex.key?.source === 1 &&
+      existingProviderIdentityIndex.key?.provider_offer_id === 1 &&
+      existingProviderIdentityIndex.key?.provider_merchant_id === 1 &&
+      existingProviderIdentityIndex.partialFilterExpression?.source ===
+        'manual' &&
+      existingProviderIdentityIndex.partialFilterExpression?.provider_offer_id
+        ?.$type === 'number' &&
+      existingProviderIdentityIndex.partialFilterExpression
+        ?.provider_merchant_id?.$type === 'number';
+    const providerReservationReady = provider.disabled === true;
+    const auditInput: ManualOfferProviderAuditInput = {
+      target: expectedTarget,
+      manual: {
+        id: String(manual._id),
+        offerId: manual.offer_id,
+        name: manual.offer_name,
+        status: manual.status,
+        disabled: manual.disabled,
+        trackingLink: manual.tracking_link,
+        maxCap: manual.max_cap,
+        currency: manual.currency,
+        flowType: manual.flow_type,
+        trackingPeriodMode: manual.tracking_period_mode,
+        trackingDays: manual.tracking_days,
+        confirmDays: manual.confirm_days,
+        updatedAt: manual.updatedAt,
+      },
+      provider: {
+        id: String(provider._id),
+        offerId: provider.offer_id,
+        merchantId: provider.merchant_id,
+        name: provider.offer_name,
+        source: provider.source,
+        disabled: provider.disabled,
+        reservationOfferId: provider.manual_policy_reserved_by_offer_id,
+        updatedAt: provider.updatedAt,
+      },
+    };
+    const auditToken = manualOfferProviderAuditToken(auditInput);
 
     const report = {
       mode: apply ? 'apply' : 'dry-run',
@@ -121,6 +259,16 @@ async function main(): Promise<void> {
         name: manual.offer_name ?? '',
         status: manual.status ?? null,
         disabled: manual.disabled === true,
+        maxCap: manual.max_cap ?? null,
+        currency: manual.currency ?? null,
+        flowType: manual.flow_type ?? null,
+        trackingPeriodMode: manual.tracking_period_mode ?? null,
+        trackingDays: manual.tracking_days ?? null,
+        confirmDays: manual.confirm_days ?? null,
+        updatedAt: manual.updatedAt?.toISOString() ?? null,
+        trackingLinkFingerprint: manualOfferTrackingLinkFingerprint(
+          manual.tracking_link,
+        ),
         currentProviderOfferId: manual.provider_offer_id ?? null,
         currentProviderMerchantId: manual.provider_merchant_id ?? null,
       },
@@ -130,11 +278,88 @@ async function main(): Promise<void> {
         name: provider.offer_name ?? '',
         source: provider.source ?? 'legacy-involve',
         disabled: provider.disabled === true,
+        updatedAt: provider.updatedAt?.toISOString() ?? null,
+        reservedForManualPolicy: providerReservationReady,
+        reservationOfferId: provider.manual_policy_reserved_by_offer_id ?? null,
       },
+      manualActivationRetention: {
+        index: MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+        ready: retentionIndexReady,
+      },
+      manualProviderIdentity: {
+        index: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+        ready: providerIdentityIndexReady,
+      },
+      incompleteLiveReceiptCount: incompleteTargetReceiptCount,
+      incompleteManualConversionPolicyCount,
+      approvedIncompleteManualConversionPolicyCount,
+      auditToken,
     };
     if (!apply) {
       console.log(JSON.stringify(report, null, 2));
       return;
+    }
+    if (argument('confirm-audit-token') !== auditToken) {
+      throw new Error(
+        `Apply requires the exact token from the reviewed dry run: --confirm-audit-token=${auditToken}.`,
+      );
+    }
+    if (incompleteTargetReceiptCount !== 0) {
+      throw new Error(
+        'Apply requires zero unexpired target receipts without a complete immutable catalogue policy; wait for expiry or run a reviewed migration.',
+      );
+    }
+    if (incompleteManualConversionPolicyCount !== 0) {
+      throw new Error(
+        'Apply requires zero manual-attributed conversions without immutable catalogue policy; run a reviewed historical-policy migration first.',
+      );
+    }
+    if (!providerReservationReady) {
+      throw new Error(
+        'Apply requires the provider catalogue row to be disabled so the provider tuple cannot serve both standard and manual financial policy.',
+      );
+    }
+
+    await offers.createIndex(MANUAL_OFFER_PROVIDER_IDENTITY_INDEX_KEYS, {
+      name: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+      unique: true,
+      partialFilterExpression: MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
+    });
+    await activationEvents.createIndex(
+      { expires_at: 1 },
+      {
+        name: MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+        expireAfterSeconds: 0,
+        partialFilterExpression: {
+          source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        },
+      },
+    );
+    const providerReservation = await offers.updateOne(
+      {
+        _id: provider._id,
+        offer_id: providerOfferId,
+        merchant_id: providerMerchantId,
+        disabled: true,
+        ...(provider.updatedAt === undefined
+          ? { updatedAt: { $exists: false } }
+          : { updatedAt: provider.updatedAt }),
+        $or: [
+          { manual_policy_reserved_by_offer_id: { $exists: false } },
+          { manual_policy_reserved_by_offer_id: manualOfferId },
+        ],
+      },
+      {
+        $set: {
+          disabled: true,
+          manual_policy_reserved_by_offer_id: manualOfferId,
+        },
+      },
+    );
+    if (providerReservation.matchedCount !== 1) {
+      throw new Error(
+        'Provider catalogue reservation changed after the audit; no provider binding was written.',
+      );
     }
 
     const result = await offers.updateOne(
@@ -143,6 +368,24 @@ async function main(): Promise<void> {
         offer_id: manualOfferId,
         source: 'manual',
         $and: [
+          manual.updatedAt === undefined
+            ? { updatedAt: { $exists: false } }
+            : { updatedAt: manual.updatedAt },
+          manual.tracking_link === undefined
+            ? { tracking_link: { $exists: false } }
+            : { tracking_link: manual.tracking_link },
+          manual.max_cap === undefined
+            ? { max_cap: { $exists: false } }
+            : { max_cap: manual.max_cap },
+          manual.currency === undefined
+            ? { currency: { $exists: false } }
+            : { currency: manual.currency },
+          manual.status === undefined
+            ? { status: { $exists: false } }
+            : { status: manual.status },
+          manual.disabled === undefined
+            ? { disabled: { $exists: false } }
+            : { disabled: manual.disabled },
           {
             $or: [
               { provider_offer_id: { $exists: false } },
@@ -173,8 +416,18 @@ async function main(): Promise<void> {
       JSON.stringify(
         {
           ...report,
+          manualActivationRetention: {
+            index: MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+            ready: true,
+          },
+          manualProviderIdentity: {
+            index: MANUAL_OFFER_PROVIDER_IDENTITY_INDEX,
+            ready: true,
+          },
           matched: result.matchedCount,
           modified: result.modifiedCount,
+          providerReservationMatched: providerReservation.matchedCount,
+          providerReservationModified: providerReservation.modifiedCount,
         },
         null,
         2,

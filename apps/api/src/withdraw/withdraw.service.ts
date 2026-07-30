@@ -83,6 +83,11 @@ import {
   buildUserConversionScopeFilter,
 } from './conversion-user-id.util';
 import {
+  buildConversionMaxCapExpression,
+  buildConversionOfferLookupVariables,
+  buildConversionPolicyResolvedExpression,
+} from './conversion-offer-identity.util';
+import {
   cappedConversionNet,
   effectiveMaxCap,
   resolveMaxCapEnforceFrom,
@@ -1301,10 +1306,7 @@ export class WithdrawService {
           {
             $lookup: {
               from: 'offers',
-              let: {
-                oid: '$offer_id',
-                src: { $ifNull: ['$source', 'involve'] },
-              },
+              let: buildConversionOfferLookupVariables(),
               pipeline: [
                 {
                   $match: {
@@ -1324,7 +1326,9 @@ export class WithdrawService {
           { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
           {
             $addFields: {
-              max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+              max_cap: buildConversionMaxCapExpression(fee.max_cap),
+              catalog_policy_resolved:
+                buildConversionPolicyResolvedExpression(),
             },
           },
         ]),
@@ -1343,6 +1347,24 @@ export class WithdrawService {
           .lean(),
       ],
     );
+
+    const unresolvedManualPolicy = allConversions.some(
+      (item) =>
+        (item.catalog_offer_source === 'manual' ||
+          item.attribution_source === 'shop_detail_manual') &&
+        item.catalog_policy_resolved !== true,
+    );
+    if (unresolvedManualPolicy) {
+      throw new HttpException(
+        {
+          statusCode: 503,
+          code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED',
+          message:
+            'Cashback balance is temporarily unavailable while an offer policy is verified.',
+        },
+        503,
+      );
+    }
 
     const payoutConversionGroupCurrency = allConversions.reduce(
       (acc, item) => {
@@ -2075,7 +2097,7 @@ export class WithdrawService {
           // next sync) this is byte-identical to the naive join.
           $lookup: {
             from: 'offers',
-            let: { oid: '$offer_id', src: { $ifNull: ['$source', 'involve'] } },
+            let: buildConversionOfferLookupVariables(),
             pipeline: [
               {
                 $match: {
@@ -2095,7 +2117,8 @@ export class WithdrawService {
         { $unwind: { path: '$offer', preserveNullAndEmptyArrays: true } },
         {
           $addFields: {
-            max_cap: { $ifNull: ['$offer.max_cap', fee.max_cap] },
+            max_cap: buildConversionMaxCapExpression(fee.max_cap),
+            catalog_policy_resolved: buildConversionPolicyResolvedExpression(),
           },
         },
         {
@@ -2177,6 +2200,7 @@ export class WithdrawService {
             sale_amount: 1,
             add_point: 1,
             payoutNew: 1,
+            catalog_policy_resolved: 1,
             _id: 1,
           },
         },

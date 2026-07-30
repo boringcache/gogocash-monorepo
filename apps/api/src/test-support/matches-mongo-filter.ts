@@ -30,6 +30,13 @@ export function matchesMongoFilter(
       const present = key in doc && doc[key] !== undefined;
       return present === (condition as { $exists: boolean }).$exists;
     }
+    if (
+      condition !== null &&
+      typeof condition === 'object' &&
+      '$ne' in (condition as Record<string, unknown>)
+    ) {
+      return doc[key] !== (condition as { $ne: unknown }).$ne;
+    }
     const value = doc[key];
     if (
       value instanceof Types.ObjectId &&

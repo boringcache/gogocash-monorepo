@@ -24,17 +24,28 @@ describe('ConversionIngestService', () => {
   let notifications: { dispatch: jest.Mock };
 
   const HEX24 = '68bf99fed9667685c1637607';
+  const MANUAL_CATALOG_POLICY = {
+    catalog_offer_id: 116955730846111,
+    catalog_offer_source: 'manual',
+    catalog_max_cap: 250,
+    catalog_currency: 'THB',
+    catalog_policy_version: 1785412800000,
+  } as const;
 
   beforeEach(async () => {
     conversionModel = {
       findOneAndUpdate: jest.fn().mockResolvedValue({}),
     };
     offerModel = {
-      findOne: jest.fn().mockReturnValue({
+      findOne: jest.fn((filter: Record<string, unknown>) => ({
         select: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ merchant_id: 77 }),
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter.source === 'manual' ? null : { merchant_id: 77 },
+            ),
         }),
-      }),
+      })),
     };
     // Existing tests in this describe predate the attribution-quarantine
     // check; a truthy `exists()` preserves their "matched mint" expectations
@@ -250,6 +261,33 @@ describe('ConversionIngestService', () => {
     expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it('upsertConversion > strips provider-supplied internal attribution and derives ownership from aff_sub1', async () => {
+    const forgedActivation = new Types.ObjectId();
+
+    await service.upsertConversion({
+      conversion_id: 123,
+      offer_id: 1,
+      merchant_id: 77,
+      conversion_status: 'approved',
+      aff_sub1: `user_id:${HEX24}`,
+      user_id: new Types.ObjectId('68bf99fed9667685c1637608'),
+      attribution_source: 'shop_detail_manual',
+      activation_event_id: forgedActivation,
+      catalog_offer_id: 999,
+      catalog_offer_source: 'manual',
+      catalog_max_cap: 999999,
+      catalog_currency: 'THB',
+      catalog_policy_version: 1,
+    });
+
+    const persisted = conversionModel.findOneAndUpdate.mock.calls[0][1];
+    expect(String(persisted.user_id)).toBe(HEX24);
+    expect(persisted.attribution_source).toBeUndefined();
+    expect(persisted.activation_event_id).toBeUndefined();
+    expect(persisted.catalog_offer_id).toBeUndefined();
+    expect(persisted.catalog_max_cap).toBeUndefined();
+  });
+
   describe('upsertFromPostback > attribution', () => {
     const USER_HEX = '68bf99fed9667685c1637607';
 
@@ -260,12 +298,27 @@ describe('ConversionIngestService', () => {
         user_id: string;
         source: string;
         expires_at: Date;
+        offer_id?: number;
         provider_offer_id?: number;
         provider_merchant_id?: number;
-      },
+        catalog_offer_id?: number;
+        catalog_offer_source?: 'manual';
+        catalog_max_cap?: number;
+        catalog_currency?: string;
+        catalog_policy_version?: number;
+      } | null,
+      persistedConversion: Record<string, unknown> | null = null,
+      manualProviderBound = activation?.source === 'shop_detail_manual',
     ) {
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
+        findOne: jest.fn(() => {
+          const query = {
+            select: () => query,
+            lean: () => Promise.resolve(persistedConversion),
+          };
+          return query;
+        }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -274,47 +327,63 @@ describe('ConversionIngestService', () => {
         ),
       };
       const offerModel = {
-        findOne: () => ({
-          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
-        }),
+        findOne: (filter: Record<string, unknown>) => {
+          const row =
+            filter.source === 'manual'
+              ? manualProviderBound
+                ? { _id: 'manual-binding' }
+                : null
+              : { merchant_id: 77 };
+          return {
+            select: () => ({ lean: () => Promise.resolve(row) }),
+          };
+        },
       };
       const deeplinkModel = {
         exists: jest.fn(() =>
           Promise.resolve(deeplinkExists ? { _id: 'dl1' } : null),
         ),
       };
-      const activationEventModel = activation
-        ? {
-            findOne: jest.fn((filter: Record<string, unknown>) => {
-              const matchesId = String(filter._id) === String(activation._id);
-              const matchesUser =
-                filter.user_id === undefined ||
-                filter.user_id === activation.user_id;
-              const matchesSource =
-                filter.source === undefined ||
-                filter.source === activation.source;
-              const matchesProviderOffer =
-                filter.provider_offer_id === undefined ||
-                filter.provider_offer_id === activation.provider_offer_id;
-              const matchesExpiry =
-                filter.expires_at === undefined ||
-                activation.expires_at > new Date();
-              const row =
-                matchesId &&
-                matchesUser &&
-                matchesSource &&
-                matchesProviderOffer &&
-                matchesExpiry
-                  ? activation
-                  : null;
-              const query = {
-                lean: () => Promise.resolve(row),
-                select: () => query,
-              };
-              return query;
-            }),
-          }
-        : undefined;
+      const activationEventModel =
+        activation !== undefined
+          ? {
+              findOne: jest.fn((filter: Record<string, unknown>) => {
+                const matchesId =
+                  activation !== null &&
+                  String(filter._id) === String(activation._id);
+                const matchesUser =
+                  activation !== null &&
+                  (filter.user_id === undefined ||
+                    filter.user_id === activation.user_id);
+                const matchesSource =
+                  activation !== null &&
+                  (filter.source === undefined ||
+                    filter.source === activation.source);
+                const matchesProviderOffer =
+                  activation !== null &&
+                  (filter.provider_offer_id === undefined ||
+                    filter.provider_offer_id === activation.provider_offer_id);
+                const matchesExpiry =
+                  activation !== null &&
+                  (filter.expires_at === undefined ||
+                    activation.expires_at > new Date());
+                const row =
+                  activation !== null &&
+                  matchesId &&
+                  matchesUser &&
+                  matchesSource &&
+                  matchesProviderOffer &&
+                  matchesExpiry
+                    ? activation
+                    : null;
+                const query = {
+                  lean: () => Promise.resolve(row),
+                  select: () => query,
+                };
+                return query;
+              }),
+            }
+          : undefined;
       const service = new ConversionIngestService(
         conversionModel as never,
         offerModel as never,
@@ -361,8 +430,10 @@ describe('ConversionIngestService', () => {
         _id: activationId,
         user_id: USER_HEX,
         source: 'shop_detail_manual',
+        offer_id: 116955730846111,
         provider_offer_id: 1,
         provider_merchant_id: 77,
+        ...MANUAL_CATALOG_POLICY,
         expires_at: new Date(Date.now() + 60_000),
       });
 
@@ -375,6 +446,11 @@ describe('ConversionIngestService', () => {
         conversion_status: 'approved',
         attribution_source: 'shop_detail_manual',
         activation_event_id: activationId,
+        catalog_offer_id: 116955730846111,
+        catalog_offer_source: 'manual',
+        catalog_max_cap: 250,
+        catalog_currency: 'THB',
+        catalog_policy_version: 1785412800000,
       });
     });
 
@@ -384,8 +460,10 @@ describe('ConversionIngestService', () => {
         _id: activationId,
         user_id: USER_HEX,
         source: 'shop_detail_manual',
+        offer_id: 116955730846111,
         provider_offer_id: 2,
         provider_merchant_id: 77,
+        ...MANUAL_CATALOG_POLICY,
         expires_at: new Date(Date.now() + 60_000),
       });
 
@@ -406,8 +484,10 @@ describe('ConversionIngestService', () => {
         _id: activationId,
         user_id: USER_HEX,
         source: 'shop_detail_manual',
+        offer_id: 116955730846111,
         provider_offer_id: 1,
         provider_merchant_id: 88,
+        ...MANUAL_CATALOG_POLICY,
         expires_at: new Date(Date.now() + 60_000),
       });
 
@@ -420,6 +500,128 @@ describe('ConversionIngestService', () => {
         conversion_status: 'quarantined',
         flag_reason: 'manual_activation_identity_mismatch',
       });
+    });
+
+    it('given a manual receipt whose cap currency differs from the conversion > quarantines the postback', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const { service, captured } = buildService(false, {
+        _id: activationId,
+        user_id: USER_HEX,
+        source: 'shop_detail_manual',
+        offer_id: 116955730846111,
+        provider_offer_id: 1,
+        provider_merchant_id: 77,
+        ...MANUAL_CATALOG_POLICY,
+        expires_at: new Date(Date.now() + 60_000),
+      });
+
+      await service.upsertFromPostback({
+        ...query,
+        conversion_currency: 'USD',
+        aff_sub2: activationId.toHexString(),
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_identity_mismatch',
+      });
+    });
+
+    it('given an expired manual receipt > quarantines the postback without linking catalogue identity', async () => {
+      const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+      const { service, captured } = buildService(false, {
+        _id: activationId,
+        user_id: USER_HEX,
+        source: 'shop_detail_manual',
+        offer_id: 116955730846111,
+        provider_offer_id: 1,
+        provider_merchant_id: 77,
+        ...MANUAL_CATALOG_POLICY,
+        expires_at: new Date(Date.now() - 60_000),
+      });
+
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub2: activationId.toHexString(),
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_expired',
+      });
+      expect(captured[0].catalog_offer_id).toBeUndefined();
+      expect(captured[0].activation_event_id).toBeUndefined();
+    });
+
+    it.each([
+      ['expired', new Date(Date.now() - 60_000)],
+      ['deleted', null],
+    ])(
+      'given an exact stored manual conversion after its receipt is %s > preserves the provider status',
+      async (_state, expiresAt) => {
+        const activationId = new Types.ObjectId('507f1f77bcf86cd799439014');
+        const persisted = {
+          conversion_id: 999,
+          source: 'involve',
+          offer_id: 1,
+          merchant_id: 77,
+          aff_sub1: `user_id:${USER_HEX}`,
+          attribution_source: 'shop_detail_manual',
+          activation_event_id: activationId,
+          ...MANUAL_CATALOG_POLICY,
+        };
+        const activation =
+          expiresAt === null
+            ? null
+            : {
+                _id: activationId,
+                user_id: USER_HEX,
+                source: 'shop_detail_manual',
+                offer_id: 116955730846111,
+                provider_offer_id: 1,
+                provider_merchant_id: 77,
+                ...MANUAL_CATALOG_POLICY,
+                expires_at: expiresAt,
+              };
+        const { service, captured } = buildService(
+          false,
+          activation,
+          persisted,
+          true,
+        );
+
+        await service.upsertFromPostback({
+          ...query,
+          aff_sub2: activationId.toHexString(),
+        });
+
+        expect(captured[0]).toMatchObject({
+          conversion_status: 'approved',
+          attribution_source: 'shop_detail_manual',
+          ...MANUAL_CATALOG_POLICY,
+        });
+      },
+    );
+
+    it('given a bound manual provider and an Xtra mint without a receipt > quarantines instead of downgrading policy', async () => {
+      const { service, captured, deeplinkModel } = buildService(
+        true,
+        undefined,
+        null,
+        true,
+      );
+
+      await service.upsertFromPostback({
+        ...query,
+        aff_sub2: 'not-a-receipt',
+      });
+
+      expect(deeplinkModel.exists).not.toHaveBeenCalled();
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'unmatched_attribution',
+      });
+      expect(captured[0].catalog_offer_id).toBeUndefined();
     });
 
     it('given a postback with no parsable aff_sub > is quarantined without a mint lookup', async () => {
@@ -481,8 +683,13 @@ describe('ConversionIngestService', () => {
         ),
       };
       const offerModel = {
-        findOne: () => ({
-          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        findOne: (filter: Record<string, unknown>) => ({
+          select: () => ({
+            lean: () =>
+              Promise.resolve(
+                filter.source === 'manual' ? null : { merchant_id: 77 },
+              ),
+          }),
         }),
       };
       const deeplinkModel = {
@@ -530,8 +737,13 @@ describe('ConversionIngestService', () => {
         ),
       };
       const offerModel = {
-        findOne: () => ({
-          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        findOne: (filter: Record<string, unknown>) => ({
+          select: () => ({
+            lean: () =>
+              Promise.resolve(
+                filter.source === 'manual' ? null : { merchant_id: 77 },
+              ),
+          }),
         }),
       };
       const deeplinkModel = {
@@ -595,6 +807,48 @@ describe('ConversionIngestService', () => {
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
+    it('given lifecycle quarantines an attribution replay > suppresses cashback acceptance side effects', async () => {
+      const lifecycleStub = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'quarantined' }),
+      };
+      const localNotifications = {
+        dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+      };
+      const provisionalScore = {
+        enabledForIngestion: jest.fn().mockReturnValue(true),
+        enqueuePersistedConversion: jest.fn(),
+      };
+      const localService = new ConversionIngestService(
+        { findOneAndUpdate: jest.fn() } as never,
+        {
+          findOne: () => ({
+            select: () => ({
+              lean: () => Promise.resolve({ merchant_id: 77 }),
+            }),
+          }),
+        } as never,
+        { exists: jest.fn().mockResolvedValue({ _id: 'issued' }) } as never,
+        lifecycleStub as never,
+        undefined,
+        localNotifications as never,
+        undefined,
+        provisionalScore as never,
+      );
+
+      await expect(
+        localService.upsertFromPostback({
+          ...query,
+          status: 'pending',
+          offer_name: 'Shop',
+        }),
+      ).resolves.toBe('upserted');
+
+      expect(localNotifications.dispatch).not.toHaveBeenCalled();
+      expect(
+        provisionalScore.enqueuePersistedConversion,
+      ).not.toHaveBeenCalled();
+    });
+
     it('given a postback that is BOTH out-of-range AND unmatched > quarantine wins but the amount-range signal survives in raw', async () => {
       // Seam between Task 2 (amount bounds-checking in the mapper) and Task 1
       // (attribution quarantine): the mapper already stamps
@@ -654,13 +908,32 @@ describe('ConversionIngestService', () => {
       _id: Types.ObjectId;
       user_id: string;
       merchant_id: string;
+      source?: string;
+      expires_at?: Date;
+      offer_id?: number;
+      provider_offer_id?: number;
+      provider_merchant_id?: number;
+      catalog_offer_id?: number;
+      catalog_offer_source?: 'manual';
+      catalog_max_cap?: number;
+      catalog_currency?: string;
+      catalog_policy_version?: number;
     } | null;
 
     function buildServiceWithActivations(
       lookup: (id: string) => ActivationRow,
+      persistedConversion: Record<string, unknown> | null = null,
+      manualProviderBound = false,
     ) {
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
+        findOne: jest.fn(() => {
+          const query = {
+            select: () => query,
+            lean: () => Promise.resolve(persistedConversion),
+          };
+          return query;
+        }),
         findOneAndUpdate: jest.fn(
           (_f: unknown, doc: Record<string, unknown>) => {
             captured.push(doc);
@@ -669,9 +942,17 @@ describe('ConversionIngestService', () => {
         ),
       };
       const offerModel = {
-        findOne: () => ({
-          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
-        }),
+        findOne: (filter: Record<string, unknown>) => {
+          const row =
+            filter.source === 'manual'
+              ? manualProviderBound
+                ? { _id: 'manual-binding' }
+                : null
+              : { merchant_id: 77 };
+          return {
+            select: () => ({ lean: () => Promise.resolve(row) }),
+          };
+        },
       };
       const deeplinkModel = {
         exists: jest.fn(() => Promise.resolve({ _id: 'dl1' })),
@@ -779,17 +1060,302 @@ describe('ConversionIngestService', () => {
       expect(captured[0].activation_event_id).toBeUndefined();
     });
 
-    it('upsertConversion > given aff_sub2 with no matching activation > then leaves attribution_source unset (row still credits on aff_sub1)', async () => {
-      // A conversion with an unresolved aff_sub2 still deserves credit if
-      // aff_sub1 (the user identity) matches an issued mint. The absence of
-      // the activation record is diagnostic, not disqualifying.
+    it('upsertConversion > given aff_sub2 with no matching activation > then quarantines even when a regular mint exists', async () => {
+      // A 24-hex aff_sub2 is GoGoCash activation-receipt syntax. Once a manual
+      // receipt expires and Mongo deletes it, allowing a regular provider mint
+      // to carry the row would silently fall back to the wrong catalogue cap.
       const { service, captured } = buildServiceWithActivations(() => null);
 
       await service.upsertFromPostback(postback());
 
-      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'activation_receipt_unresolved',
+      });
       expect(captured[0].attribution_source).toBeUndefined();
       expect(captured[0].activation_event_id).toBeUndefined();
+    });
+
+    it('upsertConversion > given an expired manual receipt from authoritative pull > then quarantines it', async () => {
+      const { service, captured } = buildServiceWithActivations(() => ({
+        _id: new Types.ObjectId(ACTIVATION_HEX),
+        user_id: USER_HEX,
+        merchant_id: '116955730846111',
+        source: 'shop_detail_manual',
+        offer_id: 116955730846111,
+        provider_offer_id: 1,
+        provider_merchant_id: 77,
+        ...MANUAL_CATALOG_POLICY,
+        expires_at: new Date(Date.now() - 60_000),
+      }));
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'manual_activation_expired',
+      });
+      expect(captured[0].catalog_offer_id).toBeUndefined();
+      expect(captured[0].activation_event_id).toBeUndefined();
+    });
+
+    it('upsertConversion > given a deleted activation receipt from authoritative pull > then quarantines it', async () => {
+      const { service, captured } = buildServiceWithActivations(() => null);
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'activation_receipt_unresolved',
+      });
+      expect(captured[0].activation_event_id).toBeUndefined();
+    });
+
+    it.each([undefined, 'not-hex'])(
+      'upsertConversion > given a bound manual provider and receipt %s > then authoritative pull cannot downgrade the policy',
+      async (affSub2) => {
+        const { service, captured } = buildServiceWithActivations(
+          () => null,
+          null,
+          true,
+        );
+
+        await service.upsertConversion({
+          ...postback(affSub2 === undefined ? {} : { aff_sub2: affSub2 }),
+          ...(affSub2 === undefined ? { aff_sub2: undefined } : {}),
+          aff_sub1: `user_id:${USER_HEX}`,
+          merchant_id: 77,
+          offer_id: 1,
+          conversion_status: 'approved',
+        });
+
+        expect(captured[0]).toMatchObject({
+          conversion_status: 'quarantined',
+          flag_reason: 'manual_activation_receipt_required',
+        });
+        expect(captured[0].catalog_offer_id).toBeUndefined();
+      },
+    );
+
+    it.each([undefined, 0, Number.NaN])(
+      'upsertConversion > given a bound manual provider with merchant %p and no receipt > then missing merchant cannot bypass policy',
+      async (merchantId) => {
+        const { service, captured } = buildServiceWithActivations(
+          () => null,
+          null,
+          true,
+        );
+
+        await service.upsertConversion({
+          ...postback(),
+          aff_sub2: undefined,
+          aff_sub1: `user_id:${USER_HEX}`,
+          merchant_id: merchantId,
+          offer_id: 1,
+          conversion_status: 'approved',
+        });
+
+        expect(captured[0]).toMatchObject({
+          conversion_status: 'quarantined',
+          flag_reason: 'manual_activation_receipt_required',
+        });
+      },
+    );
+
+    it('upsertConversion > given an exact stored manual conversion and omitted receipt > then authoritative status recovery is allowed', async () => {
+      const persisted = {
+        conversion_id: 9200,
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        aff_sub1: `user_id:${USER_HEX}`,
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: new Types.ObjectId(ACTIVATION_HEX),
+        ...MANUAL_CATALOG_POLICY,
+      };
+      const { service, captured } = buildServiceWithActivations(
+        () => null,
+        persisted,
+        true,
+      );
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub2: undefined,
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+        currency: 'THB',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'approved',
+        attribution_source: 'shop_detail_manual',
+        ...MANUAL_CATALOG_POLICY,
+      });
+      expect(String(captured[0].activation_event_id)).toBe(ACTIVATION_HEX);
+    });
+
+    it.each([undefined, 'not-hex', ACTIVATION_HEX])(
+      'upsertConversion > given an Optimise conversion with colliding ids and aff_sub2 %s > then manual Involve policy does not apply',
+      async (affSub2) => {
+        const { service, captured, activationEventModel } =
+          buildServiceWithActivations(() => null, null, true);
+
+        await service.upsertConversion({
+          ...postback(),
+          source: 'optimise',
+          aff_sub2: affSub2,
+          aff_sub1: `user_id:${USER_HEX}`,
+          merchant_id: 77,
+          offer_id: 1,
+          conversion_status: 'approved',
+        });
+
+        expect(captured[0]).toMatchObject({
+          source: 'optimise',
+          conversion_status: 'approved',
+        });
+        expect(captured[0].flagged).toBeUndefined();
+        expect(activationEventModel.findOne).not.toHaveBeenCalled();
+      },
+    );
+
+    it('upsertConversion > given a verified stored receipt after TTL deletion > then preserves policy and applies the status update', async () => {
+      const { service, captured } = buildServiceWithActivations(() => null, {
+        conversion_id: 9200,
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        aff_sub1: `user_id:${USER_HEX}`,
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: new Types.ObjectId(ACTIVATION_HEX),
+        ...MANUAL_CATALOG_POLICY,
+      });
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+        currency: 'THB',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'approved',
+        attribution_source: 'shop_detail_manual',
+        ...MANUAL_CATALOG_POLICY,
+      });
+      expect(String(captured[0].activation_event_id)).toBe(ACTIVATION_HEX);
+    });
+
+    it('upsertConversion > given a different stored activation after TTL deletion > then quarantines the replay', async () => {
+      const { service, captured } = buildServiceWithActivations(() => null, {
+        conversion_id: 9200,
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        aff_sub1: `user_id:${USER_HEX}`,
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: new Types.ObjectId('507f1f77bcf86cd799439015'),
+        ...MANUAL_CATALOG_POLICY,
+      });
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+        currency: 'THB',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'activation_receipt_unresolved',
+      });
+    });
+
+    it('upsertConversion > given an expired receipt and its verified stored conversion > then reuses the write-once policy', async () => {
+      const persisted = {
+        conversion_id: 9200,
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        aff_sub1: `user_id:${USER_HEX}`,
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: new Types.ObjectId(ACTIVATION_HEX),
+        ...MANUAL_CATALOG_POLICY,
+      };
+      const { service, captured } = buildServiceWithActivations(
+        () => ({
+          _id: new Types.ObjectId(ACTIVATION_HEX),
+          user_id: USER_HEX,
+          merchant_id: '116955730846111',
+          source: 'shop_detail_manual',
+          offer_id: 116955730846111,
+          provider_offer_id: 1,
+          provider_merchant_id: 77,
+          ...MANUAL_CATALOG_POLICY,
+          expires_at: new Date(Date.now() - 60_000),
+        }),
+        persisted,
+      );
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+        currency: 'THB',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'approved',
+        ...MANUAL_CATALOG_POLICY,
+      });
+    });
+
+    it('upsertConversion > given a deleted receipt replayed as another user > then refuses stored-policy recovery', async () => {
+      const { service, captured } = buildServiceWithActivations(() => null, {
+        conversion_id: 9200,
+        source: 'involve',
+        offer_id: 1,
+        merchant_id: 77,
+        aff_sub1: `user_id:${USER_HEX}`,
+        attribution_source: 'shop_detail_manual',
+        activation_event_id: new Types.ObjectId(ACTIVATION_HEX),
+        ...MANUAL_CATALOG_POLICY,
+      });
+
+      await service.upsertConversion({
+        ...postback(),
+        aff_sub1: `user_id:${OTHER_USER_HEX}`,
+        merchant_id: 77,
+        offer_id: 1,
+        conversion_status: 'approved',
+        currency: 'THB',
+      });
+
+      expect(captured[0]).toMatchObject({
+        conversion_status: 'quarantined',
+        flag_reason: 'activation_receipt_unresolved',
+      });
     });
   });
 
@@ -906,8 +1472,10 @@ describe('ConversionIngestService', () => {
         _id: activationId,
         user_id: HEX24,
         source: 'shop_detail_manual',
+        offer_id: 116955730846111,
         provider_offer_id: 100,
         provider_merchant_id: 88,
+        ...MANUAL_CATALOG_POLICY,
         expires_at: new Date(Date.now() + 60_000),
       };
       const localActivationModel = {

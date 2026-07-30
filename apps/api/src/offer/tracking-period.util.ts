@@ -19,6 +19,7 @@ import { BadRequestException } from '@nestjs/common';
 
 export const DEFAULT_TRACKING_DAYS = 30;
 export const DEFAULT_CONFIRM_DAYS = 30;
+const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const MIN_TRACKING_PERIOD_DAYS = 1;
 const MAX_TRACKING_PERIOD_DAYS = 365;
@@ -147,4 +148,21 @@ export function resolveTrackingPeriod(
     source: partnerConfirm !== null ? 'partner' : 'default',
     ...flowFields,
   };
+}
+
+/**
+ * Manual activation receipts must remain available for every postback that can
+ * arrive inside the customer-facing Tracking -> Confirm promise. Keeping the
+ * full sequential window avoids quarantining a late-but-valid conversion while
+ * retaining a finite TTL for the user-linked click URL.
+ */
+export function resolveManualActivationRetentionMs(
+  offer: TrackingPeriodFields,
+): number {
+  const period = resolveTrackingPeriod(offer);
+  const retentionDays =
+    period.flow_type === 'two_step'
+      ? period.confirm_days
+      : period.tracking_days + period.confirm_days;
+  return retentionDays * MILLISECONDS_PER_DAY;
 }

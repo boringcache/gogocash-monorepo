@@ -3692,6 +3692,64 @@ describe('WithdrawService', () => {
       expect(result.netAmount).toBe(460);
     });
 
+    it('checkWithdraw > given an approved manual conversion with unresolved policy > then blocks the wallet gate', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 10, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'THB',
+          payout: 500,
+          offer_name: 'manual merchant',
+          catalog_offer_source: 'manual',
+          catalog_policy_resolved: false,
+          max_cap: null,
+          datetime_conversion: new Date('2026-07-30T00:00:00.000Z'),
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+
+      await expect(
+        mocks.service.checkWithdraw(VALID_USER_ID),
+      ).rejects.toMatchObject({
+        response: { code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED' },
+        status: 503,
+      });
+    });
+
+    it('checkWithdraw > given a legacy manual-attributed conversion without a catalogue snapshot > then blocks global-cap fallback', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 10, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'THB',
+          payout: 500,
+          offer_name: 'legacy manual merchant',
+          attribution_source: 'shop_detail_manual',
+          catalog_policy_resolved: false,
+          max_cap: null,
+          datetime_conversion: new Date('2026-07-30T00:00:00.000Z'),
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+
+      await expect(
+        mocks.service.checkWithdraw(VALID_USER_ID),
+      ).rejects.toMatchObject({
+        response: { code: 'MANUAL_CASHBACK_POLICY_UNRESOLVED' },
+        status: 503,
+      });
+    });
+
     it('checkWithdraw > #998 > given pre-disclosure conversion with low max_cap > then balance is fee-only (no Max cap)', async () => {
       const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
       mocks.userModel.findOne.mockResolvedValue(userDoc);
@@ -4396,8 +4454,13 @@ describe('WithdrawService', () => {
       expect(lookup?.foreignField).toBeUndefined();
       // Source of truth is the conversion's source, defaulting to 'involve'.
       expect(lookup?.let).toMatchObject({
-        oid: '$offer_id',
-        src: { $ifNull: ['$source', 'involve'] },
+        oid: { $ifNull: ['$catalog_offer_id', '$offer_id'] },
+        src: {
+          $ifNull: [
+            '$catalog_offer_source',
+            { $ifNull: ['$source', 'involve'] },
+          ],
+        },
       });
     });
 
