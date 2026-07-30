@@ -2285,6 +2285,39 @@ describe('AdminService', () => {
       expect(persisted.tracking_link).toBe('https://track.example/new');
     });
 
+    // #1203 — Info from partner claims the GoGoCash app link regenerates on
+    // save; without writing app_deeplink, read-only UI keeps a stale saved URL.
+    it('updateOffer > given partner tracking fields > then regenerates app_deeplink', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          lookup_value: 'oppo',
+          currency: 'THB',
+          commission_store: 2.8,
+          commissions: [],
+          tracking_link: 'https://invl.me/old',
+          affiliate_network_id: 'involve_asia',
+          deeplink_store_id: 'Default/other',
+          app_deeplink:
+            'https://gogocash.app/open/offer/oppo?bestRate=2.8&currency=THB&affNetwork=involve_asia&store=Default%2Fother',
+        }),
+      );
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, {
+        tracking_link: 'https://invl.me/clnovxq',
+        affiliate_network_id: 'involve_asia',
+        deeplink_store_id: 'global',
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.tracking_link).toBe('https://invl.me/clnovxq');
+      expect(persisted.app_deeplink).toBe(
+        'https://gogocash.app/open/offer/oppo?bestRate=2.8&currency=THB&affNetwork=involve_asia',
+      );
+      expect(persisted.app_deeplink).not.toContain('store=');
+    });
+
     it('updateOffer > given a javascript: tracking link > rejects the update', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({

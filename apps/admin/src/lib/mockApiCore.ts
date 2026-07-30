@@ -4012,9 +4012,17 @@ async function handleMockPATCH(
       }
     }
     if (b.deeplink_store_id !== undefined) {
+      // Match production: free-text advertiser line (input+datalist), not a
+      // curated allow-list. Empty string clears back to unset.
       const sid = (b.deeplink_store_id ?? "").trim();
-      if (sid && isValidDeeplinkStoreId(sid)) {
-        offer.deeplink_store_id = sid;
+      offer.deeplink_store_id = sid.length > 0 ? sid : null;
+    }
+    // #1203 — partner-info save posts tracking_link; ignoring it made local
+    // mock saves look successful while the URL snapped back on refresh.
+    if (b.tracking_link !== undefined) {
+      const link = (b.tracking_link ?? "").trim();
+      if (link.length > 0) {
+        offer.tracking_link = link;
       }
     }
     if (b.offer_display_tags != null) {

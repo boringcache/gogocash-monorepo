@@ -644,6 +644,24 @@ describe('AdminController', () => {
       expect(arg.tracking_link).toBe('https://track.example/brand');
     });
 
+    // #1203 — partner-info save always posts these; dropping them at the
+    // controller made Affiliate brand name / network edits look successful
+    // while Mongo stayed unchanged (service tests bypassed this seam).
+    it('updateOffer > given affiliate_network_id and deeplink_store_id > then both forward to the service', () => {
+      controller.updateOffer(
+        'offer-1',
+        {
+          affiliate_network_id: 'accesstrade',
+          deeplink_store_id: 'global',
+        } as never,
+        {},
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.affiliate_network_id).toBe('accesstrade');
+      expect(arg.deeplink_store_id).toBe('global');
+    });
+
     it('updateOffer > given lookup_value > then it forwards the slug for persistence', () => {
       controller.updateOffer(
         'offer-1',

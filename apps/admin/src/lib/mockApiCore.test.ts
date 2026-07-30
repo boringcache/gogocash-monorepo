@@ -1160,6 +1160,27 @@ describe("update-offer lookup slug", () => {
   });
 });
 
+// #1203 — mock update-offer used to ignore tracking_link, so local admin
+// "Save changes" looked successful while the URL snapped back on refresh.
+describe("update-offer partner tracking (#1203)", () => {
+  it("persists tracking_link and deeplink_store_id", async () => {
+    await call("PATCH", ["admin", "update-offer", "o1"], {
+      body: {
+        tracking_link: "https://invl.me/clnovxq",
+        deeplink_store_id: "global",
+        affiliate_network_id: "involve_asia",
+      },
+    });
+    const res = await call("GET", ["offer", "o1"]);
+    const body = res.body as {
+      tracking_link?: string;
+      deeplink_store_id?: string;
+    };
+    expect(body.tracking_link).toBe("https://invl.me/clnovxq");
+    expect(body.deeplink_store_id).toBe("global");
+  });
+});
+
 describe("update-offer product types — pay-in", () => {
   it("persists pay_in, amount, and currency for a cash product line", async () => {
     await call("PATCH", ["admin", "update-offer", "o1"], {
