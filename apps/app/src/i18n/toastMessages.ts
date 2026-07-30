@@ -25,6 +25,11 @@ export type ToastErrorMessage = (typeof toastErrorMessages)[keyof typeof toastEr
 export const authSendErrorMessages = {
   // Firebase's abuse backoff can last hours — never promise a short wait.
   rateLimit: "Too many attempts. Please try again later.",
+  // Firebase SMS anti-abuse / regional carrier block (auth/error-code:-39,
+  // auth/quota-exceeded). Nothing the user did wrong, and no retry count clears
+  // it — point at the email path instead of implying they hammered the button.
+  smsUnavailable:
+    "We can't send SMS codes right now. Please try again later or sign in with email.",
   securityCheck: "Security check failed. Please close and reopen the app, then try again.",
   // #990 — Firebase helper / partitioned sessionStorage after a broken redirect.
   redirectStateLost:
@@ -49,6 +54,7 @@ export const authEmailErrorMessages = {
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
 export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.rateLimit,
+  authSendErrorMessages.smsUnavailable,
   authSendErrorMessages.securityCheck,
   authSendErrorMessages.redirectStateLost,
   authSendErrorMessages.invalidPhone,

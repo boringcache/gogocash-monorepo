@@ -67,6 +67,53 @@ export function unwrapWithdrawMethodRecord(
   );
 }
 
+/**
+ * `GET /withdraw/methods-list` returns the bare array today, but the create/edit
+ * drift behind #1190 proved this route family's envelope is not stable across
+ * API builds. Model both shapes instead of asserting one.
+ */
+export type WithdrawMethodListResponse =
+  | WithdrawMethodRecord[]
+  | { message?: string; data: WithdrawMethodRecord[]; status?: string };
+
+function isWithdrawMethodRecord(value: unknown): value is WithdrawMethodRecord {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+  const record = value as Partial<WithdrawMethodRecord>;
+  return record._id !== undefined && record.account_no !== undefined;
+}
+
+/**
+ * Validate the saved-methods list at the API seam. A wrong envelope or a
+ * malformed row used to reach `mapWithdrawMethodRecordToPayoutMethod` and throw
+ * an untraceable `TypeError` on `account_no` (#1189 on WebKit, #1192 on V8).
+ * Failing loudly here puts the query into its error state — a partial list is
+ * worse than none on the money path, because a member whose method silently
+ * vanished will add a duplicate payout destination.
+ */
+export function unwrapWithdrawMethodRecords(
+  response: WithdrawMethodListResponse | null | undefined,
+): WithdrawMethodRecord[] {
+  const records = Array.isArray(response)
+    ? response
+    : Array.isArray((response as { data?: unknown } | null)?.data)
+      ? (response as { data: WithdrawMethodRecord[] }).data
+      : null;
+
+  if (!records) {
+    throw new Error(
+      "The payout method list API returned an unexpected response shape.",
+    );
+  }
+  if (!records.every(isWithdrawMethodRecord)) {
+    throw new Error(
+      "The payout method list API returned an unexpected record shape.",
+    );
+  }
+  return records;
+}
+
 export type WithdrawBankTransferRequest = {
   accountName: string;
   accountNumber: string;
@@ -138,7 +185,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
       return client.post<CheckWithdrawResponse>("/withdraw/check");
     },
     listMethods() {
-      return client.get<WithdrawMethodRecord[]>("/withdraw/methods-list");
+      return client.get<WithdrawMethodListResponse>("/withdraw/methods-list");
     },
     createMethod(body: CreateWithdrawMethodRequest) {
       return client.post<WithdrawMethodMutationResponse>(

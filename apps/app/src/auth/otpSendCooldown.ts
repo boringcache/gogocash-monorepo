@@ -7,7 +7,10 @@ export function nextOtpSendCooldownSeconds(
   errorKind: string | null,
   currentCooldownSeconds: number,
 ): number {
-  if (errorKind === "rate-limit") {
+  // Firebase's SMS quota / carrier suspension (`auth/error-code:-39`) clears on
+  // its own clock, not on retries — gate it as hard as an explicit rate limit
+  // so a stuck user cannot burn the abuse budget further.
+  if (errorKind === "rate-limit" || errorKind === "sms-unavailable") {
     return Math.max(currentCooldownSeconds, OTP_RATE_LIMIT_COOLDOWN_SECONDS);
   }
   if (errorKind === "security-check") {
