@@ -350,7 +350,17 @@ function ProfileSocialLinkSection() {
   );
 }
 
-/** #1158 — financial frame lives on MyCashBack Setup (not Personal Information). */
+const MYCASHBACK_WITHDRAWAL_CONDITIONS = [
+  "Have at least 50 THB available in GoGoCash.",
+  "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
+  "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee.",
+] as const;
+
+/**
+ * #1158 — financial frame lives on MyCashBack Setup (not Personal Information).
+ * CustomerMyCashbackSetupScreen renders this card only for a linked account, so
+ * the conditions notice cannot imply MyCashback access to an unlinked member.
+ */
 export function ProfileCashbackSummaryCard() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const { colors } = useTheme();
@@ -407,6 +417,24 @@ export function ProfileCashbackSummaryCard() {
   return (
     <View style={styles.profileCashbackCard}>
       <View style={[styles.profileCashbackTop, isCompact ? styles.profileCashbackTopCompact : null]}>
+        <View
+          accessibilityLabel={tc("MyCashback withdrawal conditions")}
+          accessibilityRole="summary"
+          style={styles.profileCashbackConditionsNotice}
+          testID="mycashback-withdrawal-conditions"
+        >
+          <View style={styles.profileCashbackConditionsHeader}>
+            <AlertIcon color={colors.accent} size={20} />
+            <Text style={styles.profileCashbackConditionsTitle}>
+              {tc("MyCashback withdrawal conditions")}
+            </Text>
+          </View>
+          {MYCASHBACK_WITHDRAWAL_CONDITIONS.map((condition) => (
+            <Text key={condition} style={styles.profileCashbackConditionsLine}>
+              • {tc(condition)}
+            </Text>
+          ))}
+        </View>
         <View
           style={[
             styles.profileCashbackHeader,
@@ -771,6 +799,35 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     borderRadius: 24,
     borderWidth: 1,
     overflow: "hidden",
+  },
+  profileCashbackConditionsNotice: {
+    backgroundColor: pickThemed(colors, "#FFF8E1", colors.primarySoft),
+    borderColor: pickThemed(colors, "#F4C95D", colors.primary),
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 6,
+    padding: spacing.md,
+  },
+  profileCashbackConditionsHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  profileCashbackConditionsTitle: {
+    color: colors.accent,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "700",
+    lineHeight: 21,
+    minWidth: 0,
+  },
+  profileCashbackConditionsLine: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    lineHeight: 19,
+    paddingLeft: 28,
   },
   profileCashbackTop: {
     backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
