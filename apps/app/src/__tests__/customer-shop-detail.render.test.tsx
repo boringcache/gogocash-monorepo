@@ -53,6 +53,19 @@ vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
   };
 });
 
+// Fail-closed mint failures must reach error tracking (restored after 3707904).
+// Spy on the seam while keeping every other observability export real so
+// AppProviders' initObservability etc. still resolve.
+const captureHandledException = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/observability/client", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/observability/client")>();
+  return {
+    ...actual,
+    captureHandledException,
+  };
+});
+
 vi.mock("@mobile/auth/useAuthGuardSession", () => ({
   useAuthGuardSession: () => couponRedirectMocks.auth,
 }));
@@ -210,6 +223,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    captureHandledException.mockReset();
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
     couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
@@ -1187,6 +1201,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    captureHandledException.mockReset();
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
     couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
@@ -1358,8 +1373,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
           call[1].failure_reason === "http_error",
       ),
     ).toHaveLength(1);
-    expect(capture.mock.calls.some((call) => call[0] === "$exception")).toBe(
-      false,
+    // A fail-closed mint blocks the click-out, so it must reach error tracking
+    // (restored after 3707904). Single-flight guard => exactly one signal.
+    expect(captureHandledException).toHaveBeenCalledTimes(1);
+    expect(captureHandledException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "affiliate_mint_fallback:http_error",
+      }),
+      expect.objectContaining({ merchantId: 7339, offerId: 339 }),
     );
     expect(openUrl).not.toHaveBeenCalled();
     expect(
@@ -1367,5 +1388,50 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
       ),
     ).toBeTruthy();
+  });
+
+  it("Shop Now > server-error mint > handled exception records the HTTP status (#1215)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: { status?: number },
+        ) => void;
+      }) => {
+        // What production returns on /involve/create-affiliate: a 503 from the
+        // upstream provider, bucketed as server_error with the status attached.
+        onFallback?.("server_error", { status: 503 });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-503",
+      merchant_id: 7339,
+      offer_name: "Server Error Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Server Error Merchant" }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:server_error",
+        }),
+        expect.objectContaining({
+          merchantId: 7339,
+          offerId: 339,
+          status: 503,
+        }),
+      );
+    });
   });
 });

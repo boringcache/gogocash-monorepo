@@ -272,15 +272,18 @@ describe("mintUserTrackingLink", () => {
       [503, "server_error"],
       [400, "http_error"],
     ])(
-      "given HTTP %i > reports the typed %s reason",
+      "given HTTP %i > reports the typed %s reason with the status attached",
       async (status, expectedReason) => {
-        const reasons: string[] = [];
+        const calls: Array<{ reason: string; status?: number }> = [];
         await mintUserTrackingLink({
           ...base,
           fetchImpl: vi.fn().mockResolvedValue({ ok: false, status }),
-          onFallback: (reason) => reasons.push(reason),
+          onFallback: (reason, detail) =>
+            calls.push({ reason, status: detail?.status }),
         });
-        expect(reasons).toEqual([expectedReason]);
+        // The HTTP status rides along so a fail-closed caller can record which
+        // 5xx blocked the click-out (#1215), not just the coarse reason bucket.
+        expect(calls).toEqual([{ reason: expectedReason, status }]);
       },
     );
 
