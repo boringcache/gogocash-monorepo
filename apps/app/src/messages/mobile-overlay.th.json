@@ -548,5 +548,11 @@
   "mobileShopNowSearchOnGoogle": "ค้นหาบน Google",
   "mobileShopNowContinueWithoutCashback": "ไปต่อโดยไม่รับแคชแบ็ก",
   "mobilePayoutAccountDigitsOnly": "เลขที่บัญชีต้องประกอบด้วยตัวเลขเท่านั้น",
-  "mobilePayoutMethodDuplicate": "ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น"
+  "mobilePayoutMethodDuplicate": "ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น",
+  "mobileMyCashbackBalanceLabel": "ยอดเงินคงเหลือจาก MyCashback",
+  "mobileMyCashbackConditionalBalanceHint": "เป็นไปตามเงื่อนไขการถอนเงิน",
+  "mobileMyCashbackWithdrawalConditionsTitle": "เงื่อนไขในการถอนยอดเงินจาก MyCashback",
+  "mobileMyCashbackWithdrawalConditionAvailable": "มียอดเงินคงเหลือใน GoGoCash อย่างน้อย 50 บาท",
+  "mobileMyCashbackWithdrawalConditionMinimums": "ถอนจากแต่ละยอดอย่างน้อย 25 บาท โดยยอด MyCashback ต้องไม่มากกว่ายอด GoGoCash",
+  "mobileMyCashbackWithdrawalConditionCoverage": "ยอดคงเหลือ GoGoCash ต้องครอบคลุมยอด MyCashback และยอดถอนจาก GoGoCash ต้องเพียงพอสำหรับค่าธรรมเนียม"
 }
