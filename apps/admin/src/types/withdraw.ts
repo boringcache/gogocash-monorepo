@@ -44,9 +44,30 @@ export interface ResDataWithdrawsListByUser {
   data: Data;
   fee: Fee;
   withdrawList: WithdrawList[];
+  /**
+   * The user's SAVED payout methods (from `withdrawMethodModel`), distinct from
+   * `withdrawList` (past withdraw requests). Support reads this to confirm a
+   * member's bank details — a member who saved a method but never completed a
+   * withdrawal has an empty `withdrawList` yet still has payout methods here.
+   * Optional: legacy API builds that predate the field omit it.
+   */
+  withdrawMethods?: WithdrawMethod[];
   allConversions: AllConversion[];
   user: User;
   withdrawSumByCurrency: ResWithdrawSumByStatus;
+}
+
+/** A saved payout destination (`GET /withdraw/methods-list` shape). */
+export interface WithdrawMethod {
+  _id: string;
+  /** Digits-only bank/PromptPay number or crypto address (never masked here). */
+  account_no: string | number;
+  account_name: string;
+  bank_name: string;
+  bank_code?: string;
+  is_default?: boolean;
+  method?: string;
+  address?: string;
 }
 export interface ResWithdrawSumByStatus {
   [key: string]: WithdrawSumByCurrency;

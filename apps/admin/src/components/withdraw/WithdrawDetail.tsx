@@ -1647,23 +1647,23 @@ const WithdrawDetail = () => {
                 <h2 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">
                   Withdrawal Methods
                 </h2>
-                {withdrawDetail?.withdrawList &&
-                withdrawDetail.withdrawList.length > 0 ? (
+                {withdrawDetail?.withdrawMethods &&
+                withdrawDetail.withdrawMethods.length > 0 ? (
                   <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900/50">
-                    {withdrawDetail.withdrawList.map((bank, idx) => (
+                    {withdrawDetail.withdrawMethods.map((bank, idx) => (
                       <div
                         key={bank._id}
                         className="border-b border-gray-100 p-4 last:border-b-0 dark:border-gray-800"
                       >
                         <div className="mb-2 flex items-center justify-between gap-2">
-                          {withdrawDetail.withdrawList.length > 1 ? (
+                          {(withdrawDetail.withdrawMethods?.length ?? 0) > 1 ? (
                             <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
                               Account {idx + 1}
                             </p>
                           ) : (
                             <span />
                           )}
-                          {idx === 0 && (
+                          {bank.is_default && (
                             <span
                               title="Default withdrawal method"
                               className="bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1699,9 +1699,15 @@ const WithdrawDetail = () => {
                             <span className="min-w-[120px] font-medium">
                               Account Number:
                             </span>{" "}
-                            {bank.account_number || "N/A"}
+                            {bank.account_no == null || bank.account_no === ""
+                              ? "N/A"
+                              : String(bank.account_no)}
                             <CopyButton
-                              value={bank.account_number?.trim() || "N/A"}
+                              value={
+                                bank.account_no == null
+                                  ? "N/A"
+                                  : String(bank.account_no).trim() || "N/A"
+                              }
                             />
                           </p>
                           <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">

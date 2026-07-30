@@ -160,12 +160,19 @@ export type WithdrawDecision =
 
 export function evaluateWithdraw(
   input: string,
-  balance: number,
+  balance: number | null,
   hasMethod: boolean,
   alreadySubmitted: boolean,
   min = 0,
 ): WithdrawDecision {
   if (alreadySubmitted) {
+    return { ok: false, error: null };
+  }
+  // Unknown balance (wallet payload still loading or unusable) is NOT zero.
+  // Silently refuse without an "insufficient" verdict — the form is gated by
+  // blockWithdrawForm in this state, so a funded member must never be told their
+  // cashback is gone just because we could not resolve their balance yet.
+  if (balance === null) {
     return { ok: false, error: null };
   }
   const amount = parseWithdrawAmount(input);
@@ -416,37 +423,25 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   });
   const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   const balance = useMemo(() => {
-    // Empty wallet resource = legitimate zero (same as Wallet screen), not "unknown".
-    if (
-      env.accountDataSource === "backend" &&
-      walletResource.status === "empty"
-    ) {
-      return 0;
-    }
+    // A genuine zero-balance wallet normalizes to "ready" with netAmountTHB 0
+    // (checkWithdraw always returns totals), so a real zero flows through the
+    // resolver as 0 — not as "empty". The wallet resource now only reports
+    // "empty"/unusable for a payload it cannot parse, which resolves to null here
+    // (unknown), driving blockWithdrawForm → wallet-load error + retry rather than
+    // a fake ฿0 that produced a false "Insufficient available balance."
     return resolveWithdrawAvailableBalance(
       env.accountDataSource,
       walletResource.data,
       fixturesWithdrawn,
       WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB,
     );
-  }, [
-    env.accountDataSource,
-    fixturesWithdrawn,
-    walletResource.data,
-    walletResource.status,
-  ]);
+  }, [env.accountDataSource, fixturesWithdrawn, walletResource.data]);
   const balanceUsd = useMemo(() => {
-    if (
-      env.accountDataSource === "backend" &&
-      walletResource.status === "empty"
-    ) {
-      return 0;
-    }
     return resolveWithdrawAvailableBalanceUsd(
       env.accountDataSource,
       walletResource.data,
     );
-  }, [env.accountDataSource, walletResource.data, walletResource.status]);
+  }, [env.accountDataSource, walletResource.data]);
   const blockWithdrawForm =
     shouldBlockWithdrawForm(env.accountDataSource, walletResource.status) ||
     (env.accountDataSource === "backend" && balance === null);
@@ -577,7 +572,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const remainingCashback = feePreview?.remaining_cashback ?? null;
   const displayFee = feePreview?.final_fee ?? withdrawFee;
   const displayBaseFee = feePreview?.base_fee ?? withdrawFee;
-  const displayBalance = feePreview?.available_balance ?? knownBalance;
+  // number | null — stays null while the wallet balance is unknown/unusable so
+  // the summary renders "—" and evaluateWithdraw refuses without an
+  // "insufficient" verdict, instead of collapsing an unknown balance to ฿0.
+  const displayBalance: number | null =
+    feePreview?.available_balance ?? balance;
   const displayDiscount = feePreview?.discount ?? 0;
   const effectiveMinWithdraw = appliedFeePreview?.min_withdraw ?? minWithdraw;
 
@@ -599,7 +598,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     if (
       mode !== "withdraw" ||
       withdrawStartedRef.current ||
-      blockWithdrawForm
+      blockWithdrawForm ||
+      displayBalance === null
     ) {
       return;
     }
@@ -1282,7 +1282,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </View>
                 <Text style={styles.availableCaption}>
                   {tc(withdrawCopy.availableLabel)} :{" "}
-                  {formatThb(displayBalance)} THB
+                  {displayBalance === null
+                    ? "—"
+                    : `${formatThb(displayBalance)} THB`}
                 </Text>
               </View>
 
@@ -1524,7 +1526,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     {tc(withdrawCopy.activeBalanceLabel)}
                   </Text>
                   <Text style={styles.totalRowValue}>
-                    {formatThb(displayBalance)} THB
+                    {displayBalance === null
+                    ? "—"
+                    : `${formatThb(displayBalance)} THB`}
                   </Text>
                 </View>
                 {Number.isFinite(parsedWithdrawAmount) &&

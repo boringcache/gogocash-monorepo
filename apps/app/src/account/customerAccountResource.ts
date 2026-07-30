@@ -216,27 +216,29 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
         status: "ready",
       };
     }
-    // Money rule (prod-readiness F6): a non-empty wallet payload that is NOT a
-    // valid check-withdraw response (schema drift, or a 200-wrapped error
-    // envelope like { message: "..." }) must NOT fall through to the generic
-    // "ready" branch below — the wallet screen would then render the demo
-    // fixture balances as if they were the user's real money. An empty payload
-    // is a legitimate zero-balance wallet (handled below as "empty"); anything
-    // else is surfaced as a blocking error.
-    if (isMalformedWalletPayload(query.data)) {
-      return {
-        data: null,
-        endpoint,
-        error: new ApiError(
-          "Unexpected wallet response shape.",
-          0,
-          "WALLET_RESPONSE_MALFORMED",
-        ),
-        retry,
-        source: "backend",
-        status: "error",
-      };
-    }
+    // Money rule (prod-readiness F6 + withdraw false-insufficient P0):
+    // POST /withdraw/check (checkWithdraw) ALWAYS returns netAmountTHB +
+    // totalPayoutTHB for a real wallet — even a zero-balance one returns both as
+    // 0, which normalizes to "ready" above. So a payload that FAILS to normalize
+    // is never a legitimate empty wallet; it is an unusable response (a
+    // 200-wrapped error envelope like { message: "..." }, schema drift, or an
+    // empty/absent body from an auth-refresh or proxy edge). It must NOT fall
+    // through to the generic "empty"/"ready" branches: "empty" was being coerced
+    // to a fake ฿0 by the withdraw screen, which then blocked funded members with
+    // a bogus "Insufficient available balance." Surface it as a blocking,
+    // retryable error so the form shows a wallet-load error + retry instead.
+    return {
+      data: null,
+      endpoint,
+      error: new ApiError(
+        "Unexpected wallet response shape.",
+        0,
+        "WALLET_RESPONSE_MALFORMED",
+      ),
+      retry,
+      source: "backend",
+      status: "error",
+    };
   }
 
   // POST /withdraw/check-my-cashback. Same money rule as `wallet` above: a

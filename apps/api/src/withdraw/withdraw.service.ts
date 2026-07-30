@@ -2029,6 +2029,14 @@ export class WithdrawService {
       })
       .sort({ createdAt: -1 })
       .lean();
+    // Saved payout methods (distinct from withdrawList, which is past withdraw
+    // REQUESTS). Support triages a member's bank details from these; a member who
+    // saved a method but never withdrew has an empty withdrawList yet real methods
+    // here. Same source as GET /withdraw/methods-list, admin-scoped via the guard.
+    const withdrawMethods = await this.withdrawMethodModel
+      .find({ user_id: user._id })
+      .sort({ is_default: -1, createdAt: -1 })
+      .lean();
     // const allConversions1 = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${user._id.toString()}` },
@@ -2419,6 +2427,7 @@ export class WithdrawService {
       data: groupedByStatus,
       fee,
       withdrawList,
+      withdrawMethods,
       withdrawSumByCurrency: {
         pending: withdrawSumByCurrencyPending,
         approved: withdrawSumByCurrencyApproved,
