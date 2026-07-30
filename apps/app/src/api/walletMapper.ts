@@ -87,10 +87,11 @@ export function resolveWalletListCheckMetricExtras(
       ? num((withdrawn as { netAmount?: unknown }).netAmount)
       : 0;
 
-  // Only publish approvedAmountTHB when list-check actually returned status
-  // totals — otherwise the wallet mapper must fall back to netAmountTHB.
+  // Always publish approvedAmountTHB once list-check is present — including 0
+  // when there are no status rows. Omitting the key used to trigger a
+  // Total Accumulated → netAmountTHB fallback (#1196 flicker).
   return {
-    ...(rows.length > 0 ? { approvedAmountTHB } : {}),
+    approvedAmountTHB,
     pendingAmountTHB,
     withdrawnAmountTHB,
   };
@@ -101,10 +102,15 @@ export function resolveWalletListCheckMetricExtras(
  * demo numbers must never render as a real balance.
  *
  * #1158 order:
- * 1. Total Accumulated → list-check approved `totalTHB` (else netAmountTHB)
+ * 1. Total Accumulated → list-check approved `totalTHB` (0 until list-check
+ *    extras are supplied — never fall back to withdrawable netAmountTHB)
  * 2. Withdrawable — GoGoCash → `/withdraw/check` `netAmountTHB`
  * 3. Withdrawable — MyCashback → extras.myCashbackWithdrawableTHB
  * 4. Already Withdrawn → list-check `withdrawSumThbApproved.netAmount`
+ *
+ * Callers in backend mode must hold the summary shell until list-check is
+ * ready (see `isWalletSummaryShellBlocking`) so users never see a flicker
+ * between withdrawable-net and approved-lifetime figures (#1196).
  */
 export function mapCheckWithdrawToWalletMetrics(
   response: CheckWithdrawResponse,
@@ -113,9 +119,7 @@ export function mapCheckWithdrawToWalletMetrics(
 ): WalletMetricView[] {
   const withdrawn = extras.withdrawnAmountTHB ?? 0;
   const totalAccumulated =
-    extras.approvedAmountTHB !== undefined
-      ? extras.approvedAmountTHB
-      : response.netAmountTHB;
+    extras.approvedAmountTHB !== undefined ? extras.approvedAmountTHB : 0;
   const gogocashWithdrawable = response.netAmountTHB;
   const myCashbackWithdrawable =
     extras.myCashbackWithdrawableTHB != null &&

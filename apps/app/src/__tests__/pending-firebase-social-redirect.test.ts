@@ -22,16 +22,20 @@ describe("pendingFirebaseSocialRedirect (#1118)", () => {
     expect(readPendingFirebaseSocialRedirect("google")).toBe(false);
   });
 
-  it("given a redirect start > then the flag survives a memory clear via sessionStorage", () => {
-    markPendingFirebaseSocialRedirect("google");
-    expect(sessionStorage.getItem("gogocash.firebaseSocial.redirectPending.google")).toBe(
-      "1",
-    );
+  // Unit (node) project has no Web Storage; this persistence path needs DOM storage.
+  it.skipIf(typeof globalThis.sessionStorage === "undefined")(
+    "given a redirect start > then the flag survives a memory clear via sessionStorage",
+    () => {
+      markPendingFirebaseSocialRedirect("google");
+      expect(sessionStorage.getItem("gogocash.firebaseSocial.redirectPending.google")).toBe(
+        "1",
+      );
 
-    // Simulate a new module-level memory after navigation by clearing only memory
-    // through reset then re-reading from sessionStorage via a fresh mark cycle.
-    resetPendingFirebaseSocialRedirectForTests();
-    sessionStorage.setItem("gogocash.firebaseSocial.redirectPending.google", "1");
-    expect(readPendingFirebaseSocialRedirect("google")).toBe(true);
-  });
+      // Simulate a new module-level memory after navigation by clearing only memory
+      // through reset then re-reading from sessionStorage via a fresh mark cycle.
+      resetPendingFirebaseSocialRedirectForTests();
+      sessionStorage.setItem("gogocash.firebaseSocial.redirectPending.google", "1");
+      expect(readPendingFirebaseSocialRedirect("google")).toBe(true);
+    },
+  );
 });

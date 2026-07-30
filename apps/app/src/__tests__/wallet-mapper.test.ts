@@ -86,6 +86,23 @@ describe("resolveWalletListCheckMetricExtras", () => {
     expect(resolveWalletListCheckMetricExtras(null)).toEqual({});
     expect(resolveWalletListCheckMetricExtras({ netAmountTHB: 1 })).toEqual({});
   });
+
+  it("resolveWalletListCheckMetricExtras > given list-check with empty status totals > then still publishes approvedAmountTHB 0", () => {
+    // Empty totals must not omit approvedAmountTHB — omission used to trigger
+    // the Total → netAmountTHB fallback and flicker after navigation.
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [],
+      withdrawList: [],
+      totalsByStatusAndCurrency: [],
+      withdrawSumThbApproved: { netAmount: 0, count: 0 },
+    });
+
+    expect(extras).toEqual({
+      approvedAmountTHB: 0,
+      pendingAmountTHB: 0,
+      withdrawnAmountTHB: 0,
+    });
+  });
 });
 
 describe("mapCheckWithdrawToWalletMetrics", () => {
@@ -108,13 +125,15 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
     });
   });
 
-  it("given a live balance > then GGC withdrawable uses netAmountTHB", () => {
+  it("mapCheckWithdrawToWalletMetrics > given live net without list-check approved > then Total stays 0.00 (no netAmountTHB fallback)", () => {
+    // #1196 — falling Total Accumulated back to withdrawable net painted the
+    // wrong concept until list-check arrived, then flipped on remount/refetch.
     const metrics = mapCheckWithdrawToWalletMetrics(
       { ...freshUserResponse, netAmountTHB: 3504.6 },
       fixtureMetrics,
     );
 
-    expect(metrics[0]?.amount).toBe("3,504.60");
+    expect(metrics[0]?.amount).toBe("0.00");
     expect(metrics[1]?.amount).toBe("3,504.60");
   });
 
