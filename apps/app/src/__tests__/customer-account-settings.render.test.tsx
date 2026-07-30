@@ -47,6 +47,15 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
   resetSharedSessionStoreForTests: () => {},
 }));
 
+// Change-password seam — the section dynamic-imports the module, so mocking it
+// keeps firebase/auth out of the render suite while exercising the UI wiring.
+const hasEmailPasswordCredential = vi.fn(() => false);
+const changeEmailPassword = vi.fn();
+vi.mock("@mobile/auth/emailPasswordAuth", () => ({
+  hasEmailPasswordCredential: () => hasEmailPasswordCredential(),
+  changeEmailPassword: (...args: unknown[]) => changeEmailPassword(...args),
+}));
+
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -61,7 +70,9 @@ import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 // test documents why with a source-signal check that the screen stayed dependency-free
 // of the interaction primitives (so a future reviewer sees the skip was deliberate,
 // not forgotten):
-//   - KeyboardAwareScreen: SKIPPED — there is no TextInput on the screen.
+//   - KeyboardAwareScreen: SKIPPED — the only TextInputs (the change-password row)
+//     live inside the AccountPageShell ScrollView, so a nested keyboard-aware
+//     scroll is not adopted (it would fight the shell's own scroll).
 //   - haptics.impact (setting change): SKIPPED — the Line/Email toggles are display-only
 //     "Coming soon" placeholders. They render a real react-native Switch for web parity,
 //     but each is permanently `disabled` with no state setter, so there is no setting
@@ -267,8 +278,13 @@ describe("CustomerAccountSettingsScreen (render)", () => {
 });
 
 describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not applicable (source signals)", () => {
-  it("has no TextInput, so KeyboardAwareScreen is correctly not adopted", () => {
-    expect(settingsSource).not.toContain("TextInput");
+  // Superseded (self-service password change shipped): the screen now has
+  // TextInputs for the change-password row. It still does NOT adopt a
+  // standalone KeyboardAwareScreen — the whole page already lives inside the
+  // AccountPageShell ScrollView, so the fields stay reachable when the keyboard
+  // is up without a second scroll container fighting the shell's.
+  it("keeps password inputs inside the AccountPageShell scroll (no nested KeyboardAwareScreen)", () => {
+    expect(settingsSource).toContain("TextInput");
     expect(settingsSource).not.toContain("KeyboardAwareScreen");
   });
 
@@ -412,5 +428,61 @@ describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
     renderScreen();
     expect(screen.getByText("Your Subscription")).toBeTruthy();
+  });
+});
+
+// Self-service password change (email-lockout recovery): the pair to the
+// auth-screen "Forgot password?" link. Only shown for members who actually have
+// a Firebase email/password credential to change.
+describe("CustomerAccountSettingsScreen change-password (render)", () => {
+  beforeEach(() => {
+    hasEmailPasswordCredential.mockReset().mockReturnValue(true);
+    changeEmailPassword.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a phone/social-only account > then the password section is hidden", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    hasEmailPasswordCredential.mockReturnValue(false);
+    renderScreen();
+
+    // Give the async credential probe a tick; it must resolve to "hidden".
+    await waitFor(() => expect(hasEmailPasswordCredential).toHaveBeenCalled());
+    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+  });
+
+  it("given an email/password account > then it updates the Firebase password", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    const newPassword = await screen.findByPlaceholderText("New password");
+    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "brand-new-pw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+
+    await waitFor(() => {
+      expect(changeEmailPassword).toHaveBeenCalledWith("brand-new-pw");
+    });
+    expect(await screen.findByText(/Password updated/)).toBeTruthy();
+  });
+
+  it("given mismatched confirmation > then it warns and never calls Firebase", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    const newPassword = await screen.findByPlaceholderText("New password");
+    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "different-pw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+
+    expect(await screen.findByText(/Passwords do not match/)).toBeTruthy();
+    expect(changeEmailPassword).not.toHaveBeenCalled();
   });
 });

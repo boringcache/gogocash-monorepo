@@ -14,6 +14,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -29,7 +30,12 @@ import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
-import { toastErrorMessages, userErrorMessageFromUnknown } from "@mobile/i18n/toastMessages";
+import {
+  authEmailErrorMessages,
+  authEmailNoticeMessages,
+  toastErrorMessages,
+  userErrorMessageFromUnknown,
+} from "@mobile/i18n/toastMessages";
 import { useToast } from "@mobile/hooks/useToast";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { createPdpaApi } from "@mobile/pdpa/api";
@@ -93,6 +99,7 @@ export function CustomerAccountSettingsScreen() {
       <View style={styles.content}>
         <LanguageRegionSection />
         <AppearanceSection />
+        <ChangePasswordSection />
         {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
             surface — hidden builds drop it, neighbouring sections stay. */}
         {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
@@ -125,6 +132,136 @@ function AccountSettingsTopBar() {
         <Text style={styles.topBarTitle}>{tc(webAccountSettingsPage.title)}</Text>
       </Pressable>
     </Link>
+  );
+}
+
+// Minimum matches Firebase's own weak-password floor (authEmailErrorMessages.weakPassword).
+const MIN_PASSWORD_LENGTH = 6;
+
+// Self-service password change for members who signed in with email/password.
+// Hidden for phone/social-only accounts (no credential to change) and in
+// fixtures mode. Uses Firebase updatePassword directly — the credential lives
+// in Firebase, so there is no API round-trip (mirrors the reset flow on the
+// auth screen). Together they give migrated users a way in and a way to rotate.
+function ChangePasswordSection() {
+  const styles = useThemedStyles(createAccountSettingsScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const toast = useToast();
+  const [available, setAvailable] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+
+  useEffect(() => {
+    // Fixtures mode has no real Firebase session — nothing to change.
+    if (getMobileEnv().accountDataSource !== "backend") {
+      return undefined;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { hasEmailPasswordCredential } = await import(
+          "@mobile/auth/emailPasswordAuth"
+        );
+        if (!cancelled) {
+          setAvailable(hasEmailPasswordCredential());
+        }
+      } catch {
+        // Leave hidden — a probe failure must not render a control that can't work.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!available) {
+    return null;
+  }
+
+  const canSubmit =
+    newPassword.length >= MIN_PASSWORD_LENGTH &&
+    confirmPassword.length > 0 &&
+    !pending;
+
+  const submit = async () => {
+    if (pendingRef.current) {
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      toast.show(tc(authEmailErrorMessages.weakPassword));
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.show(tc("Passwords do not match. Please check them and try again."));
+      return;
+    }
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      const { changeEmailPassword } = await import("@mobile/auth/emailPasswordAuth");
+      await changeEmailPassword(newPassword);
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.show(tc(authEmailNoticeMessages.passwordChanged));
+    } catch (error) {
+      // Never surface raw Firebase error text — map to approved screen copy.
+      const { emailAuthErrorCopy, toEmailAuthErrorKind } = await import(
+        "@mobile/auth/emailAuthErrorKind"
+      );
+      toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{tc("Password")}</Text>
+      <View style={styles.subscriptionCard}>
+        <Text style={styles.subscriptionDescription}>
+          {tc("Change the password you use to sign in with email.")}
+        </Text>
+        <TextInput
+          accessibilityLabel={tc("New password")}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          editable={!pending}
+          onChangeText={setNewPassword}
+          placeholder={tc("New password")}
+          placeholderTextColor={colors.muted}
+          secureTextEntry
+          style={styles.passwordField}
+          value={newPassword}
+        />
+        <TextInput
+          accessibilityLabel={tc("Confirm new password")}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          editable={!pending}
+          onChangeText={setConfirmPassword}
+          placeholder={tc("Confirm new password")}
+          placeholderTextColor={colors.muted}
+          secureTextEntry
+          style={styles.passwordField}
+          value={confirmPassword}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSubmit }}
+          disabled={!canSubmit}
+          onPress={() => void submit()}
+          style={[styles.passwordButton, !canSubmit ? styles.passwordButtonDisabled : null]}
+        >
+          <Text style={styles.subscriptionButtonText}>
+            {pending ? tc("Updating…") : tc("Update password")}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -575,6 +712,32 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "600",
+  },
+  passwordField: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    width: "100%",
+  },
+  passwordButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    width: "100%",
+  },
+  passwordButtonDisabled: {
+    opacity: 0.58,
   },
   subscriptionDisabledNote: {
     color: colors.muted,

@@ -51,7 +51,11 @@ import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader"
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ToastContext } from "@mobile/hooks/useToast";
-import { authSendErrorMessages, toastErrorMessages } from "@mobile/i18n/toastMessages";
+import {
+  authEmailNoticeMessages,
+  authSendErrorMessages,
+  toastErrorMessages,
+} from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
@@ -1077,6 +1081,54 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     })();
   };
 
+  // Recovery escape hatch for migrated users with no Firebase password
+  // credential (and anyone who forgot theirs): fire a Firebase reset email.
+  const handleForgotPassword = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    const email = emailInput.trim();
+    if (!email) {
+      toastCtx?.show(tc(authEmailNoticeMessages.missingEmail));
+      return;
+    }
+    if (!liveAuth) {
+      toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+      return;
+    }
+    authOperationInFlightRef.current = true;
+    setEmailBusy(true);
+    setEmailError(null);
+    void (async () => {
+      try {
+        const { sendEmailPasswordReset } = await import(
+          "@mobile/auth/emailPasswordAuth"
+        );
+        await sendEmailPasswordReset(email);
+        toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+        haptics.success();
+      } catch (error) {
+        const { toEmailAuthErrorKind } = await import(
+          "@mobile/auth/emailAuthErrorKind"
+        );
+        const kind = toEmailAuthErrorKind(error);
+        // A malformed address or a rate-limit is worth correcting inline;
+        // anything else (crucially unknown-email) collapses to the neutral
+        // notice so a reset request can never confirm which emails exist.
+        if (kind === "invalid-email" || kind === "rate-limit") {
+          setEmailError(kind);
+          haptics.error();
+        } else {
+          toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+          haptics.success();
+        }
+      } finally {
+        authOperationInFlightRef.current = false;
+        setEmailBusy(false);
+      }
+    })();
+  };
+
   const handleSocialSignIn = (provider: SocialProvider) => {
     if (socialBusyProviderId || isAuthOperationInFlight()) {
       return;
@@ -2019,6 +2071,25 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <Text accessibilityRole="alert" style={styles.otpError}>
                           {tc(emailAuthErrorCopy[emailError])}
                         </Text>
+                      ) : null}
+                      {emailMode === "signin" ? (
+                        <MotionPressable
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: authOperationBusy }}
+                          disabled={authOperationBusy}
+                          hitSlop={8}
+                          hoverLift={false}
+                          onPress={handleForgotPassword}
+                          pressScale={motion.scale.subtlePress}
+                          style={[
+                            styles.forgotPasswordButton,
+                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                          ]}
+                        >
+                          <Text style={styles.forgotPasswordText}>
+                            {tc("Forgot password?")}
+                          </Text>
+                        </MotionPressable>
                       ) : null}
                     </View>
 
@@ -3074,6 +3145,18 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
+  },
+  // Right-aligned under the password field, like a standard reset affordance.
+  forgotPasswordButton: {
+    alignSelf: "flex-end",
+    justifyContent: "center",
+    minHeight: 32,
+  },
+  forgotPasswordText: {
+    color: colors.primary,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "500",
   },
   otpInputWrap: {
     height: 48,

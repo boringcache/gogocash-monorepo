@@ -44,11 +44,31 @@ export const authSendErrorMessages = {
 /** Email/password sign-in failures — see emailPasswordAuth.toEmailAuthErrorKind. */
 export const authEmailErrorMessages = {
   // One message for wrong-password AND unknown-user: distinct copy would let
-  // an attacker probe which emails have accounts.
-  invalidCredentials: "Email or password is incorrect. Check them and try again.",
+  // an attacker probe which emails have accounts. Migrated accounts with no
+  // Firebase password credential ALSO land here (they can never type a working
+  // password), so the copy points every one of them at the reset link rather
+  // than looping them through retries — without revealing which case they hit.
+  invalidCredentials:
+    "Email or password is incorrect. Try again, or use “Forgot password?” to set a new one.",
   emailInUse: "That email already has an account. Sign in instead.",
   weakPassword: "Password must be at least 6 characters.",
   invalidEmail: "That email doesn't look valid. Check it and try again.",
+  // updatePassword on a stale/absent Firebase session (auth/requires-recent-login).
+  requiresRecentLogin: "For your security, please sign in again before changing your password.",
+} as const;
+
+/**
+ * Email recovery NOTICES — successful outcomes, not errors, so they sit outside
+ * the "Could not … Please try again." house pattern by design.
+ */
+export const authEmailNoticeMessages = {
+  // Deliberately neutral: shown whether or not the email has an account, so a
+  // reset request can never confirm which emails exist (enumeration guard).
+  resetEmailSent:
+    "If that email is registered, we've sent a link to reset your password.",
+  passwordChanged: "Password updated. Use it next time you sign in.",
+  // Reset needs an address before Firebase can send anything.
+  missingEmail: "Enter your email above first, then tap “Forgot password?”.",
 } as const;
 
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
@@ -65,6 +85,7 @@ export const approvedNonStandardErrorMessages = [
   authEmailErrorMessages.emailInUse,
   authEmailErrorMessages.weakPassword,
   authEmailErrorMessages.invalidEmail,
+  authEmailErrorMessages.requiresRecentLogin,
 ] as const;
 
 /** Validates a user-facing error string follows the house pattern. */
