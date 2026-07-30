@@ -166,6 +166,31 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toContain('tc("Loading transactions…")');
   });
 
+  // #1226 — the summary cards were laid out from the VIEWPORT breakpoint
+  // (`compact={!isDesktop}`) while the real constraint is the account shell's
+  // right pane, so desktop got the widest label type at ~115px per card and RNW
+  // broke the labels mid-word ("Withdrawa / ble — …").
+  it("sizes the metric row from the measured container, not the viewport breakpoint", () => {
+    expect(walletSource).toContain("onLayout=");
+    expect(walletSource).toContain("walletMetricRowIsCramped(");
+    expect(walletSource).toContain("WALLET_METRIC_MIN_CARD_WIDTH");
+    // The cards must carry a width floor so flex:1 can never squeeze them under it.
+    const metricCardBlock =
+      walletSource.match(/ {2}metricCard: \{[\s\S]*?\n {2}\}/)?.[0] ?? "";
+    expect(metricCardBlock).toContain("minWidth: WALLET_METRIC_MIN_CARD_WIDTH");
+  });
+
+  it("gives the withdrawable card a Withdraw CTA gated on the numeric balance", () => {
+    // Routes through expo-router <Link asChild href> like the hero CTA — an
+    // imperative router.push() does not navigate from these cards on web.
+    expect(walletSource).toContain('<Link asChild href="/withdraw">');
+    expect(walletSource).toContain("showWithdrawCta");
+    // Gate on the unformatted figure. `amount` is locale formatted, so comparing
+    // it against "0.00" would break under Thai digits and grouping separators.
+    expect(walletSource).toContain("metric.amountTHB === undefined || metric.amountTHB > 0");
+    expect(walletSource).not.toMatch(/metric\.amount\s*!==\s*"0\.00"/);
+  });
+
   it("gives the icon-only back chevron a hitSlop so the tap target reaches 44px", () => {
     // The back-chevron MotionPressable is only 34x40px (styles.backButton);
     // hitSlop expands the tappable area to a comfortable >=44px touch target.
@@ -238,8 +263,14 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // 3-column row — Thai labels wrapped to two lines and the amounts clipped
     // ("0…" THB at 400px). Compact now stacks the cards vertically; each card
     // is a single row of icon → label → amount, so amounts always fit. Desktop
-    // keeps the three-up row.
-    expect(walletSource).toMatch(/compact \? styles\.walletMetricColumn : styles\.walletMetricRow/);
+    // keeps the side-by-side row.
+    // #1226 — the flag is now `useCompact`: the incoming `compact` prop OR a
+    // measured container too narrow to seat the cards. Same contract (compact
+    // stacks, roomy rows), one more way to reach it.
+    expect(walletSource).toMatch(
+      /useCompact \? styles\.walletMetricColumn : styles\.walletMetricRow/,
+    );
+    expect(walletSource).toMatch(/const useCompact =\s*\n?\s*compact \|\| walletMetricRowIsCramped/);
     expect(walletSource).toMatch(/walletMetricColumn:[\s\S]*?flexDirection: "column"/);
     expect(walletSource).toMatch(/metricCardCompact:[\s\S]*?flexDirection: "row"/);
     expect(walletSource).toMatch(/metricAmountRowCompact:[\s\S]*?marginLeft: "auto"/);

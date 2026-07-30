@@ -5,6 +5,13 @@ import { isListCheckResponse } from "@mobile/api/walletTransactions";
 // design copy; only amounts go live).
 export type WalletMetricView = {
   amount: string;
+  /**
+   * The same figure as `amount`, unformatted. #1226 — the Withdraw CTA must
+   * decide on a number, never on the display string: `amount` is locale
+   * formatted (grouping separators, Thai digits), so `amount !== "0.00"` is not
+   * a balance test. Absent on the fixture literals, which carry no live money.
+   */
+  amountTHB?: number;
   currency: string;
   hint: string;
   label: string;
@@ -129,31 +136,32 @@ export function mapCheckWithdrawToWalletMetrics(
       : 0;
 
   return fixtureMetrics.map((metric, index) => {
-    let amount = "0.00";
+    let amountTHB = 0;
     if (
       index === 0 ||
       /total\s*(cashback|accumulated)/i.test(metric.label)
     ) {
-      amount = formatThb(totalAccumulated);
+      amountTHB = totalAccumulated;
     } else if (
       index === 1 ||
       /withdrawable.*gogocash|pending\s*cashback/i.test(metric.label)
     ) {
-      amount = formatThb(gogocashWithdrawable);
+      amountTHB = gogocashWithdrawable;
     } else if (
       index === 2 ||
       /withdrawable.*mycashback/i.test(metric.label)
     ) {
-      amount = formatThb(myCashbackWithdrawable);
+      amountTHB = myCashbackWithdrawable;
     } else if (
       index === 3 ||
       /withdrawn|already\s*withdrawn/i.test(metric.label)
     ) {
-      amount = formatThb(withdrawn);
+      amountTHB = withdrawn;
     }
 
     return {
-      amount,
+      amount: formatThb(amountTHB),
+      amountTHB,
       currency: metric.currency,
       hint: metric.hint,
       label: metric.label,

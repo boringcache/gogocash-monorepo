@@ -169,4 +169,19 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
 
     expect(metrics[2]?.amount).toBe("0.00");
   });
+  // #1226 — the Withdraw CTA decides on this number. `amount` is locale
+  // formatted (grouping separators, and Thai digits under a Thai locale), so a
+  // string compare against "0.00" is not a balance test.
+  it("mapCheckWithdrawToWalletMetrics > given live figures > then each metric carries the unformatted amountTHB", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 4007.57 },
+      fixtureMetrics,
+      { approvedAmountTHB: 100, withdrawnAmountTHB: 20 },
+    );
+
+    expect(metrics[1]?.amount).toBe("4,007.57");
+    expect(metrics[1]?.amountTHB).toBe(4007.57);
+    // Zero stays a real zero, so the CTA can be withheld without parsing copy.
+    expect(metrics[2]?.amountTHB).toBe(0);
+  });
 });
