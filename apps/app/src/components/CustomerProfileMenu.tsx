@@ -9,7 +9,6 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
-import Svg, { Path } from "react-native-svg";
 
 // Re-exported so the shared wallet hero card stays reachable from this module and
 // the profile-menu parity guard keeps locking the popover to the web-parity sources.
@@ -52,31 +51,6 @@ function deriveSummary(session: MobileSession) {
   };
 }
 
-// Down-arrow-into-tray glyph — parity with the web `WithdrawIcon`
-// (src/components/icons/WithdrawIcon.tsx) used on the popover's Withdraw pill.
-function WithdrawGlyph({ color, size = 16 }: { color?: string; size?: number }) {
-  const { colors } = useTheme();
-  const strokeColor = color ?? colors.white;
-  return (
-    <Svg fill="none" height={size} viewBox="0 0 29 29" width={size}>
-      <Path
-        d="M17 1.26667C16.1378 1.09067 15.2489 1.00178 14.3333 1C6.96933 1 1 6.96933 1 14.3333C1 21.6973 6.96933 27.6667 14.3333 27.6667C21.6973 27.6667 27.6667 21.6973 27.6667 14.3333C27.6649 13.4178 27.576 12.5289 27.4 11.6667"
-        stroke={strokeColor}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-      />
-      <Path
-        d="M14.3346 10.3332C12.8613 10.3332 11.668 11.2292 11.668 12.3332C11.668 13.4372 12.8613 14.3332 14.3346 14.3332C15.808 14.3332 17.0013 15.2292 17.0013 16.3332C17.0013 17.4372 15.808 18.3332 14.3346 18.3332M14.3346 10.3332C15.4946 10.3332 16.484 10.8892 16.8493 11.6666M14.3346 10.3332V8.99991M14.3346 18.3332C13.1746 18.3332 12.1853 17.7772 11.82 16.9999M14.3346 18.3332V19.6666M20.9986 7.66924L26.5666 2.09857M27.6653 6.97324L27.508 2.85324C27.508 1.88124 26.928 1.27591 25.8706 1.19991L21.7053 1.00391"
-        stroke={color}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={1.5}
-      />
-    </Svg>
-  );
-}
-
 // Web-only radial+linear glass wash (the popper variant paints `back_wallet.svg`
 // behind a frosted panel). On native the solid `glassFallbackColor` stands in.
 const glassGradientStyle = {
@@ -112,7 +86,6 @@ function PopoverWalletHeroCard({
   title: string;
 }) {
   const styles = useThemedStyles(createProfileMenuStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   return (
     <View style={styles.heroCard}>
@@ -156,8 +129,8 @@ function PopoverWalletHeroCard({
             pressScale={0.98}
             style={styles.heroWithdraw}
           >
+            {/* #1227 — no trailing glyph: the old one read as a `$` bubble. */}
             <Text style={styles.heroWithdrawText}>{tc("Withdraw")}</Text>
-            <WithdrawGlyph color={colors.white} size={16} />
           </MotionPressable>
         </Link>
       </View>

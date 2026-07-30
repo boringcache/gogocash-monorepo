@@ -330,4 +330,31 @@ describe("Expo auth design parity", () => {
       "height: 52",
     ]);
   });
+
+  // #1228 — the desktop card was `height: cardHeight` (690, the hero frame's
+  // size) while `card` sets overflow:hidden, so once the form outgrew 690 the
+  // social buttons were cropped AND unreachable: the page ScrollView scrolls the
+  // page, not the card interior. The token stays 690 for `heroFrame`; only the
+  // card's own constraint changes, which is why the parity assertion above is
+  // untouched.
+  it("auth desktop card > given a form taller than the hero > then the card grows instead of cropping", () => {
+    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+
+    expectStyleBlock(authFile, "cardDesktop", [
+      "minHeight: webAuthPage.desktop.cardHeight",
+      "width: webAuthPage.desktop.formCardWidth",
+    ]);
+    // A fixed height would re-introduce the crop.
+    const cardDesktopBlock = authFile.match(/cardDesktop: \{[\s\S]*?\n {2}\}/)?.[0] ?? "";
+    expect(cardDesktopBlock).not.toMatch(/^\s+height:/m);
+    // The hero keeps the fixed frame — it is an image, and stretching it would
+    // distort the art.
+    expectStyleBlock(authFile, "heroFrame", ["height: webAuthPage.desktop.cardHeight"]);
+    // Mobile was never affected and must stay that way.
+    expectStyleBlock(authFile, "cardMobile", ['overflow: "visible"']);
+    // Register renders the same component (app/register.tsx -> CustomerAuthScreen),
+    // so it inherits this fix; webRegisterPage.desktop.cardHeight has no style
+    // consumer of its own.
+    expect(authFile).not.toContain("webRegisterPage");
+  });
 });

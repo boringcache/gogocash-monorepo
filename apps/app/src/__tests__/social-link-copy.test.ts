@@ -33,7 +33,7 @@ describe("social account linking — copy coverage", () => {
       "Unlinking…",
       "Account linked.",
       "Account unlinked.",
-      "Link to your Social Media for Easy in One-click!",
+      "Link your accounts for one-click sign-in",
     ]);
   });
 

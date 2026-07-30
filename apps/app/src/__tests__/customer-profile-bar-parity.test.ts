@@ -130,6 +130,14 @@ describe("Expo profile dropdown menu navigation", () => {
     expect(menu).not.toContain("useRouter");
   });
 
+  // #1227 — the hero CTA trailed a local WithdrawGlyph whose circle-plus-S
+  // artwork read as a `$` bubble at 16px on the green pill.
+  it("withdraw CTA > given the hero pill > then it renders the label with no trailing glyph", () => {
+    expect(menu).not.toContain("WithdrawGlyph");
+    expect(menu).not.toContain('from "react-native-svg"');
+    expect(menu).toContain('<Text style={styles.heroWithdrawText}>{tc("Withdraw")}</Text>');
+  });
+
   it("menu rows > given each item > then expose an accessible name + close on press", () => {
     expect(menu).toContain("accessibilityLabel={tc(label)}");
     expect(menu).toContain("onPress={onClose}");

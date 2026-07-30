@@ -1,7 +1,6 @@
 import { Link } from "expo-router";
 import {
   ChevronUp as ChevronUpIcon,
-  CircleDollarSign as CoinIcon,
   DeviceMobile as DeviceMobileIcon,
   MousePointerClick as MousePointerClickIcon,
   Plane as PlaneIcon,
@@ -497,20 +496,15 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
 
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
-  // Show "+N Points" beside the coin (product copy). Sized to match the
-  // leaderboard rank-row type scale (avatar/name/points ~18px).
+  // "+N Points" carries the unit on its own. #1227 — the pill used to trail a
+  // CircleDollarSign, which put a `$` mark on a THB product and disagreed with
+  // the ฿ QuestCoinIcon on the leaderboard directly beside it.
   const label = points.trim();
   return (
     <View accessibilityLabel={points} style={styles.taskPointsPill}>
       <Text numberOfLines={1} style={styles.taskPointsText}>
         {label}
       </Text>
-      <CoinIcon
-        color={colors.primaryDark}
-        size={18}
-        strokeWidth={typography.iconStrokeWidth}
-      />
     </View>
   );
 }

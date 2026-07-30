@@ -33,6 +33,10 @@ import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
+import {
+  WALLET_METRIC_MIN_CARD_WIDTH,
+  walletMetricRowIsCramped,
+} from "@mobile/account/walletMetricRow";
 import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
 import { getMobileEnv } from "@mobile/config/env";
 import {
@@ -602,6 +606,12 @@ function WalletCashbackSummary({
   const styles = useThemedStyles(createWalletScreenStyles);
   const tc = useCopy();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
+  const metrics = liveMetrics ?? webWalletCashbackSummary.metrics;
+  // Mobile stays compact unconditionally; desktop falls back to the same stacked
+  // rows when its pane cannot seat the cards side by side.
+  const useCompact =
+    compact || walletMetricRowIsCramped(metricRowWidth, metrics.length);
   return (
     <View
       // #810 — the design-parity label embeds the fixture total ("Total Cashback
@@ -639,9 +649,17 @@ function WalletCashbackSummary({
           ))}
         </View>
       ) : null}
-      <View style={compact ? styles.walletMetricColumn : styles.walletMetricRow}>
-        {(liveMetrics ?? webWalletCashbackSummary.metrics).map((metric) => (
-          <WalletMetricCard compact={compact} key={metric.label} metric={metric} />
+      <View
+        onLayout={(event) => {
+          const { width } = event.nativeEvent.layout;
+          // Only on change — an unconditional setState here would re-render on
+          // every layout pass.
+          setMetricRowWidth((current) => (current === width ? current : width));
+        }}
+        style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
+      >
+        {metrics.map((metric) => (
+          <WalletMetricCard compact={useCompact} key={metric.label} metric={metric} />
         ))}
       </View>
     </View>
@@ -661,6 +679,17 @@ function WalletMetricCard({ compact, metric }: { compact: boolean; metric: Walle
           metric.label === "Pending Cashback"
         ? HourglassIcon
         : BanknoteIcon;
+
+  // #1226 — the card that says "you can withdraw now" had no way to act on it;
+  // the only Withdraw affordances were the hero panel and the account dropdown.
+  // Gate on the unformatted figure, never on `metric.amount` (locale-formatted).
+  // A zero balance gets no CTA rather than a dead-end tap. The minimum-withdraw
+  // rule stays where it is enforced with server data — /withdraw resolves it
+  // from the fee doc (`resolveWithdrawFeeAndMin`), so duplicating a threshold
+  // here would be a second, drifting copy of a money rule.
+  const showWithdrawCta =
+    metric.label === "Withdrawable — GoGoCash" &&
+    (metric.amountTHB === undefined || metric.amountTHB > 0);
 
   return (
     <View
@@ -706,6 +735,21 @@ function WalletMetricCard({ compact, metric }: { compact: boolean; metric: Walle
           {metric.currency}
         </Text>
       </View>
+      {showWithdrawCta ? (
+        <Link asChild href="/withdraw">
+          <MotionPressable
+            accessibilityLabel={tc("Withdraw")}
+            accessibilityRole="link"
+            pressScale={0.98}
+            style={StyleSheet.flatten([
+              styles.metricWithdrawButton,
+              compact ? styles.metricWithdrawButtonCompact : null,
+            ])}
+          >
+            <Text style={styles.metricWithdrawText}>{tc("Withdraw")}</Text>
+          </MotionPressable>
+        </Link>
+      ) : null}
     </View>
   );
 }
@@ -901,8 +945,9 @@ function createWalletScreenStyles(colors: ThemeColors) {
     flexDirection: "row",
     gap: spacing.sm,
   },
-  // Mobile (compact): the three cards stack one per row — three columns at
-  // phone width wrapped the Thai labels and clipped the amounts.
+  // Compact: the four cards stack one per row — columns at phone width wrapped
+  // the Thai labels and clipped the amounts. #1226 — desktop uses this too when
+  // its pane is too narrow to seat them side by side.
   walletMetricColumn: {
     flexDirection: "column",
     gap: spacing.sm,
@@ -914,11 +959,40 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     flex: 1,
     gap: spacing.md,
+    // #1226 — flex:1 with no floor let four cards squeeze to ~115px, which broke
+    // the labels mid-word. The row switches to the stacked layout before any card
+    // is pushed under this.
+    minWidth: WALLET_METRIC_MIN_CARD_WIDTH,
     padding: spacing.md,
   },
   // Compact card is itself a row: [icon | label] … [amount currency]. Tight
   // paddings + the original compact type scale — the amount block is fixed
   // content, so every point saved here goes to the label column.
+  // #1226 — secondary to the hero's Withdraw CTA: same pill geometry, smaller,
+  // so the card gains an action without competing with the primary panel above.
+  metricWithdrawButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: radii.chip,
+    justifyContent: "center",
+    minHeight: 40,
+    // Web: suppress the orange UA focus outline; the pill conveys the action.
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    paddingHorizontal: spacing.md,
+    width: "100%",
+  },
+  // Compact cards are a single row, so the CTA needs its own line and no stretch.
+  metricWithdrawButtonCompact: {
+    alignSelf: "stretch",
+    minHeight: 36,
+  },
+  metricWithdrawText: {
+    color: colors.white,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "600",
+  },
   metricCardCompact: {
     alignItems: "center",
     flexDirection: "row",
