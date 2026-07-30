@@ -56,6 +56,30 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
   });
 });
 
+describe("i18n screen copy coverage — linked MyCashback conditions (#1209)", () => {
+  const copy = [
+    "MyCashback balance",
+    "Subject to withdrawal conditions",
+    "MyCashback withdrawal conditions",
+    "Have at least 50 THB available in GoGoCash.",
+    "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
+    "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee.",
+  ] as const;
+
+  it("translates every condition to Thai", () => {
+    expectAllTranslatedToThai(copy);
+  });
+
+  it("uses the founder-requested Thai balance and banner labels exactly", () => {
+    expect(translateCopy("MyCashback balance", "th")).toBe(
+      "ยอดเงินคงเหลือจาก MyCashback",
+    );
+    expect(translateCopy("MyCashback withdrawal conditions", "th")).toBe(
+      "เงื่อนไขในการถอนยอดเงินจาก MyCashback",
+    );
+  });
+});
+
 // Brand names render identically in en/th (like "LINE"), so they are excluded from the translate check.
 const BRAND_LABELS = new Set<string>(["GoGoPass", "GoGoTrack"]);
 
