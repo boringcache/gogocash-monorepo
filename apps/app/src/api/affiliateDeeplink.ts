@@ -59,6 +59,22 @@ export type MintFallbackReason =
   | "network_error"
   | "invalid_url";
 
+/**
+ * Extra diagnostic detail for a mint fallback.
+ *
+ * `reason` already buckets the failure, but a fail-closed caller sends the raw
+ * fallback to error tracking, and there "server_error" alone cannot tell a
+ * provider outage (503 reservation lock) apart from a one-off upstream 500. The
+ * HTTP status is the missing signal — the app-side capture never recorded it,
+ * so a production 503 surfaced only as a manually-filed bug. Present only for
+ * HTTP-status-derived reasons; timeout / network / auth / url reasons have no
+ * status to report.
+ */
+export type MintFallbackDetail = {
+  /** Upstream HTTP status that produced this fallback, when the mint got one. */
+  status?: number;
+};
+
 class MintTimeoutError extends Error {
   constructor() {
     super("Affiliate mint timed out");
@@ -271,8 +287,13 @@ export async function mintUserTrackingLink({
   fetchImpl?: typeof fetch;
   merchantId: number | undefined;
   offerId: number | undefined;
-  /** Reports why a mint fell back to null, for observability. Optional and additive. */
-  onFallback?: (reason: MintFallbackReason) => void;
+  /**
+   * Reports why a mint fell back to null, for observability. Optional and
+   * additive. `detail.status` carries the upstream HTTP status when the failure
+   * was an HTTP error, so a fail-closed caller can record which 5xx blocked the
+   * click-out instead of just the coarse reason bucket.
+   */
+  onFallback?: (reason: MintFallbackReason, detail?: MintFallbackDetail) => void;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
@@ -347,7 +368,7 @@ export async function mintUserTrackingLink({
   } catch (error) {
     const status = readHttpStatus(error);
     if (status !== null) {
-      onFallback?.(fallbackReasonForStatus(status));
+      onFallback?.(fallbackReasonForStatus(status), { status });
     } else if (
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"

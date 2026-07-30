@@ -52,6 +52,7 @@ import {
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
+  type MintFallbackDetail,
   type MintFallbackReason,
 } from "@mobile/api/affiliateDeeplink";
 import { mapPublicShopCoupons } from "@mobile/api/shopCouponMapper";
@@ -71,6 +72,7 @@ import {
   trackCashbackActivationAbandoned,
   trackCashbackActivationStarted,
 } from "@mobile/analytics/events";
+import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
 import { useReferralBonusPercent } from "@mobile/api/referralBonus";
@@ -300,11 +302,28 @@ export function CustomerShopDetailScreen({
     }
   };
 
-  const reportMintFallback = (reason: MintFallbackReason) => {
+  const reportMintFallback = (
+    reason: MintFallbackReason,
+    detail?: MintFallbackDetail,
+  ) => {
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
       failureStage: "mint",
       failureReason: reason,
+    });
+    // Restore the error-tracking signal removed in 3707904. Since that commit
+    // made openMerchantUrl fail-closed, a failed mint now BLOCKS the core
+    // click-out (the "Cashback tracking unavailable" wall) instead of silently
+    // opening the raw link — so it must reach error tracking, not only the
+    // analytics funnel. Without this a production 503 on /involve/create-affiliate
+    // (#1215) was invisible to alerting and surfaced only as a hand-filed bug.
+    // Keyed by reason so a provider outage (affiliate_mint_fallback:server_error)
+    // groups separately, with the HTTP status attached so 503 (reservation lock)
+    // is distinguishable from a one-off upstream 500.
+    captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+      offerId: shop.offerId,
+      merchantId: shop.merchantId,
+      ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
     });
   };
 
