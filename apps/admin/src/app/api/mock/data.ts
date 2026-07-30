@@ -1055,6 +1055,29 @@ export const mockWithdrawDetail = {
       slip_file: "",
     },
   ],
+  // Saved payout methods (withdrawMethodModel) — the source support triages from,
+  // distinct from withdrawList (past requests). Present even for members who
+  // never completed a withdrawal.
+  withdrawMethods: [
+    {
+      _id: "wm1",
+      account_no: "1234567890",
+      account_name: "Alice Smith",
+      bank_name: "Kasikorn Bank",
+      bank_code: "004",
+      is_default: true,
+      method: "bank_transfer",
+    },
+    {
+      _id: "wm2",
+      account_no: "9876543210",
+      account_name: "Alice Smith",
+      bank_name: "Bangkok Bank",
+      bank_code: "002",
+      is_default: false,
+      method: "bank_transfer",
+    },
+  ],
   allConversions: [
     {
       _id: "ac1",

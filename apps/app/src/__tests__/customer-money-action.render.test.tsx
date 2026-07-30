@@ -183,6 +183,24 @@ describe("evaluateWithdraw", () => {
   it("approves an amount at the minimum withdrawal", () => {
     expect(evaluateWithdraw("300", 3180.24, true, false, 300)).toEqual({ ok: true, amount: 300 });
   });
+
+  it("refuses silently when the balance is unknown (null) — NEVER a false insufficient verdict", () => {
+    // P0 (2026-07-30): an unusable /withdraw/check payload used to collapse to a fake ฿0, so
+    // evaluateWithdraw told funded members "Insufficient available balance." A null balance means
+    // "not resolved yet" (the form is gated by blockWithdrawForm) and must decline WITHOUT the
+    // insufficient copy — no error banner, no withdraw_form_error telemetry.
+    expect(evaluateWithdraw("100", null, true, false, 50)).toEqual({ ok: false, error: null });
+    // Even for a large amount, unknown balance must not surface "insufficient".
+    expect(evaluateWithdraw("999999", null, true, false)).toEqual({ ok: false, error: null });
+  });
+
+  it("still reports a real insufficient balance when the balance IS known and too low", () => {
+    // The null guard must not mask a genuine over-withdrawal on a resolved wallet.
+    expect(evaluateWithdraw("100", 50, true, false)).toEqual({
+      ok: false,
+      error: "Insufficient available balance.",
+    });
+  });
 });
 
 describe("withdraw confirm button is guarded after success (source)", () => {

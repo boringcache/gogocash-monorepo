@@ -116,6 +116,13 @@ async function buildService(): Promise<Mocks> {
     collection: jest.fn().mockReturnValue(legacyManifestCollection),
   };
   const withdrawMethodModel = makeModelMock();
+  // listCheckWithdrawNew reads saved payout methods via find().sort().lean();
+  // default to an empty list so tests that don't care get a resolvable chain.
+  withdrawMethodModel.find.mockReturnValue({
+    sort: jest.fn().mockReturnValue({
+      lean: jest.fn().mockResolvedValue([]),
+    }),
+  });
   const userMyCashbackModel = makeModelMock();
   const withdrawFeeCouponModel = makeModelMock();
   const withdrawFeeCouponRedemptionModel = makeModelMock();
