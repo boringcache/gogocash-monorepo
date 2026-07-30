@@ -404,14 +404,14 @@ describe('OfferService', () => {
       });
     });
 
-    it('findAll > given a public call > then raw tracking-period config is excluded from the projection', async () => {
+    it('findAll > given a public call > then internal tracking and provider identity are excluded from the projection', async () => {
       const query = makeQuery([]);
       offerModel.find.mockReturnValue(query);
 
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle',
+        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id',
       );
     });
 
@@ -1503,6 +1503,18 @@ describe('OfferService', () => {
         }),
       );
       expect(result).toEqual({ _id: 'created-offer' });
+    });
+
+    it('createAdminOffer > rejects provider identity outside the guarded binding command', async () => {
+      await expect(
+        service.createAdminOffer({
+          brand_name: 'Unsafe Manual Brand',
+          affiliate_tracking_link: 'https://track.example/manual',
+          provider_offer_id: '4648',
+          provider_merchant_id: '103494',
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(offerModel.create).not.toHaveBeenCalled();
     });
 
     it('createAdminOffer > given custom-writing mode > then persists the sentinel for mode inference', async () => {

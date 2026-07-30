@@ -30,4 +30,42 @@ describe("localWithdrawFeePreview", () => {
       remaining_cashback: 500,
     });
   });
+
+  it("localWithdrawFeePreview > given a displayed full THB balance with fractional satang > then compares canonical satang", () => {
+    const result = localWithdrawFeePreview({
+      amount: 88.39,
+      availableBalance: 88.386,
+      baseFee: 20,
+      minWithdraw: 50,
+    });
+
+    expect(result).toMatchObject({
+      available_balance: 88.39,
+      final_fee: 20,
+      remaining_cashback: 0,
+      you_will_receive: 68.39,
+    });
+  });
+
+  it("localWithdrawFeePreview > given an amount at least one satang above balance > then still rejects", () => {
+    expect(
+      localWithdrawFeePreview({
+        amount: 88.4,
+        availableBalance: 88.39,
+        baseFee: 20,
+        minWithdraw: 50,
+      }),
+    ).toEqual({ ok: false, reason: "insufficient_balance" });
+  });
+
+  it("localWithdrawFeePreview > given a fractional-satang THB request > then rejects the unsupported precision", () => {
+    expect(
+      localWithdrawFeePreview({
+        amount: 88.394,
+        availableBalance: 88.39,
+        baseFee: 20,
+        minWithdraw: 50,
+      }),
+    ).toEqual({ ok: false, reason: "invalid_amount" });
+  });
 });

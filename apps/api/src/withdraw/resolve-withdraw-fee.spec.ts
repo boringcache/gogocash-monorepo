@@ -1,5 +1,6 @@
 import {
   applyWithdrawFeeCouponDiscount,
+  isWithdrawAmountAboveAvailableBalance,
   normalizeWithdrawFeeCouponCode,
   resolveBaseWithdrawFee,
   resolveWithdrawFeePreview,
@@ -10,6 +11,25 @@ import {
 describe('normalizeWithdrawFeeCouponCode', () => {
   it('normalizeWithdrawFeeCouponCode > given mixed case and spaces > then uppercases and trims', () => {
     expect(normalizeWithdrawFeeCouponCode('  goGo20  ')).toBe('GOGO20');
+  });
+});
+
+describe('isWithdrawAmountAboveAvailableBalance', () => {
+  it('compares THB as exact satang and tokens as exact six-decimal minor units', () => {
+    expect(
+      isWithdrawAmountAboveAvailableBalance({
+        amount: 88.39,
+        availableBalance: 88.386,
+        currency: 'THB',
+      }),
+    ).toBe(false);
+    expect(
+      isWithdrawAmountAboveAvailableBalance({
+        amount: 1.000001,
+        availableBalance: 1,
+        currency: 'USDC',
+      }),
+    ).toBe(true);
   });
 });
 
@@ -317,5 +337,41 @@ describe('resolveWithdrawFeePreview', () => {
       method: 'bank_transfer',
     });
     expect(result).toEqual({ ok: false, reason: 'insufficient_balance' });
+  });
+
+  it('resolveWithdrawFeePreview > given displayed full THB balance with fractional satang > then returns the canonical quote', () => {
+    const result = resolveWithdrawFeePreview({
+      feeRate: {
+        fee_withdraw_thb: 20,
+        minimum_withdraw_thb: 50,
+      },
+      amount: 88.39,
+      availableBalance: 88.386,
+      currency: 'THB',
+      method: 'bank_transfer',
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      available_balance: 88.39,
+      final_fee: 20,
+      remaining_cashback: 0,
+      you_will_receive: 68.39,
+    });
+  });
+
+  it('resolveWithdrawFeePreview > given a THB amount one satang above balance > then rejects', () => {
+    expect(
+      resolveWithdrawFeePreview({
+        feeRate: {
+          fee_withdraw_thb: 20,
+          minimum_withdraw_thb: 50,
+        },
+        amount: 88.4,
+        availableBalance: 88.39,
+        currency: 'THB',
+        method: 'bank_transfer',
+      }),
+    ).toEqual({ ok: false, reason: 'insufficient_balance' });
   });
 });

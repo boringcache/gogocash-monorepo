@@ -264,6 +264,116 @@ export async function registerXtraClick({
   }
 }
 
+/**
+ * Activate an admin-curated offer that already owns a publisher tracking link.
+ *
+ * Manual catalogue ids are synthetic and must never be sent to Involve's
+ * `/deeplink/generate`. The API resolves the stored link, decorates it with the
+ * authenticated member + a durable activation receipt, and returns only the
+ * safe tracked URL.
+ */
+export async function activateManualTrackingLink({
+  accessToken,
+  apiUrl,
+  fetchImpl,
+  offerId,
+  onFallback,
+  timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
+}: {
+  accessToken?: string;
+  apiUrl: string;
+  fetchImpl?: typeof fetch;
+  offerId: number | undefined;
+  onFallback?: (reason: MintFallbackReason) => void;
+  timeoutMs?: number;
+}): Promise<string | null> {
+  if (!offerId) {
+    onFallback?.("missing_ids");
+    return null;
+  }
+  if (fetchImpl && !accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+
+  const controller = new AbortController();
+  let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const body = { offer_id: offerId };
+    const activationRequest = fetchImpl
+      ? fetchImpl(`${apiUrl}/involve/manual-click`, {
+          body: JSON.stringify(body),
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+          signal: controller.signal,
+        }).then(async (response) => {
+          if (!response.ok) {
+            throw Object.assign(
+              new Error(
+                `Manual offer activation failed with status ${response.status}`,
+              ),
+              { status: response.status },
+            );
+          }
+          return (await response.json()) as { deeplink?: string };
+        })
+      : (async () => {
+          const client = await getSharedMobileApiClient(apiUrl);
+          if (!client) {
+            throw Object.assign(new Error("No session store is available"), {
+              code: "MISSING_AUTH",
+            });
+          }
+          return client.post<{ deeplink?: string }>(
+            "/involve/manual-click",
+            body,
+            undefined,
+            { signal: controller.signal },
+          );
+        })();
+
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutTimer = setTimeout(() => {
+        controller.abort();
+        reject(new MintTimeoutError());
+      }, timeoutMs);
+    });
+    const response = await Promise.race([activationRequest, timeout]);
+    const safe = credentialFreeHttpUrl(response?.deeplink);
+    if (!safe) {
+      onFallback?.("invalid_url");
+      return null;
+    }
+    return safe;
+  } catch (error) {
+    const status = readHttpStatus(error);
+    if (status !== null) {
+      onFallback?.(fallbackReasonForStatus(status));
+    } else if (
+      error instanceof MintTimeoutError ||
+      (error as { name?: string })?.name === "AbortError"
+    ) {
+      onFallback?.("timeout");
+    } else if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "MISSING_AUTH"
+    ) {
+      onFallback?.("missing_auth");
+    } else {
+      onFallback?.("network_error");
+    }
+    return null;
+  } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+  }
+}
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
@@ -293,7 +403,10 @@ export async function mintUserTrackingLink({
    * was an HTTP error, so a fail-closed caller can record which 5xx blocked the
    * click-out instead of just the coarse reason bucket.
    */
-  onFallback?: (reason: MintFallbackReason, detail?: MintFallbackDetail) => void;
+  onFallback?: (
+    reason: MintFallbackReason,
+    detail?: MintFallbackDetail,
+  ) => void;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {

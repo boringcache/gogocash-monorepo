@@ -20,6 +20,10 @@ import {
   SocialRewardSchema,
 } from 'src/point/schemas/social-reward.schema';
 import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import {
   GototrackUserSettings,
   GototrackUserSettingsSchema,
 } from 'src/gototrack/schemas/gototrack-user-settings.schema';
@@ -68,6 +72,10 @@ import {
       {
         name: AffiliateMintReservation.name,
         schema: AffiliateMintReservationSchema,
+      },
+      {
+        name: GototrackActivationEvent.name,
+        schema: GototrackActivationEventSchema,
       },
       { name: GototrackUserSettings.name, schema: GototrackUserSettingsSchema },
     ]),

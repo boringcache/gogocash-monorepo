@@ -8,6 +8,10 @@ import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { SocialReward } from 'src/point/schemas/social-reward.schema';
 import { GototrackUserSettings } from 'src/gototrack/schemas/gototrack-user-settings.schema';
+import {
+  GototrackActivationEvent,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { User } from 'src/user/schemas/user.schema';
 import {
   MyCashbackLinkableUser,
@@ -62,11 +66,24 @@ const AFFILIATE_MINT_RESERVATION_EXPORT_FIELDS = [
   'status',
   'tracked_deeplink',
   'provider_started_at',
+  'provider_rejected_at',
+  'provider_status_code',
   'provider_succeeded_at',
   'committed_at',
   'pre_mint_failed_at',
   'created_at',
   'updated_at',
+] as const;
+
+/** Manual activation allowlist: excludes provider-internal identity fields. */
+const MANUAL_ACTIVATION_EXPORT_FIELDS = [
+  'offer_id',
+  'merchant_id',
+  'source',
+  'deeplink',
+  'expires_at',
+  'createdAt',
+  'updatedAt',
 ] as const;
 
 export type PdpaDataBundle = {
@@ -80,6 +97,7 @@ export type PdpaDataBundle = {
   socialRewards: Record<string, unknown>[];
   deeplinks: Record<string, unknown>[];
   affiliateMintReservations: Record<string, unknown>[];
+  manualOfferActivations: Record<string, unknown>[];
   gototrackSettings: Record<string, unknown> | null;
 };
 
@@ -102,6 +120,8 @@ export class PdpaGatherService {
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     @InjectModel(AffiliateMintReservation.name)
     private readonly affiliateMintReservationModel: Model<AffiliateMintReservation>,
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly gototrackActivationEventModel: Model<GototrackActivationEvent>,
     @InjectModel(GototrackUserSettings.name)
     private readonly gototrackSettingsModel: Model<GototrackUserSettings>,
   ) {}
@@ -136,6 +156,7 @@ export class PdpaGatherService {
       socialRewards,
       deeplinks,
       affiliateMintReservations,
+      manualOfferActivations,
       gototrackSettings,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
@@ -147,6 +168,12 @@ export class PdpaGatherService {
       this.socialRewardModel.find({ user_id: oid }).lean(),
       this.deeplinkModel.find({ user_id: oid }).lean(),
       this.affiliateMintReservationModel.find({ user_id: oid }).lean(),
+      this.gototrackActivationEventModel
+        .find({
+          user_id: userId,
+          source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        })
+        .lean(),
       this.gototrackSettingsModel.findOne({ user_id: userId }).lean(),
     ]);
 
@@ -164,6 +191,11 @@ export class PdpaGatherService {
       deeplinks: deeplinks as unknown as Record<string, unknown>[],
       affiliateMintReservations: affiliateMintReservations.map((row) =>
         this.pickAffiliateMintReservation(
+          row as unknown as Record<string, unknown>,
+        ),
+      ),
+      manualOfferActivations: manualOfferActivations.map((row) =>
+        this.pickManualOfferActivation(
           row as unknown as Record<string, unknown>,
         ),
       ),
@@ -188,6 +220,18 @@ export class PdpaGatherService {
     const out: Record<string, unknown> = {};
     for (const key of AFFILIATE_MINT_RESERVATION_EXPORT_FIELDS) {
       if (reservation[key] !== undefined) out[key] = reservation[key];
+    }
+    return out;
+  }
+
+  private pickManualOfferActivation(
+    activation: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = {
+      id: String(activation._id ?? ''),
+    };
+    for (const key of MANUAL_ACTIVATION_EXPORT_FIELDS) {
+      if (activation[key] !== undefined) out[key] = activation[key];
     }
     return out;
   }

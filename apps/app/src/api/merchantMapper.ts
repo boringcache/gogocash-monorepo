@@ -36,6 +36,21 @@ type ProductRate = {
   rate: string;
 };
 
+const KNOWN_OFFER_SOURCES = new Set([
+  "involve",
+  "optimise",
+  "manual",
+  "accesstrade",
+]);
+
+function resolveOfferSource(
+  source: string | undefined,
+): "involve" | "optimise" | "manual" | "accesstrade" | undefined {
+  return source && KNOWN_OFFER_SOURCES.has(source)
+    ? (source as "involve" | "optimise" | "manual" | "accesstrade")
+    : undefined;
+}
+
 /** #465 — map non-tagline product_type rows into the shop detail rate list. */
 export function mapProductTypeRates(
   productType: readonly ProductTypeCashbackRow[] | null | undefined,
@@ -90,8 +105,7 @@ export function resolveActiveShopCashback(
   }
 
   const upsizeRows = offer.upsize_product_types as
-    | ProductTypeCashbackRow[]
-    | undefined;
+    ProductTypeCashbackRow[] | undefined;
   if (Array.isArray(upsizeRows) && upsizeRows.length > 0) {
     return {
       commission_store: undefined,
@@ -166,6 +180,7 @@ type LiveShopDetailFields = {
   productRates: ProductRate[];
   /** #472 — admin Extra Cashback tag toggle (`offer_display_tags.extra_cashback_tag`). */
   showExtraCashbackTag: boolean;
+  source?: "involve" | "optimise" | "manual" | "accesstrade";
   /** Admin "Expire in {n} days" tag; null when off. */
   expireInDays: number | null;
   trackingPeriod: readonly TrackingPeriodStep[];
@@ -181,7 +196,10 @@ export type TrackingPeriodStep = {
 
 function isValidTrackingDays(value: unknown): value is number {
   return (
-    typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 365
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 365
   );
 }
 
@@ -276,15 +294,19 @@ function firstImageUri(
 }
 
 export function mapMerchantOfferToShopDetail<
-  TShop extends ShopDetailIdentity & { trackingPeriod: readonly TrackingPeriodStep[] },
+  TShop extends ShopDetailIdentity & {
+    trackingPeriod: readonly TrackingPeriodStep[];
+  },
 >(
   offer: MerchantOfferResponse,
-  fixtureShop: TShop
+  fixtureShop: TShop,
 ): Omit<TShop, keyof ShopDetailIdentity | "trackingPeriod"> &
   ShopDetailIdentity &
   LiveShopDetailFields {
   const brand =
-    offer.offer_name_display?.trim() || offer.offer_name?.trim() || fixtureShop.brand;
+    offer.offer_name_display?.trim() ||
+    offer.offer_name?.trim() ||
+    fixtureShop.brand;
   // Never fall back to fixture cashback on a live offer — that leaks Grocery Galaxy
   // rates (e.g. 26.5%) onto merchants whose commission fields are empty.
   // #471 — active upsize overrides base commission / product_type for display.
@@ -316,7 +338,11 @@ export function mapMerchantOfferToShopDetail<
     // The per-type breakdown is redundant when the mapper collapses to a single
     // headline row (i.e. "All product types"); flag it so the screen hides it.
     allProductTypes: !preferProductTypeList,
-    bannerUri: firstImageUri(apiBaseUrl, SHOP_BANNER_IMAGE_WIDTH, resolveShopPageBannerUri(offer)),
+    bannerUri: firstImageUri(
+      apiBaseUrl,
+      SHOP_BANNER_IMAGE_WIDTH,
+      resolveShopPageBannerUri(offer),
+    ),
     brand,
     cashback,
     category: resolveOfferDisplayCategory(offer, fixtureShop.category),
@@ -330,11 +356,16 @@ export function mapMerchantOfferToShopDetail<
     id: offer._id,
     isPlatform: offer.is_platform === true,
     logoText: initialsFromBrand(brand),
-    logoUri: firstImageUri(apiBaseUrl, BRAND_LOGO_IMAGE_WIDTH, resolvePublicOfferLogo(offer)),
+    logoUri: firstImageUri(
+      apiBaseUrl,
+      BRAND_LOGO_IMAGE_WIDTH,
+      resolvePublicOfferLogo(offer),
+    ),
     maxCap,
     maxCapCurrency,
     maxPerTransaction: "",
-    merchantId: typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,
+    merchantId:
+      typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,
     offerId: typeof offer.offer_id === "number" ? offer.offer_id : undefined,
     note:
       offer.note_to_user?.trim() ||
@@ -346,11 +377,13 @@ export function mapMerchantOfferToShopDetail<
         : offer.policy_category_id?.trim() || undefined,
     productRates,
     showExtraCashbackTag: offer.offer_display_tags?.extra_cashback_tag === true,
+    source: resolveOfferSource(offer.source),
     expireInDays: resolveExpireInDays(offer),
     // Admin/partner-configured windows when the API sends them; otherwise the
     // fixture's default 30/30 steps.
     trackingPeriod:
-      buildTrackingPeriodSteps(offer.tracking_period) ?? fixtureShop.trackingPeriod,
+      buildTrackingPeriodSteps(offer.tracking_period) ??
+      fixtureShop.trackingPeriod,
     trackingUrl: safeHttpUrl(offer.tracking_link) ?? undefined,
   };
 }

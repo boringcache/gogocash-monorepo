@@ -17,6 +17,12 @@ export type MerchantOfferResponse = {
   /** Affiliate-network ids — Shop Now needs both to mint a per-user link. */
   offer_id?: number;
   merchant_id?: number;
+  /**
+   * Network ownership from the public API. Keep the boundary permissive and
+   * narrow known values in the mapper so an unexpected backend value cannot
+   * break otherwise valid offer payloads.
+   */
+  source?: string;
   commission_store?: number | string;
   /** Offer currency code from public GET /offer/:id (e.g. THB) — used with max_cap (#955). */
   currency?: string;
@@ -65,10 +71,19 @@ export type MerchantOfferResponse = {
 };
 
 /** Narrow an unknown backend payload to a single offer doc. */
-export function isMerchantOfferResponse(payload: unknown): payload is MerchantOfferResponse {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+export function isMerchantOfferResponse(
+  payload: unknown,
+): payload is MerchantOfferResponse {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    Array.isArray(payload)
+  ) {
     return false;
   }
   const candidate = payload as { _id?: unknown; offer_name?: unknown };
-  return typeof candidate._id === "string" && typeof candidate.offer_name === "string";
+  return (
+    typeof candidate._id === "string" &&
+    typeof candidate.offer_name === "string"
+  );
 }

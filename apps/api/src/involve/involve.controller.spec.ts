@@ -46,6 +46,7 @@ describe('InvolveController', () => {
     remove: jest.Mock;
     createAffiliate: jest.Mock;
     createAffiliateAi: jest.Mock;
+    activateManualOffer: jest.Mock;
     registerXtraClick: jest.Mock;
     getConversion: jest.Mock;
     getConversationAllPage: jest.Mock;
@@ -69,6 +70,10 @@ describe('InvolveController', () => {
       remove: jest.fn().mockReturnValue({ removed: true }),
       createAffiliate: jest.fn().mockResolvedValue('https://deeplink.test/abc'),
       createAffiliateAi: jest.fn().mockResolvedValue({ ok: true }),
+      activateManualOffer: jest.fn().mockResolvedValue({
+        activationEventId: 'activation-1',
+        deeplink: 'https://invl.me/manual?aff_sub=safe',
+      }),
       registerXtraClick: jest.fn().mockResolvedValue(undefined),
       getConversion: jest.fn().mockResolvedValue({ page: 1, rows: [] }),
       getConversationAllPage: jest.fn().mockResolvedValue({ total: 0 }),
@@ -154,6 +159,21 @@ describe('InvolveController', () => {
       expect(XTRA_CLICK_RATE_LIMIT).not.toMatchObject({
         key: 'gototrack:activate-mint',
       });
+    });
+
+    it('activateManualOffer > authenticates before enforcing the local click budget', () => {
+      expect(
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          InvolveController.prototype.activateManualOffer,
+        ),
+      ).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          InvolveController.prototype.activateManualOffer,
+        ),
+      ).toEqual(XTRA_CLICK_RATE_LIMIT);
     });
 
     it('createAffiliateAi > authenticates via API key before enforcing the pinned mint budget', () => {
@@ -283,6 +303,20 @@ describe('InvolveController', () => {
       expect(involveService.registerXtraClick).toHaveBeenCalledWith(
         'firebase-uid-1',
         4242,
+      );
+    });
+
+    it('activateManualOffer > resolves the owner from req.user.sub', async () => {
+      const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
+
+      await controller.activateManualOffer(
+        { offer_id: 116955730846111 } as never,
+        req,
+      );
+
+      expect(involveService.activateManualOffer).toHaveBeenCalledWith(
+        'firebase-uid-1',
+        116955730846111,
       );
     });
 

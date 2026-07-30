@@ -34,6 +34,7 @@ import {
 import {
   GototrackActivationEvent,
   GototrackActivationEventDocument,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
@@ -51,6 +52,14 @@ const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
  * because that reason is "we never minted for this user", which is a
  * different ops follow-up. */
 const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
+const MANUAL_ACTIVATION_IDENTITY_MISMATCH_REASON =
+  'manual_activation_identity_mismatch';
+
+type ManualOfferActivationIdentity = {
+  _id: Types.ObjectId;
+  provider_offer_id: number;
+  provider_merchant_id: number;
+};
 
 @Injectable()
 export class ConversionIngestService {
@@ -129,6 +138,43 @@ export class ConversionIngestService {
     return found !== null;
   }
 
+  /**
+   * Manual offers use an already-tracked short link, so their synthetic
+   * catalogue id cannot match the provider's postback offer id. A fresh,
+   * server-created activation id is the durable ownership proof instead.
+   */
+  private async findOwnedManualOfferActivation(
+    userId: string,
+    activationId: string | undefined,
+    providerOfferId: number,
+  ): Promise<ManualOfferActivationIdentity | null> {
+    if (
+      !this.activationEventModel ||
+      !activationId ||
+      !OBJECT_ID_HEX_24.test(activationId)
+    ) {
+      return null;
+    }
+    const activation = await this.activationEventModel
+      .findOne({
+        _id: new Types.ObjectId(activationId),
+        user_id: userId,
+        source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        provider_offer_id: providerOfferId,
+        expires_at: { $gt: new Date() },
+      })
+      .lean<ManualOfferActivationIdentity | null>();
+    if (
+      !activation ||
+      !Number.isInteger(activation.provider_offer_id) ||
+      !Number.isInteger(activation.provider_merchant_id) ||
+      activation.provider_merchant_id <= 0
+    ) {
+      return null;
+    }
+    return activation;
+  }
+
   async upsertFromPostback(
     query: InvolvePostbackQuery | Record<string, unknown>,
   ): Promise<'upserted' | 'skipped'> {
@@ -137,25 +183,42 @@ export class ConversionIngestService {
         ? sanitizePostbackQuery(query as Record<string, unknown>)
         : {};
     const offerIdRaw = firstQueryValue(sanitized, 'offer_id');
-    let merchantId = 0;
-    if (offerIdRaw) {
-      const offerId = Number.parseInt(offerIdRaw, 10);
-      if (!Number.isNaN(offerId)) {
-        merchantId = await this.resolveMerchantId(offerId);
-      }
-    }
+    const providerOfferId = offerIdRaw
+      ? Number.parseInt(offerIdRaw, 10)
+      : Number.NaN;
+    const affSub = firstQueryValue(sanitized, 'aff_sub', 'aff_sub1');
+    const affSub2 = firstQueryValue(sanitized, 'aff_sub2');
+    const claimedUserId = parseUserIdFromAffSub1(affSub);
+    const manualActivation =
+      claimedUserId !== null && Number.isInteger(providerOfferId)
+        ? await this.findOwnedManualOfferActivation(
+            claimedUserId,
+            affSub2,
+            providerOfferId,
+          )
+        : null;
+
+    const catalogMerchantId = Number.isInteger(providerOfferId)
+      ? await this.resolveMerchantId(providerOfferId)
+      : 0;
+    const manualIdentityMatches =
+      manualActivation !== null &&
+      (catalogMerchantId === 0 ||
+        catalogMerchantId === manualActivation.provider_merchant_id);
+    const merchantId = manualIdentityMatches
+      ? manualActivation.provider_merchant_id
+      : catalogMerchantId;
 
     const payload = mapPostbackQueryToConversion(sanitized, merchantId);
     if (!payload) {
       return 'skipped';
     }
 
-    const affSub = firstQueryValue(sanitized, 'aff_sub', 'aff_sub1');
-    const claimedUserId = parseUserIdFromAffSub1(affSub);
-    const matched =
-      claimedUserId !== null &&
-      typeof payload.offer_id === 'number' &&
-      (await this.hasIssuedMint(claimedUserId, payload.offer_id));
+    let matched = false;
+    if (claimedUserId !== null && typeof payload.offer_id === 'number') {
+      matched = await this.hasIssuedMint(claimedUserId, payload.offer_id);
+      if (!matched) matched = manualIdentityMatches;
+    }
     // Three distinct triage buckets, all unattributable but not equally
     // interesting: an explicit guest sentinel is expected anonymous traffic; no
     // parsable user is the hand-pasted-link signature; a parsable user with no
@@ -174,21 +237,17 @@ export class ConversionIngestService {
     // a matched mint through with flagged:true, which balance queries ignore.
     const guarded = applyPostbackIntegrityQuarantine(attributed);
 
-    await this.upsertConversion(guarded, {
-      adapter: 'postback',
-      authoritative: false,
-    });
+    const finalized =
+      (await this.upsertConversion(guarded, {
+        adapter: 'postback',
+        authoritative: false,
+      })) ?? guarded;
 
-    this.captureConversionRecorded(sanitized, guarded);
-    // `guarded`, NEVER `payload` — load-bearing, do not "simplify" back. When
-    // attribution fails, `guarded.conversion_status` is 'quarantined', which
-    // fails notifyCashbackTracked's `pending` gate and suppresses the email.
-    // Passing the pre-quarantine `payload` would let anyone holding the
-    // postback token mail an arbitrary user a fake "we tracked your purchase"
-    // for a purchase that never happened. When attribution succeeds,
-    // applyAttributionQuarantine returns `payload` unchanged, so the accepted
-    // path is identical either way.
-    await this.notifyCashbackTracked(guarded);
+    this.captureConversionRecorded(sanitized, finalized);
+    // Use the post-linkage payload. Manual activation identity checks run
+    // during upsertConversion and may quarantine a row that passed the issued
+    // mint guard above; side effects must reflect that final durable state.
+    await this.notifyCashbackTracked(finalized);
 
     return 'upserted';
   }
@@ -381,10 +440,10 @@ export class ConversionIngestService {
       adapter: 'authoritative_pull',
       authoritative: true,
     },
-  ): Promise<void> {
+  ): Promise<Record<string, unknown> | null> {
     const conversionId = conversion.conversion_id;
     if (conversionId === undefined || conversionId === null) {
-      return;
+      return null;
     }
 
     const status =
@@ -422,7 +481,7 @@ export class ConversionIngestService {
         authoritative: lifecycleOptions.authoritative === true,
         transitionVersion: outcome.transition_version,
       });
-      return;
+      return enriched;
     }
 
     await this.conversionModel.findOneAndUpdate(
@@ -443,6 +502,7 @@ export class ConversionIngestService {
           ? enriched.lifecycle_transition_version
           : undefined,
     });
+    return enriched;
   }
 
   private async enqueueProvisionalScore(
@@ -482,6 +542,34 @@ export class ConversionIngestService {
    * credits on aff_sub1 alone, which is how legacy traffic without Phase D
    * decoration continues to work.
    */
+  private quarantineActivationMismatch<T extends Record<string, unknown>>(
+    payload: T,
+    reason: string,
+    audit: Record<string, unknown>,
+  ): T {
+    const rawBase =
+      payload.raw &&
+      typeof payload.raw === 'object' &&
+      !Array.isArray(payload.raw)
+        ? (payload.raw as Record<string, unknown>)
+        : {};
+    const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
+    return {
+      ...payload,
+      conversion_status: QUARANTINE_STATUS,
+      flagged: true,
+      flag_reason: reason,
+      raw: {
+        ...rawBase,
+        original_conversion_status: payload.conversion_status,
+        ...audit,
+        ...(hasOriginalFlagReason
+          ? { original_flag_reason: payload.flag_reason }
+          : {}),
+      },
+    };
+  }
+
   private async applyActivationLinkage<
     T extends { aff_sub1?: string; aff_sub2?: string; raw?: unknown } & Record<
       string,
@@ -514,35 +602,44 @@ export class ConversionIngestService {
     if (!claimedUserId) return payload;
 
     if (claimedUserId === activationUserId) {
+      if (activation.source === MANUAL_OFFER_ACTIVATION_SOURCE) {
+        const providerOfferId = Number(activation.provider_offer_id);
+        const providerMerchantId = Number(activation.provider_merchant_id);
+        if (
+          !Number.isInteger(providerOfferId) ||
+          providerOfferId <= 0 ||
+          !Number.isInteger(providerMerchantId) ||
+          providerMerchantId <= 0 ||
+          payload.offer_id !== providerOfferId ||
+          payload.merchant_id !== providerMerchantId
+        ) {
+          return this.quarantineActivationMismatch(
+            payload,
+            MANUAL_ACTIVATION_IDENTITY_MISMATCH_REASON,
+            {
+              activation_provider_offer_id: activation.provider_offer_id,
+              activation_provider_merchant_id: activation.provider_merchant_id,
+            },
+          );
+        }
+      }
+      const attributionSource =
+        activation.source === MANUAL_OFFER_ACTIVATION_SOURCE
+          ? MANUAL_OFFER_ACTIVATION_SOURCE
+          : 'gototrack';
       return {
         ...payload,
-        attribution_source: 'gototrack',
+        attribution_source: attributionSource,
         activation_event_id: new Types.ObjectId(affSub2),
       };
     }
 
-    // Mismatch — treat like the attribution quarantine: preserve the prior
-    // status/flag in `raw` for ops review so the machine verdict is auditable.
-    const rawBase =
-      payload.raw &&
-      typeof payload.raw === 'object' &&
-      !Array.isArray(payload.raw)
-        ? (payload.raw as Record<string, unknown>)
-        : {};
-    const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
-    return {
-      ...payload,
-      conversion_status: QUARANTINE_STATUS,
-      flagged: true,
-      flag_reason: ACTIVATION_USER_MISMATCH_REASON,
-      raw: {
-        ...rawBase,
-        original_conversion_status: payload.conversion_status,
+    return this.quarantineActivationMismatch(
+      payload,
+      ACTIVATION_USER_MISMATCH_REASON,
+      {
         activation_user_id: activationUserId,
-        ...(hasOriginalFlagReason
-          ? { original_flag_reason: payload.flag_reason }
-          : {}),
       },
-    };
+    );
   }
 }

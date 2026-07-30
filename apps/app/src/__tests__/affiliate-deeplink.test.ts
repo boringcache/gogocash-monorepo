@@ -10,6 +10,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 }));
 
 import {
+  activateManualTrackingLink,
   appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
@@ -47,6 +48,55 @@ describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
   it("returns empty for a blank tracking link", () => {
     expect(appendUserAffSub("", "660f0000abc")).toBe("");
     expect(appendUserAffSub("   ", "660f0000abc")).toBe("");
+  });
+});
+
+describe("activateManualTrackingLink", () => {
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("uses the authenticated manual-click route and returns its safe link", async () => {
+    sharedClientMocks.post.mockResolvedValue({
+      activationEventId: "68bf99fed9667685c1637607",
+      deeplink:
+        "https://invl.me/manual?aff_sub=user_id%3Aabc&aff_sub2=68bf99fed9667685c1637607",
+    });
+
+    await expect(
+      activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+      }),
+    ).resolves.toBe(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc&aff_sub2=68bf99fed9667685c1637607",
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/involve/manual-click",
+      { offer_id: 116955730846111 },
+      undefined,
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
+  it("fails closed when the API returns an unsafe link", async () => {
+    const onFallback = vi.fn();
+    sharedClientMocks.post.mockResolvedValue({
+      deeplink: "javascript:alert(1)",
+    });
+
+    await expect(
+      activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback,
+      }),
+    ).resolves.toBeNull();
+    expect(onFallback).toHaveBeenCalledWith("invalid_url");
   });
 });
 

@@ -5,14 +5,17 @@ export const AFFILIATE_MINT_RESERVATION_COLLECTION =
   'affiliate_mint_reservations';
 export const AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX =
   'affiliate_mint_reservation_safe_expiry_v1';
-export const AFFILIATE_MINT_RESERVATION_TTL_INDEX =
+export const AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX =
   'affiliate_mint_reservation_safe_expiry_v2';
+export const AFFILIATE_MINT_RESERVATION_TTL_INDEX =
+  'affiliate_mint_reservation_safe_expiry_v3';
 export const AFFILIATE_MINT_RESERVATION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 export type AffiliateMintReservationStatus =
   | 'reserved'
   | 'pre_mint_failed'
   | 'provider_started'
+  | 'provider_rejected'
   | 'provider_succeeded'
   | 'committed';
 
@@ -60,6 +63,7 @@ export class AffiliateMintReservation {
       'reserved',
       'pre_mint_failed',
       'provider_started',
+      'provider_rejected',
       'provider_succeeded',
       'committed',
     ],
@@ -80,6 +84,12 @@ export class AffiliateMintReservation {
 
   @Prop({ type: Date })
   provider_succeeded_at?: Date;
+
+  @Prop({ type: Date })
+  provider_rejected_at?: Date;
+
+  @Prop({ type: Number })
+  provider_status_code?: number;
 
   @Prop({ type: Date })
   committed_at?: Date;
@@ -127,7 +137,9 @@ AffiliateMintReservationSchema.index(
     name: AFFILIATE_MINT_RESERVATION_TTL_INDEX,
     expireAfterSeconds: 0,
     partialFilterExpression: {
-      status: { $in: ['reserved', 'committed', 'pre_mint_failed'] },
+      status: {
+        $in: ['reserved', 'committed', 'pre_mint_failed', 'provider_rejected'],
+      },
     },
   },
 );

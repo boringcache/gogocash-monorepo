@@ -129,6 +129,53 @@ function roundMoney(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+function withdrawCurrencyScale(currency: string): number {
+  return currency.toUpperCase() === 'THB' ? 100 : 1_000_000;
+}
+
+function toWithdrawMinorUnits(value: number, currency: string): number {
+  return Math.round(value * withdrawCurrencyScale(currency));
+}
+
+export function normalizeWithdrawAmount(
+  value: number,
+  currency: string,
+): number {
+  return (
+    toWithdrawMinorUnits(value, currency) / withdrawCurrencyScale(currency)
+  );
+}
+
+export function hasWithdrawCurrencyPrecision(
+  value: number,
+  currency: string,
+): boolean {
+  if (!Number.isFinite(value)) {
+    return false;
+  }
+  const normalized = normalizeWithdrawAmount(value, currency);
+  const tolerance =
+    Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(normalized)) * 4;
+  return Math.abs(value - normalized) <= tolerance;
+}
+
+export function isWithdrawAmountAboveAvailableBalance(input: {
+  amount: number;
+  availableBalance: number;
+  currency: string;
+}): boolean {
+  if (
+    !Number.isFinite(input.amount) ||
+    !Number.isFinite(input.availableBalance)
+  ) {
+    return true;
+  }
+  return (
+    toWithdrawMinorUnits(input.amount, input.currency) >
+    toWithdrawMinorUnits(input.availableBalance, input.currency)
+  );
+}
+
 export function applyWithdrawFeeCouponDiscount(input: {
   baseFee: number;
   currency: string;
@@ -213,6 +260,11 @@ export function resolveWithdrawFeePreview(input: {
   const amount = asNonNegativeNumber(input.amount);
   const availableBalance = asNonNegativeNumber(input.availableBalance);
   const base = resolveBaseWithdrawFee(input.feeRate, input.currency);
+  const canonicalAmount = normalizeWithdrawAmount(amount, base.currency);
+  const canonicalAvailableBalance = normalizeWithdrawAmount(
+    availableBalance,
+    base.currency,
+  );
 
   let minWithdraw = base.minWithdraw;
   if (
@@ -226,7 +278,13 @@ export function resolveWithdrawFeePreview(input: {
   if (amount < minWithdraw) {
     return { ok: false, reason: 'below_minimum' };
   }
-  if (amount > availableBalance) {
+  if (
+    isWithdrawAmountAboveAvailableBalance({
+      amount,
+      availableBalance,
+      currency: base.currency,
+    })
+  ) {
     return { ok: false, reason: 'insufficient_balance' };
   }
 
@@ -255,20 +313,20 @@ export function resolveWithdrawFeePreview(input: {
     };
   }
 
-  const youWillReceive = roundMoney(amount - finalFee);
+  const youWillReceive = roundMoney(canonicalAmount - finalFee);
   if (youWillReceive < 0) {
     return { ok: false, reason: 'negative_receive' };
   }
 
   return {
     ok: true,
-    available_balance: availableBalance,
+    available_balance: canonicalAvailableBalance,
     min_withdraw: minWithdraw,
     base_fee: base.baseFee,
     discount,
     final_fee: finalFee,
     you_will_receive: youWillReceive,
-    remaining_cashback: roundMoney(availableBalance - amount),
+    remaining_cashback: roundMoney(canonicalAvailableBalance - canonicalAmount),
     currency: base.currency,
     ...(couponMeta ? { coupon: couponMeta } : {}),
   };

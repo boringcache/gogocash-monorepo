@@ -36,6 +36,7 @@ import { buildUserConversionScopeFilter } from 'src/withdraw/conversion-user-id.
 import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
+  AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
@@ -45,6 +46,12 @@ import { CategoryIntegrityService } from 'src/policy/category-integrity.service'
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
+import {
+  GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
+  MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+  type GototrackActivationEvent,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 export { AFFILIATE_MINT_RESERVATION_COLLECTION } from './schemas/affiliate-mint-reservation.schema';
 
@@ -68,6 +75,7 @@ export class InvolveConversionSyncError extends Error {
 
 /** Stable error code: Involve /authenticate rejected our credentials. */
 const GOGOSENSE_UPSTREAM_AUTH_FAILED = 'GOGOSENSE_UPSTREAM_AUTH_FAILED';
+const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 const AFFILIATE_SOURCE = 'involve';
 const DESTINATION_IDENTITY_INDEX = 'affiliate_destination_identity_unique_v1';
 const GENERAL_DESTINATION_SENTINEL =
@@ -80,6 +88,8 @@ const PROVIDER_TIMEOUT_MS = 10_000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
+const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
+const MANUAL_OFFER_ACTIVATION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const INVOLVE_LOGO_FIELDS = [
   'logo',
   'logo_desktop',
@@ -243,19 +253,15 @@ function providerHttpStatus(error: unknown): number | null {
 /**
  * Definitive provider rejections where Involve could not have minted a link.
  *
- * Timeouts / 5xx / network drops stay uncertain (`provider_started` fenced)
- * because the provider may have acted. A clear 4xx body (e.g. Lazada CPS 422
- * "Program is not available in Involve Asia") did not mint — safe to reclaim
- * so Shop Now is not permanently 503'd for that user×offer (#1232).
- *
- * 401 is excluded: the mint path retries once with a fresh token, and a failed
- * refresh mid-flight remains uncertain by design.
+ * Only response codes with an established no-mint meaning are reclaimable.
+ * Ambiguous 4xx responses such as 408/409, timeouts, 5xx, and network drops
+ * stay uncertain (`provider_started` fenced) because the provider may have
+ * acted. Lazada CPS 422 "Program is not available in Involve Asia" is the
+ * production recovery case for #1232.
  */
 function isDefinitiveProviderRejection(error: unknown): boolean {
   const status = providerHttpStatus(error);
-  if (status === null) return false;
-  if (status === 401) return false;
-  return status >= 400 && status < 500;
+  return status === 400 || status === 404 || status === 422;
 }
 
 function providerRejectionFailureCode(
@@ -313,6 +319,7 @@ export class InvolveService {
   private destinationIdentityIndexReady = false;
   private destinationIdentityIndexPromise: Promise<boolean> | null = null;
   private reservationRetentionIndexPromise: Promise<boolean> | null = null;
+  private manualActivationRetentionIndexPromise: Promise<boolean> | null = null;
   private readonly inFlightAffiliateMints = new Map<
     string,
     Promise<DeeplinkCacheRow>
@@ -340,6 +347,40 @@ export class InvolveService {
     // Retention is deliberately best-effort: a missing TTL index retains safe
     // records longer, while mint correctness remains enforced by reservations.
     void this.ensureMintReservationRetentionIndex();
+    // Manual activation receipts contain user-linked outbound URLs. Refuse new
+    // receipts if their source-scoped TTL cannot be established.
+    void this.ensureManualActivationRetentionIndex();
+  }
+
+  async ensureManualActivationRetentionIndex(): Promise<boolean> {
+    if (this.manualActivationRetentionIndexPromise) {
+      return this.manualActivationRetentionIndexPromise;
+    }
+    this.manualActivationRetentionIndexPromise = (async () => {
+      try {
+        await this.deeplinkModel.db
+          .collection(GOTOTRACK_ACTIVATION_EVENT_COLLECTION)
+          .createIndex(
+            { expires_at: 1 },
+            {
+              name: MANUAL_OFFER_ACTIVATION_TTL_INDEX,
+              expireAfterSeconds: 0,
+              partialFilterExpression: {
+                source: MANUAL_OFFER_ACTIVATION_SOURCE,
+              },
+            },
+          );
+        return true;
+      } catch {
+        this.logger.warn(
+          'Manual offer activation retention index is unavailable; new receipts remain disabled.',
+        );
+        return false;
+      } finally {
+        this.manualActivationRetentionIndexPromise = null;
+      }
+    })();
+    return this.manualActivationRetentionIndexPromise;
   }
 
   async ensureMintReservationRetentionIndex(): Promise<boolean> {
@@ -356,27 +397,35 @@ export class InvolveService {
             expireAfterSeconds: 0,
             partialFilterExpression: {
               status: {
-                $in: ['reserved', 'committed', 'pre_mint_failed'],
+                $in: [
+                  'reserved',
+                  'committed',
+                  'pre_mint_failed',
+                  'provider_rejected',
+                ],
               },
             },
           },
         );
-        // The v1 index used the same key with a narrower partial filter. Create
-        // and confirm v2 first, then remove v1; reversing the order would open a
-        // retention gap if createIndex failed on a replica during deployment.
-        await collection
-          .dropIndex(AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX)
-          .catch((error: unknown) => {
+        // v1/v2 use the same key with narrower partial filters. Create and
+        // confirm v3 first, then remove both predecessors; reversing the order
+        // would open a retention gap if createIndex failed on a replica.
+        for (const previousIndex of [
+          AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
+          AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
+        ]) {
+          await collection.dropIndex(previousIndex).catch((error: unknown) => {
             const codeName =
               typeof error === 'object' && error !== null && 'codeName' in error
                 ? (error as { codeName?: unknown }).codeName
                 : undefined;
             if (codeName !== 'IndexNotFound') {
               this.logger.warn(
-                'Affiliate mint reservation legacy retention index could not be removed; v2 remains active.',
+                'Affiliate mint reservation legacy retention index could not be removed; v3 remains active.',
               );
             }
           });
+        }
         return true;
       } catch {
         console.warn(
@@ -686,8 +735,8 @@ export class InvolveService {
    */
   async registerXtraClick(userId: string, offerId: number): Promise<void> {
     const userObjectId = requireObjectId(userId, 'user id');
-    if (!Number.isInteger(offerId)) {
-      throw new BadRequestException('offer_id must be an integer');
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
+      throw new BadRequestException('offer_id must be a positive safe integer');
     }
     // `source` is REQUIRED here, for three separate reasons — do not drop it to
     // "widen" the lookup:
@@ -757,6 +806,107 @@ export class InvolveService {
       },
       { upsert: true },
     );
+  }
+
+  /**
+   * Activate an admin-curated offer whose stored tracking link is already
+   * publisher-attributed.
+   *
+   * Manual offer ids are stable catalogue identities, not Involve
+   * offer/merchant ids. Sending them to `/deeplink/generate` deterministically
+   * returns 422 and used to strand the distributed mint reservation. This path
+   * never contacts the provider: it decorates the offer's server-trusted link
+   * with the authenticated member id and a per-click durable receipt.
+   */
+  async activateManualOffer(
+    userId: string,
+    offerId: number,
+  ): Promise<{ activationEventId: string; deeplink: string }> {
+    const userObjectId = requireObjectId(userId, 'user id');
+    if (!Number.isSafeInteger(offerId) || offerId <= 0) {
+      throw new BadRequestException('offer_id must be a positive safe integer');
+    }
+    if (!(await this.ensureManualActivationRetentionIndex())) {
+      throw new ServiceUnavailableException(
+        'Manual offer activation retention is temporarily unavailable',
+      );
+    }
+
+    const offer = await this.offerModel
+      .findOne(
+        {
+          offer_id: offerId,
+          source: 'manual',
+          status: 'approved',
+          disabled: { $ne: true },
+        },
+        'offer_id merchant_id tracking_link provider_offer_id provider_merchant_id',
+      )
+      .lean<{
+        merchant_id?: number;
+        tracking_link?: string;
+        provider_offer_id?: number;
+        provider_merchant_id?: number;
+      } | null>();
+    if (!offer) {
+      throw new NotFoundException('Manual offer not found');
+    }
+    if (
+      !Number.isInteger(offer.provider_offer_id) ||
+      Number(offer.provider_offer_id) <= 0 ||
+      !Number.isInteger(offer.provider_merchant_id) ||
+      Number(offer.provider_merchant_id) <= 0
+    ) {
+      throw new ServiceUnavailableException(
+        'Manual offer provider attribution is not configured',
+      );
+    }
+
+    const activationId = new Types.ObjectId();
+    const tracked = new URL(canonicalTrackedDestination(offer.tracking_link));
+    tracked.searchParams.set(
+      'aff_sub',
+      `user_id:${userObjectId.toHexString()}`,
+    );
+    tracked.searchParams.set('aff_sub2', activationId.toHexString());
+    const deeplink = canonicalTrackedDestination(tracked.toString());
+    const now = new Date();
+
+    try {
+      await this.deeplinkModel.db
+        .collection<GototrackActivationEvent>(
+          GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
+        )
+        .insertOne({
+          _id: activationId,
+          user_id: userObjectId.toHexString(),
+          merchant_id: String(offerId),
+          offer_id: offerId,
+          network_merchant_id: Number(offer.merchant_id ?? offerId),
+          provider_offer_id: Number(offer.provider_offer_id),
+          provider_merchant_id: Number(offer.provider_merchant_id),
+          source: MANUAL_OFFER_ACTIVATION_SOURCE,
+          deeplink,
+          expires_at: new Date(
+            now.getTime() + MANUAL_OFFER_ACTIVATION_RETENTION_MS,
+          ),
+          createdAt: now,
+          updatedAt: now,
+        } as GototrackActivationEvent & {
+          _id: Types.ObjectId;
+          createdAt: Date;
+          updatedAt: Date;
+        });
+    } catch {
+      throw new ServiceUnavailableException(
+        'Manual offer activation is temporarily unavailable',
+      );
+    }
+
+    return {
+      activationEventId: activationId.toHexString(),
+      deeplink,
+    };
   }
 
   async createAffiliateAi(
@@ -1042,47 +1192,6 @@ export class InvolveService {
     return result.matchedCount === 1;
   }
 
-  /**
-   * Reclaim a `provider_started` fence after a definitive Involve 4xx.
-   *
-   * Only the owning attempt may reclaim; uncertain failures (timeout / 5xx /
-   * mid-flight 401) must keep the fence so we never double-mint.
-   */
-  private async markProviderRejectedReclaimable(
-    identity: DestinationIdentity,
-    ownerToken: string,
-    attemptToken: string,
-    failureCode: AffiliateMintReservationFailureCode,
-  ): Promise<boolean> {
-    const now = new Date();
-    const result = await this.mintReservationCollection().updateOne(
-      {
-        _id: reservationId(identity),
-        status: 'provider_started',
-        owner_token: ownerToken,
-        attempt_token: attemptToken,
-      },
-      {
-        $set: {
-          status: 'pre_mint_failed',
-          pre_mint_failed_at: now,
-          failure_code: failureCode,
-          expires_at: new Date(
-            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
-          ),
-          updated_at: now,
-        },
-        // Lift the uncertain fence: Involve confirmed no mint, so remint must
-        // be able to reclaim via reclaimPreMintFailedReservation (which
-        // requires provider_started_at absent — same gate as auth failures).
-        $unset: {
-          provider_started_at: '',
-        },
-      },
-    );
-    return result.matchedCount === 1;
-  }
-
   private async markProviderStarted(
     identity: DestinationIdentity,
     ownerToken: string,
@@ -1109,6 +1218,75 @@ export class InvolveService {
       },
     );
     return result.matchedCount === 1;
+  }
+
+  private async markProviderRejected(
+    identity: DestinationIdentity,
+    ownerToken: string,
+    attemptToken: string,
+    statusCode: number,
+  ): Promise<boolean> {
+    const now = new Date();
+    const result = await this.mintReservationCollection().updateOne(
+      {
+        _id: reservationId(identity),
+        status: 'provider_started',
+        owner_token: ownerToken,
+        attempt_token: attemptToken,
+      },
+      {
+        $set: {
+          status: 'provider_rejected',
+          provider_rejected_at: now,
+          provider_status_code: statusCode,
+          failure_code: providerRejectionFailureCode(statusCode),
+          lease_expires_at: new Date(
+            now.getTime() + PROVIDER_REJECTION_RETRY_COOLDOWN_MS,
+          ),
+          expires_at: new Date(
+            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+          updated_at: now,
+        },
+      },
+    );
+    return result.matchedCount === 1;
+  }
+
+  private async reclaimProviderRejectedReservation(
+    identity: DestinationIdentity,
+    ownerToken: string,
+    attemptToken: string,
+  ): Promise<AffiliateMintReservation | null> {
+    const now = new Date();
+    const reclaimed = await this.mintReservationCollection().findOneAndUpdate(
+      {
+        _id: reservationId(identity),
+        status: 'provider_rejected',
+        lease_expires_at: { $lte: now },
+      },
+      {
+        $set: {
+          status: 'reserved',
+          owner_token: ownerToken,
+          attempt_token: attemptToken,
+          lease_expires_at: new Date(now.getTime() + MINT_LEASE_MS),
+          expires_at: new Date(
+            now.getTime() + AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+          ),
+          updated_at: now,
+        },
+        $unset: {
+          provider_started_at: '',
+          provider_rejected_at: '',
+          provider_status_code: '',
+          failure_code: '',
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    if (reclaimed) this.assertReservationMatches(reclaimed, identity);
+    return reclaimed;
   }
 
   private async persistProviderResult(
@@ -1324,25 +1502,24 @@ export class InvolveService {
     }
 
     // From this point on the provider may have acted. Uncertain failures
-    // (timeout / 5xx / mid-flight 401) leave the durable provider_started
-    // fence in place so we never double-mint. Definitive 4xx rejections
-    // (Involve did not mint — e.g. 422 program unavailable) are reclaimed to
-    // pre_mint_failed so Shop Now is not permanently 503'd (#1232).
+    // (timeout / 5xx / mid-flight 401) keep the provider_started fence so we
+    // never double-mint. Definitive 4xx rejections are fenced with a bounded
+    // cooldown before they can be reclaimed.
     let deep: ResponseGenerateDeeplink;
     try {
       deep = await this.createDeeplinkInvolveWithToken(providerInput, token);
     } catch (error) {
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
-        const reclaimed = await this.markProviderRejectedReclaimable(
+        const fenced = await this.markProviderRejected(
           identity,
           ownerToken,
           attemptToken,
-          providerRejectionFailureCode(status),
+          status,
         ).catch(() => false);
-        if (!reclaimed) {
-          this.logger.warn(
-            `Affiliate definitive provider rejection (${status}) could not reclaim reservation; leaving fence in place.`,
+        if (!fenced) {
+          throw new ServiceUnavailableException(
+            'Affiliate provider rejection could not be durably fenced',
           );
         }
         throw providerRejectionException(status, error);
@@ -1418,6 +1595,31 @@ export class InvolveService {
           reservation = reclaimed;
           continue;
         }
+      }
+
+      if (reservation.status === 'provider_rejected') {
+        const rejectionCooldownElapsed =
+          reservation.lease_expires_at.getTime() <= Date.now();
+        if (rejectionCooldownElapsed) {
+          const reclaimed = await this.reclaimProviderRejectedReservation(
+            identity,
+            ownerToken,
+            attemptToken,
+          );
+          if (reclaimed) {
+            reservation = reclaimed;
+            continue;
+          }
+        }
+        throw new HttpException(
+          {
+            message:
+              'Cashback tracking is unavailable for this merchant right now.',
+            code: GOGOSENSE_DEEPLINK_UNAVAILABLE,
+            upstreamStatusCode: reservation.provider_status_code,
+          },
+          422,
+        );
       }
 
       const leaseExpired = reservation.lease_expires_at.getTime() <= Date.now();

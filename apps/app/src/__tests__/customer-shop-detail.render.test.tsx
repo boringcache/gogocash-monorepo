@@ -10,13 +10,15 @@ import { Linking } from "react-native";
 
 const couponRedirectMocks = vi.hoisted(() => ({
   auth: { isAuthed: true, ready: true },
+  activateManualTrackingLink: vi.fn(),
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
   routerPush: vi.fn(),
   session: {
-    current: { access_token: "backend-jwt" } as
-      | { access_token: string; _id?: string }
-      | null,
+    current: { access_token: "backend-jwt" } as {
+      access_token: string;
+      _id?: string;
+    } | null,
   },
 }));
 
@@ -48,6 +50,7 @@ vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
     await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
   return {
     ...actual,
+    activateManualTrackingLink: couponRedirectMocks.activateManualTrackingLink,
     mintUserTrackingLink: couponRedirectMocks.mintUserTrackingLink,
     registerXtraClick: couponRedirectMocks.registerXtraClick,
   };
@@ -224,6 +227,10 @@ describe("CustomerShopDetailScreen (render)", () => {
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
     captureHandledException.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValue(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc",
+    );
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
     couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
@@ -436,6 +443,59 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
+  it("manual offer Shop Now uses the pre-minted activation path and never sends synthetic ids to Involve mint", async () => {
+    merchantResourceState.data = {
+      _id: "manual-lazada",
+      merchant_id: 116955730846111,
+      offer_name: "Lazada - CPS",
+      offer_id: 116955730846111,
+      source: "manual",
+      tracking_link: "https://invl.me/manual-lazada",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Lazada - CPS" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiUrl: getMobileEnv().apiUrl,
+        offerId: 116955730846111,
+      }),
+    );
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/manual?aff_sub=user_id%3Aabc",
+      );
+    });
+  });
+
+  it("manual offer without a public tracking link still never enters the provider mint path", () => {
+    merchantResourceState.data = {
+      _id: "manual-missing-link",
+      merchant_id: 116955730846111,
+      offer_name: "Manual Merchant",
+      offer_id: 116955730846111,
+      source: "manual",
+    };
+    merchantResourceState.source = "backend";
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValueOnce(null);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Manual Merchant" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 116955730846111 }),
+    );
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+  });
+
   it("fails closed when Shop Now minting fails, then discloses an explicit unattributed continue", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
@@ -567,7 +627,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     merchantResourceState.source = "backend";
     // Never resolves: proves the redirect does not await the registration. A
     // member must not wait on bookkeeping to reach the merchant.
-    couponRedirectMocks.registerXtraClick.mockReturnValue(new Promise(() => {}));
+    couponRedirectMocks.registerXtraClick.mockReturnValue(
+      new Promise(() => {}),
+    );
     const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
 
     renderScreen({ isXtra: true });
@@ -1202,6 +1264,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
     captureHandledException.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValue(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc",
+    );
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
     couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
@@ -1388,6 +1454,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         $exception_fingerprint: "affiliate_mint_fallback:http_error",
       }),
     );
+    expect(capture.mock.calls.some((call) => call[0] === "$exception")).toBe(
+      false,
+    );
     expect(openUrl).not.toHaveBeenCalled();
     expect(
       screen.getByText(
@@ -1401,10 +1470,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       async ({
         onFallback,
       }: {
-        onFallback?: (
-          reason: string,
-          detail?: { status?: number },
-        ) => void;
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
       }) => {
         // What production returns on /involve/create-affiliate: a 503 from the
         // upstream provider, bucketed as server_error with the status attached.

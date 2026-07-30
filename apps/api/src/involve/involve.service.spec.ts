@@ -21,6 +21,7 @@ import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import {
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
+  AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -796,10 +797,18 @@ describe('InvolveService', () => {
           expireAfterSeconds: 0,
           partialFilterExpression: {
             status: {
-              $in: ['reserved', 'committed', 'pre_mint_failed'],
+              $in: [
+                'reserved',
+                'committed',
+                'pre_mint_failed',
+                'provider_rejected',
+              ],
             },
           },
         },
+      );
+      expect(reservationCollection.dropIndex).toHaveBeenCalledWith(
+        AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
       );
       expect(reservationCollection.dropIndex).toHaveBeenCalledWith(
         AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
@@ -1210,6 +1219,122 @@ describe('InvolveService', () => {
       );
     });
 
+    it('records a definitive provider 422 as retryable rejection instead of poisoning the reservation', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockRejectedValueOnce(
+        Object.assign(new Error('unprocessable'), {
+          response: { status: 422, data: { status_code: 422 } },
+        }),
+      );
+      const dto = {
+        offer_id: 347,
+        merchant_id: 7347,
+        deeplink: 'https://merchant.example/provider-rejected',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 422 });
+      const rejected = Array.from(reservationStore.values())[0];
+      expect(rejected).toMatchObject({
+        status: 'provider_rejected',
+        failure_code: 'provider_program_unavailable',
+        provider_status_code: 422,
+      });
+      expect(rejected.provider_rejected_at).toBeInstanceOf(Date);
+      expect(rejected.expires_at).toBeInstanceOf(Date);
+
+      // Cooldown retries are stable and never contact the paid provider.
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 422 });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+
+      rejected.lease_expires_at = new Date(Date.now() - 1);
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          data: { tracking_link: 'https://track.example/recovered-422' },
+        },
+      });
+      deeplinkModel.create.mockResolvedValue({ _id: 'recovered-422' });
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).resolves.toEqual({ _id: 'recovered-422' });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+      expect(rejected).toMatchObject({
+        status: 'committed',
+        tracked_deeplink: 'https://track.example/recovered-422',
+      });
+    });
+
+    it('keeps a provider 5xx uncertain and never remints it', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      mockedAxios.post.mockRejectedValueOnce(
+        Object.assign(new Error('upstream unavailable'), {
+          response: { status: 500, data: { status_code: 500 } },
+        }),
+      );
+      const dto = {
+        offer_id: 348,
+        merchant_id: 7348,
+        deeplink: 'https://merchant.example/provider-uncertain',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toThrow('upstream unavailable');
+      const uncertain = Array.from(reservationStore.values())[0];
+      expect(uncertain.status).toBe('provider_started');
+      uncertain.lease_expires_at = new Date(Date.now() - 1);
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([408, 409])(
+      'keeps an ambiguous provider %i fenced and never remints it',
+      async (statusCode) => {
+        const user = { _id: new Types.ObjectId() };
+        userModel.findOne.mockResolvedValue(user);
+        deeplinkModel.findOne.mockResolvedValue(null);
+        cache.get.mockResolvedValue('tok');
+        mockedAxios.post.mockRejectedValueOnce(
+          Object.assign(new Error(`ambiguous provider ${statusCode}`), {
+            response: {
+              status: statusCode,
+              data: { status_code: statusCode },
+            },
+          }),
+        );
+        const dto = {
+          offer_id: 350 + statusCode,
+          merchant_id: 7350 + statusCode,
+          deeplink: `https://merchant.example/provider-${statusCode}`,
+        } as never;
+
+        await expect(
+          service.createAffiliate(dto, user._id.toString()),
+        ).rejects.toThrow(`ambiguous provider ${statusCode}`);
+        const uncertain = Array.from(reservationStore.values())[0];
+        expect(uncertain.status).toBe('provider_started');
+        uncertain.lease_expires_at = new Date(Date.now() - 1);
+
+        await expect(
+          service.createAffiliate(dto, user._id.toString()),
+        ).rejects.toMatchObject({ status: 503 });
+        expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+      },
+    );
+
     it('does not let a stale owner mark a replacement reservation as pre-mint failed', async () => {
       const userId = new Types.ObjectId().toString();
       const dto = {
@@ -1311,15 +1436,22 @@ describe('InvolveService', () => {
 
       const failed = Array.from(reservationStore.values())[0];
       expect(failed).toMatchObject({
-        status: 'pre_mint_failed',
+        status: 'provider_rejected',
         failure_code: 'provider_program_unavailable',
+        provider_status_code: 422,
       });
       expect(failed.expires_at).toBeInstanceOf(Date);
-      // Fence lifted: definitive 422 means Involve did not mint — same reclaim
-      // shape as auth pre-mint failures (provider_started_at must be absent).
-      expect(failed).not.toHaveProperty('provider_started_at');
+      // Definitive rejection is retryable, but a short cooldown prevents every
+      // member tap from immediately hammering the unavailable provider.
+      expect(failed.provider_started_at).toBeInstanceOf(Date);
 
       mockedAxios.post.mockClear();
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({ status: 422 });
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+
+      failed.lease_expires_at = new Date(Date.now() - 1);
       mockedAxios.post.mockResolvedValueOnce({
         data: {
           data: { tracking_link: 'https://track.example/lazada-recovered' },
@@ -1905,6 +2037,163 @@ describe('InvolveService', () => {
       expect(mockedAxios.post).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
     });
+  });
+
+  describe('activateManualOffer', () => {
+    const USER_HEX = '68bf99fed9667685c1637607';
+
+    it('decorates the authoritative manual link and persists a per-click receipt without contacting Involve', async () => {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      };
+      deeplinkModel.db.collection.mockImplementation((name: string) =>
+        name === 'gogosense_activation_events'
+          ? activationCollection
+          : reservationCollection,
+      );
+      offerModel.findOne.mockReturnValue(
+        query({
+          source: 'manual',
+          offer_id: 116955730846111,
+          merchant_id: 116955730846111,
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+          tracking_link: 'https://invl.me/manual-link',
+          status: 'approved',
+          disabled: false,
+        }),
+      );
+
+      const result = await service.activateManualOffer(
+        USER_HEX,
+        116955730846111,
+      );
+      const parsed = new URL(result.deeplink);
+
+      expect(parsed.searchParams.get('aff_sub')).toBe(`user_id:${USER_HEX}`);
+      expect(parsed.searchParams.get('aff_sub2')).toBe(
+        result.activationEventId,
+      );
+      expect(activationCollection.createIndex).toHaveBeenCalledWith(
+        { expires_at: 1 },
+        {
+          name: 'manual_offer_activation_expiry_v1',
+          expireAfterSeconds: 0,
+          partialFilterExpression: { source: 'shop_detail_manual' },
+        },
+      );
+      expect(activationCollection.insertOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user_id: USER_HEX,
+          source: 'shop_detail_manual',
+          offer_id: 116955730846111,
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+          deeplink: result.deeplink,
+          expires_at: expect.any(Date),
+        }),
+      );
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unknown/non-approved manual offer without writing evidence', async () => {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn(),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      offerModel.findOne.mockReturnValue(query(null));
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toThrow(NotFoundException);
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the manual offer has no trusted provider identity', async () => {
+      const activationCollection = {
+        createIndex: jest.fn().mockResolvedValue('manual-ttl'),
+        insertOne: jest.fn(),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      offerModel.findOne.mockReturnValue(
+        query({
+          source: 'manual',
+          offer_id: 116955730846111,
+          tracking_link: 'https://invl.me/manual-link',
+          status: 'approved',
+          disabled: false,
+        }),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('fails closed before writing when the source-scoped TTL cannot be established', async () => {
+      const activationCollection = {
+        createIndex: jest
+          .fn()
+          .mockRejectedValue(new Error('index unavailable')),
+        insertOne: jest.fn(),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({ status: 503 });
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(activationCollection.insertOne).not.toHaveBeenCalled();
+    });
+
+    it('revalidates retention before every activation and fails closed after index drift', async () => {
+      const activationCollection = {
+        createIndex: jest
+          .fn()
+          .mockResolvedValueOnce('manual-ttl')
+          .mockRejectedValueOnce(new Error('index options drifted')),
+        insertOne: jest.fn().mockResolvedValue({ acknowledged: true }),
+      };
+      deeplinkModel.db.collection.mockReturnValue(activationCollection);
+      offerModel.findOne.mockReturnValue(
+        query({
+          source: 'manual',
+          offer_id: 116955730846111,
+          merchant_id: 116955730846111,
+          provider_offer_id: 4648,
+          provider_merchant_id: 103494,
+          tracking_link: 'https://invl.me/manual-link',
+          status: 'approved',
+          disabled: false,
+        }),
+      );
+
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).resolves.toMatchObject({ deeplink: expect.any(String) });
+      await expect(
+        service.activateManualOffer(USER_HEX, 116955730846111),
+      ).rejects.toMatchObject({ status: 503 });
+
+      expect(activationCollection.createIndex).toHaveBeenCalledTimes(2);
+      expect(activationCollection.insertOne).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
+      'rejects invalid manual offer id %p before touching Mongo',
+      async (offerId) => {
+        await expect(
+          service.activateManualOffer(USER_HEX, offerId),
+        ).rejects.toThrow(BadRequestException);
+        expect(deeplinkModel.db.collection).not.toHaveBeenCalled();
+        expect(offerModel.findOne).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('registerXtraClick', () => {
