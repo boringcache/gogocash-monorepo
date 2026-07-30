@@ -6,11 +6,19 @@ import { authEmailErrorMessages, authSendErrorMessages } from "@mobile/i18n/toas
  * map statically without pulling firebase/auth into the bundle (same split as
  * authSendErrorKind.ts for the phone flow).
  */
+/**
+ * Raised by changeEmailPassword when Firebase has no signed-in user. Declared
+ * here (firebase-free module) so both the error mapper and the auth module can
+ * share it without pulling firebase/auth into the static bundle.
+ */
+export const NO_CURRENT_USER_CODE = "gogocash/no-current-user";
+
 export type EmailAuthErrorKind =
   | "invalid-credentials"
   | "email-in-use"
   | "weak-password"
   | "invalid-email"
+  | "requires-recent-login"
   | "rate-limit"
   | "generic";
 
@@ -20,6 +28,7 @@ export const emailAuthErrorCopy: Record<EmailAuthErrorKind, string> = {
   "email-in-use": authEmailErrorMessages.emailInUse,
   "weak-password": authEmailErrorMessages.weakPassword,
   "invalid-email": authEmailErrorMessages.invalidEmail,
+  "requires-recent-login": authEmailErrorMessages.requiresRecentLogin,
   "rate-limit": authSendErrorMessages.rateLimit,
   generic: authSendErrorMessages.generic,
 };
@@ -41,7 +50,14 @@ export function toEmailAuthErrorKind(error: unknown): EmailAuthErrorKind {
     case "auth/weak-password":
       return "weak-password";
     case "auth/invalid-email":
+    case "auth/missing-email":
       return "invalid-email";
+    // Changing the password on a stale session (or one Firebase never
+    // restored) needs a fresh sign-in first — surface that instead of a
+    // generic failure so the user knows the fix.
+    case "auth/requires-recent-login":
+    case NO_CURRENT_USER_CODE:
+      return "requires-recent-login";
     case "auth/too-many-requests":
       return "rate-limit";
     default:

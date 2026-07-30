@@ -26,12 +26,14 @@ vi.mock("expo-router", () => ({
 // error-kind mapping and copy stay REAL so the rendered copy is under test.
 const signInWithEmail = vi.fn();
 const registerWithEmail = vi.fn();
+const sendEmailPasswordReset = vi.fn();
 vi.mock("@mobile/auth/emailPasswordAuth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/auth/emailPasswordAuth")>();
   return {
     ...actual,
     signInWithEmail: (...args: unknown[]) => signInWithEmail(...args),
     registerWithEmail: (...args: unknown[]) => registerWithEmail(...args),
+    sendEmailPasswordReset: (...args: unknown[]) => sendEmailPasswordReset(...args),
   };
 });
 
@@ -71,6 +73,7 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     routerReplace.mockClear();
     signInWithEmail.mockReset();
     registerWithEmail.mockReset();
+    sendEmailPasswordReset.mockReset().mockResolvedValue(undefined);
     exchangeFirebaseIdToken.mockReset();
   });
 
@@ -165,6 +168,27 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
       expect(readStoredSession()?.access_token).toBe("new-backend-token");
     });
     expect(signInWithEmail).not.toHaveBeenCalled();
+  });
+
+  it("sign-in form > exposes a 'Forgot password?' link that fires a Firebase reset", async () => {
+    openEmailForm();
+    fireEvent.change(screen.getByPlaceholderText("Email address"), {
+      target: { value: "locked@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+
+    await waitFor(() => {
+      expect(sendEmailPasswordReset).toHaveBeenCalledWith("locked@example.com");
+    });
+    // Recovery must never sign the user in or exchange a token.
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    expect(readStoredSession()).toBeNull();
+  });
+
+  it("create-account mode > hides the 'Forgot password?' link", () => {
+    openEmailForm();
+    fireEvent.click(screen.getByText("New to GoGoCash? Create an account"));
+    expect(screen.queryByRole("button", { name: "Forgot password?" })).toBeNull();
   });
 
   it("email form > 'Use phone number instead' returns to the phone step", () => {
