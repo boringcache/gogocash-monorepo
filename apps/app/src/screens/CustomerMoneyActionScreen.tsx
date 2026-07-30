@@ -189,6 +189,15 @@ export function evaluateWithdraw(
   return { ok: true, amount };
 }
 
+/**
+ * Keep the long Thai MyCashback label readable on compact Android phones.
+ * Adaptive stacking preserves font scaling; proportionally shrinking the whole
+ * screen would make text and touch targets inaccessible (#1207).
+ */
+export function shouldStackWithdrawMyCashbackToggle(width: number): boolean {
+  return width < 360;
+}
+
 const WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB = 3180.24;
 const WITHDRAW_METHOD_DUPLICATE_CODE = "WITHDRAW_METHOD_DUPLICATE";
 const WITHDRAW_METHOD_DUPLICATE_MESSAGE =
@@ -359,6 +368,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const stackMyCashbackToggle = shouldStackWithdrawMyCashbackToggle(width);
   const env = getMobileEnv();
   const queryClient = useQueryClient();
   const withdrawFormAttemptRef = useRef(0);
@@ -1283,15 +1293,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     accessibilityState={{ checked: includeMyCashback }}
                     accessibilityLabel={tc(withdrawCopy.myCashbackToggleLabel)}
                     onPress={() => setIncludeMyCashback((on) => !on)}
-                    style={{
-                      alignItems: "center",
-                      flexDirection: "row",
-                      justifyContent: "space-between",
-                      gap: 12,
-                    }}
+                    style={[
+                      styles.myCashbackToggleRow,
+                      stackMyCashbackToggle
+                        ? styles.myCashbackToggleRowStacked
+                        : null,
+                    ]}
                     testID="withdraw-mycashback-toggle"
                   >
-                    <View style={{ flex: 1 }}>
+                    <View style={styles.myCashbackToggleCopy}>
                       <Text style={styles.fieldLabel}>
                         {tc(withdrawCopy.myCashbackToggleLabel)}
                       </Text>
@@ -1315,6 +1325,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     <View
                       style={[
                         styles.switchOuter,
+                        stackMyCashbackToggle
+                          ? styles.myCashbackToggleSwitchStacked
+                          : null,
                         includeMyCashback && styles.switchOuterOn,
                       ]}
                     >
@@ -2650,6 +2663,25 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
     },
     fieldBlock: {
       gap: 12,
+    },
+    myCashbackToggleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 12,
+      justifyContent: "space-between",
+      minWidth: 0,
+    },
+    myCashbackToggleRowStacked: {
+      alignItems: "stretch",
+      flexDirection: "column",
+    },
+    myCashbackToggleCopy: {
+      flex: 1,
+      minWidth: 0,
+    },
+    myCashbackToggleSwitchStacked: {
+      alignSelf: "flex-end",
+      flexShrink: 0,
     },
     fieldLabel: {
       color: colors.ink,
