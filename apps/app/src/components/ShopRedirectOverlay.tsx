@@ -31,6 +31,7 @@ export function ShopRedirectOverlay({
   logoUri,
   onCancel,
   onContinueWithoutCashback,
+  onRetry,
   showContinue = true,
 }: {
   brand: string;
@@ -42,6 +43,12 @@ export function ShopRedirectOverlay({
   logoUri?: string;
   onCancel?: () => void;
   onContinueWithoutCashback?: () => void;
+  /**
+   * Offered ONLY for transient mint failures (#1251). The caller decides
+   * retryability; passing this for a deterministic failure would promise a
+   * recovery that cannot happen and bury the honest continue path.
+   */
+  onRetry?: () => void;
   /** When false, only "Stay on GoGoCash" is offered (no safe continue URL). */
   showContinue?: boolean;
 }) {
@@ -60,7 +67,9 @@ export function ShopRedirectOverlay({
   return (
     <Animated.View
       accessibilityLabel={
-        failed ? `Cashback tracking unavailable for ${brand}` : `Moving to ${brand}`
+        failed
+          ? `Cashback tracking unavailable for ${brand}`
+          : `Moving to ${brand}`
       }
       accessibilityRole="alert"
       style={[styles.overlay, { opacity: fade }]}
@@ -100,10 +109,26 @@ export function ShopRedirectOverlay({
           <>
             <Text style={styles.heading}>Cashback tracking unavailable</Text>
             <Text style={styles.failureDisclosure}>
-              Cashback tracking could not be activated. If you continue, this
-              purchase will not earn GoGoCash cashback.
+              {onRetry
+                ? "Cashback tracking did not activate in time. Trying again usually works. If you continue instead, this purchase will not earn GoGoCash cashback."
+                : "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback."}
             </Text>
             <View style={styles.failureActions}>
+              {/*
+                Retry leads on purpose (#1251). The mint the client abandoned
+                completes server-side and is cached, so this is usually a
+                one-tap recovery — it must outrank the two paths that forfeit
+                the member's cashback.
+              */}
+              {onRetry ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onRetry}
+                  style={[styles.failureButton, styles.retryButton]}
+                >
+                  <Text style={styles.retryButtonText}>Try again</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 onPress={onCancel}
@@ -243,6 +268,16 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
       minHeight: 48,
       paddingHorizontal: 18,
       paddingVertical: 12,
+    },
+    retryButton: {
+      backgroundColor: REDIRECT_BRAND_GREEN,
+    },
+    retryButtonText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "700",
+      textAlign: "center",
     },
     cancelButton: {
       borderColor: colors.border,

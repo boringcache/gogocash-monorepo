@@ -410,7 +410,15 @@ export async function activateManualTrackingLink({
   } catch (error) {
     const status = readHttpStatus(error);
     if (status !== null) {
-      onFallback?.(fallbackReasonForStatus(status), { status });
+      // Carry the API error `code` for the same reason mintUserTrackingLink
+      // does (#1243): this path shares Shop Detail's fingerprint emitter, and
+      // without the code a 429 from /involve/manual-click's RateLimitGuard is
+      // indistinguishable from an Involve provider cap in error tracking.
+      const code = readApiErrorCode(error);
+      onFallback?.(fallbackReasonForStatus(status), {
+        status,
+        ...(code ? { code } : {}),
+      });
     } else if (
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"
