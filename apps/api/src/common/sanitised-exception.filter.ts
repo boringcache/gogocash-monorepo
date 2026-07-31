@@ -26,11 +26,26 @@ import { sanitiseLogUrl } from './sanitise-log-url';
  * new code must be added here explicitly, and only numeric detail values pass.
  */
 
+/**
+ * Codes that mean "429, try again later" and may carry `retry_after_seconds`.
+ *
+ * Both reach the client as a bare 429, and the bare status cannot tell them
+ * apart — yet the remedy is opposite: `RATE_LIMITED` is our own per-member
+ * RateLimitGuard budget (widen it), `PROVIDER_RATE_LIMITED` is Involve's cap
+ * surfaced by the mint (page about the provider). The customer app splits its
+ * error-tracking fingerprint on exactly this code (#1243), so both must
+ * survive the sanitiser or the two causes collapse into one untriageable issue.
+ */
+const RATE_LIMIT_ERROR_CODES = new Set<string>([
+  'RATE_LIMITED',
+  'PROVIDER_RATE_LIMITED',
+]);
+
 /** App-authored error codes whose `code` may reach the client. */
 const ALLOWED_ERROR_CODES = new Set<string>([
   'POLICY_CATEGORY_REFERENCED',
-  'RATE_LIMITED',
   'WITHDRAW_METHOD_DUPLICATE',
+  ...RATE_LIMIT_ERROR_CODES,
 ]);
 
 /** Only a flat object whose values are all finite numbers is surfaced. */
@@ -102,12 +117,11 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
               (body as { reference_counts?: unknown }).reference_counts,
             )
           : undefined;
-      const retryAfterSeconds =
-        code === 'RATE_LIMITED'
-          ? safeRetryAfterSeconds(
-              (body as { retry_after_seconds?: unknown }).retry_after_seconds,
-            )
-          : undefined;
+      const retryAfterSeconds = RATE_LIMIT_ERROR_CODES.has(code)
+        ? safeRetryAfterSeconds(
+            (body as { retry_after_seconds?: unknown }).retry_after_seconds,
+          )
+        : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
