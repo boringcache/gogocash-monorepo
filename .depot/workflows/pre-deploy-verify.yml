@@ -9,7 +9,7 @@ name: Pre-deploy verify
 #   push -> preview     : wait until staging's /offer/deployment-proof reports THIS
 #                         commit, then smoke the *-staging hosts. Green = safe to
 #                         promote preview -> production.
-#   push -> production  : deployment-proof is dev/staging-only by design
+#   push -> production  : deployment-proof is non-production-only by design
 #                         (apps/api/src/offer/deployment-proof.ts returns 503 for
 #                         production), so the prod lane first verifies Railway's
 #                         deployment id/status/commit metadata, then smokes the
@@ -375,6 +375,13 @@ jobs:
           # environment, so the cross-env build-reuse guard (#646) can fail closed.
           FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
         run: bash scripts/railway-acceptance.sh
+
+      - name: Hard-gate public source maps (production)
+        if: ${{ steps.env.outputs.lane == 'production' && steps.acceptance.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
 
       - name: Emit acceptance evidence
         if: ${{ always() }}

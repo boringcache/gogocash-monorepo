@@ -1,9 +1,15 @@
 import 'reflect-metadata';
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  INestApplication,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import type { Request } from 'express';
+import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
 import { UserContactOtpService } from './user-contact-otp.service';
@@ -15,10 +21,7 @@ import {
   MarkWithdrawPaidDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
-import {
-  CreateWithdrawMethod,
-  UpdateWithdrawDto,
-} from './dto/update-withdraw.dto';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
@@ -52,8 +55,6 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     createBankTransfer: jest.fn().mockResolvedValue({ _id: 'bt1' }),
     findAll: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     detailWithdraw: jest.fn().mockResolvedValue({ _id: 'w1' }),
-    update: jest.fn().mockResolvedValue({ _id: 'w1', updated: true }),
-    remove: jest.fn().mockReturnValue({ deleted: true }),
     createWithdrawMethod: jest.fn().mockResolvedValue({ _id: 'm1' }),
     getBankList: jest.fn().mockReturnValue([{ code: '004', name: 'KBANK' }]),
     getMethodId: jest.fn().mockReturnValue({ _id: 'm1' }),
@@ -130,6 +131,69 @@ describe('CreateWithdrawMethod account-number boundary', () => {
       event: 'withdraw_method_legacy_account_number',
     });
     expect(JSON.stringify(logger.mock.calls)).not.toContain('987654321');
+  });
+});
+
+describe('WithdrawController unsupported mutation routes (HTTP)', () => {
+  const authorization = 'Bearer authenticated-regression-member';
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const authenticatedGuard = {
+      canActivate(context: ExecutionContext) {
+        const httpRequest = context.switchToHttp().getRequest<Request>();
+        if (httpRequest.headers.authorization !== authorization) {
+          throw new UnauthorizedException();
+        }
+        httpRequest.user = { sub: 'authenticated-member' };
+        return true;
+      },
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [WithdrawController],
+      providers: [
+        { provide: WithdrawService, useValue: makeService() },
+        {
+          provide: UserContactOtpService,
+          useValue: {
+            sendOtp: jest.fn(),
+            verifyOtp: jest.fn(),
+            updateWithdrawUser: jest.fn(),
+          },
+        },
+      ],
+    })
+      .overrideGuard(FirebaseAuthGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(AuthAdminGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(RolesGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(RateLimitGuard)
+      .useValue(authenticatedGuard)
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('returns 404 for an authenticated PATCH /withdraw/:id request', async () => {
+    await request(app.getHttpServer())
+      .patch('/withdraw/withdraw-1')
+      .set('Authorization', authorization)
+      .send({ amount_net: 99 })
+      .expect(404);
+  });
+
+  it('returns 404 for an authenticated DELETE /withdraw/:id request', async () => {
+    await request(app.getHttpServer())
+      .delete('/withdraw/withdraw-1')
+      .set('Authorization', authorization)
+      .expect(404);
   });
 });
 
@@ -433,27 +497,6 @@ describe('WithdrawController', () => {
       expect(service.detailWithdraw).toHaveBeenCalledWith(
         'withdraw-42',
         undefined,
-      );
-    });
-  });
-
-  describe('update / remove (id coercion)', () => {
-    it('update > given an id and patch body > then service.update is called with (id, body)', async () => {
-      const body: UpdateWithdrawDto = { amount_net: 99 };
-
-      await controller.update('withdraw-1', body);
-
-      expect(service.update).toHaveBeenCalledWith('withdraw-1', body);
-    });
-
-    // remove() coerces the route string to a number via `+id`; document that
-    // contract so a future signature change can't silently pass a string.
-    it('remove > given a numeric string id > then service.remove receives the coerced number', () => {
-      controller.remove('15');
-
-      expect(service.remove).toHaveBeenCalledWith(15);
-      expect(typeof (service.remove as jest.Mock).mock.calls[0][0]).toBe(
-        'number',
       );
     });
   });

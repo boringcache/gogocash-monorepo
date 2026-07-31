@@ -3,7 +3,7 @@ type: Environment
 title: Media buckets
 description: Per-environment R2 buckets, and why the staging bucket is load-bearing for production.
 tags: [audience:internal, delivery, content]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-07-30T00:00:00Z
 ---
 
 # Media buckets
@@ -67,6 +67,52 @@ Re-enable only after CF resizing is healthy:
 ```bash
 EXPO_PUBLIC_CF_IMAGE_RESIZING=1
 ```
+
+### Transformation source policy is an edge control
+
+`EXPO_PUBLIC_CF_IMAGE_RESIZING` controls whether the current customer bundle
+generates transform URLs. Turning it off does **not** disable the public
+`/cdn-cgi/image/` endpoint and is not closure for an open image proxy.
+
+Source restrictions are owned outside this repository:
+
+1. Cloudflare Dashboard → **Images** → **Transformations** → select the
+   `gogocash.co` zone → **Sources**.
+2. Use **allowed origins**, never **any origin**. GoGoCash currently needs only
+   same-zone R2 assets; do not add a third-party source without a reviewed use
+   case.
+3. Cloudflare validates only the initial source URL. It follows redirects even
+   when the destination leaves the allowed zone, so audit same-zone
+   redirect rules/Workers and test the complete chain before allowing any
+   redirecting source.
+
+After changing the dashboard control, run the fixed, credential-free probe:
+
+```bash
+npm run security:probe:cloudflare-image-sources
+```
+
+It performs eight bounded public GETs: a known same-zone canary plus fixed
+external, loopback, and link-local sources on each media host. It passes only
+when both canaries carry Cloudflare transform proof and all six disallowed
+sources return Cloudflare rejection proof. The command is manual-only while the
+2026-07-30 open-origin finding remains unresolved; do not wire it as a live CI
+gate until the dashboard setting is fixed.
+
+The fixed external source carries a UTC-day cache epoch. This prevents an old
+successful transform from being reused indefinitely after the source policy is
+tightened while capping new external transform combinations at two per day
+(62 in a 31-day month). If the policy changes after that day's probe already
+ran, purge those exact transformation URLs or wait for the next UTC-day epoch;
+never waive a cached `200` as a probe false positive.
+
+Retain a value-free receipt with timestamp, media host, probe id, HTTP status,
+content category, `cf-resized` versus `cf-not-resized`, `cf-cache-status`,
+bounded byte count, and gate result. Never retain response bodies or full source
+URLs. Also record the Cloudflare **Images Transformed** usage before and after:
+each unique source-plus-parameter combination is billed once per calendar
+month, while repeats of the identical transformation are not billed again
+regardless of cache status.
 
 ## Related
 

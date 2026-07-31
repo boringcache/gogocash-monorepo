@@ -1,7 +1,13 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { json, urlencoded } from 'express';
+import {
+  json,
+  urlencoded,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import cookieParser from 'cookie-parser';
@@ -18,6 +24,10 @@ import {
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 import { describeSchedulerOwnership } from './common/scheduler-ownership';
 import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
+import {
+  DEPLOYMENT_REVISION_HEADER,
+  getDeploymentProofIfAvailable,
+} from './offer/deployment-proof';
 
 async function bootstrap() {
   assertProductionClosedWithdrawalContainment();
@@ -29,6 +39,13 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
   });
+  const deploymentProof = getDeploymentProofIfAvailable();
+  if (deploymentProof) {
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader(DEPLOYMENT_REVISION_HEADER, deploymentProof.revision);
+      next();
+    });
+  }
   // Security headers. CSP allows Swagger UI and the Telegram verify page inline
   // scripts; JSON API responses are unaffected.
   app.use(

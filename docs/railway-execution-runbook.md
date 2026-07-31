@@ -41,11 +41,11 @@
 - **1.1** `[CLAUDE-CAN-DO]` CORS env-driven allow-list — **applied** to `apps/api/src/main.ts` via `common/cors-origins.ts` (exact-match, empty env = prior behavior; unit-tested in `cors-origins.spec.ts`).
 - **1.2** `[USER-ONLY: secret]` API secrets on `gogocash-api`: `JWT_SECRET` (`openssl rand -hex 32`), `JWT_ADMIN_SECRET` (`openssl rand -hex 32`).
 - **1.3** `[USER-ONLY: secret]` `gogocash-admin`: `NEXTAUTH_SECRET` (`openssl rand -base64 32`).
-- **1.4** `[CLAUDE-CAN-DO]` non-secret admin vars: `NEXTAUTH_URL=https://gogocash-admin-production.up.railway.app`, `NEXT_PUBLIC_API_URL=https://gogocash-api-production.up.railway.app` (build-time → `railway redeploy --service gogocash-admin`).
+- **1.4** `[CLAUDE-CAN-DO]` runtime admin vars: `NEXTAUTH_URL` and the private `API_URL` BFF upstream. `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_APP_URL` are build-time; use the clean exact-source `railway up --ci` + manifest/digest proof in section 8, never a plain redeploy.
 - **1.5** `[CLAUDE-CAN-DO]` `CORS_EXTRA_ORIGINS` on `gogocash-api` (admin + app-web preview hosts).
-- **1.6** `[USER-ONLY: secret]` feature secrets as needed: `INVOLVE_SECRET`, `INVOLVE_POSTBACK_SECRET` (fails closed empty), `INVOLVE_AI_API_KEY` (fails closed), `RESEND_API_KEY`, `FIREBASE_PROJECT_ID`, `POSTHOG_KEY`, `EXPO_PUBLIC_FIREBASE_*`. Leave both Telegram tokens unset until their separate rollouts are approved: `TELEGRAM_LOGIN_BOT_TOKEN` enables only Login Widget signature verification, while `TELEGRAM_BOT_TOKEN` enables Mini App verification and makes that API the Telegram poller owner. Never set the poller token on more than one API instance. Code reads `INVOLVE_*` (the `.env.example` `INVOVLE_*` is a typo).
+- **1.6** `[USER-ONLY: secret]` runtime feature secrets as needed: `INVOLVE_SECRET`, `INVOLVE_POSTBACK_SECRET` (fails closed empty), `INVOLVE_AI_API_KEY` (fails closed), `RESEND_API_KEY`, `FIREBASE_PROJECT_ID`, `POSTHOG_KEY`. Put `EXPO_PUBLIC_FIREBASE_*` only in the verified frontend build manifest. Leave both Telegram tokens unset until their separate rollouts are approved: `TELEGRAM_LOGIN_BOT_TOKEN` enables only Login Widget signature verification, while `TELEGRAM_BOT_TOKEN` enables Mini App verification and makes that API the Telegram poller owner. Never set the poller token on more than one API instance. Code reads `INVOLVE_*` (the `.env.example` `INVOVLE_*` is a typo).
 
-Use `scripts/railway-apply-secrets.sh` (reads gitignored `.env.railway.production`; `--dry-run` first; never prints values). Template: `.env.railway.production.example`.
+Use `scripts/railway-apply-secrets.sh` for runtime values only (`--dry-run` first; never prints values). Start from `.env.railway.production.example`, keep every frontend build-time assignment blank, preserve the exact `GOGOCASH_RAILWAY_LANE` marker, and pass both `ENV_FILE` and `RAILWAY_ENVIRONMENT` explicitly for mutation.
 
 ## 2. Phase 2c — Cloudflare R2 credentials
 
@@ -277,8 +277,8 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   APP_WEB_URL=https://app-staging.gogocash.co FOREIGN_API_HOSTS=api.gogocash.co \
     ./scripts/railway-acceptance.sh
   ```
-  Exit is non-zero (and the guard prints `FAIL … serves a FOREIGN environment API
-  host`) if the reused bundle is still live; force the rebuild again.
+  Exit is non-zero if the reused bundle is still live; the guard prints
+  `FAIL … serves a FOREIGN environment API host`. Force the rebuild again.
 
 ### 8b. Permanent setting — stop cross-env image reuse recurring
 

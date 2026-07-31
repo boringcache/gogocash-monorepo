@@ -53,6 +53,20 @@ jobs:
             --verbose \
             --config .gitleaks.toml \
             --log-opts=HEAD
+      - name: Scheduled public source-map exposure probe
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
+      - name: Upload scheduled source-map evidence
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: public-sourcemaps-${{ github.sha }}
+          path: release-evidence/public-sourcemaps.md
+          if-no-files-found: warn
+          retention-days: 30
 
   semgrep:
     name: semgrep · JS/TS

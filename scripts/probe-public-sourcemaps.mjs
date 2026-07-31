@@ -6,21 +6,21 @@
  *   node scripts/probe-public-sourcemaps.mjs
  *   node scripts/probe-public-sourcemaps.mjs --json
  *
- * Exit 0 when hashed customer/admin asset maps 404 with non-SPA bodies.
- * Bare /index.js.map is recorded always; soft-warns (does not fail) until it
- * is a true 404 after the nginx harden redeploy.
+ * Exit 0 only when every sampled customer/admin asset map and bare
+ * /index.js.map return HTTP 404 with non-SPA bodies.
  */
 
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const CUSTOMER_HOSTS = [
-  "https://gogocash.co",
-  "https://app.gogocash.co",
-];
+const CUSTOMER_HOSTS = ["https://gogocash.co", "https://app.gogocash.co"];
 const ADMIN_HOST = "https://admin.gogocash.co";
 const EXPO_JS_RE = /\/_expo\/static\/js\/web\/[^"'\\\s>]+\.js/g;
 const NEXT_CHUNK_RE = /\/_next\/static\/chunks\/[^"'\\\s>]+\.js/g;
+const REQUEST_TIMEOUT_MS = 15_000;
+const MAX_RESPONSE_BODY_BYTES = 512 * 1024;
+const MAX_SAME_ORIGIN_REDIRECTS = 3;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const SPA_MARKERS = [
   'id="root"',
   "id='root'",
@@ -37,14 +37,16 @@ const receiptPath = (() => {
   return idx >= 0 ? process.argv[idx + 1] : null;
 })();
 
-/** @typedef {{ host: string, path: string, status: number, contentType: string | null, spaShell: boolean, requestId: string | null, bytes: number, ok: boolean, soft?: boolean, note?: string }} ProbeRow */
+/** @typedef {{ host: string, path: string, status: number, contentType: string | null, spaShell: boolean, requestId: string | null, bytes: number, truncated: boolean, error: string | null, ok: boolean, note?: string }} ProbeRow */
 
 export function isSpaShell(body, contentType) {
   // Nginx's stock 404 page is also text/html — do not treat content-type alone
   // as the Expo/Next SPA shell. Scan enough of the body for app markers (the
   // customer shell parks id="root" and /_expo scripts after a large <head>).
   void contentType;
-  const sample = String(body || "").slice(0, 65536).toLowerCase();
+  const sample = String(body || "")
+    .slice(0, 65536)
+    .toLowerCase();
   return SPA_MARKERS.some((marker) => sample.includes(marker.toLowerCase()));
 }
 
@@ -73,68 +75,183 @@ function headerGet(headers, name) {
   return headers.get(name);
 }
 
+async function readBoundedBody(res, maxBytes) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const declaredLength = Number(headerGet(res.headers, "content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      return { buffer: Buffer.alloc(0), truncated: true };
+    }
+
+    // Standards-compliant fetch responses expose a ReadableStream. This
+    // fallback keeps lightweight test doubles compatible and still truncates
+    // the retained data.
+    const full = Buffer.from(await res.arrayBuffer());
+    return {
+      buffer: full.subarray(0, maxBytes),
+      truncated: full.byteLength > maxBytes,
+    };
+  }
+
+  const chunks = [];
+  let bytes = 0;
+  let truncated = false;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    const chunk = Buffer.from(value);
+    const remaining = maxBytes - bytes;
+    if (chunk.byteLength > remaining) {
+      if (remaining > 0) chunks.push(chunk.subarray(0, remaining));
+      bytes += Math.max(remaining, 0);
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+
+    chunks.push(chunk);
+    bytes += chunk.byteLength;
+  }
+
+  return { buffer: Buffer.concat(chunks, bytes), truncated };
+}
+
 /**
  * @param {string} url
- * @param {{ fetchImpl?: typeof fetch }} [opts]
- * @returns {Promise<{ status: number, contentType: string | null, body: string, requestId: string | null, bytes: number }>}
+ * @param {{ fetchImpl?: typeof fetch, requestTimeoutMs?: number, maxResponseBodyBytes?: number }} [opts]
+ * @returns {Promise<{ status: number, contentType: string | null, body: string, requestId: string | null, bytes: number, truncated: boolean, error: string | null }>}
  */
 async function fetchProbe(url, opts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
-  const res = await fetchImpl(url, {
-    redirect: "follow",
-    headers: {
-      Accept: "*/*",
-      "User-Agent": "gogocash-probe-public-sourcemaps/1.0",
-    },
-  });
-  const buf = Buffer.from(await res.arrayBuffer());
-  const body = buf.toString("utf8");
-  return {
-    status: res.status,
-    contentType: headerGet(res.headers, "content-type"),
-    body,
-    requestId:
-      headerGet(res.headers, "x-railway-request-id") ||
-      headerGet(res.headers, "cf-ray") ||
-      headerGet(res.headers, "x-request-id"),
-    bytes: buf.byteLength,
-  };
+  const requestTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
+  const maxResponseBodyBytes =
+    opts.maxResponseBodyBytes ?? MAX_RESPONSE_BODY_BYTES;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+  const initialUrl = new URL(url);
+  let currentUrl = initialUrl;
+  let redirectCount = 0;
+
+  try {
+    while (true) {
+      const res = await fetchImpl(currentUrl.href, {
+        redirect: "manual",
+        credentials: "omit",
+        signal: controller.signal,
+        headers: {
+          Accept: "*/*",
+          "User-Agent": "gogocash-probe-public-sourcemaps/1.0",
+        },
+      });
+      const responseMetadata = {
+        status: res.status,
+        contentType: headerGet(res.headers, "content-type"),
+        requestId:
+          headerGet(res.headers, "x-railway-request-id") ||
+          headerGet(res.headers, "cf-ray") ||
+          headerGet(res.headers, "x-request-id"),
+      };
+
+      if (REDIRECT_STATUSES.has(res.status)) {
+        const location = headerGet(res.headers, "location");
+        let nextUrl = null;
+        try {
+          nextUrl = location ? new URL(location, currentUrl) : null;
+        } catch {
+          nextUrl = null;
+        }
+        const allowed =
+          nextUrl &&
+          nextUrl.origin === initialUrl.origin &&
+          !nextUrl.username &&
+          !nextUrl.password &&
+          redirectCount < MAX_SAME_ORIGIN_REDIRECTS;
+
+        await res.body?.cancel?.();
+        if (!allowed) {
+          return {
+            ...responseMetadata,
+            body: "",
+            bytes: 0,
+            truncated: false,
+            error: "redirect-rejected",
+          };
+        }
+
+        currentUrl = nextUrl;
+        redirectCount += 1;
+        continue;
+      }
+
+      const { buffer, truncated } = await readBoundedBody(
+        res,
+        maxResponseBodyBytes,
+      );
+      return {
+        ...responseMetadata,
+        body: buffer.toString("utf8"),
+        bytes: buffer.byteLength,
+        truncated,
+        error: null,
+      };
+    }
+  } catch (err) {
+    const timedOut =
+      controller.signal.aborted ||
+      (err instanceof Error && err.name === "AbortError");
+    return {
+      status: 0,
+      contentType: null,
+      body: "",
+      requestId: null,
+      bytes: 0,
+      truncated: false,
+      error: timedOut ? "timeout" : "request-failed",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 /**
  * @param {Awaited<ReturnType<typeof fetchProbe>>} result
- * @param {{ require404?: boolean, soft?: boolean, note?: string }} [policy]
+ * @param {{ note?: string }} [policy]
  */
 export function evaluateMapResponse(result, policy = {}) {
-  const require404 = policy.require404 !== false;
   const spaShell = isSpaShell(result.body, result.contentType);
-  const statusOk = result.status === 404;
-  const ok = require404 ? statusOk && !spaShell : true;
   return {
     status: result.status,
     contentType: result.contentType,
     spaShell,
     requestId: result.requestId,
     bytes: result.bytes,
-    ok,
-    soft: Boolean(policy.soft),
+    truncated: result.truncated ?? false,
+    error: result.error ?? null,
+    ok:
+      result.status === 404 && !spaShell && !result.truncated && !result.error,
     note: policy.note,
   };
 }
 
 /**
- * @param {{ fetchImpl?: typeof fetch, customerHosts?: string[], adminHost?: string }} [opts]
- * @returns {Promise<{ rows: ProbeRow[], hardFailures: ProbeRow[], softWarnings: ProbeRow[] }>}
+ * @param {{ fetchImpl?: typeof fetch, customerHosts?: string[], adminHost?: string, requestTimeoutMs?: number }} [opts]
+ * @returns {Promise<{ rows: ProbeRow[], hardFailures: ProbeRow[] }>}
  */
 export async function runProbe(opts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
   const customerHosts = opts.customerHosts || CUSTOMER_HOSTS;
   const adminHost = opts.adminHost || ADMIN_HOST;
+  const requestTimeoutMs = opts.requestTimeoutMs ?? REQUEST_TIMEOUT_MS;
   /** @type {ProbeRow[]} */
   const rows = [];
 
   for (const host of customerHosts) {
-    const home = await fetchProbe(`${host}/`, { fetchImpl });
+    const home = await fetchProbe(`${host}/`, {
+      fetchImpl,
+      requestTimeoutMs,
+    });
     const jsPaths = extractExpoJsPaths(home.body).slice(0, 3);
     if (jsPaths.length === 0) {
       rows.push({
@@ -145,6 +262,8 @@ export async function runProbe(opts = {}) {
         spaShell: isSpaShell(home.body, home.contentType),
         requestId: home.requestId,
         bytes: home.bytes,
+        truncated: home.truncated,
+        error: home.error,
         ok: false,
         note: "no /_expo/static/js/web/*.js discovered on homepage",
       });
@@ -153,7 +272,10 @@ export async function runProbe(opts = {}) {
 
     for (const jsPath of jsPaths) {
       const mapPath = mapPathForJs(jsPath);
-      const result = await fetchProbe(`${host}${mapPath}`, { fetchImpl });
+      const result = await fetchProbe(`${host}${mapPath}`, {
+        fetchImpl,
+        requestTimeoutMs,
+      });
       const evaluated = evaluateMapResponse(result);
       rows.push({
         host,
@@ -162,33 +284,46 @@ export async function runProbe(opts = {}) {
       });
     }
 
-    const bare = await fetchProbe(`${host}/index.js.map`, { fetchImpl });
+    const bare = await fetchProbe(`${host}/index.js.map`, {
+      fetchImpl,
+      requestTimeoutMs,
+    });
     const bareEval = evaluateMapResponse(bare, {
-      require404: false,
-      soft: true,
-      note:
-        bare.status === 404 && !isSpaShell(bare.body, bare.contentType)
-          ? "bare /index.js.map is hard 404 (nginx harden live)"
-          : "bare /index.js.map still SPA-fallback or non-404 — expected until nginx *.map redeploy",
+      note: "bare /index.js.map must be a hard non-SPA 404",
     });
     rows.push({
       host,
       path: "/index.js.map",
       ...bareEval,
-      ok: true,
     });
   }
 
-  const adminHome = await fetchProbe(`${adminHost}/`, { fetchImpl });
-  let adminChunks = extractNextChunkPaths(adminHome.body).slice(0, 3);
+  const adminHome = await fetchProbe(`${adminHost}/`, {
+    fetchImpl,
+    requestTimeoutMs,
+  });
+  const adminChunks = extractNextChunkPaths(adminHome.body).slice(0, 3);
   if (adminChunks.length === 0) {
-    // Login wall may hide chunk URLs; still probe a representative hashed path
-    // pattern that production historically 404s when maps are absent.
-    adminChunks = ["/_next/static/chunks/main-app.js"];
+    rows.push({
+      host: adminHost,
+      path: "/",
+      status: adminHome.status,
+      contentType: adminHome.contentType,
+      spaShell: isSpaShell(adminHome.body, adminHome.contentType),
+      requestId: adminHome.requestId,
+      bytes: adminHome.bytes,
+      truncated: adminHome.truncated,
+      error: adminHome.error,
+      ok: false,
+      note: "no /_next/static/chunks/*.js discovered on admin homepage",
+    });
   }
   for (const chunk of adminChunks) {
     const mapPath = mapPathForJs(chunk);
-    const result = await fetchProbe(`${adminHost}${mapPath}`, { fetchImpl });
+    const result = await fetchProbe(`${adminHost}${mapPath}`, {
+      fetchImpl,
+      requestTimeoutMs,
+    });
     const evaluated = evaluateMapResponse(result);
     rows.push({
       host: adminHost,
@@ -197,18 +332,32 @@ export async function runProbe(opts = {}) {
     });
   }
 
-  const hardFailures = rows.filter((row) => !row.soft && !row.ok);
-  const softWarnings = rows.filter(
-    (row) =>
-      row.soft &&
-      (row.status !== 404 || row.spaShell) &&
-      row.path === "/index.js.map",
-  );
+  const hardFailures = rows.filter((row) => !row.ok);
 
-  return { rows, hardFailures, softWarnings };
+  return { rows, hardFailures };
 }
 
-function formatReceiptMarkdown(result) {
+function markdownTableCell(value, fallback = "—") {
+  const raw =
+    value === null || value === undefined || value === ""
+      ? fallback
+      : String(value);
+  return raw
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/&/g, "&amp;")
+    .replace(/\\/g, "&#92;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/`/g, "&#96;")
+    .replace(/\|/g, "\\|")
+    .replace(/!/g, "&#33;")
+    .replace(/\[/g, "&#91;")
+    .replace(/\]/g, "&#93;")
+    .replace(/\(/g, "&#40;")
+    .replace(/\)/g, "&#41;");
+}
+
+export function formatReceiptMarkdown(result) {
   const now = new Date().toISOString();
   const lines = [
     "# Issue #1112 — public `*.map` 404 receipt",
@@ -220,45 +369,37 @@ function formatReceiptMarkdown(result) {
     "",
     "## Results",
     "",
-    "| Host | Path | Status | Content-Type | SPA shell? | Request id | Bytes | Gate |",
-    "| --- | --- | ---: | --- | --- | --- | ---: | --- |",
+    "| Host | Path | Status | Content-Type | SPA shell? | Error | Truncated? | Request id | Bytes | Gate |",
+    "| --- | --- | ---: | --- | --- | --- | --- | --- | ---: | --- |",
   ];
 
   for (const row of result.rows) {
-    const gate = row.soft
-      ? row.status === 404 && !row.spaShell
-        ? "soft-pass"
-        : "soft-warn"
-      : row.ok
-        ? "pass"
-        : "fail";
+    const gate = row.ok ? "pass" : "fail";
     lines.push(
-      `| ${row.host} | \`${row.path}\` | ${row.status} | ${row.contentType || "—"} | ${row.spaShell ? "yes" : "no"} | ${row.requestId || "—"} | ${row.bytes} | ${gate} |`,
+      `| ${markdownTableCell(row.host)} | \`${markdownTableCell(row.path)}\` | ${markdownTableCell(row.status)} | ${markdownTableCell(row.contentType)} | ${row.spaShell ? "yes" : "no"} | ${markdownTableCell(row.error)} | ${row.truncated ? "yes" : "no"} | ${markdownTableCell(row.requestId)} | ${markdownTableCell(row.bytes)} | ${gate} |`,
     );
   }
 
   lines.push("", "## Notes", "");
   for (const row of result.rows) {
     if (row.note) {
-      lines.push(`- \`${row.host}${row.path}\`: ${row.note}`);
+      lines.push(
+        `- \`${markdownTableCell(row.host)}${markdownTableCell(row.path)}\`: ${markdownTableCell(row.note)}`,
+      );
     }
   }
   if (result.hardFailures.length === 0) {
     lines.push(
-      "- Hashed customer `/_expo/.../*.js.map` and admin `/_next/.../*.js.map` returned HTTP 404 with non-SPA bodies.",
+      "- Sampled customer and admin asset maps plus bare customer `/index.js.map` paths returned HTTP 404 with non-SPA bodies.",
     );
   } else {
     lines.push(
-      `- Hard failures: ${result.hardFailures.length} (hashed asset maps must 404 without SPA shell).`,
+      `- Hard failures: ${result.hardFailures.length} (every sampled or bare map path must 404 without an SPA shell).`,
     );
   }
-  if (result.softWarnings.length > 0) {
-    lines.push(
-      `- Soft warnings: ${result.softWarnings.length} bare \`/index.js.map\` path(s) still need the nginx \`\\.map$\` → 404 redeploy.`,
-    );
-  } else {
-    lines.push("- Bare `/index.js.map` is hard 404 on probed customer hosts.");
-  }
+  lines.push(
+    "- Bare `/index.js.map` is hard-gated on every probed customer host.",
+  );
   lines.push("");
   return lines.join("\n");
 }
@@ -269,15 +410,13 @@ async function main() {
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } else {
     for (const row of result.rows) {
-      const tag = row.soft ? "SOFT" : row.ok ? "PASS" : "FAIL";
+      const tag = row.ok ? "PASS" : "FAIL";
       console.log(
-        `${tag} ${row.status} ${row.host}${row.path} spa=${row.spaShell} id=${row.requestId || "-"}`,
+        `${tag} ${row.status} ${row.host}${row.path} spa=${row.spaShell} error=${row.error || "-"} truncated=${row.truncated} id=${row.requestId || "-"}`,
       );
       if (row.note) console.log(`  note: ${row.note}`);
     }
-    console.log(
-      `\nhardFailures=${result.hardFailures.length} softWarnings=${result.softWarnings.length}`,
-    );
+    console.log(`\nhardFailures=${result.hardFailures.length}`);
   }
 
   if (receiptPath) {

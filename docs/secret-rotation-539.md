@@ -10,17 +10,17 @@ schedulers while Railway owns production.
 
 ## Status at a glance (verified 2026-07-28)
 
-| Item                                                     | State                                         | Owner                  |
-| -------------------------------------------------------- | --------------------------------------------- | ---------------------- |
-| Remove `vars-*.json` / `err-*.txt` dumps                 | done (none tracked, `.gitignore` blocks them) | repository             |
-| `secret_scanning`                                        | enabled                                       | repository owner       |
-| `secret_scanning_push_protection`                        | enabled                                       | repository owner       |
-| Gitleaks `8.30.1` full-HEAD baseline + regression canary | implemented                                   | repository             |
-| `secret_scanning_non_provider_patterns`                  | disabled; plan entitlement required           | org owner / billing    |
-| Restrict Firebase/Google API keys                        | done (referrer/package/bundle + probe)        | Founder / GCP          |
-| Involve baseline fingerprints                            | reclassified SM `NAME:latest` wiring FPs; orphaned SM versions destroyed | Engineering |
-| Split-domain JWT rotation on Railway                     | done (admin then customer; old-token 401)     | Engineering            |
-| Live Involve Asia portal API-secret reissue              | optional follow-up (git never held the value) | Founder / Involve      |
+| Item                                                     | State                                                                    | Owner               |
+| -------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------- |
+| Remove `vars-*.json` / `err-*.txt` dumps                 | done (none tracked, `.gitignore` blocks them)                            | repository          |
+| `secret_scanning`                                        | enabled                                                                  | repository owner    |
+| `secret_scanning_push_protection`                        | enabled                                                                  | repository owner    |
+| Gitleaks `8.30.1` full-HEAD baseline + regression canary | implemented                                                              | repository          |
+| `secret_scanning_non_provider_patterns`                  | disabled; plan entitlement required                                      | org owner / billing |
+| Restrict Firebase/Google API keys                        | done (referrer/package/bundle + probe)                                   | Founder / GCP       |
+| Involve baseline fingerprints                            | reclassified SM `NAME:latest` wiring FPs; orphaned SM versions destroyed | Engineering         |
+| Split-domain JWT rotation on Railway                     | done (admin then customer; old-token 401)                                | Engineering         |
+| Live Involve Asia portal API-secret reissue              | optional follow-up (git never held the value)                            | Founder / Involve   |
 
 The repository is private today, but repository visibility does not make a
 committed credential safe. Every confirmed credential must be
@@ -71,11 +71,15 @@ logs.
 
 ## Railway preseed contract
 
-Create a filled, gitignored `.env.railway.production` and run:
+Create a filled, gitignored `.env.railway.production` with
+`GOGOCASH_RAILWAY_LANE=production`, keep frontend build-time keys blank, and
+run with both target selectors explicit:
 
 ```bash
-./scripts/railway-apply-secrets.sh --rotation-preseed --dry-run
-./scripts/railway-apply-secrets.sh --rotation-preseed
+ENV_FILE=.env.railway.production RAILWAY_ENVIRONMENT=production \
+  ./scripts/railway-apply-secrets.sh --rotation-preseed --dry-run
+ENV_FILE=.env.railway.production RAILWAY_ENVIRONMENT=production \
+  ./scripts/railway-apply-secrets.sh --rotation-preseed
 ```
 
 That mode requires and stages only:
