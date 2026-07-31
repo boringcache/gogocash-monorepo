@@ -97,6 +97,18 @@ server {
         add_header Cache-Control "no-store" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        # This block serves the Firebase redirect-auth handler as a first-party
+        # HTML document, which makes it the most clickjacking-sensitive page we
+        # host — yet nginx does NOT merge add_header across levels, so the three
+        # headers above are proof it inherits nothing from `/`. Without its own
+        # copy of the frame allowlist it was framable by ANY origin while the
+        # rest of the app was restricted to the Mini App embedders. Keep this
+        # byte-identical to the `/` block's enforced policy.
+        #
+        # Report-Only is deliberately NOT repeated here: this proxies Google's
+        # page, so our app-shell script/connect allowlist would only generate
+        # violations attributable to Firebase rather than to anything we ship.
+        add_header Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me" always;
     }
 
     # PostHog first-party reverse proxy (same-origin /ingest).

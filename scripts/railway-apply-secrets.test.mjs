@@ -561,6 +561,81 @@ test("apply > stages and redeploys the dedicated preview API and admin only", ()
   }
 });
 
+// A Railway project owns BOTH lanes, so `railway status --json` legitimately
+// enumerates sibling environments. Requiring exactly one edge meant the
+// preflight could only ever REJECT — every local green proved it rejects
+// correctly, never that it accepts a real target. scripts/railway-config-drift.mjs
+// (findEnvironment) and .depot/workflows/pre-deploy-verify.yml already select
+// the environment by identity from a multi-edge payload; this aligns the third
+// consumer of the same command with them.
+test("apply > identity preflight selects the target environment from a multi-environment status", () => {
+  const fake = fakeRailwayCli();
+  const secret = "sibling-environment-must-not-block";
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile(`JWT_SECRET=${secret}`, "preview"),
+      RAILWAY_ENVIRONMENT: "preview",
+      RAILWAY_FAKE_STATUS_JSON: alteredRailwayStatusJson(
+        "preview",
+        (status) => {
+          // A sibling lane Railway would really return alongside the target.
+          status.environments.edges.unshift({
+            node: {
+              id: "d4444444-4444-4444-8444-444444444444",
+              name: "production",
+              serviceInstances: { edges: [] },
+            },
+          });
+        },
+      ),
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+
+  assert.equal(result.status, 0, output);
+  assert.match(result.stdout, /Railway identity preflight verified/);
+  assert.match(calls, /<variable> <set>/);
+  assert.doesNotMatch(output, new RegExp(secret));
+});
+
+// The relaxation must not weaken the fence: a status that omits the target
+// environment entirely still has to fail closed before any write.
+test("apply > identity preflight still rejects a status without the target environment", () => {
+  const fake = fakeRailwayCli();
+  const secret = "absent-environment-must-not-leak";
+  const result = spawnSync("bash", [script], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    env: fakeRailwayEnv(fake, {
+      ENV_FILE: mutationEnvFile(`JWT_SECRET=${secret}`, "preview"),
+      RAILWAY_ENVIRONMENT: "preview",
+      RAILWAY_FAKE_STATUS_JSON: alteredRailwayStatusJson(
+        "preview",
+        (status) => {
+          status.environments.edges = [
+            {
+              node: {
+                id: "d4444444-4444-4444-8444-444444444444",
+                name: "production",
+                serviceInstances: { edges: [] },
+              },
+            },
+          ];
+        },
+      ),
+    }),
+  });
+  const calls = readFileSync(fake.callLog, "utf8");
+  const output = `${result.stdout}${result.stderr}${calls}`;
+
+  assert.notEqual(result.status, 0);
+  assert.doesNotMatch(calls, /<variable> <set>/);
+  assert.doesNotMatch(output, new RegExp(secret));
+});
+
 test("apply > refuses every preview app build-time variable before any Railway call", () => {
   const { binDir, callLog, setCount, redeployCount } = fakeRailwayCli();
   const appKeys = scriptAppBuildKeys();

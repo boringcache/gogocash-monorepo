@@ -1474,6 +1474,81 @@ describe('InvolveService', () => {
       });
     });
 
+    it('createAffiliate > given Involve 429 provider cap > then surfaces PROVIDER_RATE_LIMITED and reclaims instead of a permanent fence (#1243)', async () => {
+      // A provider 429 refuses the request before minting, so it carries the
+      // same established no-mint meaning as 400/404/422 and must be reclaimable
+      // — otherwise the reservation stays provider_started forever and every
+      // later Shop Now for that user×offer hard-503s, the exact stuck state
+      // #1232/2b6bf6a6 fixed for the other definitive 4xx codes.
+      //
+      // It must also reach the client AS a 429 carrying PROVIDER_RATE_LIMITED:
+      // our own RateLimitGuard returns RATE_LIMITED on the same status, and the
+      // app splits its error-tracking fingerprint on that code. Collapsing them
+      // made a provider outage indistinguishable from self-inflicted throttling.
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      cache.get.mockResolvedValue('provider-token');
+      const providerCapped = Object.assign(
+        new Error('Request failed with status code 429'),
+        {
+          response: {
+            status: 429,
+            data: { status: 'error', message: 'Too many requests' },
+          },
+        },
+      );
+      mockedAxios.post.mockRejectedValueOnce(providerCapped);
+      const dto = {
+        offer_id: 116955730846222,
+        merchant_id: 116955730846222,
+        deeplink: 'https://merchant.example/provider-capped',
+      } as never;
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({
+        status: 429,
+        response: { code: 'PROVIDER_RATE_LIMITED' },
+      });
+
+      const capped = Array.from(reservationStore.values())[0];
+      expect(capped).toMatchObject({
+        status: 'provider_rejected',
+        failure_code: 'provider_rate_limited',
+        provider_status_code: 429,
+      });
+
+      // Bounded cooldown: a capped provider must not be hammered by every tap.
+      // The replay is deliberately NOT another 429 — every fenced definitive
+      // rejection replays as the shared 422 GOGOSENSE_DEEPLINK_UNAVAILABLE and
+      // carries the original status as `upstreamStatusCode`, so the provider
+      // cap stays attributable without inventing a second 429 contract.
+      mockedAxios.post.mockClear();
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: { upstreamStatusCode: 429 },
+      });
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+
+      // Once the cooldown lapses the member recovers without an operator.
+      capped.lease_expires_at = new Date(Date.now() - 1);
+      mockedAxios.post.mockResolvedValueOnce({
+        data: {
+          data: { tracking_link: 'https://track.example/cap-recovered' },
+        },
+      });
+      deeplinkModel.create.mockResolvedValue({ _id: 'cap-recovered-cache' });
+
+      await expect(
+        service.createAffiliate(dto, user._id.toString()),
+      ).resolves.toEqual({ _id: 'cap-recovered-cache' });
+      expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps both provider requests fenced as provider_started across one 401 refresh', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);

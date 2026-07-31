@@ -47,11 +47,15 @@ describe("posthog heatmaps > web capture wiring", () => {
 
   it("nginx.conf.template > allows us.posthog.com as frame-ancestor for in-app heatmaps", () => {
     const nginx = readMobileFile("nginx.conf.template");
-    const cspLine = nginx
+    const enforcedCspLines = nginx
       .split("\n")
-      .find((line) => line.includes("Content-Security-Policy"));
-    expect(cspLine).toBeTruthy();
-    expect(cspLine).toMatch(/frame-ancestors/);
-    expect(cspLine).toMatch(/https:\/\/us\.posthog\.com/);
+      .filter((line) => line.includes('Content-Security-Policy "'));
+    expect(
+      enforcedCspLines.some(
+        (line) =>
+          /frame-ancestors/.test(line) &&
+          /https:\/\/us\.posthog\.com/.test(line),
+      ),
+    ).toBe(true);
   });
 });

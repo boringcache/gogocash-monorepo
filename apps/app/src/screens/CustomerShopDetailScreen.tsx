@@ -159,6 +159,32 @@ type ShopDetail = Omit<
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
+/**
+ * Mint failures where retrying can plausibly succeed (#1251).
+ *
+ * `timeout` is the motivating case: the client abandons at
+ * DEFAULT_MINT_TIMEOUT_MS (2500ms) while the API's own budget runs to
+ * PROVIDER_TIMEOUT_MS (10s) plus a 15s reservation wait, and the abandoned mint
+ * still completes and persists — `createAffiliateForUser` reads the destination
+ * cache before any provider call and coalesces in-flight mints, so the retry
+ * costs no `/deeplink/generate` unique against the 1,000/30-day cap.
+ * `network_error` and `server_error` are transient for the same reason;
+ * `rate_limited` self-heals inside the guard's 60s window, and a rejected
+ * request does not consume further budget.
+ *
+ * Deliberately EXCLUDED: `missing_ids`, `missing_auth`, `unauthorized`,
+ * `invalid_url`, and `http_error`. Each is deterministic for this member and
+ * offer, so a retry would fail identically — advertising one would cost taps
+ * and bury the honest continue path.
+ */
+const RETRYABLE_MINT_FALLBACK_REASONS: ReadonlySet<MintFallbackReason> =
+  new Set<MintFallbackReason>([
+    "network_error",
+    "rate_limited",
+    "server_error",
+    "timeout",
+  ]);
+
 export function CustomerShopDetailScreen({
   shopId,
   isXtra = false,
@@ -185,6 +211,14 @@ export function CustomerShopDetailScreen({
     kind: "none",
   });
   const [redirectFailed, setRedirectFailed] = useState(false);
+  // #1251: whether the LAST mint failure is worth retrying. Kept separate from
+  // `redirectFailed` because the wall is shown for every failure, but only a
+  // transient one may advertise recovery.
+  const [retryableFailure, setRetryableFailure] = useState(false);
+  // The exact click-out to re-run on "Try again". Each begin* path stores its
+  // own re-invocation here so a retry reproduces that path (shop mint / coupon
+  // / manual / Xtra) rather than collapsing them into one generic remint.
+  const retryRedirectRef = useRef<(() => void) | null>(null);
   const merchantResource = useCustomerAccountResource({
     fixtureData: fixtureShop,
     merchantId: shopId ?? fixtureShop.id,
@@ -309,6 +343,7 @@ export function CustomerShopDetailScreen({
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => {
+    setRetryableFailure(RETRYABLE_MINT_FALLBACK_REASONS.has(reason));
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
       failureStage: "mint",
@@ -338,7 +373,18 @@ export function CustomerShopDetailScreen({
     // `:rate_limited:self` and `:rate_limited:provider` resolve as separate
     // issues (#1236 follow-up). Reasons without a self/provider distinction keep
     // their existing fingerprint unchanged.
-    const origin = mintFallbackOrigin(detail?.code);
+    //
+    // A 429 that carries no recognizable code still gets an explicit
+    // `:unknown` bucket rather than falling back to the bare fingerprint
+    // (#1243). Bare is ambiguous in the worst way: it is byte-identical to
+    // what every build before the origin split emitted, so a genuinely new
+    // "the 429 never reached Nest" incident (edge/WAF answering first, whose
+    // non-JSON body carries no code) would reopen a resolved issue and read as
+    // a stale build. Scoped to rate_limited on purpose — widening it would
+    // silently re-group every other reason's existing issues.
+    const origin =
+      mintFallbackOrigin(detail?.code) ??
+      (reason === "rate_limited" ? "unknown" : null);
     const fingerprint = origin
       ? `affiliate_mint_fallback:${reason}:${origin}`
       : `affiliate_mint_fallback:${reason}`;
@@ -356,6 +402,8 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
+    setRetryableFailure(false);
+    retryRedirectRef.current = beginShopNowRedirect;
     allowSearchFallbackRef.current = true;
     // Manual catalogue identity is authoritative over the route's query marker:
     // `?xtra=1` is client-controlled and must never route a synthetic manual id
@@ -428,6 +476,10 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
+    setRetryableFailure(false);
+    // Capture THIS coupon so a retry re-mints its destination, not the
+    // shop-level link the member never chose.
+    retryRedirectRef.current = () => beginCouponRedirect(coupon);
     redirectFallbackRef.current = coupon.destinationUrl;
     allowSearchFallbackRef.current = false;
     mintedLinkRef.current = mintUserTrackingLink({
@@ -485,9 +537,29 @@ export function CustomerShopDetailScreen({
     beginCouponRedirect(coupon);
   };
 
+  /**
+   * Re-run the exact click-out that just failed (#1251).
+   *
+   * `clickoutInFlightRef` is still true here — the failure branch of
+   * `openMerchantUrl` deliberately leaves it set so nothing else can start a
+   * competing click-out while the wall is up. Releasing it is therefore part of
+   * retrying, not a separate cleanup: without this the begin* guard would
+   * swallow the retry silently and the button would look broken.
+   */
+  const retryFailedRedirect = () => {
+    const retry = retryRedirectRef.current;
+    if (!retry) return;
+    setRedirectFailed(false);
+    setRetryableFailure(false);
+    setContinuePlan({ kind: "none" });
+    clickoutInFlightRef.current = false;
+    retry();
+  };
+
   const cancelFailedRedirect = () => {
     setRedirecting(false);
     setRedirectFailed(false);
+    setRetryableFailure(false);
     setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
@@ -685,6 +757,7 @@ export function CustomerShopDetailScreen({
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
             onContinueWithoutCashback={continueWithoutCashback}
+            onRetry={retryableFailure ? retryFailedRedirect : undefined}
             showContinue={showContinue}
           />
         ) : null}
@@ -732,6 +805,7 @@ export function CustomerShopDetailScreen({
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
           onContinueWithoutCashback={continueWithoutCashback}
+          onRetry={retryableFailure ? retryFailedRedirect : undefined}
           showContinue={showContinue}
         />
       ) : null}

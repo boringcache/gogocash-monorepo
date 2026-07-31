@@ -8,7 +8,9 @@ const nginx = readFileSync(
   "utf8",
 );
 
-const enforcedFramePolicy =
+const miniAppFramePolicy =
+  "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
+const heatmapFramePolicy =
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com";
 
 const requiredReportOnlyDirectives = [
@@ -35,6 +37,51 @@ function headerValues(name: string): string[] {
   return [...nginx.matchAll(pattern)].map((match) => match[1]);
 }
 
+/**
+ * Split the template into `location` blocks with brace matching.
+ *
+ * `headerValues` above scans the raw file, so it cannot see WHERE a header
+ * lives — and placement is the whole game here: nginx does NOT merge
+ * `add_header` across levels, so a block that sets any header of its own
+ * inherits none. A file-wide regex therefore reports a policy as present while
+ * the location actually serving the document sends nothing.
+ */
+function parseLocationBlocks(
+  conf: string,
+): { selector: string; body: string }[] {
+  const blocks: { selector: string; body: string }[] = [];
+  // Anchored to the start of a line, and the selector may not span one: the
+  // template's own comments contain the word "per-location", which an
+  // unanchored match happily treats as a block opener and then swallows
+  // everything up to the next brace.
+  const opener = /^[ \t]*location\s+([^{\n]+?)\s*\{/gm;
+  let match: RegExpExecArray | null;
+  while ((match = opener.exec(conf)) !== null) {
+    let depth = 1;
+    let cursor = opener.lastIndex;
+    while (cursor < conf.length && depth > 0) {
+      if (conf[cursor] === "{") depth += 1;
+      else if (conf[cursor] === "}") depth -= 1;
+      cursor += 1;
+    }
+    blocks.push({
+      selector: match[1].trim(),
+      body: conf.slice(opener.lastIndex, cursor - 1),
+    });
+  }
+  return blocks;
+}
+
+function locationBody(selector: string): string {
+  const block = parseLocationBlocks(nginx).find(
+    (candidate) => candidate.selector === selector,
+  );
+  if (!block) {
+    throw new Error(`nginx.conf.template has no location "${selector}"`);
+  }
+  return block.body;
+}
+
 function parseDirectives(policy: string): Map<string, string[]> {
   return new Map(
     policy
@@ -49,10 +96,21 @@ function parseDirectives(policy: string): Map<string, string[]> {
 }
 
 describe("customer web CSP", () => {
-  it("keeps the enforced policy limited to the exact approved frame allowlist", () => {
-    expect(headerValues("Content-Security-Policy")).toEqual([
-      enforcedFramePolicy,
+  it("keeps every enforced policy limited to the exact approved frame allowlist", () => {
+    // Asserted per-value, NOT as a count. Because nginx does not merge
+    // add_header across levels, the correct configuration repeats this policy
+    // once per document-serving location — pinning the file to a single
+    // occurrence would forbid protecting the second one (#1247). What must
+    // hold is that no enforced policy anywhere differs from the allowlist.
+    const enforcedPolicies = headerValues("Content-Security-Policy");
+    const approvedPolicies = new Set([
+      miniAppFramePolicy,
+      heatmapFramePolicy,
     ]);
+    expect(enforcedPolicies.length).toBeGreaterThan(0);
+    for (const policy of enforcedPolicies) {
+      expect(approvedPolicies.has(policy)).toBe(true);
+    }
   });
 
   it("ships one complete policy as Report-Only, not enforcement", () => {
@@ -71,16 +129,15 @@ describe("customer web CSP", () => {
     }
 
     expect(reportOnly.get("frame-ancestors")?.join(" ")).toBe(
-      enforcedFramePolicy.replace("frame-ancestors ", ""),
+      heatmapFramePolicy.replace("frame-ancestors ", ""),
     );
     expect(reportOnly.get("default-src")).toEqual(["'self'"]);
     expect(reportOnly.get("base-uri")).toEqual(["'none'"]);
     expect(reportOnly.get("object-src")).toEqual(["'none'"]);
 
-    const enforced = parseDirectives(
-      headerValues("Content-Security-Policy")[0],
-    );
-    expect([...enforced.keys()]).toEqual(["frame-ancestors"]);
+    for (const policy of headerValues("Content-Security-Policy")) {
+      expect([...parseDirectives(policy).keys()]).toEqual(["frame-ancestors"]);
+    }
   });
 
   it("covers the current app, auth, analytics, font, and media origins explicitly", () => {
@@ -149,5 +206,52 @@ describe("customer web CSP", () => {
     expect(directives.has("report-uri")).toBe(false);
     expect(directives.has("report-to")).toBe(false);
     expect(nginx).not.toMatch(/location\s+(?:=|\^~)?\s*\/csp-report\b/);
+  });
+
+  // #1247: every assertion above scans the raw file, so all of them pass while
+  // the frame allowlist protects exactly one location. nginx does not merge
+  // `add_header` across levels — a location that sets any header of its own
+  // inherits none — so each document-serving location needs its own copy.
+  //
+  // `^~ /__/auth/` is the case that matters: it proxies the Firebase redirect
+  // auth handler as a first-party HTML document (see
+  // apps/app/src/auth/firebaseClient.ts), which makes it the most
+  // clickjacking-sensitive page in the app. It already sets Cache-Control,
+  // nosniff and HSTS, which is exactly what proves it inherits nothing.
+  describe("frame-ancestors covers every document-serving location", () => {
+    it.each([
+      ["/", heatmapFramePolicy],
+      ["^~ /__/auth/", miniAppFramePolicy],
+    ])(
+      "location %s enforces the frame allowlist itself",
+      (selector, expectedPolicy) => {
+        const body = locationBody(selector);
+        const policies = [
+          ...body.matchAll(
+            /add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always\s*;/g,
+          ),
+        ].map((match) => match[1]);
+
+        expect(policies).toHaveLength(1);
+        expect(parseDirectives(policies[0]).get("frame-ancestors")).toEqual(
+          expectedPolicy.replace("frame-ancestors ", "").split(" "),
+        );
+      },
+    );
+
+    // Non-document locations are deliberately excluded rather than forgotten:
+    // a 301, a hard 404, and analytics/asset proxies are not framed documents,
+    // so a frame allowlist there would be noise, not defence.
+    it("leaves redirect, 404, and proxy-only locations without a frame policy", () => {
+      for (const selector of [
+        "= /privacy-policy",
+        "~* \\.map$",
+        "^~ /ingest/",
+      ]) {
+        expect(locationBody(selector)).not.toMatch(
+          /add_header\s+Content-Security-Policy\s/,
+        );
+      }
+    });
   });
 });

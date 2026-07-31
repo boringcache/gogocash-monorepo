@@ -141,6 +141,58 @@ describe("activateManualTrackingLink", () => {
       expect(calls).toEqual([{ reason: expectedReason, status }]);
     },
   );
+
+  // #1243: manual activation shares reportMintFallback with the mint path, and
+  // that emitter splits the error-tracking fingerprint on `detail.code`. This
+  // catch dropped the code, so a 429 from /involve/manual-click's RateLimitGuard
+  // reached PostHog as a bare `affiliate_mint_fallback:rate_limited` —
+  // indistinguishable from a provider cap, and untriageable. The shared client
+  // already populates ApiError.code; only this path failed to read it.
+  it("#1243 > given manual activation 429 > forwards the API error code so the fingerprint can name the throttling layer", async () => {
+    const calls: Array<{
+      reason: string;
+      status?: number;
+      code?: string;
+    }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      Object.assign(new Error("HTTP 429"), {
+        status: 429,
+        code: "RATE_LIMITED",
+      }),
+    );
+
+    await activateManualTrackingLink({
+      apiUrl: BASE.apiUrl,
+      offerId: 116955730846111,
+      onFallback: (reason, detail) =>
+        calls.push({ reason, status: detail?.status, code: detail?.code }),
+    });
+
+    expect(calls).toEqual([
+      { reason: "rate_limited", status: 429, code: "RATE_LIMITED" },
+    ]);
+  });
+
+  // Same defensive contract as the mint path: an unexpected free-form code must
+  // never ride into a $exception_fingerprint and balloon issue cardinality.
+  it("#1243 > given manual activation 429 with a malformed code > drops the code rather than forwarding it", async () => {
+    const calls: Array<{ reason: string; code?: string }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      Object.assign(new Error("HTTP 429"), {
+        status: 429,
+        code: "not a safe code",
+      }),
+    );
+
+    await activateManualTrackingLink({
+      apiUrl: BASE.apiUrl,
+      offerId: 116955730846111,
+      onFallback: (reason, detail) =>
+        calls.push({ reason, code: detail?.code }),
+    });
+
+    expect(calls).toEqual([{ reason: "rate_limited", code: undefined }]);
+  });
 });
 
 describe("mintUserTrackingLink", () => {
