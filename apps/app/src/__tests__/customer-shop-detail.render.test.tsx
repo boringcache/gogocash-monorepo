@@ -1530,4 +1530,60 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       );
     });
   });
+
+  it.each([
+    ["RATE_LIMITED", "self"],
+    ["PROVIDER_RATE_LIMITED", "provider"],
+  ])(
+    "Shop Now > 429 mint with code %s > fingerprint splits into :rate_limited:%s (#1236 follow-up)",
+    async (code, origin) => {
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (
+            reason: string,
+            detail?: { status?: number; code?: string },
+          ) => void;
+        }) => {
+          // Both layers return 429 on /involve/create-affiliate: our own
+          // RateLimitGuard (RATE_LIMITED) vs Involve's provider cap
+          // (PROVIDER_RATE_LIMITED). The code is what tells them apart.
+          onFallback?.("rate_limited", { status: 429, code });
+          return null;
+        },
+      );
+      merchantResourceState.data = {
+        _id: `merchant-analytics-429-${origin}`,
+        merchant_id: 7339,
+        offer_name: "Rate Limited Merchant",
+        offer_id: 339,
+        tracking_link: "https://merchant.example/general-tracked",
+      };
+      merchantResourceState.source = "backend";
+      vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+      renderScreen();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Shop now at Rate Limited Merchant",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(captureHandledException).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: `affiliate_mint_fallback:rate_limited:${origin}`,
+          }),
+          expect.objectContaining({
+            merchantId: 7339,
+            offerId: 339,
+            status: 429,
+            code,
+            $exception_fingerprint: `affiliate_mint_fallback:rate_limited:${origin}`,
+          }),
+        );
+      });
+    },
+  );
 });

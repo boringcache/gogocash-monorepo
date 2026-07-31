@@ -69,10 +69,21 @@ export type MintFallbackReason =
  * so a production 503 surfaced only as a manually-filed bug. Present only for
  * HTTP-status-derived reasons; timeout / network / auth / url reasons have no
  * status to report.
+ *
+ * `code` is the API's own error `code` (e.g. `RATE_LIMITED`,
+ * `PROVIDER_RATE_LIMITED`). It disambiguates statuses that two different layers
+ * both return: a 429 is our own per-member RateLimitGuard (`RATE_LIMITED`) OR
+ * Involve's provider cap surfaced by the API (`PROVIDER_RATE_LIMITED`), and the
+ * bare status cannot tell them apart — yet the fix for each is opposite (widen
+ * our own budget vs page about the provider). Only the shared authenticated
+ * client attaches it (validated safe on the way in); the raw-fetch test seam and
+ * non-HTTP failures have no code to report.
  */
 export type MintFallbackDetail = {
   /** Upstream HTTP status that produced this fallback, when the mint got one. */
   status?: number;
+  /** API error `code` for this fallback, when the mint got one. */
+  code?: string;
 };
 
 class MintTimeoutError extends Error {
@@ -106,6 +117,50 @@ function readHttpStatus(error: unknown): number | null {
   ) {
     return error.status;
   }
+  return null;
+}
+
+// The API's error `code` is a screaming-snake-case constant (ApiError already
+// validated it against the same shape). Re-validate defensively before it rides
+// into telemetry + a $exception_fingerprint: the fingerprint groups issues, so
+// an unexpected free-form string would balloon issue cardinality. Anything that
+// doesn't match is dropped rather than forwarded.
+const SAFE_MINT_FALLBACK_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+function readApiErrorCode(error: unknown): string | undefined {
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    const code = (error as { code: string }).code;
+    return SAFE_MINT_FALLBACK_CODE.test(code) ? code : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Which layer rate-limited a mint, derived from the API's error `code`.
+ *
+ * A 429 is the one status the bare number cannot triage: it is our own per-member
+ * RateLimitGuard (`RATE_LIMITED`) OR Involve's provider cap that the API forwards
+ * (`PROVIDER_RATE_LIMITED`), and collapsing both into one error-tracking issue
+ * made it untriageable — self-inflicted throttling of a legit member and a real
+ * provider outage looked identical. Folding this origin into the fingerprint
+ * splits them into issues that resolve independently, so the next occurrence says
+ * whether to widen our own budget ("self") or page about the provider ("provider").
+ *
+ * Deliberately narrow to the two 429 codes. Other reasons (e.g. `server_error`)
+ * already carry the disambiguating HTTP status (#1215), so widening this to every
+ * `PROVIDER_*` code would silently re-group those existing issues. Returns null
+ * for anything else, leaving the fingerprint unchanged.
+ */
+export function mintFallbackOrigin(
+  code: string | undefined,
+): "self" | "provider" | null {
+  if (code === "RATE_LIMITED") return "self";
+  if (code === "PROVIDER_RATE_LIMITED") return "provider";
   return null;
 }
 
@@ -484,7 +539,14 @@ export async function mintUserTrackingLink({
   } catch (error) {
     const status = readHttpStatus(error);
     if (status !== null) {
-      onFallback?.(fallbackReasonForStatus(status), { status });
+      const code = readApiErrorCode(error);
+      // Carry the API error `code` alongside the status so a 429 is triageable:
+      // our own RateLimitGuard (RATE_LIMITED) and Involve's provider cap
+      // (PROVIDER_RATE_LIMITED) both surface as 429 and must not share an issue.
+      onFallback?.(fallbackReasonForStatus(status), {
+        status,
+        ...(code ? { code } : {}),
+      });
     } else if (
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"

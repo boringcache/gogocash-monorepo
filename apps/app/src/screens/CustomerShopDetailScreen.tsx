@@ -51,6 +51,7 @@ import {
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  mintFallbackOrigin,
   mintUserTrackingLink,
   registerXtraClick,
   type MintFallbackDetail,
@@ -328,12 +329,25 @@ export function CustomerShopDetailScreen({
     // lone 429 reopens an already-resolved provider-outage issue (#1236). Pin a
     // stable per-reason `$exception_fingerprint` so each reason is its own issue
     // that resolves independently. captureHandledException forwards this (and the
-    // offerId/merchantId/status context) through to the PH adapter.
-    captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+    // offerId/merchantId/status/code context) through to the PH adapter.
+    //
+    // A 429 alone stays untriageable: our own per-member RateLimitGuard
+    // (RATE_LIMITED) and Involve's provider cap (PROVIDER_RATE_LIMITED) both
+    // return 429, and their fixes are opposite (widen our budget vs page about
+    // the provider). Fold the code-derived origin into the fingerprint so
+    // `:rate_limited:self` and `:rate_limited:provider` resolve as separate
+    // issues (#1236 follow-up). Reasons without a self/provider distinction keep
+    // their existing fingerprint unchanged.
+    const origin = mintFallbackOrigin(detail?.code);
+    const fingerprint = origin
+      ? `affiliate_mint_fallback:${reason}:${origin}`
+      : `affiliate_mint_fallback:${reason}`;
+    captureHandledException(new Error(fingerprint), {
       offerId: shop.offerId,
       merchantId: shop.merchantId,
-      $exception_fingerprint: `affiliate_mint_fallback:${reason}`,
+      $exception_fingerprint: fingerprint,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
+      ...(detail?.code ? { code: detail.code } : {}),
     });
   };
 
