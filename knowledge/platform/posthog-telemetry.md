@@ -36,8 +36,8 @@ tracing, replay, held surfaces, operating system).
 
 GoGoCash has a PostHog **startup program grant**. Prefer burning it on
 high-leverage product surfaces already designed in-repo (flags, experiments,
-surveys, controlled replay soak, dashboards via declarative apply) — not only
-on platform scaffolding.
+surveys, controlled replay soak, web heatmaps, dashboards via declarative
+apply) — not only on platform scaffolding.
 
 ## Related
 

@@ -265,8 +265,13 @@ describe("createPostHogClient (web / posthog-js)", () => {
       expect.objectContaining({
         api_host: "/ingest",
         ui_host: "https://us.posthog.com",
-        autocapture: false,
+        autocapture: {
+          dom_event_allowlist: ["click"],
+          capture_copied_text: false,
+        },
         capture_pageview: false,
+        capture_pageleave: true,
+        capture_heatmaps: true,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",

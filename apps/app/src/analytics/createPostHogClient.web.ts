@@ -168,19 +168,30 @@ export function createPostHogClient(
   try {
     if (initializedKey !== config.posthogKey) {
       // Fresh key (or first boot): init with privacy-first defaults.
-      // autocapture off — rnw renders every Pressable as a class-less div.
       // capture_pageview off — we emit typed page_view via the bus.
       // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
       // Session recording keys verified against posthog-js@1.407.x
       // (@posthog/types SessionRecordingOptions + disable_session_recording).
       // Recording stays off until SessionReplayGate calls startSessionRecording.
+      //
+      // Heatmaps (web only, consent-gated by this factory):
+      // - capture_heatmaps — geometric click/move/rage/dead-click maps
+      // - capture_pageleave — scrollmaps
+      // - click-scoped autocapture — named clickmaps (element overlays).
+      //   RNW Pressables are often class-less divs, so selectors stay noisy;
+      //   $el_text / href still make clickmaps useful. Native stays off.
       posthog.init(config.posthogKey, {
         // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
         // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
         api_host: "/ingest",
         ui_host: "https://us.posthog.com",
-        autocapture: false,
+        autocapture: {
+          dom_event_allowlist: ["click"],
+          capture_copied_text: false,
+        },
         capture_pageview: false,
+        capture_pageleave: true,
+        capture_heatmaps: true,
         rageclick: true,
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
