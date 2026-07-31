@@ -57,10 +57,11 @@ describe("native firebase config > app.config.js", () => {
     // Runtime history (policy "appVersion" — version IS the OTA runtime):
     // 0.1.0 = pre-RNFB APKs; 0.2.0 = RNFB native module (vc40..vc43, incl. the
     // Play closed-test build); 0.3.0 added @react-native-google-signin;
-    // 0.3.1 isolates production closed testing from the dirty 0.3.0 OTA line.
+    // 0.3.2 adds the iOS phone-auth callback plugin; 0.3.1 isolated production
+    // closed testing from the dirty 0.3.0 OTA line.
     // JS built at 0.3.x must never OTA onto 0.2.0 binaries that lack the
     // google-signin native module.
-    expect(config.version).toBe("0.3.1");
+    expect(config.version).toBe("0.3.2");
   });
 
   it("given GOOGLE_SERVICES_JSON is set (EAS file secret) > then wires the android googleServicesFile and the RNFB plugin", () => {
@@ -71,6 +72,7 @@ describe("native firebase config > app.config.js", () => {
       "/tmp/eas-secrets/google-services.json",
     );
     expect(config.plugins).toContain("@react-native-firebase/app");
+    expect(config.plugins).toContain("@react-native-firebase/auth");
   });
 
   it("given the committed google-services.json > then wires the local file and the RNFB plugin", () => {
@@ -87,6 +89,7 @@ describe("native firebase config > app.config.js", () => {
     // file must ship alongside the android one.
     expect(config.ios.googleServicesFile).toBe("./GoogleService-Info.plist");
     expect(config.plugins).toContain("@react-native-firebase/app");
+    expect(config.plugins).toContain("@react-native-firebase/auth");
   });
 
   it("given production without file secrets > then never falls back to committed staging Firebase files", () => {
@@ -96,6 +99,7 @@ describe("native firebase config > app.config.js", () => {
     expect(config.android.googleServicesFile).toBeUndefined();
     expect(config.ios.googleServicesFile).toBeUndefined();
     expect(config.plugins).not.toContain("@react-native-firebase/app");
+    expect(config.plugins).not.toContain("@react-native-firebase/auth");
   });
 
   it("always builds iOS with static frameworks — the RNFB pods install via autolinking regardless", () => {

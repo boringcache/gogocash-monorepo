@@ -169,4 +169,61 @@ describe("canonicalWebOrigin", () => {
     expect(nginx).toContain("listen       ${PORT} default_server;");
     expect(nginx).not.toContain("if ($host");
   });
+
+  it("nginx > proxies Firebase auth helpers on the app origin for Safari redirects", () => {
+    const nginx = readFileSync(
+      path.resolve(__dirname, "../../nginx.conf.template"),
+      "utf8",
+    );
+
+    expect(nginx).toMatch(/location\s+\^~\s+\/__\/auth\//);
+    expect(nginx).toContain(
+      "proxy_pass https://${FIREBASE_HELPER_HOST};",
+    );
+    expect(nginx).toContain(
+      "proxy_set_header Host ${FIREBASE_HELPER_HOST};",
+    );
+    expect(nginx).toContain(
+      "proxy_ssl_name ${FIREBASE_HELPER_HOST};",
+    );
+  });
+
+  it("Dockerfile.web > passes the configured Firebase helper into nginx", () => {
+    const dockerfile = readFileSync(
+      path.resolve(__dirname, "../../Dockerfile.web"),
+      "utf8",
+    );
+
+    expect(dockerfile).toContain(
+      "ARG EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=gogocash-7518f.firebaseapp.com",
+    );
+    expect(dockerfile).toContain(
+      "ENV FIREBASE_HELPER_HOST=$EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN",
+    );
+    expect(dockerfile).toContain(
+      "NGINX_ENVSUBST_FILTER=^(PORT|FIREBASE_HELPER_HOST)$",
+    );
+  });
+
+  it.each(["Dockerfile.web.depot", "Dockerfile.web.railway"])(
+    "%s > validates and bakes the configured Firebase helper into nginx",
+    (name) => {
+      const dockerfile = readFileSync(
+        path.resolve(__dirname, `../../${name}`),
+        "utf8",
+      );
+
+      expect(dockerfile.match(/ARG EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN/g)).toHaveLength(1);
+      expect(dockerfile).toContain(
+        '""|*[!A-Za-z0-9.-]*) echo "Invalid Firebase auth domain"',
+      );
+      expect(dockerfile).toContain(
+        'sed "s/\\${FIREBASE_HELPER_HOST}/${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}/g"',
+      );
+      expect(dockerfile).toContain(
+        "COPY --from=build /tmp/nginx.conf.template /etc/nginx/templates/default.conf.template",
+      );
+      expect(dockerfile).toContain("NGINX_ENVSUBST_FILTER=^PORT$");
+    },
+  );
 });
