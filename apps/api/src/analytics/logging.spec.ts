@@ -45,6 +45,9 @@ describe('logging', () => {
     delete process.env.POSTHOG_LOGS_ENABLED;
     delete process.env.POSTHOG_KEY;
     delete process.env.POSTHOG_HOST;
+    delete process.env.POSTHOG_LOGS_INCLUDE_DEBUG;
+    delete process.env.OTEL_SERVICE_NAME;
+    delete process.env.RAILWAY_ENVIRONMENT_NAME;
     jest.clearAllMocks();
     (logs.getLogger as jest.Mock).mockReturnValue({ emit: jest.fn() });
     _resetPostHogLoggingForTests();

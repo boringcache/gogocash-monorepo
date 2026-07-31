@@ -49,6 +49,9 @@ describe('logging.nest-logger', () => {
     process.env = { ...ORIGINAL };
     delete process.env.POSTHOG_LOGS_ENABLED;
     delete process.env.POSTHOG_KEY;
+    delete process.env.POSTHOG_LOGS_INCLUDE_DEBUG;
+    delete process.env.OTEL_SERVICE_NAME;
+    delete process.env.RAILWAY_ENVIRONMENT_NAME;
     _resetPostHogLoggingForTests();
     (emitPostHogLog as jest.Mock).mockClear();
   });
