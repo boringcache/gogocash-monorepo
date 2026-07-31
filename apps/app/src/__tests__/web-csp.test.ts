@@ -8,8 +8,10 @@ const nginx = readFileSync(
   "utf8",
 );
 
-const enforcedFramePolicy =
+const miniAppFramePolicy =
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
+const heatmapFramePolicy =
+  "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com";
 
 const requiredReportOnlyDirectives = [
   "default-src",
@@ -94,16 +96,20 @@ function parseDirectives(policy: string): Map<string, string[]> {
 }
 
 describe("customer web CSP", () => {
-  it("keeps every enforced policy limited to the exact Mini App frame allowlist", () => {
+  it("keeps every enforced policy limited to the exact approved frame allowlist", () => {
     // Asserted per-value, NOT as a count. Because nginx does not merge
     // add_header across levels, the correct configuration repeats this policy
     // once per document-serving location — pinning the file to a single
     // occurrence would forbid protecting the second one (#1247). What must
     // hold is that no enforced policy anywhere differs from the allowlist.
     const enforcedPolicies = headerValues("Content-Security-Policy");
+    const approvedPolicies = new Set([
+      miniAppFramePolicy,
+      heatmapFramePolicy,
+    ]);
     expect(enforcedPolicies.length).toBeGreaterThan(0);
     for (const policy of enforcedPolicies) {
-      expect(policy).toBe(enforcedFramePolicy);
+      expect(approvedPolicies.has(policy)).toBe(true);
     }
   });
 
@@ -123,7 +129,7 @@ describe("customer web CSP", () => {
     }
 
     expect(reportOnly.get("frame-ancestors")?.join(" ")).toBe(
-      enforcedFramePolicy.replace("frame-ancestors ", ""),
+      heatmapFramePolicy.replace("frame-ancestors ", ""),
     );
     expect(reportOnly.get("default-src")).toEqual(["'self'"]);
     expect(reportOnly.get("base-uri")).toEqual(["'none'"]);
@@ -213,9 +219,12 @@ describe("customer web CSP", () => {
   // clickjacking-sensitive page in the app. It already sets Cache-Control,
   // nosniff and HSTS, which is exactly what proves it inherits nothing.
   describe("frame-ancestors covers every document-serving location", () => {
-    it.each([["/"], ["^~ /__/auth/"]])(
+    it.each([
+      ["/", heatmapFramePolicy],
+      ["^~ /__/auth/", miniAppFramePolicy],
+    ])(
       "location %s enforces the frame allowlist itself",
-      (selector) => {
+      (selector, expectedPolicy) => {
         const body = locationBody(selector);
         const policies = [
           ...body.matchAll(
@@ -225,7 +234,7 @@ describe("customer web CSP", () => {
 
         expect(policies).toHaveLength(1);
         expect(parseDirectives(policies[0]).get("frame-ancestors")).toEqual(
-          enforcedFramePolicy.replace("frame-ancestors ", "").split(" "),
+          expectedPolicy.replace("frame-ancestors ", "").split(" "),
         );
       },
     );
