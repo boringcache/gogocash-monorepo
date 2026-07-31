@@ -713,6 +713,12 @@ function WalletMetricCard({
   const showWithdrawCta =
     metric.label === "Withdrawable — GoGoCash" &&
     (metric.amountTHB === undefined || metric.amountTHB > 0);
+  const metricTestID =
+    metric.label === "Withdrawable — GoGoCash"
+      ? "wallet-metric-gogocash"
+      : metric.label === "Withdrawable — MyCashback"
+        ? "wallet-metric-mycashback"
+        : undefined;
 
   const metricContent = (
     <>
@@ -787,11 +793,12 @@ function WalletMetricCard({
     <View
       style={[
         styles.metricCard,
-        featured ? null : styles.metricCardSecondary,
+        !featured && !compact ? styles.metricCardRowItem : null,
         metric.primary ? styles.metricCardPrimary : null,
         compact ? styles.metricCardCompact : null,
         featured ? styles.metricCardFeatured : null,
       ]}
+      testID={metricTestID}
     >
       {compact ? <View style={styles.metricCompactContent}>{metricContent}</View> : metricContent}
       {featured ? (
@@ -1046,7 +1053,10 @@ function createWalletScreenStyles(colors: ThemeColors) {
     minWidth: WALLET_METRIC_MIN_CARD_WIDTH,
     padding: spacing.md,
   },
-  metricCardSecondary: {
+  // Equal-width flex belongs only to the horizontal desktop row. Applying it
+  // in the compact column makes flex control card height and lets the CTA
+  // overflow into the next balance card.
+  metricCardRowItem: {
     flex: 1,
   },
   metricCardFeatured: {
