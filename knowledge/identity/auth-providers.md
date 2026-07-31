@@ -90,6 +90,29 @@ Mobile web prefers `signInWithRedirect` + `getRedirectResult` (see
 `AGE_ATTESTATION_REQUIRED` from register maps to a clear client exchange kind
 (`age-attestation`), not a silent bounce.
 
+### Safari / iOS same-origin auth helpers
+
+Safari partitions Firebase redirect state when the app runs on a GoGoCash host
+but `authDomain` remains on `*.firebaseapp.com`. The account picker can finish
+successfully while `getRedirectResult()` returns `null`.
+
+On hosted GoGoCash web origins, `firebaseClient.ts` therefore resolves
+`authDomain` to the current app hostname. The customer-web Nginx service proxies
+`/__/auth/*` to the configured `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`, preserving
+Firebase's official helper while keeping its iframe first-party. Keep the
+upstream environment-specific; do not hardcode the production Firebase project
+into preview.
+
+Each Google OAuth web client must also allow its matching helper callback before
+deploying this mode:
+
+- production: `https://app.gogocash.co/__/auth/handler`
+- staging: `https://app-staging.gogocash.co/__/auth/handler`
+- preview web: `https://preview.gogocash.co/__/auth/handler`
+
+Without that console registration Google returns `redirect_uri_mismatch` before
+Firebase can complete the handoff.
+
 ### Ops — Firebase / Google API key HTTP referrers
 
 Customer session is a **localStorage JWT**, not cookies. SameSite is irrelevant
@@ -109,6 +132,13 @@ module). Play Integrity is the default app verification; when it fails
 (sideloaded preview APKs, or devices with broken DICE attestation such as
 Solana Seeker), `sendNativePhoneOtp` retries once with the browser reCAPTCHA
 flow. Web OTP does **not** flow into native SecureStore.
+
+The Expo config must include both `@react-native-firebase/app` and
+`@react-native-firebase/auth` whenever native Firebase files are enabled. The
+Auth plugin installs iOS reCAPTCHA callback URL schemes and the AppDelegate URL
+handler; omitting it sends the Firebase callback into Expo Router as an
+unmatched application route. Adding or changing this plugin requires a new
+native runtime and EAS build, not only an OTA.
 
 Native Google Sign-In uses `@react-native-google-signin/google-signin` and is
 present but **dormant**: empty

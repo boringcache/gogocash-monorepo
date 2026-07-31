@@ -22,8 +22,8 @@ describe("native Google Sign-In config > app.config.js + .env.example", () => {
     ).toBeTruthy();
   });
 
-  it("keeps the native Google Sign-In runtime on the isolated 0.3.1 line", () => {
-    expect(appConfigSource).toContain('version: "0.3.1"');
+  it("keeps native auth on the isolated 0.3.2 callback-safe runtime", () => {
+    expect(appConfigSource).toContain('version: "0.3.2"');
   });
 
   it("always registers the Google Sign-In config plugin", () => {

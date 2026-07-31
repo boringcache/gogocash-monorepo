@@ -3,8 +3,8 @@
 # Cloud Run injects $PORT (default 8080). The official nginx:alpine image runs
 # /docker-entrypoint.d/20-envsubst-on-templates.sh at startup, which renders
 # every /etc/nginx/templates/*.template through `envsubst` into /etc/nginx/conf.d/.
-# We ONLY substitute ${PORT} (see Dockerfile.web: NGINX_ENVSUBST_FILTER=^PORT$)
-# so nginx variables like $uri are left intact.
+# We ONLY substitute ${PORT} and ${FIREBASE_HELPER_HOST} (see the web
+# Dockerfiles' NGINX_ENVSUBST_FILTER) so nginx variables like $uri stay intact.
 
 # PH-0.2 — per-IP rate limit for PostHog /ingest (http context via conf.d).
 # Burst sized for SDK batch flushes without opening an unbounded open relay.
@@ -80,6 +80,23 @@ server {
         add_header X-Content-Type-Options "nosniff" always;
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         try_files  $uri =404;
+    }
+
+    # Firebase redirect authentication must keep its helper iframe on the same
+    # origin in Safari/iOS WebKit. Proxy the official helper assets instead of
+    # loading them cross-origin from *.firebaseapp.com; Firebase documents this
+    # exact pattern for apps hosted outside Firebase Hosting.
+    #
+    # No trailing URI on proxy_pass: preserve /__/auth/* when forwarding.
+    location ^~ /__/auth/ {
+        proxy_pass https://${FIREBASE_HELPER_HOST};
+        proxy_set_header Host ${FIREBASE_HELPER_HOST};
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${FIREBASE_HELPER_HOST};
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     }
 
     # PostHog first-party reverse proxy (same-origin /ingest).

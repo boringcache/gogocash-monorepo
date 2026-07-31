@@ -20,6 +20,41 @@ type FirebaseClientConfig = {
   projectId: string;
 };
 
+const SAME_ORIGIN_FIREBASE_AUTH_HOSTS = new Set([
+  "app.gogocash.co",
+  "app-staging.gogocash.co",
+  "preview.gogocash.co",
+]);
+
+/**
+ * Firebase redirect auth stores its pending result in an iframe under
+ * `authDomain`. Safari partitions that storage when the helper is on
+ * `*.firebaseapp.com`, so account selection succeeds but `getRedirectResult`
+ * returns null. Hosted GoGoCash origins proxy `/__/auth/*` to Firebase through
+ * nginx, letting the SDK keep redirect state first-party.
+ */
+export function resolveFirebaseAuthDomain(
+  configuredAuthDomain: string,
+  currentHostname: string = getCurrentWebHostname(),
+): string {
+  const normalizedHostname = currentHostname.trim().toLowerCase();
+  return SAME_ORIGIN_FIREBASE_AUTH_HOSTS.has(normalizedHostname)
+    ? normalizedHostname
+    : configuredAuthDomain;
+}
+
+function getCurrentWebHostname(): string {
+  if (
+    Platform.OS !== "web" ||
+    typeof window === "undefined" ||
+    typeof window.location?.hostname !== "string"
+  ) {
+    return "";
+  }
+
+  return window.location.hostname;
+}
+
 function readExtra(key: string): string {
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -34,11 +69,14 @@ function readExtra(key: string): string {
 }
 
 export function getFirebaseClientConfig(): FirebaseClientConfig {
+  const configuredAuthDomain =
+    process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ||
+    readExtra("firebaseAuthDomain");
+
   return {
     apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || readExtra("firebaseApiKey"),
     appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || readExtra("firebaseAppId"),
-    authDomain:
-      process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || readExtra("firebaseAuthDomain"),
+    authDomain: resolveFirebaseAuthDomain(configuredAuthDomain),
     projectId:
       process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID || readExtra("firebaseProjectId"),
   };

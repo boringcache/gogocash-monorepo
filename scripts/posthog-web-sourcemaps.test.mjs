@@ -182,6 +182,30 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
   }
 });
 
+test("Depot cache warm has a public Firebase helper fallback while deploy lanes override it", () => {
+  const bake = read("docker-bake.hcl");
+  const cacheStart = bake.indexOf('target "app-web"');
+  const cacheEnd = bake.indexOf("\ntarget ", cacheStart + 1);
+  const cacheBlock = bake.slice(cacheStart, cacheEnd);
+
+  assert.match(
+    cacheBlock,
+    /EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN\s*=\s*"gogocash-7518f\.firebaseapp\.com"/,
+  );
+
+  for (const target of ["app-web-preview", "app-web-production"]) {
+    const start = bake.indexOf(`target "${target}"`);
+    assert.notEqual(start, -1);
+    const end = bake.indexOf("\ntarget ", start + 1);
+    const block = bake.slice(start, end === -1 ? undefined : end);
+    assert.match(
+      block,
+      /EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN\s*=\s*"\$\{EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN\}"/,
+    );
+    assert.doesNotMatch(block, /gogocash-7518f\.firebaseapp\.com/);
+  }
+});
+
 test("source-map contracts are part of the local and Depot delivery gates", () => {
   const packageJson = JSON.parse(read("package.json"));
   const workflow = read(".depot/workflows/ci.yml");

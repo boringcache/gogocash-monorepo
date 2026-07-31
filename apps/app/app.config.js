@@ -143,13 +143,14 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.3.2: adds the RNFB Auth iOS callback plugin for phone reCAPTCHA returns.
   // 0.3.1: isolates the production closed-test cohort from the dirty 0.3.0
   // production OTA lineage. Do not lower this without an explicit OTA rollback
   // plan: runtimeVersion follows appVersion.
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.3.1",
+  version: "0.3.2",
   // OTA: native builds with the same app version receive eas update bundles.
   // Bump `version` when native code or config plugins change.
   runtimeVersion: {
@@ -231,7 +232,16 @@ const mobileExpoConfig = ({ config }) => ({
     ],
     // Native Firebase default-app init (phone OTP) — only when a google
     // services file is available (see nativeFirebaseEnabled above).
-    ...(nativeFirebaseEnabled ? ["@react-native-firebase/app"] : []),
+    ...(nativeFirebaseEnabled
+      ? [
+          "@react-native-firebase/app",
+          // Required on iOS phone auth: installs the encoded Firebase callback
+          // URL scheme and AppDelegate openURL handler used by reCAPTCHA
+          // fallback. Without it Expo Router receives the callback as an
+          // application route and renders its Unmatched Route screen.
+          "@react-native-firebase/auth",
+        ]
+      : []),
     // Native OTA: wires updates.url + runtimeVersion into Android/iOS manifests at prebuild.
     // Also applied automatically by EAS prebuild (versionedExpoSDKPackages); explicit entry
     // keeps OTA intent visible and ensures config survives custom prebuild flows.

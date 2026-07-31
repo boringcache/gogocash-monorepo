@@ -37,7 +37,7 @@ describe("Play Store launch readiness", () => {
     // production was the only store profile left incoherent.
     expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
     expect(prod.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
-    expect(appConfig).toContain('version: "0.3.1"');
+    expect(appConfig).toContain('version: "0.3.2"');
   });
 
   it("production-closed profile > given production dogfood > then it inherits production but isolates OTA and submit track", () => {
