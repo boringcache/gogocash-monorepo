@@ -186,6 +186,7 @@ describe("canonicalWebOrigin", () => {
     expect(nginx).toContain(
       "proxy_ssl_name ${FIREBASE_HELPER_HOST};",
     );
+    expect(nginx).not.toContain("proxy_set_header X-Forwarded-Host");
   });
 
   it("Dockerfile.web > passes the configured Firebase helper into nginx", () => {

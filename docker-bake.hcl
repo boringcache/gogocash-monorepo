@@ -90,7 +90,10 @@ target "app-web" {
     EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
     EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
     EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
-    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    # Cache warming has no deploy-lane environment. Use the public Firebase
+    # helper host so the Nginx layer can build; preview and production targets
+    # replace this with their explicitly supplied lane value below.
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "gogocash-7518f.firebaseapp.com"
     EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
     EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
     EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
