@@ -18,6 +18,7 @@ import {
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 import { describeSchedulerOwnership } from './common/scheduler-ownership';
 import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
+import { resolveNestLoggerForPostHog } from './analytics/logging.nest-logger';
 
 async function bootstrap() {
   assertProductionClosedWithdrawalContainment();
@@ -26,8 +27,11 @@ async function bootstrap() {
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
+  // PostHog Logs: when POSTHOG_LOGS_ENABLED, dual-write Nest Logger to OTLP.
+  const posthogLogger = resolveNestLoggerForPostHog();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
+    ...(posthogLogger ? { logger: posthogLogger } : {}),
   });
   // Security headers. CSP allows Swagger UI and the Telegram verify page inline
   // scripts; JSON API responses are unaffected.

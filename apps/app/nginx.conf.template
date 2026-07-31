@@ -140,7 +140,9 @@ server {
         # default-src/script-src/connect-src policy is a deliberate SEPARATE,
         # browser-tested follow-up — shipping one blind would risk breaking
         # Firebase (reCAPTCHA/auth), PostHog, the LIFF SDK, and Google Fonts.
-        add_header Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me" always;
+        # us.posthog.com — in-app Heatmaps beta embeds the customer origin in
+        # an iframe over the heatmap overlay (docs/posthog-heatmaps.md).
+        add_header Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com" always;
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;
