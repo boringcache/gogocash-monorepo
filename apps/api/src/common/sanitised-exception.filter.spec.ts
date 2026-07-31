@@ -139,6 +139,33 @@ describe('SanitisedExceptionFilter', () => {
     expect((body as Record<string, unknown>).bucket).toBeUndefined();
   });
 
+  // #1243: a 429 is the one status the bare number cannot triage — our own
+  // RateLimitGuard (RATE_LIMITED) and Involve's provider cap
+  // (PROVIDER_RATE_LIMITED) both return 429 and their fixes are opposite
+  // (widen our own budget vs page about the provider). The app splits the
+  // error-tracking fingerprint on this code, so dropping it here collapsed
+  // both causes into one untriageable issue and made the `:provider` bucket
+  // unreachable in production.
+  it('given an Involve provider rate-limit > then surfaces the provider code so the app can split it from our own throttle', () => {
+    const { status, body } = invoke(
+      new HttpException(
+        {
+          code: 'PROVIDER_RATE_LIMITED',
+          message:
+            'Cashback tracking is busy right now. Please try again in a moment.',
+          retry_after_seconds: 30,
+          upstream_body: 'do-not-leak',
+        },
+        429,
+      ),
+    );
+
+    expect(status).toBe(429);
+    expect(body.code).toBe('PROVIDER_RATE_LIMITED');
+    expect(body.retry_after_seconds).toBe(30);
+    expect((body as Record<string, unknown>).upstream_body).toBeUndefined();
+  });
+
   it('given a request url carrying a postback secret > then never logs or echoes the secret value', () => {
     const errorSpy = jest
       .spyOn(Logger.prototype, 'error')

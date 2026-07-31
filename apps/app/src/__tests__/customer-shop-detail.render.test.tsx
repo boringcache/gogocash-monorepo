@@ -1586,4 +1586,137 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       });
     },
   );
+
+  // #1243: a 429 can also arrive with NO usable code — from an edge/WAF or
+  // proxy that answers before the API, whose non-JSON body yields no `code`.
+  // Left bare, that event is byte-identical to what every pre-#1244 build
+  // emitted, so a genuinely new "our 429 isn't even reaching Nest" incident
+  // reopens a resolved issue and reads as a stale build. Naming it `:unknown`
+  // keeps every 429 in a self-describing bucket. Deliberately scoped to
+  // rate_limited so no other reason's existing fingerprint is re-grouped.
+  it("Shop Now > 429 mint with no recognizable code > fingerprint is :rate_limited:unknown, never bare (#1243)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: { status?: number; code?: string },
+        ) => void;
+      }) => {
+        onFallback?.("rate_limited", { status: 429 });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-429-unknown",
+      merchant_id: 7339,
+      offer_name: "Rate Limited Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Rate Limited Merchant",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:rate_limited:unknown",
+        }),
+        expect.objectContaining({
+          status: 429,
+          $exception_fingerprint:
+            "affiliate_mint_fallback:rate_limited:unknown",
+        }),
+      );
+    });
+  });
+
+  // #1251: the client caps the mint at DEFAULT_MINT_TIMEOUT_MS (2500ms) but the
+  // API's own budget is PROVIDER_TIMEOUT_MS 10s + a 15s reservation wait, so a
+  // first-time mint routinely outlives the client. The abandoned mint still
+  // completes and persists server-side (createAffiliateForUser checks the
+  // destination cache BEFORE any provider call, and coalesces in-flight mints),
+  // so a retry is a cache read that costs no /deeplink/generate unique against
+  // the 1,000/30-day cap. Without a retry the member sees a permanent-looking
+  // wall for a transient, already-resolved condition — reported as #1215.
+  it("Shop Now > transient mint timeout > offers Try again, and the retry opens the now-cached link (#1251)", async () => {
+    couponRedirectMocks.mintUserTrackingLink
+      .mockImplementationOnce(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (reason: string, detail?: unknown) => void;
+        }) => {
+          onFallback?.("timeout");
+          return null;
+        },
+      )
+      .mockImplementationOnce(async () => "https://track.example/cached-mint");
+    merchantResourceState.data = {
+      _id: "merchant-timeout-retry",
+      merchant_id: 7339,
+      offer_name: "Slow Mint Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Slow Mint Merchant" }),
+    );
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(openURL).not.toHaveBeenCalled();
+
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
+    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+  });
+
+  // The retry is offered only where retrying can actually help. A deterministic
+  // failure (the API answered with a link we refuse to open) would fail
+  // identically forever, so offering "Try again" there is a lie that costs the
+  // member taps and buries the honest continue path.
+  it("Shop Now > deterministic mint failure > does NOT offer Try again (#1251)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("invalid_url");
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-invalid-url",
+      merchant_id: 7339,
+      offer_name: "Bad Link Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Bad Link Merchant" }),
+    );
+
+    await screen.findByText("Cashback tracking unavailable");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
 });

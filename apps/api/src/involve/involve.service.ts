@@ -292,10 +292,23 @@ function providerHttpStatus(error: unknown): number | null {
  * stay uncertain (`provider_started` fenced) because the provider may have
  * acted. Lazada CPS 422 "Program is not available in Involve Asia" is the
  * production recovery case for #1232.
+ *
+ * 429 belongs here for the same reason (#1243): the provider refused the
+ * request at its cap BEFORE generating a deeplink, so no mint can have
+ * occurred and reclaiming cannot double-spend the 1,000-unique/30-day
+ * `/deeplink/generate` budget. Omitting it had two costs — the reservation
+ * stayed `provider_started` forever, so every later Shop Now for that
+ * user×offer hard-503'd (the stuck state 2b6bf6a6 fixed for the other
+ * definitive 4xx codes), and the error left as a plain axios Error that the
+ * global filter rendered as 500, so a provider cap reached error tracking as
+ * `affiliate_mint_fallback:server_error` instead of a triageable
+ * `:rate_limited:provider`. `providerRejectionFailureCode` and
+ * `providerRejectionException` already had their 429 branches written; both
+ * were unreachable purely because of this omission.
  */
 function isDefinitiveProviderRejection(error: unknown): boolean {
   const status = providerHttpStatus(error);
-  return status === 400 || status === 404 || status === 422;
+  return status === 400 || status === 404 || status === 422 || status === 429;
 }
 
 function providerRejectionFailureCode(
