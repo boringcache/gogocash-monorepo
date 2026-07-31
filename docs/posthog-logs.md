@@ -13,6 +13,7 @@ web** (`posthog.logger` identity — no console autocapture).
 | Nest Logger dual-write | `apps/api/src/analytics/logging.nest-logger.ts` |
 | Preload entry | `apps/api/src/analytics/tracing.bootstrap.ts` (starts logs alongside tracing) |
 | Nest registration | `apps/api/src/main.ts` via `resolveNestLoggerForPostHog()` |
+| Railway start | `apps/api/railway.json` `startCommand` **must** `-r …/tracing.bootstrap.js` (overrides Dockerfile `CMD`) |
 | Web SDK identity | `apps/app/src/analytics/createPostHogClient.web.ts` `logs: {…}` |
 
 ## Enable API logs (preview first)

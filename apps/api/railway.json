@@ -15,7 +15,7 @@
   "deploy": {
     "numReplicas": 1,
     "sleepApplication": false,
-    "startCommand": "node /app/apps/api/dist/main",
+    "startCommand": "node -r /app/apps/api/dist/analytics/tracing.bootstrap.js /app/apps/api/dist/main",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,
     "restartPolicyType": "ON_FAILURE",
