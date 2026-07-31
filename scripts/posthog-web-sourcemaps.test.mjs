@@ -8,7 +8,9 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (path) => readFileSync(resolve(repoRoot, path), "utf8");
 
 function declaredArgs(dockerfile) {
-  return [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)/gm)].map((match) => match[1]);
+  return [...dockerfile.matchAll(/^ARG ([A-Z0-9_]+)/gm)].map(
+    (match) => match[1],
+  );
 }
 
 test("Railway web image strips maps without BuildKit secret mounts", () => {
@@ -65,10 +67,7 @@ test("Depot web image generates, injects, uploads, then removes exact source map
     dockerfile,
     /REQUIRE_POSTHOG_SOURCEMAPS" = "1"[\s\S]*deploy-lane credentials are required/,
   );
-  assert.match(
-    dockerfile,
-    /cache-warm\/local credentials are not configured/,
-  );
+  assert.match(dockerfile, /cache-warm\/local credentials are not configured/);
   assert.match(dockerfile, /find .* -name '\*\.map' -delete/);
   assert.match(
     dockerfile,
@@ -85,11 +84,15 @@ test("Depot web image generates, injects, uploads, then removes exact source map
 });
 
 test("Railway and Depot Dockerfiles declare the same EXPO_PUBLIC_* ARG set", () => {
-  const railwayArgs = declaredArgs(read("apps/app/Dockerfile.web.railway")).filter(
-    (name) => name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
+  const railwayArgs = declaredArgs(
+    read("apps/app/Dockerfile.web.railway"),
+  ).filter(
+    (name) =>
+      name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
   );
   const depotArgs = declaredArgs(read("apps/app/Dockerfile.web.depot")).filter(
-    (name) => name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
+    (name) =>
+      name.startsWith("EXPO_PUBLIC_") || name === "RAILWAY_GIT_COMMIT_SHA",
   );
 
   assert.deepEqual(depotArgs, railwayArgs);
@@ -105,7 +108,10 @@ test("Depot bake uses the BuildKit Dockerfile; Railway config stays on the class
     bake,
     /dockerfile\s*=\s*"apps\/app\/Dockerfile\.web\.railway"/,
   );
-  assert.match(railway, /"dockerfilePath":\s*"apps\/app\/Dockerfile\.web\.railway"/);
+  assert.match(
+    railway,
+    /"dockerfilePath":\s*"apps\/app\/Dockerfile\.web\.railway"/,
+  );
   assert.match(
     packageJson.scripts["depot:build:app-web"],
     /Dockerfile\.web\.depot/,
@@ -162,10 +168,7 @@ test("Depot passes PostHog credentials only as BuildKit secrets on deploy target
   );
   assert.match(workflow, /Require scoped PostHog source-map credentials/);
   assert.match(workflow, /configured.*-ne 3/s);
-  assert.match(
-    workflow,
-    /POSTHOG_CLI_HOST.*https:\/\/us\.posthog\.com/s,
-  );
+  assert.match(workflow, /POSTHOG_CLI_HOST.*https:\/\/us\.posthog\.com/s);
   assert.match(workflow, /exact-image-refs\.tsv/);
   assert.doesNotMatch(workflow, /POSTHOG_CLI_API_KEY.*build-args/);
 
@@ -214,7 +217,10 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     "package.json",
     ".githooks/pre-push",
     ".depot/workflows/ci.yml",
+    ".depot/workflows/devsecops.yml",
+    ".depot/workflows/pre-deploy-verify.yml",
     "scripts/posthog-web-sourcemaps.test.mjs",
+    "scripts/probe-public-sourcemaps.mjs",
     "scripts/probe-public-sourcemaps.test.mjs",
     "apps/app/Dockerfile.web.railway",
     "apps/app/Dockerfile.web.depot",
@@ -232,7 +238,10 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     String.raw`\^package\\\.json\$`,
     String.raw`\^\\\.githooks/pre-push\$`,
     String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
+    String.raw`\^\\\.depot/workflows/devsecops\\\.yml\$`,
+    String.raw`\^\\\.depot/workflows/pre-deploy-verify\\\.yml\$`,
     String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
+    String.raw`\^scripts/probe-public-sourcemaps\\\.mjs\$`,
     String.raw`\^scripts/probe-public-sourcemaps\\\.test\\\.mjs\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
@@ -249,6 +258,33 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
       ),
     );
   }
+});
+
+test("the hard live probe runs after production acceptance and on the scheduled security lane", () => {
+  const preDeploy = read(".depot/workflows/pre-deploy-verify.yml");
+  const devsecops = read(".depot/workflows/devsecops.yml");
+
+  assert.match(
+    preDeploy,
+    /node scripts\/probe-public-sourcemaps\.mjs --receipt release-evidence\/public-sourcemaps\.md/,
+  );
+  assert.match(
+    preDeploy,
+    /steps\.env\.outputs\.lane == 'production'.*steps\.acceptance\.outcome == 'success'/,
+  );
+  assert.match(devsecops, /schedule:\s*\n\s*# Weekly/m);
+  assert.match(
+    devsecops,
+    /node scripts\/probe-public-sourcemaps\.mjs --receipt release-evidence\/public-sourcemaps\.md/,
+  );
+  assert.match(
+    devsecops,
+    /github\.event_name == 'schedule'.*github\.event_name == 'workflow_dispatch'/,
+  );
+  assert.match(
+    devsecops,
+    /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4\.6\.2/,
+  );
 });
 
 test("runbook pins the exact-artifact and provider-console acceptance boundary", () => {
@@ -301,7 +337,10 @@ test("customer nginx returns 404 for every .map before the SPA try_files fallbac
   );
 
   const mapBlockEnd = nginx.indexOf("}", mapLoc);
-  const mapBlock = nginx.slice(mapLoc, mapBlockEnd === -1 ? undefined : mapBlockEnd);
+  const mapBlock = nginx.slice(
+    mapLoc,
+    mapBlockEnd === -1 ? undefined : mapBlockEnd,
+  );
   assert.match(mapBlock, /return\s+404\s*;/);
 
   assert.match(nginx, /location\s+\/_expo\s*\/\s*\{/);

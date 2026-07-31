@@ -1,10 +1,16 @@
 import {
+  DEPLOYMENT_REVISION_HEADER,
   DEPLOYMENT_REVISION_SCHEMA,
+  getDeploymentProofIfAvailable,
   resolveDeploymentProof,
 } from './deployment-proof';
 
 describe('resolveDeploymentProof', () => {
-  it.each(['dev', 'staging'])(
+  it('uses one stable response-header contract for revision binding', () => {
+    expect(DEPLOYMENT_REVISION_HEADER).toBe('X-GoGoCash-Deployment-Revision');
+  });
+
+  it.each(['dev', 'staging', 'preview'])(
     'returns the exact Railway %s environment and full deployed revision',
     (environment) => {
       expect(
@@ -76,5 +82,20 @@ describe('resolveDeploymentProof', () => {
         COMMIT_SHA: 'b'.repeat(40),
       }),
     ).toMatchObject({ environment: 'dev', revision: 'a'.repeat(40) });
+  });
+
+  it('returns no response-header proof for production or invalid Railway metadata', () => {
+    expect(
+      getDeploymentProofIfAvailable({
+        RAILWAY_ENVIRONMENT_NAME: 'production',
+        RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40),
+      }),
+    ).toBeNull();
+    expect(
+      getDeploymentProofIfAvailable({
+        RAILWAY_ENVIRONMENT_NAME: 'preview',
+        RAILWAY_GIT_COMMIT_SHA: 'short',
+      }),
+    ).toBeNull();
   });
 });

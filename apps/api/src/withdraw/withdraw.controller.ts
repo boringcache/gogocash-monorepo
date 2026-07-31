@@ -20,10 +20,7 @@ import {
   PreviewWithdrawFeeDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
-import {
-  CreateWithdrawMethod,
-  UpdateWithdrawDto,
-} from './dto/update-withdraw.dto';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import {
   SendUserContactOtpDto,
   UpdateWithdrawUserDto,
@@ -308,26 +305,6 @@ export class WithdrawController {
     // email/mobile/amount/tx_hash).
     const requesterId = (req.user as { sub?: string } | undefined)?.sub;
     return this.withdrawService.detailWithdraw(id, requesterId);
-  }
-
-  @UseGuards(FirebaseAuthGuard)
-  @ApiBody({ type: GETSignDTO })
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth()
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body() updateWithdrawDto: UpdateWithdrawDto,
-  ) {
-    return this.withdrawService.update(id, updateWithdrawDto);
-  }
-
-  @UseGuards(FirebaseAuthGuard)
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth()
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.withdrawService.remove(+id);
   }
 
   @UseGuards(FirebaseAuthGuard)

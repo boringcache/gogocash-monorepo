@@ -75,6 +75,19 @@ targets. BuildKit excludes secret values from cache keys, so this nonce ensures
 every deploy attempt rechecks the credential state and performs any configured
 upload instead of reusing an earlier skipped layer.
 
+## Public exposure hard gate
+
+`node scripts/probe-public-sourcemaps.mjs` discovers real Expo and Next.js
+JavaScript assets from the live customer and admin pages, then requires every
+sampled `*.js.map` and each customer `/index.js.map` to return a non-SPA HTTP 404. Failure to discover real JavaScript assets is also a hard failure; the
+probe never substitutes a made-up chunk path that could produce a false pass.
+
+The production post-deploy workflow runs this probe only after the read-only
+acceptance smoke succeeds and stores `release-evidence/public-sourcemaps.md`.
+The weekly DevSecOps schedule repeats the same read-only probe and retains its
+receipt for 30 days. A 2xx, SPA fallback, discovery failure, or probe error
+fails the workflow.
+
 ## Railway ← GHCR cutover
 
 Railway is canonical production; Cloud Run is rollback only. Railway currently

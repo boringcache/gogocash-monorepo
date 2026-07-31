@@ -42,10 +42,7 @@ import {
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
 } from './resolve-withdraw-fee';
-import {
-  CreateWithdrawMethod,
-  UpdateWithdrawDto,
-} from './dto/update-withdraw.dto';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { ethers, keccak256, solidityPacked } from 'ethers';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
@@ -4953,25 +4950,6 @@ export class WithdrawService {
 
   findOne(id: number) {
     return `This action returns a #${id} withdraw`;
-  }
-
-  async update(id: string, updateWithdrawDto: UpdateWithdrawDto) {
-    void updateWithdrawDto;
-    void id;
-    // const dt = await this.withdrawModel.findByIdAndUpdate(
-    //   new Types.ObjectId(id),
-    //   updateWithdrawDto,
-    //   { returnDocument: 'after' },
-    // );
-    return {
-      message: 'Withdraw request updated',
-      data: 'dt',
-      status: 'success',
-    };
-  }
-
-  remove(id: number) {
-    return `This action removes a #${id} withdraw`;
   }
 
   async createWithdrawMethod(

@@ -1,7 +1,6 @@
 import { Logger } from '@nestjs/common';
-import { ApiProperty, PartialType } from '@nestjs/swagger';
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { CreateWithdrawDto } from './create-withdraw.dto';
 import { IsBoolean, IsString, Matches } from 'class-validator';
 
 const compatibilityLogger = new Logger('WithdrawMethodCompatibility');
@@ -18,8 +17,6 @@ function normalizeAccountNumber(value: unknown): unknown {
   });
   return String(value);
 }
-
-export class UpdateWithdrawDto extends PartialType(CreateWithdrawDto) {}
 
 export class CreateWithdrawMethod {
   @Transform(({ value }) => normalizeAccountNumber(value))

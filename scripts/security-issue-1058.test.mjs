@@ -39,16 +39,33 @@ test("Depot DevSecOps blocks deploy branches against the redacted HEAD baseline"
 test("Railway apply contract preseeds rotation dependencies without printing values", () => {
   const apply = read("scripts/railway-apply-secrets.sh");
   const template = read(".env.railway.production.example");
+  const preseedBlock = /^ROTATION_PRESEED_KEYS=\(\n([\s\S]*?)^\)$/m.exec(
+    apply,
+  )?.[1];
+  assert.ok(preseedBlock, "rotation preseed key contract must exist");
 
-  for (const name of [
+  const expectedPreseedKeys = [
     "ANALYTICS_ACTOR_HMAC_SECRET",
-    "INVOLVE_SECRET_OLD",
     "MEDIA_UPLOAD_SIGNING_SECRET",
-  ]) {
+    "INVOLVE_SECRET",
+    "INVOLVE_SECRET_OLD",
+  ];
+  assert.deepEqual(
+    preseedBlock
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+    expectedPreseedKeys,
+  );
+
+  for (const name of expectedPreseedKeys) {
     assert.match(template, new RegExp(`^${name}=$`, "m"));
-    assert.match(apply, new RegExp(`set_var gogocash-api ${name}(?:\\n|$)`));
   }
 
+  assert.match(
+    apply,
+    /for key in "\$\{ROTATION_PRESEED_KEYS\[@\]\}"; do\s+queue_var "\$API_SERVICE" "\$key"/,
+  );
   assert.doesNotMatch(apply, /echo\s+["']?\$\{?!key\b/);
   assert.match(
     apply,
