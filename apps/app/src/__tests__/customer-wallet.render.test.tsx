@@ -282,6 +282,11 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // "auto" + width 100% belong to the desktop stacked card only).
     expect(walletSource).toContain("styles.metricAmountRowCompact");
     expect(walletSource).toContain("styles.metricAmountRowFeatured");
+    // `flex: 1` equalizes widths in the roomy row, but equalizes heights in the
+    // compact column and makes the taller Withdraw CTA overflow its card.
+    expect(walletSource).toContain(
+      "!featured && !compact ? styles.metricCardRowItem : null",
+    );
     // Row hierarchy: the label reads normal-weight; only the amount + currency
     // stay bold (design feedback 2026-07-10). Desktop labels keep their 700.
     expect(walletSource).toMatch(/metricLabelCompact:[\s\S]*?fontWeight: "400"/);
