@@ -8,13 +8,19 @@ code; several are actively asserted **off** by tests.
 ## OTLP (OpenTelemetry ingestion)
 
 - **Status: graduated (API-only, kill-switched).** See
-  [`docs/posthog-tracing.md`](./posthog-tracing.md).
-- **Default:** off. Enable with `POSTHOG_TRACING_ENABLED=true` + `POSTHOG_KEY`.
-- **Still held:** customer-app / admin / native OTLP exporters, and PostHog
-  AI Observability (`/i/v0/ai/otel`) until there is production LLM traffic.
-- **Why gated:** cost + span PII risk. Sampled HTTP traces on the API answer
-  latency/debug questions that events + Sentry alone do not; full-stack OTLP
-  is still out of scope.
+  [`docs/posthog-tracing.md`](./posthog-tracing.md) and
+  [`docs/posthog-logs.md`](./posthog-logs.md).
+- **Default:** off. Enable tracing with `POSTHOG_TRACING_ENABLED=true` +
+  `POSTHOG_KEY`; enable logs with `POSTHOG_LOGS_ENABLED=true` + `POSTHOG_KEY`.
+- **Still held:** admin / native OTLP exporters, customer-app OTLP *trace*
+  export, web `captureConsoleLogs`, and PostHog AI Observability
+  (`/i/v0/ai/otel`) until there is production LLM traffic.
+- **Web logs identity:** customer web sets `logs.serviceName` /
+  `captureConsoleLogs: false` under analytics consent so `posthog.logger`
+  works without scraping console output.
+- **Why gated:** cost + span/log PII risk. Sampled HTTP traces and Nest log
+  dual-write on the API answer latency/debug questions that events + Sentry
+  alone do not; full-stack OTLP is still out of scope.
 
 ## Native session replay
 

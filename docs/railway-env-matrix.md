@@ -86,6 +86,9 @@ railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --servi
 # OTLP tracing (PostHog Tracing beta) — fail-closed; see docs/posthog-tracing.md
 # railway variables --set 'POSTHOG_TRACING_ENABLED=true' --service gogocash-api
 # railway variables --set 'POSTHOG_TRACING_SAMPLE_RATE=0.1' --service gogocash-api
+# OTLP logs (PostHog Logs) — fail-closed; see docs/posthog-logs.md
+# railway variables --set 'POSTHOG_LOGS_ENABLED=true' --service gogocash-api
+# railway variables --set 'POSTHOG_LOGS_INCLUDE_DEBUG=true' --service gogocash-api
 
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api

@@ -12,6 +12,7 @@ Project: **214303** (GoGoCash production). Held surfaces remain in
 | --- | --- | --- |
 | Preview web session replay | `EXPO_PUBLIC_SESSION_REPLAY_SAMPLE_RATE=0.05` on Railway **preview** `@gogocash/mobile` | Prod stays `0` until soak + founder sign-off |
 | Web heatmaps | `capture_heatmaps` + `capture_pageleave` + click autocapture on web SDK | [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md); native off |
+| API + web logs | API OTLP Nest dual-write (kill-switched); web `logs` identity without console capture | [`docs/posthog-logs.md`](./posthog-logs.md) |
 | UI flag + experiment | `gototrack-education-v1` running (control/test 50/50) | Wired via `getUiFlag` in GoGoTrack onboarding |
 | Reserved UI-only flags | `home-search-popular-order-v1`, `quest-history-empty-state-v1`, `discover-brand-rail-density-v1` | Created inactive; not wired |
 | Post-activation survey | GoGoTrack post-activation feedback (live) | Trigger: `gototrack_activation_completed` on `/gototrack` URLs |
@@ -72,6 +73,8 @@ outside an operator shell or protected control-plane job.
   `capture_pageleave: true`, and click-scoped autocapture when
   `product_analytics` consent is granted — see
   [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md).
+- Logs: API kill-switch `POSTHOG_LOGS_ENABLED`; web `logs.serviceName` +
+  `captureConsoleLogs: false` — see [`docs/posthog-logs.md`](./posthog-logs.md).
 
 ## Explicitly still held
 
@@ -88,7 +91,8 @@ cd apps/app
 npx vitest run --config vitest.config.ts \
   src/__tests__/sessionReplayPolicy.test.ts \
   src/__tests__/analytics-flag-money-path-ban.test.ts \
-  src/__tests__/posthog-heatmaps.test.ts
+  src/__tests__/posthog-heatmaps.test.ts \
+  src/__tests__/posthog-logs.test.ts
 npx vitest run --config vitest.render.config.ts \
   src/__tests__/gototrack-education-flag.render.test.tsx \
   src/__tests__/session-replay-gate.render.test.tsx

@@ -276,6 +276,10 @@ describe("createPostHogClient (web / posthog-js)", () => {
         opt_out_capturing_by_default: true,
         person_profiles: "identified_only",
         disable_session_recording: true,
+        logs: expect.objectContaining({
+          serviceName: "gogocash-app",
+          captureConsoleLogs: false,
+        }),
         session_recording: expect.objectContaining({
           maskAllInputs: true,
           maskTextSelector: "*",

@@ -180,6 +180,10 @@ export function createPostHogClient(
       // - click-scoped autocapture — named clickmaps (element overlays).
       //   RNW Pressables are often class-less divs, so selectors stay noisy;
       //   $el_text / href still make clickmaps useful. Native stays off.
+      //
+      // Logs (web only): structured posthog.logger / captureLog identity.
+      // captureConsoleLogs stays false — console autocapture can forward
+      // tokens/PII from app + third-party chatter.
       posthog.init(config.posthogKey, {
         // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
         // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
@@ -198,6 +202,12 @@ export function createPostHogClient(
         disable_session_recording: true,
         // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
         before_send: suppressVendorOptInEvent,
+        logs: {
+          serviceName: "gogocash-app",
+          environment:
+            process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
+          captureConsoleLogs: false,
+        },
         session_recording: {
           maskAllInputs: true,
           maskTextSelector: "*",
