@@ -636,16 +636,28 @@ preflight_railway_target() {
           process.exit(11);
         }
         const environmentEdges = project?.environments?.edges;
-        if (!Array.isArray(environmentEdges) || environmentEdges.length !== 1) {
+        if (!Array.isArray(environmentEdges)) {
           process.exit(12);
         }
-        const environment = environmentEdges[0]?.node;
-        if (
-          environment?.id !== environmentId ||
-          environment?.name !== environmentName
-        ) {
+        // A Railway project owns BOTH lanes, so status --json legitimately
+        // enumerates sibling environments; demanding exactly one edge made
+        // this preflight able only to REJECT, never to accept a real target.
+        // Select by the pinned id AND name and require exactly one match: the
+        // fence keeps its full strength (both identifiers still pinned, still
+        // fail-closed on zero or ambiguous matches) without assuming the
+        // payload contains nothing but the target. Matches how
+        // scripts/railway-config-drift.mjs and the pre-deploy verify workflow
+        // already read the same command.
+        const environmentMatches = environmentEdges
+          .map((edge) => edge?.node)
+          .filter(
+            (node) =>
+              node?.id === environmentId && node?.name === environmentName,
+          );
+        if (environmentMatches.length !== 1) {
           process.exit(13);
         }
+        const environment = environmentMatches[0];
         const projectServices = project?.services?.edges;
         const instanceEdges = environment?.serviceInstances?.edges;
         if (!Array.isArray(projectServices) || !Array.isArray(instanceEdges)) {
