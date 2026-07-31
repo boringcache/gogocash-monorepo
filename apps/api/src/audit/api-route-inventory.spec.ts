@@ -123,6 +123,38 @@ describe('API route inventory', () => {
     );
   });
 
+  // #1248: the generic withdrawal mutations returned a fixed success envelope
+  // and a template string while authoritative Mongo state never changed, so the
+  // API could claim a money mutation completed when nothing was written. The
+  // `counts` equality above already fails if either comes back, but it fails as
+  // an opaque `371 !== 370` that names no route. Name them, so a reintroduction
+  // says what was reintroduced.
+  it('never re-advertises the fake-success generic withdrawal mutations (#1248)', () => {
+    const withdrawIdRoutes = inventory.routes.filter(
+      (route) =>
+        route.path === '/withdraw/{id}' &&
+        (route.method === 'PATCH' || route.method === 'DELETE'),
+    );
+
+    expect(withdrawIdRoutes).toEqual([]);
+
+    // Positive control: the sibling money routes the issue explicitly protects
+    // must still exist, so this test cannot pass by the inventory being empty
+    // or the path shape having silently changed.
+    expect(
+      findRoute(inventory, 'PATCH', '/withdraw/{id}/approve'),
+    ).toBeDefined();
+    expect(
+      findRoute(inventory, 'PATCH', '/withdraw/{id}/mark-paid'),
+    ).toBeDefined();
+    expect(
+      findRoute(inventory, 'PATCH', '/withdraw/methods/{id}'),
+    ).toBeDefined();
+    expect(
+      findRoute(inventory, 'DELETE', '/withdraw/methods/{id}'),
+    ).toBeDefined();
+  });
+
   it('classifies representative public, member, role, partner, and internal routes', () => {
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
       classification: 'public',

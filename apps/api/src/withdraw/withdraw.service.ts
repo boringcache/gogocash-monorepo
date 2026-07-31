@@ -4948,10 +4948,6 @@ export class WithdrawService {
     };
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} withdraw`;
-  }
-
   async createWithdrawMethod(
     createWithdrawMethod: CreateWithdrawMethod,
     id: string,

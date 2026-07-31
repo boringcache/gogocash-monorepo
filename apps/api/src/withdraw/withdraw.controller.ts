@@ -381,11 +381,6 @@ export class WithdrawController {
     return this.withdrawService.updateMethodData(id, userId, body);
   }
 
-  // @Get(':id')
-  // findOne(@Param('id') id: string) {
-  //   return this.withdrawService.findOne(+id);
-  // }
-
   @UseGuards(AuthAdminGuard)
   @Patch('admin/add-reward-conversion')
   async adminAddRewardConversion() {
