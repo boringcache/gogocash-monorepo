@@ -9,7 +9,7 @@ const nginx = readFileSync(
 );
 
 const enforcedFramePolicy =
-  "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
+  "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com";
 
 const requiredReportOnlyDirectives = [
   "default-src",
@@ -49,7 +49,7 @@ function parseDirectives(policy: string): Map<string, string[]> {
 }
 
 describe("customer web CSP", () => {
-  it("keeps the existing enforced policy limited to the exact Mini App frame allowlist", () => {
+  it("keeps the enforced policy limited to the exact approved frame allowlist", () => {
     expect(headerValues("Content-Security-Policy")).toEqual([
       enforcedFramePolicy,
     ]);

@@ -50,6 +50,11 @@ railway variables --set 'POSTHOG_TRACING_SAMPLE_RATE=0' --service gogocash-api
 
 No financial behavior depends on tracing availability.
 
+## Related
+
+API OTLP **logs** share the same preload entry and project token — see
+[`docs/posthog-logs.md`](./posthog-logs.md).
+
 ## Out of scope
 
 - Customer app / admin browser tracing

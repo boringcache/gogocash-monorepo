@@ -28,6 +28,7 @@ import {
   DEPLOYMENT_REVISION_HEADER,
   getDeploymentProofIfAvailable,
 } from './offer/deployment-proof';
+import { resolveNestLoggerForPostHog } from './analytics/logging.nest-logger';
 
 async function bootstrap() {
   assertProductionClosedWithdrawalContainment();
@@ -36,8 +37,11 @@ async function bootstrap() {
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
+  // PostHog Logs: when POSTHOG_LOGS_ENABLED, dual-write Nest Logger to OTLP.
+  const posthogLogger = resolveNestLoggerForPostHog();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
+    ...(posthogLogger ? { logger: posthogLogger } : {}),
   });
   const deploymentProof = getDeploymentProofIfAvailable();
   if (deploymentProof) {
