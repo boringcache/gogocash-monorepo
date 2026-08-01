@@ -36,12 +36,23 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 // A backend mint (POST /involve/create-affiliate) can chain auth + a 401 refresh
 // + a retried provider call (PROVIDER_TIMEOUT_MS = 10s each on the API), so it
 // may run for tens of seconds when the affiliate provider is slow or offline.
-// The Shop Now overlay only covers ~2.5s (REDIRECT_MIN_DURATION_MS) and
-// `openMerchantUrl` awaits this promise before opening the merchant — so with no
+// `openMerchantUrl` awaits this promise before opening the merchant, so with no
 // client cap the redirect hangs ("takes a long time to open Lazada"). Stop
 // awaiting after `timeoutMs` and return null; the caller then applies its own
-// disclosed fallback policy. Tunable trade-off: higher = wider attribution
-// window, lower = snappier redirect.
+// disclosed fallback policy.
+//
+// This cap is deliberately BELOW the API's budget rather than above it. The
+// abandoned mint still completes and persists server-side — the destination
+// cache is read before any provider call, and in-flight mints coalesce — so the
+// member's "Try again" is a cache read rather than a second provider unique.
+// Giving up early and offering a cheap retry beats blocking the redirect for
+// the API's full 25s worst case.
+//
+// Tunable trade-off: higher = fewer retry prompts on a slow first mint, lower =
+// snappier redirect. Retune from the `affiliate_mint_fallback:timeout` rate,
+// not from intuition — and note the overlay no longer imposes a floor of its
+// own (REDIRECT_MIN_DURATION_MS is gone; it stays open until the member
+// chooses), so this constant alone decides when the member sees the wall.
 const DEFAULT_MINT_TIMEOUT_MS = 2500;
 
 /**
