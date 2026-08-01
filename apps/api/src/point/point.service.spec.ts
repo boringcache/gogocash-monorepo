@@ -1960,6 +1960,66 @@ describe('PointService', () => {
       expect(offerModel.find).not.toHaveBeenCalled();
     });
 
+    // This list feeds getQuestRankListOfPoint, which feeds frozen payout
+    // manifests. The first case is the production state today (7 quests, all
+    // with zero stored tasks, verified 2026-08-01) and must not move.
+    const extraPointTasksForRange = () =>
+      (
+        service as unknown as {
+          getQuestExtraPointTasksForRange: (
+            start: string,
+            end: string,
+          ) => Promise<unknown[]>;
+        }
+      ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31');
+
+    it('given a legacy quest storing no tasks > then the live offer catalogue passes through unchanged', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 50 },
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
+    it('given a legacy quest with partial task coverage > then the task prices its merchant and uncovered offer merchants still pay', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          tasks: [
+            {
+              task_type: 'brand_purchase',
+              merchant_id: 1,
+              points: 70,
+              sort_order: 1,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      // The old all-or-nothing rule dropped merchant 2 entirely here.
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 70 },
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
     it('includes only brand_purchase tasks in deeplink summaries', async () => {
       questModel.findById.mockReturnValue(
         makeQuery({

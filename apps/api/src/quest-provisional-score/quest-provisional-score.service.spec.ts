@@ -442,6 +442,82 @@ describe('resolveQuestScoreConversionAt', () => {
   });
 });
 
+describe('QuestProvisionalScoreService merchant bonuses', () => {
+  const buildService = (offerFind: jest.Mock) =>
+    new QuestProvisionalScoreService(
+      {} as never,
+      {} as never,
+      {} as never,
+      { find: offerFind } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+  const bonusesFor = (
+    offerFind: jest.Mock,
+    tasks: unknown[],
+    merchantIds: number[],
+  ) =>
+    (
+      buildService(offerFind) as unknown as {
+        merchantBonuses: (
+          quest: unknown,
+          merchantIds: number[],
+          session: unknown,
+        ) => Promise<number>;
+      }
+    ).merchantBonuses({ tasks }, merchantIds, undefined);
+
+  it('given no stored tasks > then every merchant prices from the live offer catalogue', async () => {
+    const offerFind = jest.fn().mockReturnValue(
+      query([
+        { merchant_id: 1, extra_point: 50 },
+        { merchant_id: 3, extra_point: 50 },
+      ]),
+    );
+
+    await expect(bonusesFor(offerFind, [], [1, 3])).resolves.toBe(100);
+  });
+
+  it('given a task covering one merchant > then the other merchant still pays from its offer', async () => {
+    const offerFind = jest
+      .fn()
+      .mockReturnValue(query([{ merchant_id: 3, extra_point: 50 }]));
+
+    // The old all-or-nothing rule scored 70 here: one matching task suppressed
+    // the Offer fallback for the user's whole basket.
+    await expect(
+      bonusesFor(
+        offerFind,
+        [{ task_type: 'brand_purchase', merchant_id: 1, points: 70 }],
+        [1, 3],
+      ),
+    ).resolves.toBe(120);
+    // Only the uncovered merchant is queried for.
+    expect(offerFind.mock.calls[0][0].merchant_id).toEqual({ $in: [3] });
+  });
+
+  it('given tasks covering every merchant > then no offer query is issued at all', async () => {
+    const offerFind = jest.fn();
+
+    await expect(
+      bonusesFor(
+        offerFind,
+        [
+          { task_type: 'brand_purchase', merchant_id: 1, points: 70 },
+          { task_type: 'brand_purchase', merchant_id: 3, points: 30 },
+        ],
+        [1, 3],
+      ),
+    ).resolves.toBe(100);
+    expect(offerFind).not.toHaveBeenCalled();
+  });
+});
+
 function query(value: unknown) {
   const result = {
     select: jest.fn().mockReturnThis(),

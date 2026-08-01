@@ -36,6 +36,10 @@ import {
   TRACKED_PENDING_POLICY,
 } from './quest-provisional-score.policy';
 import { resolveEconomicsEpoch } from './quest-economics-snapshot';
+import {
+  isPricedBrandTask,
+  resolveMerchantBonusPoints,
+} from './quest-merchant-bonus-overlay';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import {
   QuestPointSourceRow,
@@ -886,26 +890,26 @@ export class QuestProvisionalScoreService {
     session: ClientSession,
   ): Promise<number> {
     if (merchantIds.length === 0) return 0;
-    const configured = ((quest.tasks ?? []) as QuestTask[])
-      .filter(
-        (task) =>
-          task.enabled !== false &&
-          (task.task_type === undefined ||
-            task.task_type === 'brand_purchase') &&
-          merchantIds.includes(Number(task.merchant_id)) &&
-          Number(task.points ?? task.extra_point) > 1,
-      )
-      .map((task) => ({
-        merchant_id: Number(task.merchant_id),
-        points: Number(task.points ?? task.extra_point),
-      }));
-    const bonuses =
-      configured.length > 0
-        ? configured
+    const tasks = (quest.tasks ?? []) as QuestTask[];
+
+    // Only merchants a stored task does not already price need an Offer. When
+    // tasks cover every one of them the query is pure overhead, so skip it —
+    // that also keeps the old "no fallback query when configured" property.
+    const uncovered = merchantIds.filter(
+      (merchantId) =>
+        !tasks.some(
+          (task) =>
+            isPricedBrandTask(task as unknown as Record<string, unknown>) &&
+            Number(task.merchant_id) === merchantId,
+        ),
+    );
+    const offers =
+      uncovered.length === 0
+        ? []
         : await this.offerModel
             .find(
               {
-                merchant_id: { $in: merchantIds },
+                merchant_id: { $in: uncovered },
                 extra_point: { $gt: 1 },
                 disabled: { $ne: true },
                 status: { $nin: ['pending_review', 'rejected'] },
@@ -914,27 +918,15 @@ export class QuestProvisionalScoreService {
               { session },
             )
             .select('merchant_id extra_point')
-            .lean()
-            .then((offers) =>
-              offers.map((offer) => ({
-                merchant_id: Number(offer.merchant_id),
-                points: Number(offer.extra_point),
-              })),
-            );
-    const byMerchant = new Map<number, number>();
-    for (const bonus of bonuses) {
-      if (
-        Number.isFinite(bonus.merchant_id) &&
-        Number.isFinite(bonus.points) &&
-        bonus.points > 0
-      ) {
-        byMerchant.set(
-          bonus.merchant_id,
-          Math.max(byMerchant.get(bonus.merchant_id) ?? 0, bonus.points),
-        );
-      }
-    }
-    return [...byMerchant.values()].reduce((sum, points) => sum + points, 0);
+            .lean();
+
+    // Overlay, not all-or-nothing: the previous rule let a single matching
+    // task suppress the Offer fallback for the user's whole basket.
+    return resolveMerchantBonusPoints(
+      tasks as unknown as Record<string, unknown>[],
+      offers as unknown as { merchant_id: number; extra_point: number }[],
+      merchantIds,
+    );
   }
 
   async legacyPointSourceSummary(

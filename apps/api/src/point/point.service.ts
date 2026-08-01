@@ -69,6 +69,7 @@ import {
   QuestTaskStateInspection,
   QuestTaskStateInspector,
 } from './quest-task.contract';
+import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
@@ -1787,16 +1788,24 @@ export class PointService {
         extra_point: Number(task.points ?? task.extra_point),
       }));
 
-    if (questTasks.length > 0) return questTasks;
-
+    // task_v2 never takes the Offer fallback, with or without stored tasks.
     if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
-      return [];
+      return questTasks;
     }
 
-    return this.offerModel
+    const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .select('merchant_id extra_point')
       .lean();
+
+    // Overlay, not all-or-nothing: a stored task prices its own merchant and
+    // every other qualifying offer keeps paying. The previous rule returned
+    // `questTasks` whole whenever it was non-empty, which silently dropped
+    // offer merchants no task covered.
+    return mergeMerchantPriceCatalogue(
+      questTasks,
+      offers as unknown as { merchant_id: number; extra_point: number }[],
+    );
   }
 
   async updateQuestTasks(id: string, payload: UpdateQuestTasksDto) {
