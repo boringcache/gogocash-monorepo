@@ -39,9 +39,9 @@ import {
   questStatusLabel,
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
+import { MediaSlotInput } from "./MediaSlotInput";
 import {
   QUEST_BANNER_FIELDS,
-  QUEST_BANNER_SURFACE_LABEL,
 } from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
@@ -112,7 +112,10 @@ import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
 import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
 import {
+  bannerOnlyCampaignInput,
   buildQuestCampaignFormData,
+  clearedQuestBanners,
+  hasPendingQuestBanner,
   hasCompleteQuestBannerSet,
   nextQuestCampaignRequest,
   questCampaignFingerprint,
@@ -788,6 +791,10 @@ export default function QuestTable({
   const [activeDetailTab, setActiveDetailTab] =
     useState<QuestDetailTab>("tasks");
   const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
+  // A separate key series from `campaignRequestRef`: a banner-only save and a
+  // full save are different requests, and sharing one key would let the
+  // idempotency check treat them as a retry of each other.
+  const bannerRequestRef = useRef<QuestCampaignRequest | null>(null);
   const revisionRequestRef = useRef<IdempotentQuestCommand | null>(null);
   const publishRequestRef = useRef<IdempotentQuestCommand | null>(null);
   const committedCampaignRef = useRef<{
@@ -1187,6 +1194,67 @@ export default function QuestTable({
       void queryClient.invalidateQueries({
         queryKey: questLeaderboardQueryKey(quest._id),
       });
+    },
+    onError: (error) => {
+      setSaveError(questTaskSaveErrorMessage(error));
+    },
+  });
+
+  /**
+   * Save the banners and nothing else.
+   *
+   * Deliberately its own mutation rather than a flag on `saveAllMutation`:
+   * that one exists to sequence campaign → tasks → rewards with committed
+   * fingerprints between the stages, and a "skip everything after stage one"
+   * condition threaded through it would be far easier to get wrong than a
+   * separate call to the same endpoint.
+   *
+   * The request still carries the schedule and social links — `questPatch`
+   * `$set`s them unconditionally — but takes them from the saved quest, so
+   * they round-trip unchanged. See `bannerOnlyCampaignInput`.
+   */
+  const saveBannersMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedQuest) {
+        throw new Error("Select a Quest before saving its banners.");
+      }
+      const banners = bannerOnlyCampaignInput(campaignBaseline, campaignDraft);
+      const input = {
+        ...banners,
+        startDate: bangkokDateTimeInputToISOString(banners.startDate),
+        endDate: bangkokDateTimeInputToISOString(banners.endDate),
+        questId: selectedQuest._id,
+        campaignRevision: Number(selectedQuest.campaign_revision ?? 0),
+        configRevision: Number(selectedQuest.config_revision ?? 0),
+      };
+      bannerRequestRef.current = nextQuestCampaignRequest(
+        bannerRequestRef.current,
+        questCampaignFingerprint(input),
+      );
+      return saveQuestCampaign(
+        buildQuestCampaignFormData({
+          ...input,
+          requestKey: bannerRequestRef.current.requestKey,
+        }),
+      );
+    },
+    onSuccess: (quest) => {
+      queryClient.setQueryData<ResponseQuestDate[]>(
+        questListQueryKey,
+        (current = []) => [
+          quest,
+          ...current.filter((item) => item._id !== quest._id),
+        ],
+      );
+      // The pending files are the saved image now; leaving them selected would
+      // re-upload them on the next save.
+      setCampaignDraft((draft) => ({ ...draft, ...clearedQuestBanners() }));
+      // This save advanced campaign_revision, which invalidates the identity a
+      // partially-completed `saveAllMutation` parked here. Left in place, the
+      // next full save would CAS against the revision this one superseded.
+      committedCampaignRef.current = null;
+      setSaveError(null);
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
     },
     onError: (error) => {
       setSaveError(questTaskSaveErrorMessage(error));
@@ -1826,72 +1894,40 @@ export default function QuestTable({
 
             <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {QUEST_BANNER_FIELDS.map((field) => {
-                const label = field.label;
-                const key = field.draftKey;
-                const dbField = field.slotKey;
-                const slotRequired = field.required;
-                const placement = QUEST_BANNER_SURFACE_LABEL[field.surface];
-                const spec = `${field.width}×${field.height}px`;
-                const fieldId = `quest-campaign-${key}`;
                 const resolvedBanner = pathImage(
-                  selectedQuest?.[dbField],
+                  selectedQuest?.[field.slotKey],
                   "banner",
                 );
-                const hasExistingBanner =
+                // `pathImage` substitutes a placeholder rather than returning
+                // nothing, so an unset slot arrives here looking like an image.
+                const currentUrl =
                   !creatingNew &&
-                  !!resolvedBanner &&
-                  !resolvedBanner.includes("placehold.co");
+                  resolvedBanner &&
+                  !resolvedBanner.includes("placehold.co")
+                    ? resolvedBanner
+                    : null;
                 return (
-                  <div key={key}>
-                    <Label htmlFor={fieldId}>
-                      <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
-                        {placement}
-                        {" · "}
-                        {spec}
-                        {" · "}
-                      </span>
-                      {label}
-                      {creatingNew && slotRequired ? (
-                        <span className="ml-1 text-red-600" aria-hidden="true">
-                          *
-                        </span>
-                      ) : (
-                        <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">
-                          {slotRequired ? null : "(optional)"}
-                        </span>
-                      )}
-                    </Label>
-                    {hasExistingBanner ? (
-                      <div className="mb-2">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={resolvedBanner}
-                          alt={`Current ${label}`}
-                          className="h-20 w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
-                        />
-                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          Current image — choose a file to replace.
-                        </p>
-                      </div>
-                    ) : null}
-                    <input
-                      id={fieldId}
-                      name={key}
-                      aria-label={label}
-                      type="file"
-                      accept="image/*"
-                      required={creatingNew && slotRequired}
-                      disabled={!canEditPresentation}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        setCampaignDraft((draft) => ({
-                          ...draft,
-                          [key]: file,
-                        }));
-                      }}
-                      className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                    />
-                  </div>
+                  <MediaSlotInput
+                    key={field.draftKey}
+                    field={field}
+                    currentUrl={currentUrl}
+                    provenance={
+                      creatingNew
+                        ? undefined
+                        : selectedQuest?.banner_asset_provenance?.[
+                            field.slotKey
+                          ]
+                    }
+                    file={campaignDraft[field.draftKey]}
+                    creatingNew={creatingNew}
+                    disabled={!canEditPresentation}
+                    onSelect={(file) =>
+                      setCampaignDraft((draft) => ({
+                        ...draft,
+                        [field.draftKey]: file,
+                      }))
+                    }
+                  />
                 );
               })}
             </div>
@@ -1902,6 +1938,28 @@ export default function QuestTable({
               >
                 {bannerValidationError}
               </p>
+            ) : null}
+            {!creatingNew && selectedQuest ? (
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={
+                    !canEditPresentation ||
+                    !hasPendingQuestBanner(campaignDraft) ||
+                    saveBannersMutation.isPending
+                  }
+                  onClick={() => saveBannersMutation.mutate()}
+                  className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saveBannersMutation.isPending
+                    ? "Saving banners…"
+                    : "Save banners only"}
+                </button>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Uploads the images above. The schedule and links keep their
+                  saved values, so unsaved edits elsewhere are not committed.
+                </p>
+              </div>
             ) : null}
           </section>
 
