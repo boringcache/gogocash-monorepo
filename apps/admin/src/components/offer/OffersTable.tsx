@@ -17,7 +17,10 @@ import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import { Offer, OfferRequestForm, OffersQuery } from "@/types/api";
 import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { pathImage } from "@/utils/helper";
-import { resolveAdminOfferLogoPath } from "@/lib/offerDisplay";
+import {
+  offerNeedsSquareLogo,
+  resolveAdminOfferLogoPath,
+} from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
@@ -583,7 +586,15 @@ export default function OffersTable({
                                   <div className="h-10 w-10 flex-shrink-0 sm:h-12 sm:w-12">
                                     {has(logoDesktopSrc) ? (
                                       <RemoteOrBlobImage
-                                        className="h-10 w-10 rounded-lg object-cover sm:h-12 sm:w-12"
+                                        // `contain`, not `cover`: the customer
+                                        // tile letterboxes (BrandLogoTile uses
+                                        // contentFit="contain"), and cropping
+                                        // here made a non-square asset look
+                                        // like a clean square logo in admin
+                                        // while shipping letterboxed in the
+                                        // app — QA passed on a view the member
+                                        // never sees.
+                                        className="h-10 w-10 rounded-lg object-contain sm:h-12 sm:w-12"
                                         src={logoDesktopSrc}
                                         alt={offer.offer_name}
                                         width={48}
@@ -602,6 +613,22 @@ export default function OffersTable({
                                         {offer.offer_name_display ||
                                           offer.offer_name}
                                       </span>
+                                      {/*
+                                        Without a square upload the customer
+                                        card silently falls back to the
+                                        affiliate feed's art, which is rarely
+                                        square. Nothing else in admin shows
+                                        that — a Banner alone makes the offer
+                                        look complete.
+                                      */}
+                                      {offerNeedsSquareLogo(offer) && (
+                                        <span
+                                          className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+                                          title="No square Logo uploaded — brand cards fall back to the affiliate network's stock art, which is usually not square."
+                                        >
+                                          No square logo
+                                        </span>
+                                      )}
                                       {availability.isGlobal && (
                                         <span
                                           className="bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase"

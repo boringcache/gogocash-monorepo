@@ -11,6 +11,7 @@ import {
 
 import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
+import type { MintFailureKind } from "@mobile/features/mintFailureKind";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
@@ -24,10 +25,32 @@ import { radii, typography } from "@mobile/theme/tokens";
 const REDIRECT_BRAND_GREEN = "#00B14F";
 const FALLBACK_LINK_BLUE = "#5D87FF";
 
+/**
+ * What the member is told, keyed on the failure itself.
+ *
+ * This used to read `onRetry ? "…did not activate in time…" : "…could not be
+ * activated…"`, which made the sentence a side effect of a retryability
+ * decision taken in the screen. When that decision was wrong — a 503 fence
+ * classed as a retryable server error — the overlay told the member trying
+ * again usually works, above a button that could never succeed.
+ *
+ * Defaults to the unrecoverable wording: the honest thing to say when the
+ * caller has not established that a retry can help.
+ */
+const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
+  transient:
+    "Cashback tracking did not activate in time. Trying again usually works. If you continue instead, this purchase will not earn GoGoCash cashback.",
+  provider:
+    "Cashback tracking is temporarily unavailable for this shop. Please try again shortly. If you continue instead, this purchase will not earn GoGoCash cashback.",
+  unrecoverable:
+    "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+};
+
 export function ShopRedirectOverlay({
   brand,
   continueLabel = "Continue without cashback",
   failed = false,
+  failureKind = "unrecoverable",
   logoUri,
   onCancel,
   onContinueWithoutCashback,
@@ -39,6 +62,12 @@ export function ShopRedirectOverlay({
   continueLabel?: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
   failed?: boolean;
+  /**
+   * Which failure this is, so the copy can say something true. Independent of
+   * `onRetry`: a caller may offer a retry for a provider outage, but the
+   * sentence must never claim a retry helps when it cannot.
+   */
+  failureKind?: MintFailureKind;
   /** Brand-partner square logo (shop.logoUri); falls back to the initial. */
   logoUri?: string;
   onCancel?: () => void;
@@ -109,9 +138,7 @@ export function ShopRedirectOverlay({
           <>
             <Text style={styles.heading}>Cashback tracking unavailable</Text>
             <Text style={styles.failureDisclosure}>
-              {onRetry
-                ? "Cashback tracking did not activate in time. Trying again usually works. If you continue instead, this purchase will not earn GoGoCash cashback."
-                : "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback."}
+              {FAILURE_DISCLOSURE[failureKind]}
             </Text>
             <View style={styles.failureActions}>
               {/*

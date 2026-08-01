@@ -3,6 +3,7 @@ import {
   brandSearchOptionLabel,
   formatOfferCountries,
   getOfferDisplayName,
+  offerNeedsSquareLogo,
   resolveAdminOfferLogoPath,
   resolveAdminPartnerFeedLogoPath,
   resolveAdminSquareLogoUploadPath,
@@ -216,5 +217,60 @@ describe("resolveAdminOfferLogoPath > parity with canonical resolvePublicOfferLo
         banner: "https://media.gogocash.co/brand/wide.png",
       }),
     ).toBe("");
+  });
+});
+
+describe("offerNeedsSquareLogo", () => {
+  /*
+   * The condition that silently ships the affiliate network's stock art to the
+   * customer's brand card. Steps 1 and 2 of the resolver look for a real
+   * (non-Drive) square upload on logo_desktop / logo_mobile; when neither is
+   * there the card falls past them and lands on whatever legacy art the feed
+   * supplied — usually a non-square lockup that letterboxes in a 1:1 tile.
+   */
+  it("flags an offer with no square upload at all", () => {
+    expect(offerNeedsSquareLogo({ logo: "https://img.involve.asia/x.png" })).toBe(
+      true,
+    );
+  });
+
+  it("does not flag an offer whose desktop square upload will win", () => {
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: "https://media.gogocash.co/brands/1-logo.png",
+        logo: "https://img.involve.asia/x.png",
+      }),
+    ).toBe(false);
+  });
+
+  it("does not flag an offer carrying only the mobile square upload", () => {
+    expect(
+      offerNeedsSquareLogo({
+        logo_mobile: "https://media.gogocash.co/brands/1-logo.png",
+      }),
+    ).toBe(false);
+  });
+
+  // A bare Drive id is legacy Involve media, not an admin upload — the
+  // resolver skips it at steps 1-2, so it must not silence the badge.
+  it("still flags an offer whose only desktop value is a bare Drive id", () => {
+    expect(offerNeedsSquareLogo({ logo_desktop: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345" })).toBe(
+      true,
+    );
+  });
+
+  it("flags a banner-only offer, which is the production case", () => {
+    expect(
+      offerNeedsSquareLogo({
+        banner: "https://media.gogocash.co/brand-banners/1.png",
+        banner_mobile: "https://media.gogocash.co/brand-banners/1.png",
+        logo_circle: "https://media.gogocash.co/brand-banners/1.png",
+        logo: "https://img.involve.asia/ia_logo/4243.png",
+      }),
+    ).toBe(true);
+  });
+
+  it("treats a missing offer as nothing to flag", () => {
+    expect(offerNeedsSquareLogo(null)).toBe(false);
   });
 });

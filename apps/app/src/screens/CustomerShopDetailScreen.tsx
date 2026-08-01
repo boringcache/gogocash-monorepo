@@ -103,6 +103,10 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import {
+  mintFailureKind,
+  type MintFailureKind,
+} from "@mobile/features/mintFailureKind";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -165,31 +169,6 @@ type ShopDetail = Omit<
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
-/**
- * Mint failures where retrying can plausibly succeed (#1251).
- *
- * `timeout` is the motivating case: the client abandons at
- * DEFAULT_MINT_TIMEOUT_MS (2500ms) while the API's own budget runs to
- * PROVIDER_TIMEOUT_MS (10s) plus a 15s reservation wait, and the abandoned mint
- * still completes and persists — `createAffiliateForUser` reads the destination
- * cache before any provider call and coalesces in-flight mints, so the retry
- * costs no `/deeplink/generate` unique against the 1,000/30-day cap.
- * `network_error` and `server_error` are transient for the same reason;
- * `rate_limited` self-heals inside the guard's 60s window, and a rejected
- * request does not consume further budget.
- *
- * Deliberately EXCLUDED: `missing_ids`, `missing_auth`, `unauthorized`,
- * `invalid_url`, and `http_error`. Each is deterministic for this member and
- * offer, so a retry would fail identically — advertising one would cost taps
- * and bury the honest continue path.
- */
-const RETRYABLE_MINT_FALLBACK_REASONS: ReadonlySet<MintFallbackReason> =
-  new Set<MintFallbackReason>([
-    "network_error",
-    "rate_limited",
-    "server_error",
-    "timeout",
-  ]);
 
 export function CustomerShopDetailScreen({
   shopId,
@@ -220,7 +199,7 @@ export function CustomerShopDetailScreen({
   // #1251: whether the LAST mint failure is worth retrying. Kept separate from
   // `redirectFailed` because the wall is shown for every failure, but only a
   // transient one may advertise recovery.
-  const [retryableFailure, setRetryableFailure] = useState(false);
+  const [failureKind, setFailureKind] = useState<MintFailureKind | null>(null);
   // The exact click-out to re-run on "Try again". Each begin* path stores its
   // own re-invocation here so a retry reproduces that path (shop mint / coupon
   // / manual / Xtra) rather than collapsing them into one generic remint.
@@ -315,7 +294,7 @@ export function CustomerShopDetailScreen({
       )
     ) {
       setRedirectFailed(true);
-      setRetryableFailure(false);
+      setFailureKind("unrecoverable");
       clickoutInFlightRef.current = false;
       return;
     }
@@ -368,7 +347,7 @@ export function CustomerShopDetailScreen({
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => {
-    setRetryableFailure(RETRYABLE_MINT_FALLBACK_REASONS.has(reason));
+    setFailureKind(mintFailureKind(reason, detail?.status));
     trackAffiliateLinkFailed(null, {
       brandId: shop.id,
       failureStage: "mint",
@@ -418,7 +397,7 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
-    setRetryableFailure(false);
+    setFailureKind(null);
     retryRedirectRef.current = beginShopNowRedirect;
     allowSearchFallbackRef.current = true;
     // Manual catalogue identity is authoritative over the route's query marker:
@@ -503,7 +482,7 @@ export function CustomerShopDetailScreen({
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
-    setRetryableFailure(false);
+    setFailureKind(null);
     // Capture THIS coupon so a retry re-mints its destination, not the
     // shop-level link the member never chose.
     retryRedirectRef.current = () => beginCouponRedirect(coupon);
@@ -578,7 +557,7 @@ export function CustomerShopDetailScreen({
     const retry = retryRedirectRef.current;
     if (!retry) return;
     setRedirectFailed(false);
-    setRetryableFailure(false);
+    setFailureKind(null);
     setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     retry();
@@ -587,7 +566,7 @@ export function CustomerShopDetailScreen({
   const cancelFailedRedirect = () => {
     setRedirecting(false);
     setRedirectFailed(false);
-    setRetryableFailure(false);
+    setFailureKind(null);
     setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
@@ -779,13 +758,18 @@ export function CustomerShopDetailScreen({
         </View>
         {redirecting ? (
           <ShopRedirectOverlay
+            failureKind={failureKind ?? "unrecoverable"}
             brand={shop.brand}
             continueLabel={continueLabel}
             failed={redirectFailed}
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
             onContinueWithoutCashback={continueWithoutCashback}
-            onRetry={retryableFailure ? retryFailedRedirect : undefined}
+            onRetry={
+              failureKind && failureKind !== "unrecoverable"
+                ? retryFailedRedirect
+                : undefined
+            }
             showContinue={showContinue}
           />
         ) : null}
@@ -827,13 +811,18 @@ export function CustomerShopDetailScreen({
       </View>
       {redirecting ? (
         <ShopRedirectOverlay
+            failureKind={failureKind ?? "unrecoverable"}
           brand={shop.brand}
           continueLabel={continueLabel}
           failed={redirectFailed}
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
           onContinueWithoutCashback={continueWithoutCashback}
-          onRetry={retryableFailure ? retryFailedRedirect : undefined}
+          onRetry={
+              failureKind && failureKind !== "unrecoverable"
+                ? retryFailedRedirect
+                : undefined
+            }
           showContinue={showContinue}
         />
       ) : null}

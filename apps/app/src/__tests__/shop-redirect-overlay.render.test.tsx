@@ -87,3 +87,59 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
     expect(screen.queryByText("Search on Google")).toBeNull();
   });
 });
+
+describe("ShopRedirectOverlay failure copy is keyed on the failure, not the callback", () => {
+  const TIMEOUT_COPY = /did not activate in time/i;
+  const PROVIDER_COPY = /temporarily unavailable for this shop/i;
+  const UNRECOVERABLE_COPY = /could not be activated/i;
+
+  it("says 'did not activate in time' only for a transient failure", () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "transient",
+      onRetry: () => {},
+      onContinueWithoutCashback: () => {},
+    });
+
+    expect(screen.getByText(TIMEOUT_COPY)).toBeTruthy();
+    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
+  });
+
+  it("names a provider outage as temporary, and still offers a retry", () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "provider",
+      onRetry: () => {},
+      onContinueWithoutCashback: () => {},
+    });
+
+    expect(screen.getByText(PROVIDER_COPY)).toBeTruthy();
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+  });
+
+  /*
+   * The defect. Previously the copy came from `onRetry ? ... : ...`, so an
+   * unrecoverable failure that had been misclassified as retryable told the
+   * member "trying again usually works" above a button that could not work.
+   * The copy must follow the failure even if a caller passes onRetry.
+   */
+  it("never promises a retry works for an unrecoverable failure, even if onRetry is passed", () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "unrecoverable",
+      onRetry: () => {},
+      onContinueWithoutCashback: () => {},
+    });
+
+    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
+    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
+  });
+
+  it("defaults to the unrecoverable copy when no kind is supplied", () => {
+    renderOverlay({ failed: true, onContinueWithoutCashback: () => {} });
+
+    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
+  });
+});

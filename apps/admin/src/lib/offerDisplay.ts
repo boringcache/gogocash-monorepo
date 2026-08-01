@@ -106,6 +106,33 @@ export function getOfferDisplayName(
  *    media, not a new upload, so it stays in step 3 and a real circle wins for it.
  * 3. Remaining fallbacks (Drive desktop/mobile, Involve `logo`), still skipping banners.
  */
+/**
+ * Whether this offer's customer brand card will fall back past the admin
+ * square upload.
+ *
+ * Steps 1 and 2 of `resolveAdminOfferLogoPath` (and its API twin) look for a
+ * real, non-Drive value on `logo_desktop` / `logo_mobile` — the admin "Logo"
+ * field. With neither present the card drops through to whatever legacy art
+ * the affiliate feed supplied, which is rarely square and letterboxes badly in
+ * a 1:1 tile. That state is invisible in admin today: the offer looks complete
+ * because a Banner was uploaded.
+ *
+ * Deliberately keyed on the square upload rather than on "did the resolver
+ * return something", because the actionable answer is always the same — upload
+ * a square logo.
+ */
+export function offerNeedsSquareLogo(
+  offer: AdminOfferLogoFields | null | undefined,
+): boolean {
+  if (!offer) return false;
+  const desktop = trimRef(offer.logo_desktop);
+  const mobile = trimRef(offer.logo_mobile);
+  const hasSquareUpload =
+    (Boolean(desktop) && !isBareDriveFileId(desktop)) ||
+    (Boolean(mobile) && !isBareDriveFileId(mobile));
+  return !hasSquareUpload;
+}
+
 export function resolveAdminOfferLogoPath(
   offer: AdminOfferLogoFields | null | undefined,
 ): string {

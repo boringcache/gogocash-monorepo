@@ -13,6 +13,7 @@
     "type": true
   },
   "ignoreBinaries": [
+    "adb",
     "eas",
     "maestro",
     "gcloud",
