@@ -33,8 +33,14 @@ export type OfferPrice = {
   extra_point: number;
 };
 
-/** Mirrors the task predicate the previous rule used, minus its per-user filter. */
-function isPricedBrandTask(task: Record<string, unknown>): boolean {
+/**
+ * Mirrors the task predicate the previous rule used, minus its per-user filter.
+ *
+ * Exported so the divergence audit measures coverage with the SAME predicate
+ * production prices with. A private copy there would let the audit report a
+ * quest as safe that the scorer treats as covered, or the reverse.
+ */
+export function isPricedBrandTask(task: Record<string, unknown>): boolean {
   return (
     task.enabled !== false &&
     (task.task_type === undefined || task.task_type === 'brand_purchase') &&
