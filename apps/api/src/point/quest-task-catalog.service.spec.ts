@@ -402,6 +402,120 @@ describe('QuestTaskCatalogService', () => {
     ]);
   });
 
+  /**
+   * The overlay needs the canonical tasks' offers AND every qualifying offer.
+   * Fetched naively that is two round trips on a customer read path. Seeding
+   * points stored tasks at qualifying offers, so the qualifying fetch already
+   * carries them and the second query is unnecessary.
+   */
+  it('given stored tasks pointing at qualifying offers > then only one offer query is issued', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: offerId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Covered',
+            wording_th: 'ซื้อสินค้าจาก Covered',
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Covered',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(offerModel.find).toHaveBeenCalledTimes(1);
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it('given a stored task pointing at a non-qualifying offer > then it tops up with a second query', async () => {
+    const questId = new Types.ObjectId();
+    const cheapOfferId = new Types.ObjectId();
+    const qualifyingOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            // extra_point <= 1, so it never appears in the qualifying set.
+            offer: cheapOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Cheap',
+            wording_th: 'ซื้อจาก Cheap',
+          },
+        ],
+      }),
+    );
+    offerModel.find
+      .mockReturnValueOnce(
+        projectingQuery([
+          {
+            _id: qualifyingOfferId,
+            offer_name_display: 'Qualifying',
+            merchant_id: 20,
+            extra_point: 50,
+          },
+        ]),
+      )
+      .mockReturnValueOnce(
+        projectingQuery([
+          {
+            _id: cheapOfferId,
+            offer_name_display: 'Cheap',
+            merchant_id: 10,
+            extra_point: 1,
+          },
+        ]),
+      );
+
+    const result = await service.getPublicCatalog();
+
+    expect(offerModel.find).toHaveBeenCalledTimes(2);
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      `legacy:offer:${qualifyingOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
   it('given a legacy quest whose tasks cover every offer merchant > then no fallback brand is appended', async () => {
     const questId = new Types.ObjectId();
     const offerId = new Types.ObjectId();
