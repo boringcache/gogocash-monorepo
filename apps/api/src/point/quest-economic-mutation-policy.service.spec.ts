@@ -257,3 +257,46 @@ describe('QuestEconomicMutationPolicy reward tiers while running', () => {
     expect(capabilities.can_edit_rewards_live).toBe(true);
   });
 });
+
+/**
+ * Live editing was scoped to TASKS, but `updateQuestTasks` carries audience,
+ * per-user caps, reward_model and timezone in the same payload. The admin UI
+ * keeps those on the strict flag; a direct API call did not, so a cap could be
+ * raised mid-campaign — retroactively changing how much anyone could earn.
+ */
+describe('QuestEconomicMutationPolicy live edits are task-scoped', () => {
+  const policy = new QuestEconomicMutationPolicy();
+  const now = new Date('2026-08-01T10:00:00.000Z');
+  const running = {
+    start_date: new Date('2026-07-01T00:00:00.000Z'),
+    end_date: new Date('2026-08-31T00:00:00.000Z'),
+  };
+
+  it('given a running campaign and a task-only change > then it is allowed', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(running, undefined, { now }),
+    ).not.toThrow();
+  });
+
+  it('given a running campaign and a change beyond tasks > then it falls back to the strict campaign gate', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(running, undefined, {
+        now,
+        touches_non_task_economics: true,
+      }),
+    ).toThrow(/frozen after publication, start, or progress/i);
+  });
+
+  it('given a campaign that has not started > then a change beyond tasks is still allowed', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(
+        {
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-30T00:00:00.000Z'),
+        },
+        undefined,
+        { now, touches_non_task_economics: true },
+      ),
+    ).not.toThrow();
+  });
+});
