@@ -33,6 +33,15 @@ export type QuestMediaSlot = {
   readonly required: boolean;
   readonly locale: QuestMediaLocale;
   readonly surface: QuestMediaSurface;
+  /**
+   * Intended pixel size. The customer screen derives its aspect ratio from
+   * these, and the admin editor shows them as the upload spec, so an operator
+   * is told the target instead of guessing it. Not enforced anywhere — the API
+   * has no dimension check, and a browser-only gate would block legitimate
+   * uploads on the one surface operators cannot bypass.
+   */
+  readonly width: number;
+  readonly height: number;
 };
 
 export const QUEST_MEDIA_SLOTS = [
@@ -42,6 +51,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: true,
     locale: "en",
     surface: "hero",
+    width: 1200,
+    height: 675,
   },
   {
     key: "banner_th",
@@ -49,6 +60,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: true,
     locale: "th",
     surface: "hero",
+    width: 1200,
+    height: 675,
   },
   {
     key: "sub_banner_en",
@@ -56,6 +69,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: true,
     locale: "en",
     surface: "howToEarn",
+    width: 1216,
+    height: 930,
   },
   {
     key: "sub_banner_th",
@@ -63,6 +78,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: true,
     locale: "th",
     surface: "howToEarn",
+    width: 1216,
+    height: 930,
   },
   {
     key: "sub_banner_right_en",
@@ -70,6 +87,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: false,
     locale: "en",
     surface: "promo",
+    width: 484,
+    height: 320,
   },
   {
     key: "sub_banner_right_th",
@@ -77,6 +96,8 @@ export const QUEST_MEDIA_SLOTS = [
     required: false,
     locale: "th",
     surface: "promo",
+    width: 484,
+    height: 320,
   },
 ] as const satisfies readonly QuestMediaSlot[];
 
@@ -99,4 +120,29 @@ export function questMediaSlotsForSurface(
 
 export function isQuestMediaSlotKey(value: string): value is QuestMediaSlotKey {
   return (QUEST_MEDIA_SLOT_KEYS as readonly string[]).includes(value);
+}
+
+/**
+ * Aspect ratio for the slots that render on a surface, so a screen sizes its
+ * image from the registry rather than repeating the numbers.
+ *
+ * Both locales of a surface share dimensions by construction; this asserts it
+ * rather than assuming, because a mismatched pair would silently letterbox one
+ * language and not the other.
+ */
+export function questMediaAspectRatio(surface: QuestMediaSurface): number {
+  const slots = questMediaSlotsForSurface(surface);
+  const [first] = slots;
+  if (!first) {
+    throw new Error(`No quest media slot registered for surface ${surface}`);
+  }
+  const mismatched = slots.find(
+    (slot) => slot.width !== first.width || slot.height !== first.height,
+  );
+  if (mismatched) {
+    throw new Error(
+      `Quest media slots on surface ${surface} disagree on dimensions: ${first.key} is ${first.width}x${first.height}, ${mismatched.key} is ${mismatched.width}x${mismatched.height}`,
+    );
+  }
+  return first.width / first.height;
 }

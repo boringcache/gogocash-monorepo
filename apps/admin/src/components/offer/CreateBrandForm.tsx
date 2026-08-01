@@ -10,6 +10,7 @@ import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
 import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useObjectPreviewUrl } from "@/hooks/useObjectPreviewUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
 import {
@@ -52,16 +53,6 @@ import {
   resolveManualTrackingPeriodDays,
   resolveTrackingPeriodPreview,
 } from "@/lib/offerTrackingPeriod";
-
-function useObjectPreviewUrl(file: File | null) {
-  const url = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-  useEffect(() => {
-    return () => {
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [url]);
-  return url;
-}
 
 function FieldLabel({
   label,

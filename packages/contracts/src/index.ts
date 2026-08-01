@@ -105,6 +105,7 @@ export {
   QUEST_MEDIA_SLOT_KEYS,
   QUEST_MEDIA_SLOTS,
   isQuestMediaSlotKey,
+  questMediaAspectRatio,
   questMediaSlotsForSurface,
 } from "./quest-media";
 export type {
