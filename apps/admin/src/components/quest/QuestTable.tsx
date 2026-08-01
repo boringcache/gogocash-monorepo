@@ -39,7 +39,10 @@ import {
   questStatusLabel,
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
-import { QUEST_BANNER_FIELDS } from "./questBannerFields";
+import {
+  QUEST_BANNER_FIELDS,
+  QUEST_BANNER_SURFACE_LABEL,
+} from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -1650,6 +1653,12 @@ export default function QuestTable({
   // Frozen means genuinely unwritable, not merely "started" — a running
   // campaign is editable now, so showing the freeze banner there would tell
   // the operator the opposite of the truth.
+  // This banner sits in the CAMPAIGN section, so it must speak for campaign
+  // economics — window, audience, caps — not for tasks. A freeze_reason alone
+  // no longer implies frozen: QUEST_ALREADY_STARTED is set for every running
+  // campaign, which is now the editable case for task and reward economics.
+  const campaignEconomicsFrozen =
+    mutationCapabilities?.can_edit_campaign_economics === false;
   const taskEconomicsFrozen =
     !creatingNew &&
     Boolean(mutationCapabilities) &&
@@ -1821,6 +1830,8 @@ export default function QuestTable({
                 const key = field.draftKey;
                 const dbField = field.slotKey;
                 const slotRequired = field.required;
+                const placement = QUEST_BANNER_SURFACE_LABEL[field.surface];
+                const spec = `${field.width}×${field.height}px`;
                 const fieldId = `quest-campaign-${key}`;
                 const resolvedBanner = pathImage(
                   selectedQuest?.[dbField],
@@ -1833,6 +1844,12 @@ export default function QuestTable({
                 return (
                   <div key={key}>
                     <Label htmlFor={fieldId}>
+                      <span className="text-xs font-normal text-gray-500 dark:text-gray-400">
+                        {placement}
+                        {" · "}
+                        {spec}
+                        {" · "}
+                      </span>
                       {label}
                       {creatingNew && slotRequired ? (
                         <span className="ml-1 text-red-600" aria-hidden="true">
@@ -2227,7 +2244,13 @@ export default function QuestTable({
                         : "This Quest currently exposes no customer task definitions."}
                   </div>
 
-                  {mutationCapabilities?.freeze_reason ? (
+                  {/*
+                    Gated on the same notion as the task banner: a running
+                    campaign is editable, so a freeze_reason of
+                    QUEST_ALREADY_STARTED must not be announced as a freeze.
+                  */}
+                  {mutationCapabilities?.freeze_reason &&
+                  campaignEconomicsFrozen ? (
                     <p
                       role="status"
                       className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"

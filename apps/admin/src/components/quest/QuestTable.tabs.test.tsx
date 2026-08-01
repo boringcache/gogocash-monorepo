@@ -823,6 +823,28 @@ describe("QuestTable management tabs", () => {
     expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
   });
 
+  /**
+   * Six bare file inputs told an operator nothing about where an image lands
+   * or how large it should be. Placement and spec both come from the media
+   * registry, so a dimension change reaches the editor without an edit here.
+   */
+  it("labels each banner slot with where it renders and the size it wants", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    renderQuestTable();
+
+    expect(
+      await screen.findByTestId("quest-detail-editor"),
+    ).toBeInTheDocument();
+    // Hero pair, from QUEST_MEDIA_SLOTS width/height.
+    expect(screen.getAllByText(/Main banner/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1200×675px/).length).toBe(2);
+    expect(screen.getAllByText(/1216×930px/).length).toBe(2);
+    expect(screen.getAllByText(/484×320px/).length).toBe(2);
+    // The aria-labels the upload inputs are queried by must survive.
+    expect(screen.getByLabelText("Banner EN")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sub banner right TH")).toBeInTheDocument();
+  });
+
   it("does not show the economics freeze banner while a campaign is still running", async () => {
     questQueries.fetchAdminQuests.mockResolvedValue([quest]);
     questQueries.fetchQuestEffectiveTasks.mockResolvedValue(

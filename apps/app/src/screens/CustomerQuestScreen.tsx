@@ -72,6 +72,7 @@ import type {
   QuestTaskResourceStatus,
   QuestTaskRow,
 } from "@mobile/quest/questTaskResource";
+import { questMediaAspectRatio } from "@gogocash/contracts";
 import {
   mergeQuestTaskCatalogProgress,
   useQuestTaskCatalog,
@@ -158,7 +159,7 @@ function CustomerQuestMainScreen({
     0,
     Math.min(width, frameMetrics.maxWidth) - frameMetrics.paddingHorizontal * 2,
   );
-  const heroHeight = contentWidth / (1200 / 675);
+  const heroHeight = contentWidth / questMediaAspectRatio("hero");
   // Equal columns with a fixed 96px gutter (prod reference layout).
   const desktopSplitInner = Math.max(
     contentWidth - QUEST_DESKTOP_COLUMN_GAP,
@@ -168,7 +169,7 @@ function CustomerQuestMainScreen({
     ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
       (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
     : contentWidth;
-  const howToEarnHeight = columnWidth / (1216 / 930);
+  const howToEarnHeight = columnWidth / questMediaAspectRatio("howToEarn");
   // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
   // fallbacks when the window is missing or a role has no upload yet.
   const { window: questWindow } = useQuestWindow({
@@ -782,7 +783,7 @@ function QuestLeaderboardPanel({
   );
   const rows = leaderboard.rows;
   const rankList = rows.length > 0 ? <QuestRankRows rows={rows} /> : null;
-  const promoHeight = mediaColumnWidth / (484 / 320);
+  const promoHeight = mediaColumnWidth / questMediaAspectRatio("promo");
   const retryLiveScore = () => {
     void Promise.all([leaderboard.retry(), myRank.retry()]);
   };

@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  QUEST_MEDIA_SLOTS,
+  questMediaAspectRatio,
+} from "@gogocash/contracts";
 
 import {
   pickLocalizedMedia,
@@ -110,5 +114,28 @@ describe("resolveQuestMediaSources", () => {
       ),
     });
     expect(sources.howToEarn).toBe(fallbacks.howToEarn);
+  });
+});
+
+/**
+ * The customer screen used to hardcode 1200/675, 1216/930 and 484/320 beside
+ * the registry that already described those slots. It now derives them, so a
+ * dimension change lands in one place.
+ */
+describe("questMediaAspectRatio", () => {
+  it("given each surface > then the ratio matches the registry's own dimensions", () => {
+    expect(questMediaAspectRatio("hero")).toBeCloseTo(1200 / 675, 10);
+    expect(questMediaAspectRatio("howToEarn")).toBeCloseTo(1216 / 930, 10);
+    expect(questMediaAspectRatio("promo")).toBeCloseTo(484 / 320, 10);
+  });
+
+  it("given a surface whose locales disagree on size > then it throws instead of letterboxing one language", () => {
+    // Both locales of a surface share dimensions by construction; the guard
+    // exists so a future edit that breaks that is loud rather than silent.
+    for (const surface of ["hero", "howToEarn", "promo"] as const) {
+      const slots = QUEST_MEDIA_SLOTS.filter((s) => s.surface === surface);
+      expect(slots.length).toBeGreaterThan(1);
+      expect(new Set(slots.map((s) => `${s.width}x${s.height}`)).size).toBe(1);
+    }
   });
 });

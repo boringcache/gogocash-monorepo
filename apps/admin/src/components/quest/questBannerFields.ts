@@ -32,6 +32,16 @@ export type QuestBannerField = {
   required: boolean;
   /** Where the image renders for the customer: hero, howToEarn, promo. */
   surface: QuestMediaSurface;
+  /** Intended pixel size, shown as the upload spec. */
+  width: number;
+  height: number;
+};
+
+/** Human-readable placement, so the editor names a position not a field. */
+export const QUEST_BANNER_SURFACE_LABEL: Record<QuestMediaSurface, string> = {
+  hero: "Main banner",
+  howToEarn: "Sub banner · left",
+  promo: "Sub banner · right",
 };
 
 /** `sub_banner_right_en` -> `subBannerRightEn`. */
@@ -51,6 +61,8 @@ export const QUEST_BANNER_FIELDS: readonly QuestBannerField[] =
     label: slot.label,
     required: slot.required,
     surface: slot.surface,
+    width: slot.width,
+    height: slot.height,
   }));
 
 /**
