@@ -7,13 +7,20 @@
  * `validate-production-mobile-build-env.mjs` already fails a build whose
  * `google-services.json` has no type-1 Android OAuth client matching
  * `ANDROID_APP_SIGNING_CERT_SHA1`. That proves the config agrees with itself.
- * It cannot prove the fingerprint is the right one: register the UPLOAD key,
- * point the env var at that same upload key, and every gate passes while Play
- * re-signs with a different key — so Google Sign-In rejects the caller at
- * runtime with DEVELOPER_ERROR and nothing upstream noticed.
+ * It cannot prove the fingerprint is the key Play actually signs with:
+ * register the UPLOAD key, point the env var at that same upload key, and
+ * every gate passes while Play re-signs with a different one.
  *
  * This closes that loop from the other end, against a real artifact: pull the
  * signing certificate out of a built or installed APK and compare.
+ *
+ * Scope, stated plainly so nobody over-trusts this: it checks ONE failure
+ * mode. It would not have caught the DEVELOPER_ERROR outage it was written
+ * during — that was a cross-project conflict, where gogocash-staging had
+ * claimed (co.gogocash.app, the production Play signing key) and Google maps
+ * that pair to exactly one project globally, so production could not create
+ * its own Android OAuth client. A green run here means the signing key
+ * matches the config, not that Google Sign-In works.
  *
  * Usage:
  *   node scripts/verify-android-signing-fingerprint.mjs --apk ./app.apk
