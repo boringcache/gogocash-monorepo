@@ -39,6 +39,7 @@ import {
   questStatusLabel,
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
+import { QUEST_BANNER_FIELDS } from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -1815,26 +1816,11 @@ export default function QuestTable({
             </div>
 
             <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {(
-                [
-                  ["Banner EN", "bannerEn", "banner_en", true],
-                  ["Banner TH", "bannerTh", "banner_th", true],
-                  ["Sub banner EN", "subBannerEn", "sub_banner_en", true],
-                  ["Sub banner TH", "subBannerTh", "sub_banner_th", true],
-                  [
-                    "Sub banner right EN",
-                    "subBannerRightEn",
-                    "sub_banner_right_en",
-                    false,
-                  ],
-                  [
-                    "Sub banner right TH",
-                    "subBannerRightTh",
-                    "sub_banner_right_th",
-                    false,
-                  ],
-                ] as const
-              ).map(([label, key, dbField, slotRequired]) => {
+              {QUEST_BANNER_FIELDS.map((field) => {
+                const label = field.label;
+                const key = field.draftKey;
+                const dbField = field.slotKey;
+                const slotRequired = field.required;
                 const fieldId = `quest-campaign-${key}`;
                 const resolvedBanner = pathImage(
                   selectedQuest?.[dbField],
