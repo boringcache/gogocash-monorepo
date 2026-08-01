@@ -2,6 +2,7 @@ import { ApiProperty, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsDate,
   IsIn,
   IsInt,
@@ -190,6 +191,21 @@ export class UpdateQuestRewardsDto {
   @Max(365)
   @Type(() => Number)
   reward_distribution_delay_days?: number;
+
+  /**
+   * Required only when the campaign is already running. `expected_config_revision`
+   * stops a lost update; this stops an unconsidered one — entrants are already
+   * competing for these amounts, and the banner artwork still shows the old ones.
+   */
+  @ApiProperty({
+    example: true,
+    required: false,
+    description:
+      'Acknowledge that changing reward tiers mid-campaign changes what entrants are competing for.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  acknowledge_live_reward_change?: boolean;
 }
 
 export class CreateQuestRevisionDto {

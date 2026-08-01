@@ -2401,6 +2401,8 @@ describe('PointService', () => {
         }),
       );
 
+      // Still refused, but as a PROMPT rather than a wall: the campaign is
+      // running, so the caller has to acknowledge what the change means.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
@@ -2409,8 +2411,64 @@ describe('PointService', () => {
       ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({
-          code: 'QUEST_TASK_CONFIG_FROZEN',
+          code: 'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED',
           freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given an acknowledged reward change on a running legacy quest > then the write is attempted', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+        }),
+      );
+
+      await service
+        .updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        })
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given a closed window > then acknowledgement does not unlock reward changes', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: new Date('2020-06-30T00:00:00.000Z'),
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          freeze_reason: 'QUEST_ECONOMICS_WINDOW_CLOSED',
         }),
       });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();

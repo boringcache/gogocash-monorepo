@@ -2116,10 +2116,15 @@ export class PointService {
       session?: ClientSession,
     ) => {
       const now = new Date();
-      this.questEconomicMutationPolicy.assertEconomicMutationAllowed(
+      // Rewards may move while the campaign runs, but only once the caller
+      // acknowledges that entrants are already competing for these amounts.
+      this.questEconomicMutationPolicy.assertRewardMutationAllowed(
         quest as any,
         state,
-        { now },
+        {
+          now,
+          acknowledged: Boolean(payload.acknowledge_live_reward_change),
+        },
       );
       const clauses = [
         this.revisionClause(
@@ -2128,7 +2133,23 @@ export class PointService {
           (quest as any).config_revision,
         ),
       ];
-      clauses.push({ start_date: { $gt: now } });
+      // The pre-start fence cannot match a running quest, so once started the
+      // write carries the settlement fence instead.
+      const rewardStart = new Date((quest as any).start_date);
+      const rewardQuestStarted =
+        Number.isNaN(rewardStart.getTime()) ||
+        rewardStart.getTime() <= now.getTime();
+      clauses.push(
+        rewardQuestStarted
+          ? {
+              $or: [
+                { end_date: { $exists: false } },
+                { end_date: null },
+                { end_date: { $gt: now } },
+              ],
+            }
+          : { start_date: { $gt: now } },
+      );
       if ((quest as any).revision_of) {
         clauses.push({ publication_status: 'draft' });
       }

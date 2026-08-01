@@ -16,6 +16,7 @@ describe('QuestEconomicMutationPolicy', () => {
       can_edit_task_economics: true,
       can_edit_task_economics_live: true,
       can_edit_rewards: true,
+      can_edit_rewards_live: true,
       can_edit_presentation: true,
       can_create_revision: true,
       freeze_reason: null,
@@ -192,5 +193,67 @@ describe('QuestEconomicMutationPolicy task economics while running', () => {
         { now },
       ),
     ).toThrow();
+  });
+});
+
+/**
+ * Rewards share `canEditEconomics` with tasks today, with no `_live` variant.
+ * They are a different risk class: a task's price changes what a FUTURE
+ * purchase earns, but a reward tier rewrites what a rank is worth to someone
+ * already competing for it — and the amount is baked into banner artwork that
+ * does not change with the document.
+ *
+ * Founder decision (2026-08-01): editable mid-campaign, behind a confirmation.
+ */
+describe('QuestEconomicMutationPolicy reward tiers while running', () => {
+  const policy = new QuestEconomicMutationPolicy();
+  const now = new Date('2026-08-01T10:00:00.000Z');
+  const running = {
+    start_date: new Date('2026-07-01T00:00:00.000Z'),
+    end_date: new Date('2026-08-31T00:00:00.000Z'),
+  };
+
+  it('given a running campaign > then rewards are editable only once acknowledged', () => {
+    expect(() =>
+      policy.assertRewardMutationAllowed(running, undefined, { now }),
+    ).toThrow(/acknowledge/i);
+    expect(() =>
+      policy.assertRewardMutationAllowed(running, undefined, {
+        now,
+        acknowledged: true,
+      }),
+    ).not.toThrow();
+  });
+
+  it('given a closed window > then acknowledgement does not unlock it', () => {
+    expect(() =>
+      policy.assertRewardMutationAllowed(
+        {
+          start_date: new Date('2026-06-01T00:00:00.000Z'),
+          end_date: new Date('2026-06-30T00:00:00.000Z'),
+        },
+        undefined,
+        { now, acknowledged: true },
+      ),
+    ).toThrow(/frozen/i);
+  });
+
+  it('given a campaign that has not started > then no acknowledgement is needed', () => {
+    expect(() =>
+      policy.assertRewardMutationAllowed(
+        {
+          start_date: new Date('2026-09-01T00:00:00.000Z'),
+          end_date: new Date('2026-09-30T00:00:00.000Z'),
+        },
+        undefined,
+        { now },
+      ),
+    ).not.toThrow();
+  });
+
+  it('given a running campaign > then the capability is advertised separately from the frozen one', () => {
+    const capabilities = policy.capabilities(running, undefined, now);
+    expect(capabilities.can_edit_rewards).toBe(false);
+    expect(capabilities.can_edit_rewards_live).toBe(true);
   });
 });
