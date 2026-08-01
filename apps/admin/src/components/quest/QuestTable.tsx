@@ -609,6 +609,9 @@ function formatQuestFreezeReason(reason: string | null | undefined): string {
   if (!reason) {
     return "Quest economics are frozen by the server for this campaign.";
   }
+  if (reason === "QUEST_ECONOMICS_WINDOW_CLOSED") {
+    return "Quest economics are frozen because the earning window has closed. Rank prizes are paid from the final standings.";
+  }
   if (reason === "QUEST_ALREADY_STARTED") {
     return "Quest economics are frozen because the campaign has started.";
   }
@@ -839,8 +842,7 @@ export default function QuestTable({
   const taskInsightsQuery = useQuery({
     queryKey: questTaskInsightsQueryKey(selectedQuest?._id ?? ""),
     queryFn: () => fetchQuestTaskInsights(selectedQuest?._id ?? ""),
-    enabled:
-      view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
+    enabled: view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
   });
   const taskInsights: QuestTaskInsightRow[] =
     taskInsightsQuery.data?.tasks ?? [];
@@ -1126,6 +1128,12 @@ export default function QuestTable({
         expected_config_revision: Number(
           taskQuest.config_revision ?? campaign.config_revision ?? 0,
         ),
+        // Sent only while the campaign is running. The operator has already
+        // been shown what changes and what the banner artwork still says; the
+        // API refuses a live reward change without this.
+        ...(rewardsNeedLiveAcknowledgement
+          ? { acknowledge_live_reward_change: true }
+          : {}),
       });
       return {
         ...campaign,
@@ -1558,12 +1566,32 @@ export default function QuestTable({
   const canEditCampaignEconomics =
     canEditCampaign &&
     (creatingNew || mutationCapabilities?.can_edit_campaign_economics === true);
+  // A running campaign no longer freezes task or reward economics — only a
+  // closed earning window does. `*_live` is optional on the wire, so an older
+  // server that omits it falls back to the stricter flag rather than opening
+  // an editor the API would refuse.
   const canEditTaskEconomics =
     canEditTasks &&
-    (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
+    (creatingNew ||
+      mutationCapabilities?.can_edit_task_economics === true ||
+      mutationCapabilities?.can_edit_task_economics_live === true);
   const canEditRewards =
     canEditTasks &&
-    (creatingNew || mutationCapabilities?.can_edit_rewards === true);
+    (creatingNew ||
+      mutationCapabilities?.can_edit_rewards === true ||
+      mutationCapabilities?.can_edit_rewards_live === true);
+  // Audience and per-user caps are NOT task economics. They are the terms an
+  // entrant joined under, so the live unfreeze must not reach them — raising a
+  // cap mid-campaign retroactively changes how much anyone could have earned.
+  const canEditQuestEligibility =
+    canEditTasks &&
+    (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
+  // True only while the campaign is running, i.e. the edit is permitted but
+  // changes terms entrants are already competing under.
+  const rewardsNeedLiveAcknowledgement =
+    !creatingNew &&
+    mutationCapabilities?.can_edit_rewards === false &&
+    mutationCapabilities?.can_edit_rewards_live === true;
   const canEditPresentation =
     canEditCampaign &&
     (creatingNew || mutationCapabilities?.can_edit_presentation === true);
@@ -1601,10 +1629,14 @@ export default function QuestTable({
     revisionBlockedDecisions.length === 0 &&
     !combinedDirty &&
     !capabilityContractUnavailable;
+  // Frozen means genuinely unwritable, not merely "started" — a running
+  // campaign is editable now, so showing the freeze banner there would tell
+  // the operator the opposite of the truth.
   const taskEconomicsFrozen =
     !creatingNew &&
     Boolean(mutationCapabilities) &&
-    mutationCapabilities?.can_edit_task_economics === false;
+    mutationCapabilities?.can_edit_task_economics === false &&
+    mutationCapabilities?.can_edit_task_economics_live !== true;
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
@@ -2359,7 +2391,7 @@ export default function QuestTable({
                     id="quest-task-audience"
                     aria-label="Quest audience"
                     value={taskConfigDraft.audienceKind}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     onChange={(event) => {
                       const audienceKind = event.currentTarget
                         .value as QuestAudience["kind"];
@@ -2450,7 +2482,7 @@ export default function QuestTable({
                                 value={tier.id}
                                 checked={checked}
                                 disabled={
-                                  !canEditTaskEconomics ||
+                                  !canEditQuestEligibility ||
                                   (inactive && !checked)
                                 }
                                 onChange={(event) => {
@@ -2489,7 +2521,7 @@ export default function QuestTable({
                     type="number"
                     min="1"
                     value={taskConfigDraft.maxAwardsPerUser}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     placeholder="No cap"
                     onChange={(event) =>
                       setTaskConfigDraft((current) => ({
@@ -2512,7 +2544,7 @@ export default function QuestTable({
                     type="number"
                     min="1"
                     value={taskConfigDraft.maxReferralsPerUser}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     placeholder="No cap"
                     onChange={(event) =>
                       setTaskConfigDraft((current) => ({

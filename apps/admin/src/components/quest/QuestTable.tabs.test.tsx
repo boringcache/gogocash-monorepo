@@ -360,7 +360,9 @@ function effectiveCatalogFor(
   capabilities: {
     can_edit_campaign_economics?: boolean;
     can_edit_task_economics?: boolean;
+    can_edit_task_economics_live?: boolean;
     can_edit_rewards?: boolean;
+    can_edit_rewards_live?: boolean;
     can_edit_presentation?: boolean;
     can_create_revision?: boolean;
     freeze_reason?: string | null;
@@ -397,13 +399,16 @@ function effectiveCatalogFor(
     capabilities: {
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
+      can_edit_task_economics_live: true,
       can_edit_rewards: true,
+      can_edit_rewards_live: true,
       can_edit_presentation: true,
       can_create_revision: false,
       freeze_reason: null as
         | "QUEST_ALREADY_STARTED"
         | "QUEST_HAS_EFFECTS"
         | "QUEST_REVISION_PUBLISHED"
+        | "QUEST_ECONOMICS_WINDOW_CLOSED"
         | null,
       ...capabilities,
     },
@@ -778,6 +783,53 @@ describe("QuestTable management tabs", () => {
     );
   });
 
+  /**
+   * A running campaign now permits task edits — only a closed earning window
+   * freezes them. Showing the freeze banner while a campaign runs told the
+   * operator the opposite of what the API would accept.
+   */
+  it("does not show the economics freeze banner while a campaign is still running", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      await screen.findByTestId("quest-detail-editor"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /economics are frozen because the campaign has started/i,
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains a closed earning window instead of printing the raw freeze code", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: false,
+        can_edit_rewards: false,
+        can_edit_rewards_live: false,
+        freeze_reason: "QUEST_ECONOMICS_WINDOW_CLOSED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      (await screen.findAllByText(/earning window has closed/i))[0],
+    ).toBeVisible();
+    expect(
+      screen.queryByText("QUEST_ECONOMICS_WINDOW_CLOSED"),
+    ).not.toBeInTheDocument();
+  });
+
   it("round-trips selected ids and keeps an inactive frozen tier readable", async () => {
     const frozenTierQuest = {
       ...quest,
@@ -872,7 +924,7 @@ describe("QuestTable management tabs", () => {
     expect(await screen.findByText(apiMessage)).toBeVisible();
   });
 
-  it("freezes task economics after campaign start while leaving wording editable", async () => {
+  it("keeps eligibility frozen after campaign start while task and reward economics stay editable", async () => {
     const frozenQuest = {
       ...quest,
       reward_model: "task_v2" as const,
@@ -903,33 +955,32 @@ describe("QuestTable management tabs", () => {
     expect(screen.getByLabelText("Facebook page")).toBeDisabled();
     expect(screen.getByLabelText("Facebook post")).toBeDisabled();
     expect(screen.getByLabelText("LINE link")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+    // Changed deliberately: task economics now move while a campaign runs, so
+    // this control is exactly the one that must NOT be disabled here. Campaign
+    // economics above it stay frozen.
+    expect(screen.getByRole("button", { name: "Add task" })).toBeEnabled();
     expect(
       screen.getByRole("combobox", { name: "Quest audience" }),
     ).toBeDisabled();
     expect(screen.getByLabelText("Max awards per user")).toBeDisabled();
     expect(screen.getByLabelText("Max referrals per user")).toBeDisabled();
-    expect(screen.getByRole("combobox", { name: "Task type" })).toBeDisabled();
-    expect(screen.getByLabelText("Points")).toBeDisabled();
-    expect(screen.getByLabelText("Enabled")).toBeDisabled();
+    // Task-row economics are now editable while the campaign runs. This is the
+    // founder-facing change: repricing a brand mid-flight was the whole ask.
+    expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();
+    expect(screen.getByLabelText("Points")).toBeEnabled();
+    expect(screen.getByLabelText("Enabled")).toBeEnabled();
     expect(screen.getByLabelText("English")).toBeEnabled();
     expect(screen.getByLabelText("Notes")).toBeEnabled();
 
     await userEvent.click(screen.getByRole("tab", { name: /Rewards/i }));
 
+    // Reward tiers likewise, behind the acknowledgement the API demands.
     expect(
       screen.getByRole("button", { name: "Add rank reward" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByRole("combobox", { name: "Reward distribution schedule" }),
-    ).toBeDisabled();
-    expect(
-      screen.getByLabelText("Reward distribution delay days"),
-    ).toBeDisabled();
-    expect(screen.getByLabelText("Rank")).toBeDisabled();
-    expect(screen.getByLabelText("Reward")).toBeDisabled();
-    expect(screen.getByLabelText("Currency")).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
+    ).toBeEnabled();
+    expect(screen.getByLabelText("Rank")).toBeEnabled();
+    expect(screen.getByLabelText("Reward")).toBeEnabled();
+    expect(screen.getByLabelText("Currency")).toBeEnabled();
   });
 
   it("shows actionable copy when the API rejects a frozen task configuration", async () => {
