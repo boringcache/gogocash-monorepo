@@ -68,6 +68,13 @@ function hasStarted(quest: QuestEconomicRecord, now: Date): boolean {
  * the settlement phase, where rank prizes are still being paid out and no
  * economics may move.
  *
+ * NOTE the opposite reading in `quest-task-seed-from-offers.ts`, which treats
+ * an absent `end_date` as CLOSED. Both are conservative, in opposite
+ * directions, and deliberately so: refusing to freeze on a bad field keeps a
+ * running campaign editable, while refusing to WRITE on one keeps the seed
+ * from repricing a campaign whose window nobody can establish. Change either
+ * and check the other.
+ *
  * Two deliberate asymmetries with `hasStarted`:
  * - An absent or unparseable `end_date` means "no known close", never
  *   "closed". Treating a bad field as closed would silently freeze a running

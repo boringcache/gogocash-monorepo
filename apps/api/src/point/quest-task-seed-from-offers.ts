@@ -146,6 +146,13 @@ function seedTask(
  * TODAY's offer prices would reprice a campaign that has already paid out — so
  * a closed window is refused, and an absent `end_date` is treated as closed
  * rather than guessed open.
+ *
+ * NOTE `hasWindowClosed` in quest-economic-mutation-policy.service.ts reads an
+ * absent `end_date` the OPPOSITE way, as not closed. Both are conservative in
+ * their own direction — that predicate decides whether to FREEZE editing, so
+ * guessing closed would lock a running campaign; this one decides whether to
+ * WRITE, so guessing open would reprice a campaign nobody can date. Change
+ * either and check the other.
  */
 function windowClosed(quest: Record<string, unknown>, now: Date): boolean {
   const endDate = quest.end_date;
