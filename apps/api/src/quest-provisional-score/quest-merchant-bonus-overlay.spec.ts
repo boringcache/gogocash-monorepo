@@ -146,18 +146,50 @@ describe('mergeMerchantPriceCatalogue', () => {
     expect(mergeMerchantPriceCatalogue(tasks, [])).toEqual(tasks);
   });
 
-  it('given duplicate task entries for one merchant > then both survive, matching the un-deduped legacy list', () => {
+  /**
+   * The consumer sums this list per entry:
+   *   $sum: catalogue.map(o => $cond[$in[o.merchant_id, unique_merchants], o.extra_point, 0])
+   * (point.service.ts, getQuestRankListOfPoint). Its own comment reads
+   * "ให้แต้มพิเศษ (ครั้งเดียว)" — award the bonus ONCE — so a merchant appearing
+   * twice double-pays, against the stated intent. Every other pricing path in
+   * the codebase already folds max-per-merchant.
+   */
+  it('given duplicate entries for one merchant > then the merchant is priced once, at the highest price', () => {
     const tasks = [
       { merchant_id: 1, extra_point: 60 },
       { merchant_id: 1, extra_point: 80 },
     ];
     expect(mergeMerchantPriceCatalogue(tasks, OFFERS)).toEqual([
-      { merchant_id: 1, extra_point: 60 },
       { merchant_id: 1, extra_point: 80 },
       { merchant_id: 2, extra_point: 50 },
       { merchant_id: 3, extra_point: 50 },
     ]);
   });
+
+  // Both orderings: "keep the last one seen" passes a single ordering while
+  // silently taking the cheaper offer when the dearer sorts first — and the
+  // catalogue query sorts by extra_point DESC, so the dearer DOES come first.
+  it.each([
+    ['dearer last', 40, 90],
+    ['dearer first', 90, 40],
+  ])(
+    'given two qualifying offers for one merchant, %s > then it is priced once, at the higher one',
+    (_label, firstPrice, secondPrice) => {
+      expect(
+        mergeMerchantPriceCatalogue(
+          [],
+          [
+            { merchant_id: 7, extra_point: firstPrice },
+            { merchant_id: 8, extra_point: 50 },
+            { merchant_id: 7, extra_point: secondPrice },
+          ],
+        ),
+      ).toEqual([
+        { merchant_id: 7, extra_point: 90 },
+        { merchant_id: 8, extra_point: 50 },
+      ]);
+    },
+  );
 
   it('given any inputs > then neither input array is mutated', () => {
     const tasks = [{ merchant_id: 1, extra_point: 70 }];

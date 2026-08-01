@@ -126,24 +126,46 @@ export function resolveMerchantBonusPoints(
  * aggregation.
  *
  * A stored task shadows its own merchant's offer; every other qualifying offer
- * survives. Both inputs must already be filtered and ordered by the caller:
- * that legacy list is `sort_order`-ordered and deliberately NOT de-duplicated,
- * so this appends rather than folds, and the two no-op cases hold by shape as
- * well as by content:
+ * survives. Both inputs must already be filtered and ordered by the caller,
+ * and order is preserved: the caller's list is `sort_order`-ordered, and the
+ * two no-op cases hold by shape as well as by content:
  *
  *   - no tasks              -> `offerPrices`, in its original order
  *   - tasks covering every offer merchant -> `taskPrices`, unchanged
  *
  * A merchant offered but not covered by a task is the deliberate divergence:
  * it now joins the catalogue where the old all-or-nothing rule suppressed it.
+ *
+ * EACH MERCHANT APPEARS ONCE, at its highest price. The consumer sums this
+ * list entry by entry — `getQuestRankListOfPoint` builds
+ * `$sum: catalogue.map(o => $cond[$in[o.merchant_id, unique_merchants], ...])`
+ * — and its own comment says the bonus is awarded once, so a merchant listed
+ * twice double-pays. Two qualifying offers for one brand is enough to trigger
+ * it. Every other pricing path here already folds max-per-merchant; this one
+ * did not.
  */
 export function mergeMerchantPriceCatalogue(
   taskPrices: readonly OfferPrice[],
   offerPrices: readonly OfferPrice[],
 ): OfferPrice[] {
   const covered = new Set(taskPrices.map((task) => Number(task.merchant_id)));
-  return [
+  const candidates = [
     ...taskPrices,
     ...offerPrices.filter((offer) => !covered.has(Number(offer.merchant_id))),
   ];
+
+  // A Map keeps the position of the first insertion when a key is re-set, so
+  // first appearance fixes the slot and the highest price fills it.
+  const byMerchant = new Map<number, OfferPrice>();
+  for (const entry of candidates) {
+    const merchantId = Number(entry.merchant_id);
+    const incumbent = byMerchant.get(merchantId);
+    if (
+      !incumbent ||
+      Number(entry.extra_point) > Number(incumbent.extra_point)
+    ) {
+      byMerchant.set(merchantId, entry);
+    }
+  }
+  return [...byMerchant.values()];
 }
