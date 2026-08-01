@@ -1,0 +1,114 @@
+/**
+ * Per-merchant resolution of quest brand-purchase bonus points.
+ *
+ * Replaces the all-or-nothing rule this codebase used before: `merchantBonuses`
+ * (quest-provisional-score.service.ts) and `getQuestExtraPointTasksForRange`
+ * (point.service.ts) both took `configured.length > 0 ? configured : offers`,
+ * so a SINGLE matching task suppressed the Offer fallback for that user
+ * entirely — a user who shopped at one task merchant and one offer merchant
+ * scored only the task.
+ *
+ * The overlay resolves each merchant independently: a stored task prices its
+ * own merchant, and every other merchant keeps pricing from the live Offer
+ * catalogue. Two consequences, both deliberate:
+ *
+ *   - New offers still auto-join a running quest, which is the behaviour the
+ *     campaign is operated on today. A per-quest price book (issue #1300's
+ *     `questEconomicsPriceBook`) would have frozen the merchant set instead.
+ *   - A task price becomes an admin-editable override of one merchant rather
+ *     than an all-or-nothing switch over the whole catalogue.
+ *
+ * SAFETY CONTRACT — pinned by quest-merchant-bonus-overlay.spec.ts:
+ *   - With zero stored tasks this is byte-identical to the previous rule, which
+ *     is the state of the live campaign.
+ *   - With tasks seeded at their offers' prices it is still identical, which is
+ *     what makes seeding a running quest a no-op.
+ * It differs only for a quest that already had PARTIAL task coverage, where a
+ * mixed basket now scores higher. Count those before shipping.
+ */
+
+/** A merchant's live Offer price. Narrowed to what pricing needs. */
+export type OfferPrice = {
+  merchant_id: number;
+  extra_point: number;
+};
+
+/** Mirrors the task predicate the previous rule used, minus its per-user filter. */
+function isPricedBrandTask(task: Record<string, unknown>): boolean {
+  return (
+    task.enabled !== false &&
+    (task.task_type === undefined || task.task_type === 'brand_purchase') &&
+    Number(task.points ?? task.extra_point) > 1
+  );
+}
+
+/**
+ * Highest price wins per merchant, matching the `Math.max` fold the previous
+ * rule applied after collecting candidates.
+ */
+function taskPricesByMerchant(
+  tasks: readonly Record<string, unknown>[],
+): Map<number, number> {
+  const byMerchant = new Map<number, number>();
+  for (const task of tasks) {
+    if (!isPricedBrandTask(task)) continue;
+    const merchantId = Number(task.merchant_id);
+    const points = Number(task.points ?? task.extra_point);
+    if (!Number.isFinite(merchantId) || !Number.isFinite(points)) continue;
+    byMerchant.set(
+      merchantId,
+      Math.max(byMerchant.get(merchantId) ?? 0, points),
+    );
+  }
+  return byMerchant;
+}
+
+function offerPricesByMerchant(
+  offers: readonly OfferPrice[],
+): Map<number, number> {
+  const byMerchant = new Map<number, number>();
+  for (const offer of offers) {
+    const merchantId = Number(offer.merchant_id);
+    const points = Number(offer.extra_point);
+    // `> 1` matches the `extra_point: { $gt: 1 }` filter every caller queries with.
+    if (
+      !Number.isFinite(merchantId) ||
+      !Number.isFinite(points) ||
+      points <= 1
+    ) {
+      continue;
+    }
+    byMerchant.set(
+      merchantId,
+      Math.max(byMerchant.get(merchantId) ?? 0, points),
+    );
+  }
+  return byMerchant;
+}
+
+/**
+ * Total bonus points for the merchants a user converted at.
+ *
+ * `offers` must already be the qualifying, active Offer set — this function
+ * does not know how to filter by status, only by price.
+ */
+export function resolveMerchantBonusPoints(
+  tasks: readonly Record<string, unknown>[],
+  offers: readonly OfferPrice[],
+  userMerchantIds: readonly number[],
+): number {
+  if (userMerchantIds.length === 0) return 0;
+
+  const taskPrices = taskPricesByMerchant(tasks);
+  const offerPrices = offerPricesByMerchant(offers);
+
+  let total = 0;
+  // A merchant repeated by the caller must be priced once, so fold to a set first.
+  for (const merchantId of new Set(userMerchantIds.map(Number))) {
+    const price = taskPrices.get(merchantId) ?? offerPrices.get(merchantId);
+    if (price !== undefined && price > 0) {
+      total += price;
+    }
+  }
+  return total;
+}
