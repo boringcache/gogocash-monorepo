@@ -1,5 +1,5 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -18,6 +18,7 @@ import {
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
 import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
@@ -27,6 +28,9 @@ import {
   GoLinkSoonBadge,
   isGoLinkComingSoonTab,
 } from "@mobile/components/goLinkNavTab";
+import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
+import { haptics } from "@mobile/lib/haptics";
+import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -83,6 +87,20 @@ export function CustomerMobileBottomNav({
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
+  const walletReveal = useWalletReveal();
+  const walletFabRef = useRef<View | null>(null);
+  // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
+  // be invoked on unmount: otherwise a measureInWindow callback that
+  // resolves after teardown can still start a reveal — and its navigate
+  // timer — that nothing is left to own or cancel.
+  const walletMeasureCancelRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      walletMeasureCancelRef.current?.();
+    };
+  }, []);
+
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
     callbackUrl,
@@ -96,6 +114,38 @@ export function CustomerMobileBottomNav({
       } else {
         setGoLinkSheetOpen(true);
       }
+      return;
+    }
+
+    if (href === "/wallet") {
+      // The reveal must never bypass the auth guard: an unauthed tap has to
+      // land wherever the guard actually sends it (login), not on a wallet
+      // reveal it's about to be redirected away from. A not-ready (hydrating)
+      // session resolves to "/wallet" here too (queued), so it falls through
+      // to the reveal below exactly like the authed case.
+      const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+        isAuthed,
+        ready,
+      });
+      if (protectedTarget && protectedTarget !== "/wallet") {
+        router.push(protectedTarget as never);
+        return;
+      }
+
+      // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
+      // delay navigation.
+      void haptics.impact();
+
+      // Cancel any measurement still in flight from a previous tap before
+      // starting a new one, so a stale callback can't fire the wrong reveal.
+      walletMeasureCancelRef.current?.();
+      walletMeasureCancelRef.current = measureWalletFabOrigin(
+        walletFabRef.current,
+        (origin) => {
+          walletMeasureCancelRef.current = null;
+          walletReveal.start(origin, () => router.push("/wallet" as never));
+        },
+      );
       return;
     }
 
@@ -167,6 +217,7 @@ export function CustomerMobileBottomNav({
                 ])}
               >
                 <View
+                  ref={emphasized ? walletFabRef : undefined}
                   style={[
                     styles.bottomNavIcon,
                     emphasized ? styles.bottomNavIconEmphasized : null,
@@ -210,6 +261,11 @@ export function CustomerMobileBottomNav({
           />
         </Modal>
       ) : null}
+      <WalletRevealOverlay
+        origin={walletReveal.origin}
+        progress={walletReveal.progress}
+        active={walletReveal.active}
+      />
     </>
   );
 }
