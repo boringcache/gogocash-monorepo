@@ -190,10 +190,7 @@ describe('AuthService mobile auth handoff', () => {
     ['state shorter than 32 hex', { state: 'abc' }],
     ['state with non-hex charset', { state: 'g'.repeat(32) }],
     ['challenge shorter than 43', { codeChallenge: 'too-short' }],
-    [
-      'challenge with illegal charset',
-      { codeChallenge: `${'A'.repeat(42)}+` },
-    ],
+    ['challenge with illegal charset', { codeChallenge: `${'A'.repeat(42)}+` }],
   ])(
     'issueMobileAuthHandoff > given %s > rejects before create',
     async (_name, override) => {
