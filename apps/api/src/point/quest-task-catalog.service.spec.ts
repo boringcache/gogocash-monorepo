@@ -265,6 +265,189 @@ describe('QuestTaskCatalogService', () => {
     );
   });
 
+  /**
+   * Scoring resolves brand bonuses PER MERCHANT (quest-merchant-bonus-overlay):
+   * a stored task prices its own merchant and every other qualifying offer
+   * keeps paying. The catalogue has to agree, or a brand pays without ever
+   * appearing in the app.
+   */
+  it('given a legacy quest with partial task coverage > then uncovered brands still render alongside the stored task', async () => {
+    const questId = new Types.ObjectId();
+    const coveredOfferId = new Types.ObjectId();
+    const uncoveredOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: coveredOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Covered',
+            wording_th: 'ซื้อสินค้าจาก Covered',
+          },
+        ],
+      }),
+    );
+    // projectingQuery, not query: if CATALOG_OFFER_SELECT stops projecting
+    // merchant_id the service cannot dedupe by it, and Covered renders twice.
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: coveredOfferId,
+          offer_name_display: 'Covered',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          _id: uncoveredOfferId,
+          offer_name_display: 'Uncovered',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      `legacy:offer:${uncoveredOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+    // The stored task keeps its admin-authored price; the offer keeps its own.
+    expect(result.tasks[0]).toEqual(
+      expect.objectContaining({ points: 70, wording_en: 'Buy from Covered' }),
+    );
+    expect(result.tasks[1]).toEqual(expect.objectContaining({ points: 50 }));
+    // sort_order must stay strictly ascending across the merge seam.
+    expect(result.tasks.map((task) => task.sort_order)).toEqual([0, 1, 2]);
+  });
+
+  /**
+   * A brand can hold more than one qualifying Offer. Scoring prices that brand
+   * ONCE, by `merchant_id`, so a second Offer for a merchant a task already
+   * covers must not render its own row — the task's offer id alone cannot
+   * catch it.
+   */
+  it('given a second offer for a merchant a task already covers > then it does not render a duplicate brand', async () => {
+    const questId = new Types.ObjectId();
+    const taskOfferId = new Types.ObjectId();
+    const siblingOfferId = new Types.ObjectId();
+    const otherBrandOfferId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: taskOfferId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Covered',
+            wording_th: 'ซื้อสินค้าจาก Covered',
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: taskOfferId,
+          offer_name_display: 'Covered',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+        {
+          // Same brand, different offer document.
+          _id: siblingOfferId,
+          offer_name_display: 'Covered Outlet',
+          merchant_id: 10,
+          extra_point: 60,
+        },
+        {
+          _id: otherBrandOfferId,
+          offer_name_display: 'Other Brand',
+          merchant_id: 30,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      `legacy:offer:${otherBrandOfferId}`,
+      'legacy:points-threshold:300',
+    ]);
+  });
+
+  it('given a legacy quest whose tasks cover every offer merchant > then no fallback brand is appended', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: offerId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 70,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Buy from Covered',
+            wording_th: 'ซื้อสินค้าจาก Covered',
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Covered',
+          merchant_id: 10,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    expect(result.tasks.map((task) => task.task_key)).toEqual([
+      'task_brand_1',
+      'legacy:points-threshold:300',
+    ]);
+  });
+
   it('does not render the wide banner in a canonical quest brand tile when logo_circle duplicates it', async () => {
     const questId = new Types.ObjectId();
     const offerId = new Types.ObjectId();
@@ -435,7 +618,20 @@ describe('QuestTaskCatalogService', () => {
     expect(result.tasks.every((task) => !('source' in task))).toBe(true);
   });
 
-  it('keeps the legacy threshold rule when every stored legacy task is disabled', async () => {
+  /**
+   * Expectation changed with the catalogue overlay, deliberately.
+   *
+   * This quest's only stored task is a DISABLED friend_referral, so no brand
+   * task covers anything. `getQuestExtraPointTasksForRange` excludes non-brand
+   * tasks, leaving its task list empty and paying out the entire qualifying
+   * Offer catalogue. The old expectation — threshold rule only, offers never
+   * queried — therefore meant "show nothing, pay everything".
+   *
+   * Display now mirrors payment. If "disable every task" should instead mean
+   * "no brand bonuses", that is a change to BOTH layers, not to this one.
+   */
+  it('given every stored task disabled > then brands still render because they still pay', async () => {
+    const offerId = new Types.ObjectId();
     questModel.findOne.mockReturnValue(
       query({
         _id: new Types.ObjectId(),
@@ -455,18 +651,28 @@ describe('QuestTaskCatalogService', () => {
         ],
       }),
     );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Still Paying',
+          merchant_id: 20,
+          extra_point: 50,
+        },
+      ]),
+    );
 
     await expect(service.getPublicCatalog()).resolves.toMatchObject({
       catalog_source: 'canonical',
       tasks: [
+        { task_key: `legacy:offer:${offerId}`, points: 50, sort_order: 0 },
         {
           task_key: 'legacy:points-threshold:300',
           task_kind: 'points_threshold_bonus',
-          sort_order: 0,
+          sort_order: 1,
         },
       ],
     });
-    expect(offerModel.find).not.toHaveBeenCalled();
   });
 
   it.each([
