@@ -1,4 +1,7 @@
-import { resolveMerchantBonusPoints } from './quest-merchant-bonus-overlay';
+import {
+  mergeMerchantPriceCatalogue,
+  resolveMerchantBonusPoints,
+} from './quest-merchant-bonus-overlay';
 
 /**
  * The overlay replaces the all-or-nothing rule in `merchantBonuses`
@@ -105,5 +108,61 @@ describe('resolveMerchantBonusPoints', () => {
   it('given a task with an undefined task_type > then it is treated as brand_purchase', () => {
     const tasks = [{ merchant_id: 1, points: 70 }];
     expect(resolveMerchantBonusPoints(tasks, OFFERS, [1])).toBe(70);
+  });
+});
+
+/**
+ * `getQuestExtraPointTasksForRange` (point.service.ts) needs the merged
+ * CATALOGUE, not a per-user total: it returns a list that feeds the legacy
+ * leaderboard aggregation. Its legacy list is deliberately un-deduped and
+ * sort_order-ordered, so the merge must preserve both properties or the no-op
+ * contract is only true by content and not by shape.
+ */
+describe('mergeMerchantPriceCatalogue', () => {
+  it('given no task prices > then the offer catalogue passes through unchanged and in order', () => {
+    expect(mergeMerchantPriceCatalogue([], OFFERS)).toEqual(OFFERS);
+  });
+
+  it('given task prices covering every offer merchant > then the result is exactly the task list', () => {
+    const tasks = [
+      { merchant_id: 3, extra_point: 50 },
+      { merchant_id: 1, extra_point: 50 },
+      { merchant_id: 2, extra_point: 50 },
+    ];
+    expect(mergeMerchantPriceCatalogue(tasks, OFFERS)).toEqual(tasks);
+  });
+
+  it('given partial task coverage > then uncovered offer merchants are appended after the tasks', () => {
+    const tasks = [{ merchant_id: 1, extra_point: 70 }];
+    expect(mergeMerchantPriceCatalogue(tasks, OFFERS)).toEqual([
+      { merchant_id: 1, extra_point: 70 },
+      { merchant_id: 2, extra_point: 50 },
+      { merchant_id: 3, extra_point: 50 },
+    ]);
+  });
+
+  it('given a task merchant absent from the offer catalogue > then it still prices', () => {
+    const tasks = [{ merchant_id: 99, extra_point: 25 }];
+    expect(mergeMerchantPriceCatalogue(tasks, [])).toEqual(tasks);
+  });
+
+  it('given duplicate task entries for one merchant > then both survive, matching the un-deduped legacy list', () => {
+    const tasks = [
+      { merchant_id: 1, extra_point: 60 },
+      { merchant_id: 1, extra_point: 80 },
+    ];
+    expect(mergeMerchantPriceCatalogue(tasks, OFFERS)).toEqual([
+      { merchant_id: 1, extra_point: 60 },
+      { merchant_id: 1, extra_point: 80 },
+      { merchant_id: 2, extra_point: 50 },
+      { merchant_id: 3, extra_point: 50 },
+    ]);
+  });
+
+  it('given any inputs > then neither input array is mutated', () => {
+    const tasks = [{ merchant_id: 1, extra_point: 70 }];
+    mergeMerchantPriceCatalogue(tasks, OFFERS);
+    expect(tasks).toEqual([{ merchant_id: 1, extra_point: 70 }]);
+    expect(OFFERS).toHaveLength(3);
   });
 });

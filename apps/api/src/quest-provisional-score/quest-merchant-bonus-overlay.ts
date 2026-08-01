@@ -112,3 +112,32 @@ export function resolveMerchantBonusPoints(
   }
   return total;
 }
+
+/**
+ * The catalogue form of the overlay, for callers that need the priced merchant
+ * LIST rather than one user's total — `getQuestExtraPointTasksForRange`
+ * (point.service.ts) returns exactly this into the legacy leaderboard
+ * aggregation.
+ *
+ * A stored task shadows its own merchant's offer; every other qualifying offer
+ * survives. Both inputs must already be filtered and ordered by the caller:
+ * that legacy list is `sort_order`-ordered and deliberately NOT de-duplicated,
+ * so this appends rather than folds, and the two no-op cases hold by shape as
+ * well as by content:
+ *
+ *   - no tasks              -> `offerPrices`, in its original order
+ *   - tasks covering every offer merchant -> `taskPrices`, unchanged
+ *
+ * A merchant offered but not covered by a task is the deliberate divergence:
+ * it now joins the catalogue where the old all-or-nothing rule suppressed it.
+ */
+export function mergeMerchantPriceCatalogue(
+  taskPrices: readonly OfferPrice[],
+  offerPrices: readonly OfferPrice[],
+): OfferPrice[] {
+  const covered = new Set(taskPrices.map((task) => Number(task.merchant_id)));
+  return [
+    ...taskPrices,
+    ...offerPrices.filter((offer) => !covered.has(Number(offer.merchant_id))),
+  ];
+}
