@@ -1649,11 +1649,45 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('rejects economic edits after the quest starts with a stable 409 code', async () => {
+    /**
+     * Expectation changed deliberately: this used to assert that a STARTED
+     * quest refused task edits, which is exactly the freeze operators hit when
+     * trying to reprice a brand mid-campaign. Task economics now move while a
+     * campaign runs; the fence that remains is settlement.
+     */
+    it('allows economic edits while the earning window is still open', async () => {
       const taskKey = 'task_existing_key_1234';
       const quest = futureQuest({
         start_date: new Date('2020-01-01T00:00:00.000Z'),
         end_date: new Date('2099-01-01T00:00:00.000Z'),
+        tasks: [
+          {
+            ...referralTask(),
+            task_key: taskKey,
+            sort_order: 0,
+            wording: 'Invite a friend',
+          },
+        ],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      // The write itself may still fail on the mocked revision CAS; what this
+      // pins is that the freeze no longer blocks it from being attempted.
+      await service
+        .updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        )
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('rejects economic edits once the earning window has closed with a stable 409 code', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2020-12-31T00:00:00.000Z'),
         tasks: [
           {
             ...referralTask(),

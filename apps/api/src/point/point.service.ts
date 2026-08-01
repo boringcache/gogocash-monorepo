@@ -1945,7 +1945,10 @@ export class PointService {
     ) => {
       const now = new Date();
       if (economicChange) {
-        this.questEconomicMutationPolicy.assertEconomicMutationAllowed(
+        // Task economics, unlike campaign economics, may move while the
+        // campaign runs. Before start this defers to the stricter campaign
+        // gate; after end_date it still refuses.
+        this.questEconomicMutationPolicy.assertTaskEconomicMutationAllowed(
           quest as any,
           state,
           { now },
@@ -1972,7 +1975,30 @@ export class PointService {
         Object.assign(filter, revisionFilter);
       }
       if (economicChange) {
-        filter.start_date = { $gt: now };
+        // The DB fence has to match whichever gate let this through. Before
+        // start it is still "not started yet". Once running, that fence can
+        // never match, so mirror the settlement fence instead: refuse if the
+        // window closed between the policy check and this write.
+        const startDate = new Date((quest as any).start_date);
+        const questStarted =
+          Number.isNaN(startDate.getTime()) ||
+          startDate.getTime() <= now.getTime();
+        if (questStarted) {
+          const openWindowFence = {
+            $or: [
+              { end_date: { $exists: false } },
+              { end_date: null },
+              { end_date: { $gt: now } },
+            ],
+          };
+          if (Array.isArray(filter.$and)) {
+            (filter.$and as unknown[]).push(openWindowFence);
+          } else {
+            filter.$and = [openWindowFence];
+          }
+        } else {
+          filter.start_date = { $gt: now };
+        }
         if ((quest as any).revision_of) {
           filter.publication_status = 'draft';
         }

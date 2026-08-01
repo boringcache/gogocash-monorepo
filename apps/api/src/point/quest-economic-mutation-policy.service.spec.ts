@@ -126,3 +126,71 @@ describe('QuestEconomicMutationPolicy', () => {
     });
   });
 });
+
+/**
+ * `can_edit_task_economics_live` has existed since #1313 and nothing read it.
+ * These pin the gate that finally does.
+ *
+ * The asymmetry with campaign economics is the point: a campaign's window,
+ * audience and caps must not move once users are competing under them, but a
+ * task's price is exactly what the founder needs to change mid-flight.
+ */
+describe('QuestEconomicMutationPolicy task economics while running', () => {
+  const policy = new QuestEconomicMutationPolicy();
+  const now = new Date('2026-08-01T10:00:00.000Z');
+  const running = {
+    start_date: new Date('2026-07-01T00:00:00.000Z'),
+    end_date: new Date('2026-08-31T00:00:00.000Z'),
+  };
+
+  it('given a running campaign > then task economics may change even though campaign economics may not', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(running, undefined, { now }),
+    ).not.toThrow();
+    expect(() =>
+      policy.assertEconomicMutationAllowed(running, undefined, { now }),
+    ).toThrow();
+  });
+
+  it('given a running campaign with progress already recorded > then task economics still may change', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(
+        running,
+        { has_progress: true, has_award: true, has_outbox: false },
+        { now },
+      ),
+    ).not.toThrow();
+  });
+
+  // The settlement fence, and the reason this is not simply "always allowed".
+  it('given a closed window > then task economics are refused, because prizes pay from final standings', () => {
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(
+        {
+          start_date: new Date('2026-06-01T00:00:00.000Z'),
+          end_date: new Date('2026-06-30T00:00:00.000Z'),
+        },
+        undefined,
+        { now },
+      ),
+    ).toThrow(/frozen/i);
+  });
+
+  it('given a campaign that has not started > then it keeps the stricter pre-start gate', () => {
+    const future = {
+      start_date: new Date('2026-09-01T00:00:00.000Z'),
+      end_date: new Date('2026-09-30T00:00:00.000Z'),
+    };
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(future, undefined, { now }),
+    ).not.toThrow();
+    // A published revision is still refused before start, exactly as before.
+    expect(() =>
+      policy.assertTaskEconomicMutationAllowed(
+        { ...future, revision_of: 'q1', publication_status: 'published' },
+        undefined,
+        { now },
+      ),
+    ).toThrow();
+  });
+});

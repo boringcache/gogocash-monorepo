@@ -170,4 +170,57 @@ export class QuestEconomicMutationPolicy {
         (nextWindowHasStarted ? QUEST_ALREADY_STARTED : null),
     });
   }
+
+  /**
+   * The gate for editing TASK economics, which — unlike campaign economics —
+   * may move while a campaign is running.
+   *
+   * The asymmetry is deliberate. A campaign's window, audience and caps are the
+   * terms users entered under and must not move beneath them. A task's price is
+   * the thing an operator actually needs to change mid-flight, and #1313 sized
+   * `can_edit_task_economics_live` for exactly that: the settlement fence
+   * alone, no other freeze reason.
+   *
+   * Before start, nothing has changed — the stricter campaign gate still
+   * applies, so a published revision is refused as it always was.
+   *
+   * After `end_date` the refusal stands, and that fence is not negotiable:
+   * rank prizes are paid from final standings, so repricing then changes who
+   * won after the fact.
+   */
+  assertTaskEconomicMutationAllowed(
+    quest: QuestEconomicRecord,
+    state?: QuestEconomicState,
+    options: { now?: Date; next_start_date?: Date } = {},
+  ): void {
+    const now = options.now ?? new Date();
+    if (!hasStarted(quest, now)) {
+      this.assertEconomicMutationAllowed(quest, state, options);
+      return;
+    }
+
+    // A task_v2 state freeze is an explicit, separate decision to stop the
+    // task graph moving. Live editing relaxes the START fence, not that one —
+    // note the DB write also carries a matching fence, so allowing it here
+    // would only turn a clear 409 into a silent no-match.
+    if (quest.task_v2_state_frozen_at) {
+      throw new ConflictException({
+        code: QUEST_TASK_CONFIG_FROZEN,
+        message:
+          'Quest task state is frozen. Create a new revision to change task economics.',
+        freeze_reason: QUEST_HAS_EFFECTS,
+      });
+    }
+
+    if (this.capabilities(quest, state, now).can_edit_task_economics_live) {
+      return;
+    }
+
+    throw new ConflictException({
+      code: QUEST_TASK_CONFIG_FROZEN,
+      message:
+        'Quest task economics are frozen once the earning window closes — rank prizes are paid from final standings.',
+      freeze_reason: QUEST_ECONOMICS_WINDOW_CLOSED,
+    });
+  }
 }
