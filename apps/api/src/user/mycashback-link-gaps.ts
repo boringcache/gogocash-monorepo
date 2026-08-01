@@ -245,13 +245,16 @@ export function resolveMyCashbackLinkGaps(
   // --- contested single-account claimants -----------------------------------
   // Contested gaps are users who each resolve to exactly ONE candidate — the
   // same account — so per-user uniqueness looked fine and #810 withheld them.
+  // Already-linked users stay in this set: dropping them under-counts the
+  // contest (e.g. M linked to AccOther + U1 phone + U2 email on AccX collapses
+  // to phone-over-email and steals AccX). Linked claimants never receive a
+  // skip/link row — they only block auto-attribution for everyone else.
   const contestedAccounts = [...claimantsByAccount.entries()]
     .map(([mycashbackId, claimants]) => ({
       mycashbackId,
       claimants: claimants
         .filter(
           (scan) =>
-            !scan.alreadyLinked &&
             !decidedUsers.has(scan.userId) &&
             scan.candidates.length === 1 &&
             scan.candidates[0]?.mycashbackId === mycashbackId &&
@@ -267,12 +270,14 @@ export function resolveMyCashbackLinkGaps(
     if (
       claimants.some((scan) =>
         accountAlreadyOwned(mycashbackId, scan.userId, linkedAccountOwners),
-      )
+      ) ||
+      claimants.some((scan) => scan.alreadyLinked)
     ) {
-      // Already linked to somebody else — cannot safely attribute. Skip every
-      // remaining single-candidate claimant against this account.
+      // Account already linked on disk, OR a user linked elsewhere still
+      // heuristically claims it — cannot safely attribute. Skip every
+      // remaining unlinked single-candidate claimant against this account.
       for (const scan of claimants) {
-        if (decidedUsers.has(scan.userId)) continue;
+        if (decidedUsers.has(scan.userId) || scan.alreadyLinked) continue;
         recordSkip({
           kind: 'ambiguous-shared',
           userId: scan.userId,
