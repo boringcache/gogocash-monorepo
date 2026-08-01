@@ -69,6 +69,7 @@ import {
   QuestTaskStateInspection,
   QuestTaskStateInspector,
 } from './quest-task.contract';
+import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
 import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
@@ -1787,16 +1788,24 @@ export class PointService {
         extra_point: Number(task.points ?? task.extra_point),
       }));
 
-    if (questTasks.length > 0) return questTasks;
-
+    // task_v2 never takes the Offer fallback, with or without stored tasks.
     if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
-      return [];
+      return questTasks;
     }
 
-    return this.offerModel
+    const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .select('merchant_id extra_point')
       .lean();
+
+    // Overlay, not all-or-nothing: a stored task prices its own merchant and
+    // every other qualifying offer keeps paying. The previous rule returned
+    // `questTasks` whole whenever it was non-empty, which silently dropped
+    // offer merchants no task covered.
+    return mergeMerchantPriceCatalogue(
+      questTasks,
+      offers as unknown as { merchant_id: number; extra_point: number }[],
+    );
   }
 
   async updateQuestTasks(id: string, payload: UpdateQuestTasksDto) {
@@ -1936,7 +1945,10 @@ export class PointService {
     ) => {
       const now = new Date();
       if (economicChange) {
-        this.questEconomicMutationPolicy.assertEconomicMutationAllowed(
+        // Task economics, unlike campaign economics, may move while the
+        // campaign runs. Before start this defers to the stricter campaign
+        // gate; after end_date it still refuses.
+        this.questEconomicMutationPolicy.assertTaskEconomicMutationAllowed(
           quest as any,
           state,
           { now },
@@ -1963,7 +1975,30 @@ export class PointService {
         Object.assign(filter, revisionFilter);
       }
       if (economicChange) {
-        filter.start_date = { $gt: now };
+        // The DB fence has to match whichever gate let this through. Before
+        // start it is still "not started yet". Once running, that fence can
+        // never match, so mirror the settlement fence instead: refuse if the
+        // window closed between the policy check and this write.
+        const startDate = new Date((quest as any).start_date);
+        const questStarted =
+          Number.isNaN(startDate.getTime()) ||
+          startDate.getTime() <= now.getTime();
+        if (questStarted) {
+          const openWindowFence = {
+            $or: [
+              { end_date: { $exists: false } },
+              { end_date: null },
+              { end_date: { $gt: now } },
+            ],
+          };
+          if (Array.isArray(filter.$and)) {
+            (filter.$and as unknown[]).push(openWindowFence);
+          } else {
+            filter.$and = [openWindowFence];
+          }
+        } else {
+          filter.start_date = { $gt: now };
+        }
         if ((quest as any).revision_of) {
           filter.publication_status = 'draft';
         }
@@ -2081,10 +2116,15 @@ export class PointService {
       session?: ClientSession,
     ) => {
       const now = new Date();
-      this.questEconomicMutationPolicy.assertEconomicMutationAllowed(
+      // Rewards may move while the campaign runs, but only once the caller
+      // acknowledges that entrants are already competing for these amounts.
+      this.questEconomicMutationPolicy.assertRewardMutationAllowed(
         quest as any,
         state,
-        { now },
+        {
+          now,
+          acknowledged: Boolean(payload.acknowledge_live_reward_change),
+        },
       );
       const clauses = [
         this.revisionClause(
@@ -2093,7 +2133,23 @@ export class PointService {
           (quest as any).config_revision,
         ),
       ];
-      clauses.push({ start_date: { $gt: now } });
+      // The pre-start fence cannot match a running quest, so once started the
+      // write carries the settlement fence instead.
+      const rewardStart = new Date((quest as any).start_date);
+      const rewardQuestStarted =
+        Number.isNaN(rewardStart.getTime()) ||
+        rewardStart.getTime() <= now.getTime();
+      clauses.push(
+        rewardQuestStarted
+          ? {
+              $or: [
+                { end_date: { $exists: false } },
+                { end_date: null },
+                { end_date: { $gt: now } },
+              ],
+            }
+          : { start_date: { $gt: now } },
+      );
       if ((quest as any).revision_of) {
         clauses.push({ publication_status: 'draft' });
       }

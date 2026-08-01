@@ -1649,11 +1649,45 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('rejects economic edits after the quest starts with a stable 409 code', async () => {
+    /**
+     * Expectation changed deliberately: this used to assert that a STARTED
+     * quest refused task edits, which is exactly the freeze operators hit when
+     * trying to reprice a brand mid-campaign. Task economics now move while a
+     * campaign runs; the fence that remains is settlement.
+     */
+    it('allows economic edits while the earning window is still open', async () => {
       const taskKey = 'task_existing_key_1234';
       const quest = futureQuest({
         start_date: new Date('2020-01-01T00:00:00.000Z'),
         end_date: new Date('2099-01-01T00:00:00.000Z'),
+        tasks: [
+          {
+            ...referralTask(),
+            task_key: taskKey,
+            sort_order: 0,
+            wording: 'Invite a friend',
+          },
+        ],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      // The write itself may still fail on the mocked revision CAS; what this
+      // pins is that the freeze no longer blocks it from being attempted.
+      await service
+        .updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        )
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('rejects economic edits once the earning window has closed with a stable 409 code', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2020-12-31T00:00:00.000Z'),
         tasks: [
           {
             ...referralTask(),
@@ -1958,6 +1992,66 @@ describe('PointService', () => {
         end_date: { $gte: new Date('2026-07-31') },
       });
       expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    // This list feeds getQuestRankListOfPoint, which feeds frozen payout
+    // manifests. The first case is the production state today (7 quests, all
+    // with zero stored tasks, verified 2026-08-01) and must not move.
+    const extraPointTasksForRange = () =>
+      (
+        service as unknown as {
+          getQuestExtraPointTasksForRange: (
+            start: string,
+            end: string,
+          ) => Promise<unknown[]>;
+        }
+      ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31');
+
+    it('given a legacy quest storing no tasks > then the live offer catalogue passes through unchanged', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 50 },
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
+    it('given a legacy quest with partial task coverage > then the task prices its merchant and uncovered offer merchants still pay', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          tasks: [
+            {
+              task_type: 'brand_purchase',
+              merchant_id: 1,
+              points: 70,
+              sort_order: 1,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      // The old all-or-nothing rule dropped merchant 2 entirely here.
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 70 },
+        { merchant_id: 2, extra_point: 50 },
+      ]);
     });
 
     it('includes only brand_purchase tasks in deeplink summaries', async () => {
@@ -2307,6 +2401,8 @@ describe('PointService', () => {
         }),
       );
 
+      // Still refused, but as a PROMPT rather than a wall: the campaign is
+      // running, so the caller has to acknowledge what the change means.
       await expect(
         service.updateQuestRewards(questId, {
           expected_config_revision: 4,
@@ -2315,8 +2411,64 @@ describe('PointService', () => {
       ).rejects.toMatchObject({
         status: 409,
         response: expect.objectContaining({
-          code: 'QUEST_TASK_CONFIG_FROZEN',
+          code: 'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED',
           freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given an acknowledged reward change on a running legacy quest > then the write is attempted', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+        }),
+      );
+
+      await service
+        .updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        })
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given a closed window > then acknowledgement does not unlock reward changes', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: new Date('2020-06-30T00:00:00.000Z'),
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          freeze_reason: 'QUEST_ECONOMICS_WINDOW_CLOSED',
         }),
       });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();

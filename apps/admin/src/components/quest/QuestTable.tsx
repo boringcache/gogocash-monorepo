@@ -605,9 +605,24 @@ function effectiveTaskLabel(task: QuestEffectiveTask): string {
   return task.task_key;
 }
 
+/** Prize pool across every rank, in the currency the tiers already carry. */
+function sumRewardTotal(
+  rewards: readonly { reward: number; currency: string }[],
+): string {
+  if (rewards.length === 0) return "—";
+  const total = rewards.reduce(
+    (sum, entry) => sum + Number(entry.reward ?? 0),
+    0,
+  );
+  return `${total.toLocaleString()} ${rewards[0]?.currency ?? "THB"}`;
+}
+
 function formatQuestFreezeReason(reason: string | null | undefined): string {
   if (!reason) {
     return "Quest economics are frozen by the server for this campaign.";
+  }
+  if (reason === "QUEST_ECONOMICS_WINDOW_CLOSED") {
+    return "Quest economics are frozen because the earning window has closed. Rank prizes are paid from the final standings.";
   }
   if (reason === "QUEST_ALREADY_STARTED") {
     return "Quest economics are frozen because the campaign has started.";
@@ -735,6 +750,10 @@ export default function QuestTable({
   const canEditTasks = role === "super_admin";
   const canInspectEffectiveTasks = role === "super_admin";
 
+  // Consent for a live reward change, held in a ref so the value the mutation
+  // reads is the one the operator just confirmed rather than a re-render away.
+  const liveRewardChangeConfirmedRef = useRef(false);
+  const [liveRewardPromptOpen, setLiveRewardPromptOpen] = useState(false);
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(
     questId ?? null,
   );
@@ -839,8 +858,7 @@ export default function QuestTable({
   const taskInsightsQuery = useQuery({
     queryKey: questTaskInsightsQueryKey(selectedQuest?._id ?? ""),
     queryFn: () => fetchQuestTaskInsights(selectedQuest?._id ?? ""),
-    enabled:
-      view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
+    enabled: view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
   });
   const taskInsights: QuestTaskInsightRow[] =
     taskInsightsQuery.data?.tasks ?? [];
@@ -1126,6 +1144,12 @@ export default function QuestTable({
         expected_config_revision: Number(
           taskQuest.config_revision ?? campaign.config_revision ?? 0,
         ),
+        // Only ever true once the operator has confirmed the live-change
+        // dialog. Defaulting this to the campaign being live would have the
+        // client grant its own consent, which is the opposite of the point.
+        ...(liveRewardChangeConfirmedRef.current
+          ? { acknowledge_live_reward_change: true }
+          : {}),
       });
       return {
         ...campaign,
@@ -1558,12 +1582,33 @@ export default function QuestTable({
   const canEditCampaignEconomics =
     canEditCampaign &&
     (creatingNew || mutationCapabilities?.can_edit_campaign_economics === true);
+  // A running campaign no longer freezes task or reward economics — only a
+  // closed earning window does. `*_live` is optional on the wire, so an older
+  // server that omits it falls back to the stricter flag rather than opening
+  // an editor the API would refuse.
   const canEditTaskEconomics =
     canEditTasks &&
-    (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
+    (creatingNew ||
+      mutationCapabilities?.can_edit_task_economics === true ||
+      mutationCapabilities?.can_edit_task_economics_live === true);
   const canEditRewards =
     canEditTasks &&
-    (creatingNew || mutationCapabilities?.can_edit_rewards === true);
+    (creatingNew ||
+      mutationCapabilities?.can_edit_rewards === true ||
+      mutationCapabilities?.can_edit_rewards_live === true);
+  // Audience and per-user caps are NOT task economics. They are the terms an
+  // entrant joined under, so the live unfreeze must not reach them — raising a
+  // cap mid-campaign retroactively changes how much anyone could have earned.
+  const canEditQuestEligibility =
+    canEditTasks &&
+    (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
+  // True only while the campaign is running, i.e. the edit is permitted but
+  // changes terms entrants are already competing under. On its own this is
+  // NOT consent — it only means consent has to be asked for.
+  const rewardsNeedLiveAcknowledgement =
+    !creatingNew &&
+    mutationCapabilities?.can_edit_rewards === false &&
+    mutationCapabilities?.can_edit_rewards_live === true;
   const canEditPresentation =
     canEditCampaign &&
     (creatingNew || mutationCapabilities?.can_edit_presentation === true);
@@ -1601,10 +1646,14 @@ export default function QuestTable({
     revisionBlockedDecisions.length === 0 &&
     !combinedDirty &&
     !capabilityContractUnavailable;
+  // Frozen means genuinely unwritable, not merely "started" — a running
+  // campaign is editable now, so showing the freeze banner there would tell
+  // the operator the opposite of the truth.
   const taskEconomicsFrozen =
     !creatingNew &&
     Boolean(mutationCapabilities) &&
-    mutationCapabilities?.can_edit_task_economics === false;
+    mutationCapabilities?.can_edit_task_economics === false &&
+    mutationCapabilities?.can_edit_task_economics_live !== true;
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
@@ -2359,7 +2408,7 @@ export default function QuestTable({
                     id="quest-task-audience"
                     aria-label="Quest audience"
                     value={taskConfigDraft.audienceKind}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     onChange={(event) => {
                       const audienceKind = event.currentTarget
                         .value as QuestAudience["kind"];
@@ -2450,7 +2499,7 @@ export default function QuestTable({
                                 value={tier.id}
                                 checked={checked}
                                 disabled={
-                                  !canEditTaskEconomics ||
+                                  !canEditQuestEligibility ||
                                   (inactive && !checked)
                                 }
                                 onChange={(event) => {
@@ -2489,7 +2538,7 @@ export default function QuestTable({
                     type="number"
                     min="1"
                     value={taskConfigDraft.maxAwardsPerUser}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     placeholder="No cap"
                     onChange={(event) =>
                       setTaskConfigDraft((current) => ({
@@ -2512,7 +2561,7 @@ export default function QuestTable({
                     type="number"
                     min="1"
                     value={taskConfigDraft.maxReferralsPerUser}
-                    disabled={!canEditTaskEconomics}
+                    disabled={!canEditQuestEligibility}
                     placeholder="No cap"
                     onChange={(event) =>
                       setTaskConfigDraft((current) => ({
@@ -3284,7 +3333,14 @@ export default function QuestTable({
                 Boolean(rewardValidationError) ||
                 saveAllMutation.isPending
               }
-              onClick={() => saveAllMutation.mutate()}
+              onClick={() => {
+                if (rewardsNeedLiveAcknowledgement && rewardsDirty) {
+                  setLiveRewardPromptOpen(true);
+                  return;
+                }
+                liveRewardChangeConfirmedRef.current = false;
+                saveAllMutation.mutate();
+              }}
             >
               {saveAllMutation.isPending
                 ? "Saving complete quest…"
@@ -3299,6 +3355,71 @@ export default function QuestTable({
           </div>
         </div>
       </div>
+
+      {/*
+        The live reward-change confirmation. The API refuses a reward edit on a
+        running campaign without `acknowledge_live_reward_change`; this is where
+        that acknowledgement is actually earned. Sending it automatically would
+        make the client grant its own consent and reduce the API gate to
+        ceremony.
+      */}
+      <Modal
+        isOpen={liveRewardPromptOpen}
+        onClose={() => setLiveRewardPromptOpen(false)}
+      >
+        <div className="p-4">
+          <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
+            This campaign is already running
+          </h4>
+          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            Entrants are competing for the current prize tiers. Changing them
+            now changes what they are playing for.
+          </p>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">
+                Current total
+              </dt>
+              <dd
+                data-testid="live-reward-current-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsBaseline.rewards)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">New total</dt>
+              <dd
+                data-testid="live-reward-next-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsPayload.rewards)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            The banner artwork still shows the previous amounts. Re-upload it
+            separately if the figures are printed on the image.
+          </p>
+          <div className="mt-5 flex justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => setLiveRewardPromptOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                liveRewardChangeConfirmedRef.current = true;
+                setLiveRewardPromptOpen(false);
+                saveAllMutation.mutate();
+              }}
+            >
+              Change prize tiers
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={detailsOpen} onClose={() => setDetailsOpen(false)}>
         <div className="p-4">

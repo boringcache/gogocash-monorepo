@@ -173,13 +173,24 @@ export interface QuestEffectiveTaskOffer {
 export interface QuestMutationCapabilities {
   can_edit_campaign_economics: boolean;
   can_edit_task_economics: boolean;
+  /**
+   * Task economics may move while a campaign RUNS — the settlement fence
+   * alone. Optional because a server that predates it simply omits the field,
+   * and the reader must then fall back to the stricter flag.
+   */
+  can_edit_task_economics_live?: boolean;
   can_edit_rewards: boolean;
+  /** As above, but a live change also needs `acknowledge_live_reward_change`. */
+  can_edit_rewards_live?: boolean;
   can_edit_presentation: boolean;
   can_create_revision: boolean;
   freeze_reason:
     | "QUEST_ALREADY_STARTED"
     | "QUEST_HAS_EFFECTS"
     | "QUEST_REVISION_PUBLISHED"
+    // The settlement fence. Present in the API since #1313; the admin union
+    // omitted it, so it rendered as the raw enum string.
+    | "QUEST_ECONOMICS_WINDOW_CLOSED"
     | null;
 }
 
@@ -277,6 +288,12 @@ export interface QuestRewardSavePayload {
   rewards: QuestRewardPayload[];
   reward_distribution_mode: QuestRewardDistributionMode;
   reward_distribution_delay_days: number;
+  /**
+   * Required by the API only while the campaign is running. The revision CAS
+   * stops a lost update; this stops an unconsidered one — entrants are already
+   * competing for these amounts and the banner artwork still shows the old ones.
+   */
+  acknowledge_live_reward_change?: boolean;
 }
 
 export interface QuestLeaderboardRow {

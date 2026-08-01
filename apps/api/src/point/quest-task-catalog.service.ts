@@ -40,8 +40,11 @@ const ACTIVE_OFFER_FILTER = {
 // `banner`/`banner_mobile` are not rendered by the catalog — they are what
 // `resolvePublicOfferLogo` needs to reject a banner duplicated into
 // `logo_circle`. Drop them and a wide cover renders inside a circular tile.
+// `merchant_id` is what scoring dedupes brand bonuses by, so the catalogue has
+// to project it too — without it a merchant already priced by a stored task
+// would render a second time as an offer fallback row.
 const CATALOG_OFFER_SELECT =
-  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point';
+  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point merchant_id';
 const LEGACY_CATALOG_TASK_LIMIT = 100;
 
 type QuestRecord = Record<string, any>;
@@ -128,6 +131,40 @@ function nextSortOrder(tasks: ResolvedTask[]): number {
       -1,
     ) + 1
   );
+}
+
+type StoredTaskCoverage = {
+  merchantIds: ReadonlySet<number>;
+  offerIds: ReadonlySet<string>;
+};
+
+/**
+ * What a stored task already renders a row for.
+ *
+ * Coverage is about PRESENCE, not price: any enabled brand task occupies its
+ * brand's slot, so the matching Offer must not render a second row beside it.
+ *
+ * Both identities are tracked because the two layers key differently. Scoring
+ * dedupes by `merchant_id`, but a canonical task points at a specific Offer by
+ * `_id`, and a legacy task may carry one without the other. Matching on either
+ * is what keeps the same brand from appearing twice.
+ */
+function storedTaskCoverage(
+  storedTasks: Record<string, any>[],
+): StoredTaskCoverage {
+  const merchantIds = new Set<number>();
+  const offerIds = new Set<string>();
+  for (const task of storedTasks) {
+    if (task.enabled === false) continue;
+    if (task.task_type !== undefined && task.task_type !== 'brand_purchase') {
+      continue;
+    }
+    const merchantId = Number(task.merchant_id);
+    if (Number.isFinite(merchantId)) merchantIds.add(merchantId);
+    const offerId = offerObjectId(task);
+    if (offerId) offerIds.add(offerId);
+  }
+  return { merchantIds, offerIds };
 }
 
 function decodeCanonicalCatalogTask(
@@ -343,19 +380,32 @@ export class QuestTaskCatalogService {
         quest,
         storedTasks,
       );
-      const tasks =
-        effectiveQuestRewardModel(quest.reward_model) === 'legacy_v1' &&
-        allowLegacyCompatibility
-          ? [
-              ...canonicalTasks,
-              legacyPointsThresholdTask(nextSortOrder(canonicalTasks)),
-            ]
-          : canonicalTasks;
+      if (
+        effectiveQuestRewardModel(quest.reward_model) !== 'legacy_v1' ||
+        !allowLegacyCompatibility
+      ) {
+        return {
+          quest,
+          catalog_source: 'canonical',
+          stored_task_count: storedTasks.length,
+          tasks: canonicalTasks,
+        };
+      }
+
+      // Overlay, matching `quest-merchant-bonus-overlay`: a stored task owns
+      // its merchant, and every other qualifying offer still renders. The old
+      // rule showed canonical tasks alone, so a brand that kept PAYING from
+      // the Offer catalogue silently vanished from the app.
+      const uncoveredBrands = await this.resolveUncoveredLegacyBrandTasks(
+        storedTaskCoverage(storedTasks),
+        nextSortOrder(canonicalTasks),
+      );
+      const brands = [...canonicalTasks, ...uncoveredBrands];
       return {
         quest,
         catalog_source: 'canonical',
         stored_task_count: storedTasks.length,
-        tasks,
+        tasks: [...brands, legacyPointsThresholdTask(nextSortOrder(brands))],
       };
     }
 
@@ -502,28 +552,56 @@ export class QuestTaskCatalogService {
     return null;
   }
 
-  private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {
-    const offers = (await this.offerModel
+  /** The qualifying Offer catalogue, in the order the quest screen renders it. */
+  private async qualifyingLegacyOffers(): Promise<OfferRecord[]> {
+    return (await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .select(CATALOG_OFFER_SELECT)
       .sort({ extra_point: -1, offer_name: 1, _id: 1 })
       .limit(LEGACY_CATALOG_TASK_LIMIT)
       .lean()) as OfferRecord[];
-    const brandTasks: ResolvedTask[] = offers.map((offer, index) => {
-      const id = String(offer._id);
-      const name = offerName(offer);
-      return {
-        task_key: `legacy:offer:${id}`,
-        task_kind: 'brand_purchase',
-        points: Number(offer.extra_point),
-        sort_order: index,
-        wording_en: `Make an order on ${name}`,
-        wording_th: `สั่งซื้อที่ ${name}`,
-        target: { kind: 'purchase', required_purchases: 1 },
-        offer: publicOffer(offer),
-        source: 'legacy_offer_fallback',
-      };
-    });
+  }
+
+  private legacyBrandTask(offer: OfferRecord, sortOrder: number): ResolvedTask {
+    const id = String(offer._id);
+    const name = offerName(offer);
+    return {
+      task_key: `legacy:offer:${id}`,
+      task_kind: 'brand_purchase',
+      points: Number(offer.extra_point),
+      sort_order: sortOrder,
+      wording_en: `Make an order on ${name}`,
+      wording_th: `สั่งซื้อที่ ${name}`,
+      target: { kind: 'purchase', required_purchases: 1 },
+      offer: publicOffer(offer),
+      source: 'legacy_offer_fallback',
+    };
+  }
+
+  /**
+   * Brand rows for merchants no stored task already renders, numbered to
+   * continue after the canonical rows so `sort_order` stays strictly ascending
+   * across the seam.
+   */
+  private async resolveUncoveredLegacyBrandTasks(
+    coverage: StoredTaskCoverage,
+    sortOffset: number,
+  ): Promise<ResolvedTask[]> {
+    const offers = await this.qualifyingLegacyOffers();
+    return offers
+      .filter(
+        (offer) =>
+          !coverage.merchantIds.has(Number(offer.merchant_id)) &&
+          !coverage.offerIds.has(String(offer._id)),
+      )
+      .map((offer, index) => this.legacyBrandTask(offer, sortOffset + index));
+  }
+
+  private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {
+    const offers = await this.qualifyingLegacyOffers();
+    const brandTasks = offers.map((offer, index) =>
+      this.legacyBrandTask(offer, index),
+    );
 
     return [
       ...brandTasks,
