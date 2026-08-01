@@ -135,4 +135,43 @@ describe("useMobileLogout (render)", () => {
       "Could not complete your request. Please try again.",
     );
   });
+
+  // clearMobileAppSession tears down four providers (Firebase sign-out, the
+  // Firebase id-token cache, the GoGoTrack monitor, LINE/LIFF) and reports
+  // failures as an AggregateError. Neither Sentry nor PostHog serialises
+  // AggregateError.errors, so production only ever saw the generic parent
+  // message — four candidate providers and no way to tell which one broke.
+  // Flatten the causes into the telemetry context so it is diagnosable.
+  it("logout > given provider cleanup fails > then telemetry names the failing providers", async () => {
+    const failure = Object.assign(
+      new AggregateError(
+        [
+          Object.assign(new Error("liff logout timed out"), {
+            name: "LineTeardownError",
+          }),
+          new TypeError("gototrackDetector is not a function"),
+        ],
+        "provider cleanup incomplete",
+      ),
+      { sessionCleared: true },
+    );
+    clearMobileAppSession.mockRejectedValueOnce(failure);
+    const { result } = renderHook(() => useMobileLogout());
+
+    await act(async () => {
+      await result.current.logout();
+    });
+
+    expect(captureHandledException).toHaveBeenCalledWith(
+      failure,
+      expect.objectContaining({
+        feature: "auth-logout",
+        step: "session-clear",
+        causes: [
+          "LineTeardownError: liff logout timed out",
+          "TypeError: gototrackDetector is not a function",
+        ],
+      }),
+    );
+  });
 });
