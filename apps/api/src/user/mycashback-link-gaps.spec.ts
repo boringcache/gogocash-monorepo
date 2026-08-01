@@ -374,3 +374,100 @@ describe('resolveMyCashbackLinkGaps > both-email and contested-many', () => {
     expect(skips.every((skip) => skip.kind === 'contested-many')).toBe(true);
   });
 });
+
+describe('resolveMyCashbackLinkGaps > alreadyLinked contested claimants', () => {
+  it('given already-linked heuristic claimant plus phone/email pair on AccX > then skips unlinked (no phone-over-email steal)', () => {
+    // M already linked to AccOther, but legacy heuristic still resolves to AccX.
+    // U1 (phone) + U2 (email) also resolve only to AccX. Contested must count M
+    // so AccX stays operator-held — not collapse to phone-over-email → U1.
+    const alreadyLinked = scan({
+      userId: USER_A,
+      matchedBy: 'phone',
+      alreadyLinked: true,
+      candidates: [
+        {
+          mycashbackId: ACCOUNT_1,
+          buyerId: 'buyer-1',
+          balanceSummary: '100 THB',
+        },
+      ],
+    });
+    const byPhone = scan({
+      userId: USER_B,
+      matchedBy: 'phone',
+      maskedMobile: '***1111',
+      candidates: [
+        {
+          mycashbackId: ACCOUNT_1,
+          buyerId: 'buyer-1',
+          balanceSummary: '100 THB',
+        },
+      ],
+    });
+    const byEmail = scan({
+      userId: USER_C,
+      matchedBy: 'email',
+      maskedEmail: '***.com',
+      candidates: [
+        {
+          mycashbackId: ACCOUNT_1,
+          buyerId: 'buyer-1',
+          balanceSummary: '100 THB',
+        },
+      ],
+    });
+
+    const { links, skips } = resolveMyCashbackLinkGaps(
+      [alreadyLinked, byPhone, byEmail],
+      emptySettled(),
+      new Map([[ACCOUNT_2, USER_A]]),
+    );
+
+    expect(links).toEqual([]);
+    expect(skips.map((skip) => skip.userId).sort()).toEqual([USER_B, USER_C]);
+    expect(skips.every((skip) => skip.kind === 'ambiguous-shared')).toBe(true);
+  });
+
+  it('given already-linked claimant and one unlinked co-claimant > then skips the unlinked user', () => {
+    const alreadyLinked = scan({
+      userId: USER_A,
+      matchedBy: 'email',
+      alreadyLinked: true,
+      maskedEmail: '***.com',
+      candidates: [
+        {
+          mycashbackId: ACCOUNT_1,
+          buyerId: 'buyer-1',
+          balanceSummary: '100 THB',
+        },
+      ],
+    });
+    const unlinkedPhone = scan({
+      userId: USER_B,
+      matchedBy: 'phone',
+      candidates: [
+        {
+          mycashbackId: ACCOUNT_1,
+          buyerId: 'buyer-1',
+          balanceSummary: '100 THB',
+        },
+      ],
+    });
+
+    const { links, skips } = resolveMyCashbackLinkGaps(
+      [alreadyLinked, unlinkedPhone],
+      emptySettled(),
+      new Map([[ACCOUNT_2, USER_A]]),
+    );
+
+    expect(links).toEqual([]);
+    expect(skips).toEqual([
+      expect.objectContaining({
+        kind: 'ambiguous-shared',
+        userId: USER_B,
+        mycashbackIds: [ACCOUNT_1],
+        otherUserIds: [USER_A],
+      }),
+    ]);
+  });
+});
