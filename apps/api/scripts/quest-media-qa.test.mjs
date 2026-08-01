@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   assertReadinessContract,
+  BANNER_ROLES,
   parseArgs,
   REQUIRED_ROUTE_BUNDLE,
   runQuestMediaQa,
@@ -97,18 +98,17 @@ function acceptanceFixture({
   initialAvailabilityFailures = 0,
   replacementRemains = false,
 } = {}) {
-  const createdRefs = [
-    'https://media.example/quests/a/banner-en.png',
-    'https://media.example/quests/a/banner-th.png',
-    'https://media.example/quests/a/sub-banner-en.png',
-    'https://media.example/quests/a/sub-banner-th.png',
-  ];
-  const replacementRefs = [
-    'https://media.example/quests/b/banner-en.png',
-    'https://media.example/quests/b/banner-th.png',
-    'https://media.example/quests/b/sub-banner-en.png',
-    'https://media.example/quests/b/sub-banner-th.png',
-  ];
+  // Derived from BANNER_ROLES so adding a slot cannot leave the fixture short
+  // and fail the run somewhere unrelated to what a test is asserting.
+  const refsFor = (generation) =>
+    BANNER_ROLES.map(
+      (role) =>
+        `https://media.example/quests/${generation}/${role.replaceAll('_', '-')}.png`,
+    );
+  const questBody = (refs) =>
+    Object.fromEntries(BANNER_ROLES.map((role, index) => [role, refs[index]]));
+  const createdRefs = refsFor('a');
+  const replacementRefs = refsFor('b');
   const calls = [];
   const refReads = new Map();
   let replaced = false;
@@ -133,10 +133,7 @@ function acceptanceFixture({
         _id: '507f1f77bcf86cd799439011',
         campaign_revision: 1,
         config_revision: 0,
-        banner_en: createdRefs[0],
-        banner_th: createdRefs[1],
-        sub_banner_en: createdRefs[2],
-        sub_banner_th: createdRefs[3],
+        ...questBody(createdRefs),
       });
     }
     if (url.includes('/point/admin-quest/') && url.endsWith('/campaign')) {
@@ -145,10 +142,7 @@ function acceptanceFixture({
         _id: '507f1f77bcf86cd799439011',
         campaign_revision: 2,
         config_revision: 0,
-        banner_en: replacementRefs[0],
-        banner_th: replacementRefs[1],
-        sub_banner_en: replacementRefs[2],
-        sub_banner_th: replacementRefs[3],
+        ...questBody(replacementRefs),
       });
     }
     if (url.includes('/point/admin-quest-media/qa-status/')) {
@@ -158,7 +152,10 @@ function acceptanceFixture({
       const isReplacement = decodeURIComponent(url).endsWith(':replacement');
       const refs = isReplacement ? replacementRefs : createdRefs;
       return jsonResponse({
-        command: { status: 'committed', planned_object_count: 4 },
+        command: {
+          status: 'committed',
+          planned_object_count: BANNER_ROLES.length,
+        },
         quest: { refs },
         pending_cleanup: 0,
       });
@@ -167,7 +164,7 @@ function acceptanceFixture({
       cleaned = true;
       return jsonResponse({
         quest_deleted: true,
-        objects_deleted: 4,
+        objects_deleted: BANNER_ROLES.length,
         intents_deleted: 2,
         tombstones_deleted: 8,
       });
@@ -247,4 +244,17 @@ test('applied acceptance fails when any replacement object remains readable afte
     ),
     'every replacement ref must be probed after cleanup',
   );
+});
+
+/**
+ * Parity fence. BANNER_ROLES is a hand-maintained duplicate of
+ * QUEST_MEDIA_SLOTS because @gogocash/contracts does not resolve at runtime
+ * from apps/api. It had drifted: the two right-hand sub banners were missing,
+ * so staging acceptance never exercised them for as long as they existed.
+ */
+test('BANNER_ROLES covers every slot in the quest media registry', async () => {
+  const { QUEST_MEDIA_SLOT_KEYS } = await import(
+    '../../../packages/contracts/src/quest-media.ts'
+  );
+  assert.deepEqual([...BANNER_ROLES].sort(), [...QUEST_MEDIA_SLOT_KEYS].sort());
 });
