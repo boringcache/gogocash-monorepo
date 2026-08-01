@@ -10,7 +10,7 @@ export const QUEST_ECONOMICS_WINDOW_CLOSED = 'QUEST_ECONOMICS_WINDOW_CLOSED';
  * Distinct from QUEST_TASK_CONFIG_FROZEN on purpose: this is not a refusal,
  * it is a prompt. The admin re-submits with the acknowledgement to proceed.
  */
-export const QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED =
+const QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED =
   'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED';
 
 export type QuestMutationCapabilities = {
