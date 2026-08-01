@@ -10,7 +10,7 @@ import { AFFILIATE_NETWORKS } from "@/data/affiliateNetworks";
 import { mergeDeeplinkStoreOptions } from "@/data/deeplinkStores";
 import toast from "react-hot-toast";
 import { usePermissions } from "@/hooks/usePermissions";
-import { useObjectPreviewUrl } from "@/hooks/useObjectPreviewUrl";
+import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { useSystemFeePercent } from "@/hooks/useSystemFeePercent";
 import { applyPlatformFee } from "@/lib/commissionFee";
 import {
@@ -439,8 +439,8 @@ export default function CreateBrandForm() {
     [offerDisplayTags],
   );
 
-  const logoPreview = useObjectPreviewUrl(logoFile);
-  const bannerPreview = useObjectPreviewUrl(bannerFile);
+  const logoPreview = useObjectUrl(logoFile);
+  const bannerPreview = useObjectUrl(bannerFile);
 
   // #519 — the default lookup slug no longer depends on country (always the "_in"
   // market suffix), so the sync effect only tracks the brand name.

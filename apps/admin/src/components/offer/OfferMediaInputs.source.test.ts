@@ -65,8 +65,8 @@ describe("offer media inputs (#317, source signals)", () => {
   });
 
   it("keeps two live previews and preserves brand-level create assets across country resets", () => {
-    expect(createSource).toContain("useObjectPreviewUrl(logoFile)");
-    expect(createSource).toContain("useObjectPreviewUrl(bannerFile)");
+    expect(createSource).toContain("useObjectUrl(logoFile)");
+    expect(createSource).toContain("useObjectUrl(bannerFile)");
     expect(createSource).toContain('alt="Brand logo preview"');
     expect(createSource).toContain('alt="Brand banner preview"');
 
