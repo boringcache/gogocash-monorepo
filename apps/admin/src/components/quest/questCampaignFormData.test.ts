@@ -1,12 +1,19 @@
+import { QUEST_MEDIA_SLOTS } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
+import { QUEST_BANNER_FIELDS } from "./questBannerFields";
 import {
+  bannerOnlyCampaignInput,
+  clearedQuestBanners,
+  questCampaignFingerprint,
   buildQuestCampaignFormData,
+  hasPendingQuestBanner,
   hasCompleteQuestBannerSet,
   nextQuestCampaignRequest,
   sanitizeQuestCampaignText,
   validateQuestCreateSchedule,
 } from "./questCampaignFormData";
+import type { QuestCampaignBannerDraft } from "./questCampaignFormData";
 
 function file(name: string) {
   return new File([name], `${name}.png`, { type: "image/png" });
@@ -248,5 +255,234 @@ describe("questCampaignFormData", () => {
         "Choose a valid quest start and end time.",
       );
     });
+  });
+});
+
+describe("bannerOnlyCampaignInput", () => {
+  const saved = {
+    startDate: "2026-08-01T00:00",
+    endDate: "2026-08-31T23:59",
+    facebookPage: "saved-page",
+    facebookPost: "saved-post",
+    line: "saved-line",
+    bannerEn: null,
+    bannerTh: null,
+    subBannerEn: null,
+    subBannerTh: null,
+    subBannerRightEn: null,
+    subBannerRightTh: null,
+  };
+
+  const editedDraft = {
+    startDate: "2027-01-01T00:00",
+    endDate: "2027-02-01T00:00",
+    facebookPage: "UNSAVED EDIT",
+    facebookPost: "UNSAVED EDIT",
+    line: "UNSAVED EDIT",
+    bannerEn: file("new-banner-en"),
+    bannerTh: null,
+    subBannerEn: null,
+    subBannerTh: null,
+    subBannerRightEn: null,
+    subBannerRightTh: null,
+  };
+
+  // The whole point of the separate submit. `questPatch` unconditionally
+  // $sets start_date, end_date and the social links on every campaign save,
+  // so if this read the draft it would silently commit text edits the
+  // operator had not chosen to save.
+  it("takes schedule and text from the saved quest, never the draft", () => {
+    const input = bannerOnlyCampaignInput(saved, editedDraft);
+
+    expect(input).toMatchObject({
+      startDate: "2026-08-01T00:00",
+      endDate: "2026-08-31T23:59",
+      facebookPage: "saved-page",
+      facebookPost: "saved-post",
+      line: "saved-line",
+    });
+  });
+
+  it("takes the pending images from the draft", () => {
+    const input = bannerOnlyCampaignInput(saved, editedDraft);
+
+    expect(input.bannerEn).toBe(editedDraft.bannerEn);
+    expect(input.bannerTh).toBeNull();
+  });
+
+  it("round-trips through buildQuestCampaignFormData with the saved values", () => {
+    const form = buildQuestCampaignFormData({
+      ...bannerOnlyCampaignInput(saved, editedDraft),
+      requestKey: "quest-media:test",
+      campaignRevision: 3,
+      configRevision: 2,
+      questId: "quest-1",
+    });
+
+    expect(form.get("facebook_page")).toBe("saved-page");
+    expect(form.get("start_date")).toBe("2026-08-01T00:00");
+    expect(form.get("campaign_revision")).toBe("3");
+    expect(form.get("banner_en")).toBe(editedDraft.bannerEn);
+    expect(form.get("banner_th")).toBeNull();
+  });
+});
+
+describe("hasPendingQuestBanner", () => {
+  it("is false when no slot holds a file", () => {
+    expect(
+      hasPendingQuestBanner({
+        bannerEn: null,
+        bannerTh: null,
+        subBannerEn: null,
+        subBannerTh: null,
+        subBannerRightEn: null,
+        subBannerRightTh: null,
+      }),
+    ).toBe(false);
+  });
+
+  it.each([
+    "bannerEn",
+    "bannerTh",
+    "subBannerEn",
+    "subBannerTh",
+    "subBannerRightEn",
+    "subBannerRightTh",
+  ] as const)("is true when only %s holds a file", (slot) => {
+    expect(
+      hasPendingQuestBanner({
+        bannerEn: null,
+        bannerTh: null,
+        subBannerEn: null,
+        subBannerTh: null,
+        subBannerRightEn: null,
+        subBannerRightTh: null,
+        [slot]: file(slot),
+      }),
+    ).toBe(true);
+  });
+});
+
+/**
+ * Parity with the slot registry.
+ *
+ * These build their inputs FROM the registry rather than listing six slots, so
+ * a seventh flows in on its own. A test that restated the slots would be a
+ * fourth copy of the thing it is supposed to be fencing.
+ */
+describe("banner slots track QUEST_MEDIA_SLOTS", () => {
+  const BASE_TEXT = {
+    requestKey: "quest-media:parity",
+    campaignRevision: 1,
+    configRevision: 1,
+    startDate: "2026-08-01T00:01",
+    endDate: "2026-08-31T23:59",
+    facebookPage: "",
+    facebookPost: "",
+    line: "",
+  };
+
+  function draftWith(picked: (slotKey: string) => File | null) {
+    return Object.fromEntries(
+      QUEST_BANNER_FIELDS.map((field) => [
+        field.draftKey,
+        picked(field.slotKey),
+      ]),
+    ) as QuestCampaignBannerDraft;
+  }
+
+  const ALL_SLOTS = draftWith((slotKey) => file(slotKey));
+  const NO_SLOTS = draftWith(() => null);
+
+  // The failure this whole block exists for: a slot the editor renders but the
+  // form never appends. The operator picks a file, saves, and nothing uploads.
+  it("appends one multipart field per registry slot", () => {
+    const form = buildQuestCampaignFormData({ ...BASE_TEXT, ...ALL_SLOTS });
+
+    const registryKeys: readonly string[] = QUEST_MEDIA_SLOTS.map(
+      (slot) => slot.key,
+    );
+    expect([...form.keys()].filter((key) => registryKeys.includes(key))).toEqual(
+      registryKeys,
+    );
+  });
+
+  it.each(QUEST_MEDIA_SLOTS.map((slot) => slot.key))(
+    "sends the file picked for %s under that exact key",
+    (slotKey) => {
+      const form = buildQuestCampaignFormData({ ...BASE_TEXT, ...ALL_SLOTS });
+
+      expect((form.get(slotKey) as File).name).toBe(`${slotKey}.png`);
+    },
+  );
+
+  it("gates creates on exactly the registry's required slots", () => {
+    const requiredOnly = draftWith((slotKey) =>
+      QUEST_MEDIA_SLOTS.find((slot) => slot.key === slotKey)?.required
+        ? file(slotKey)
+        : null,
+    );
+
+    expect(hasCompleteQuestBannerSet(requiredOnly)).toBe(true);
+    expect(hasCompleteQuestBannerSet(NO_SLOTS)).toBe(false);
+  });
+
+  it.each(
+    QUEST_MEDIA_SLOTS.filter((slot) => slot.required).map((slot) => slot.key),
+  )("blocks the create when required slot %s is missing", (slotKey) => {
+    const field = QUEST_BANNER_FIELDS.find((item) => item.slotKey === slotKey)!;
+
+    expect(
+      hasCompleteQuestBannerSet({ ...ALL_SLOTS, [field.draftKey]: null }),
+    ).toBe(false);
+  });
+
+  /*
+   * A slot missing from the fingerprint is the quietest failure of the set:
+   * the request key would not rotate when only that image changed, so the
+   * idempotency check would treat the save as a replay of the previous one
+   * and the new file would never land.
+   */
+  it.each(QUEST_MEDIA_SLOTS.map((slot) => slot.key))(
+    "changes the request fingerprint when %s changes",
+    (slotKey) => {
+      const field = QUEST_BANNER_FIELDS.find(
+        (item) => item.slotKey === slotKey,
+      )!;
+      const base = { ...BASE_TEXT, ...NO_SLOTS, questId: "quest-1" };
+
+      expect(questCampaignFingerprint(base)).not.toBe(
+        questCampaignFingerprint({
+          ...base,
+          [field.draftKey]: file(slotKey),
+        }),
+      );
+    },
+  );
+
+  // The post-save reset in QuestTable used to restate the six keys inline.
+  // Spreading the draft first meant a seventh slot typechecked while never
+  // being cleared, so its file stayed selected and re-uploaded on the next save.
+  it("clears exactly the registry's slots, so none is left holding a file", () => {
+    expect(clearedQuestBanners()).toEqual(NO_SLOTS);
+    expect(Object.keys(clearedQuestBanners())).toEqual(
+      QUEST_BANNER_FIELDS.map((field) => field.draftKey),
+    );
+  });
+
+  it("returns a fresh object each call, never a shared one to mutate", () => {
+    expect(clearedQuestBanners()).not.toBe(clearedQuestBanners());
+  });
+
+  it("names a rejected slot with the registry's own label", () => {
+    const field = QUEST_BANNER_FIELDS[0];
+
+    expect(() =>
+      buildQuestCampaignFormData({
+        ...BASE_TEXT,
+        ...NO_SLOTS,
+        [field.draftKey]: "not-a-file",
+      }),
+    ).toThrow(field.label);
   });
 });

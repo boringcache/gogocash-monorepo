@@ -15,13 +15,22 @@ import {
  * and `CampaignBannerDraftKey` below makes the compiler check that the draft
  * actually has somewhere to put it.
  */
-export type CampaignBannerDraftKey =
-  | "bannerEn"
-  | "bannerTh"
-  | "subBannerEn"
-  | "subBannerTh"
-  | "subBannerRightEn"
-  | "subBannerRightTh";
+/** `sub_banner_right_en` -> `subBannerRightEn`, at the type level. */
+type SnakeToCamel<S extends string> = S extends `${infer Head}_${infer Tail}`
+  ? `${Head}${Capitalize<SnakeToCamel<Tail>>}`
+  : S;
+
+/**
+ * The draft field for every registry slot, derived rather than listed.
+ *
+ * This was a hand-written union guarded by a cast, which did not guard
+ * anything: `string as CampaignBannerDraftKey` always succeeds, so a seventh
+ * slot compiled cleanly and simply had nowhere to land. Deriving the union
+ * makes the draft type gain the key on its own, and every holder of a draft —
+ * `QuestCampaignBannerDraft`, `CampaignDraft` — fails to compile until it does
+ * too.
+ */
+export type CampaignBannerDraftKey = SnakeToCamel<QuestMediaSlotKey>;
 
 export type QuestBannerField = {
   /** Registry key, and the quest document field the saved image lands on. */
@@ -54,9 +63,9 @@ function toDraftKey(slotKey: string): string {
 export const QUEST_BANNER_FIELDS: readonly QuestBannerField[] =
   QUEST_MEDIA_SLOTS.map((slot) => ({
     slotKey: slot.key,
-    // The cast is load-bearing: if a registry key ever derives a draft key
-    // that `CampaignBannerDraftKey` does not list, the assignment below fails
-    // to typecheck rather than silently writing to a field that is not there.
+    // Safe by construction rather than by assertion: `toDraftKey` is the
+    // runtime twin of `SnakeToCamel`, so the value it returns is a member of
+    // the derived union for any key the registry can hold.
     draftKey: toDraftKey(slot.key) as CampaignBannerDraftKey,
     label: slot.label,
     required: slot.required,

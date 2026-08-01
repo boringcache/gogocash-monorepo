@@ -1,11 +1,17 @@
-export type QuestCampaignBannerDraft = {
-  bannerEn: File | null;
-  bannerTh: File | null;
-  subBannerEn: File | null;
-  subBannerTh: File | null;
-  subBannerRightEn: File | null;
-  subBannerRightTh: File | null;
-};
+import {
+  QUEST_BANNER_FIELDS,
+  type CampaignBannerDraftKey,
+} from "./questBannerFields";
+
+/**
+ * One pending file per banner slot, keyed by the same closed union the editor
+ * renders from. Deriving it means a slot added to the registry surfaces as a
+ * compile error here rather than as a field the form quietly never carries.
+ */
+export type QuestCampaignBannerDraft = Record<
+  CampaignBannerDraftKey,
+  File | null
+>;
 
 export type QuestCampaignFormInput = QuestCampaignBannerDraft & {
   requestKey: string;
@@ -24,49 +30,70 @@ export type QuestCampaignRequest = {
   requestKey: string;
 };
 
+/** The non-image half of the campaign form. */
+export type QuestCampaignTextDraft = {
+  startDate: string;
+  endDate: string;
+  facebookPage: string;
+  facebookPost: string;
+  line: string;
+};
+
+export type QuestCampaignDraft = QuestCampaignTextDraft &
+  QuestCampaignBannerDraft;
+
 /**
- * Mirrors QUEST_MEDIA_SLOTS in @gogocash/contracts, keyed by the camelCase
- * draft field. `required` is per-slot: the right-hand sub banner is optional,
- * so a create is not blocked on it and existing quests stay editable.
+ * The payload for saving banners without saving the rest of the campaign:
+ * images from the draft, everything else from the saved quest.
+ *
+ * There is no banner-only endpoint to post to, and there cannot easily be one —
+ * `questPatch` unconditionally `$set`s `start_date`, `end_date`,
+ * `facebook_page`, `facebook_post` and `line` on every campaign write. So a
+ * banner save must carry those fields regardless; the only question is whose
+ * values it carries. Taking them from the baseline means they round-trip
+ * unchanged, and an operator who edited the schedule but only pressed "Save
+ * banners" does not silently commit that edit too.
  */
-const BANNER_FIELDS = [
-  {
-    draftKey: "bannerEn",
-    formKey: "banner_en",
-    label: "Banner EN",
-    required: true,
-  },
-  {
-    draftKey: "bannerTh",
-    formKey: "banner_th",
-    label: "Banner TH",
-    required: true,
-  },
-  {
-    draftKey: "subBannerEn",
-    formKey: "sub_banner_en",
-    label: "Sub banner EN",
-    required: true,
-  },
-  {
-    draftKey: "subBannerTh",
-    formKey: "sub_banner_th",
-    label: "Sub banner TH",
-    required: true,
-  },
-  {
-    draftKey: "subBannerRightEn",
-    formKey: "sub_banner_right_en",
-    label: "Sub banner right EN",
-    required: false,
-  },
-  {
-    draftKey: "subBannerRightTh",
-    formKey: "sub_banner_right_th",
-    label: "Sub banner right TH",
-    required: false,
-  },
-] as const;
+export function bannerOnlyCampaignInput(
+  baseline: QuestCampaignDraft,
+  draft: QuestCampaignBannerDraft,
+): QuestCampaignDraft {
+  return {
+    startDate: baseline.startDate,
+    endDate: baseline.endDate,
+    facebookPage: baseline.facebookPage,
+    facebookPost: baseline.facebookPost,
+    line: baseline.line,
+    bannerEn: draft.bannerEn,
+    bannerTh: draft.bannerTh,
+    subBannerEn: draft.subBannerEn,
+    subBannerTh: draft.subBannerTh,
+    subBannerRightEn: draft.subBannerRightEn,
+    subBannerRightTh: draft.subBannerRightTh,
+  };
+}
+
+/**
+ * Every slot with no pending file, for resetting a draft once a save has
+ * consumed the picked images.
+ *
+ * A caller spreading its own `{ bannerEn: null, ... }` over the draft would
+ * compile fine after a slot is added to the registry — the spread already
+ * carries the new key — and would silently leave that slot's file selected.
+ * Deriving the reset means it covers whatever the registry holds.
+ */
+export function clearedQuestBanners(): QuestCampaignBannerDraft {
+  return Object.fromEntries(
+    QUEST_BANNER_FIELDS.map(({ draftKey }) => [draftKey, null]),
+  ) as QuestCampaignBannerDraft;
+}
+
+/** Whether any slot holds a newly picked image, i.e. there is anything to save. */
+export function hasPendingQuestBanner(
+  draft: QuestCampaignBannerDraft,
+): boolean {
+  return QUEST_BANNER_FIELDS.some(({ draftKey }) => isBrowserFile(draft[draftKey]));
+}
 
 function isBrowserFile(value: unknown): value is File {
   return typeof File !== "undefined" && value instanceof File;
@@ -93,7 +120,7 @@ export function sanitizeQuestCampaignText(value: unknown): string {
 export function hasCompleteQuestBannerSet(
   draft: QuestCampaignBannerDraft,
 ): boolean {
-  return BANNER_FIELDS.filter(({ required }) => required).every(({ draftKey }) =>
+  return QUEST_BANNER_FIELDS.filter(({ required }) => required).every(({ draftKey }) =>
     isBrowserFile(draft[draftKey]),
   );
 }
@@ -127,10 +154,10 @@ export function questCampaignFingerprint(
   input: Omit<QuestCampaignFormInput, "requestKey">,
 ): string {
   const files = Object.fromEntries(
-    BANNER_FIELDS.map(({ draftKey, formKey }) => {
+    QUEST_BANNER_FIELDS.map(({ draftKey, slotKey }) => {
       const value = input[draftKey];
       return [
-        formKey,
+        slotKey,
         isBrowserFile(value)
           ? {
               name: value.name,
@@ -183,13 +210,13 @@ export function buildQuestCampaignFormData(
   form.append("facebook_post", sanitizeQuestCampaignText(input.facebookPost));
   form.append("line", sanitizeQuestCampaignText(input.line));
 
-  for (const { draftKey, formKey, label } of BANNER_FIELDS) {
+  for (const { draftKey, slotKey, label } of QUEST_BANNER_FIELDS) {
     const value = input[draftKey];
     if (value === null) continue;
     if (!isBrowserFile(value)) {
       throw new Error(`${label} must be a newly selected image file.`);
     }
-    form.append(formKey, value);
+    form.append(slotKey, value);
   }
   return form;
 }

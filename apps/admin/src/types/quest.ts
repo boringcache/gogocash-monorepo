@@ -366,8 +366,25 @@ export interface ResponseQuestDate {
   sub_banner_th: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
+  banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
   rewards?: QuestReward[];
+}
+
+/**
+ * What the API records about a managed banner upload. Projected from the
+ * quest's `banner_assets`, which is never sent to the client — the ownership
+ * and object-storage fields on it stay server-side for CAS and cleanup.
+ */
+export interface QuestBannerAssetProvenance {
+  [slotKey: string]:
+    | {
+        sha256?: string;
+        original_name?: string;
+        content_type?: string;
+        uploaded_at?: Date | string;
+      }
+    | undefined;
 }
 
 export interface ResponseQuestCreateForm {
