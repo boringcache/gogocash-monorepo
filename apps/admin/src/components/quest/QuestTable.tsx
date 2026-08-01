@@ -605,6 +605,18 @@ function effectiveTaskLabel(task: QuestEffectiveTask): string {
   return task.task_key;
 }
 
+/** Prize pool across every rank, in the currency the tiers already carry. */
+function sumRewardTotal(
+  rewards: readonly { reward: number; currency: string }[],
+): string {
+  if (rewards.length === 0) return "—";
+  const total = rewards.reduce(
+    (sum, entry) => sum + Number(entry.reward ?? 0),
+    0,
+  );
+  return `${total.toLocaleString()} ${rewards[0]?.currency ?? "THB"}`;
+}
+
 function formatQuestFreezeReason(reason: string | null | undefined): string {
   if (!reason) {
     return "Quest economics are frozen by the server for this campaign.";
@@ -738,6 +750,10 @@ export default function QuestTable({
   const canEditTasks = role === "super_admin";
   const canInspectEffectiveTasks = role === "super_admin";
 
+  // Consent for a live reward change, held in a ref so the value the mutation
+  // reads is the one the operator just confirmed rather than a re-render away.
+  const liveRewardChangeConfirmedRef = useRef(false);
+  const [liveRewardPromptOpen, setLiveRewardPromptOpen] = useState(false);
   const [selectedQuestId, setSelectedQuestId] = useState<string | null>(
     questId ?? null,
   );
@@ -1128,10 +1144,10 @@ export default function QuestTable({
         expected_config_revision: Number(
           taskQuest.config_revision ?? campaign.config_revision ?? 0,
         ),
-        // Sent only while the campaign is running. The operator has already
-        // been shown what changes and what the banner artwork still says; the
-        // API refuses a live reward change without this.
-        ...(rewardsNeedLiveAcknowledgement
+        // Only ever true once the operator has confirmed the live-change
+        // dialog. Defaulting this to the campaign being live would have the
+        // client grant its own consent, which is the opposite of the point.
+        ...(liveRewardChangeConfirmedRef.current
           ? { acknowledge_live_reward_change: true }
           : {}),
       });
@@ -1587,7 +1603,8 @@ export default function QuestTable({
     canEditTasks &&
     (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
   // True only while the campaign is running, i.e. the edit is permitted but
-  // changes terms entrants are already competing under.
+  // changes terms entrants are already competing under. On its own this is
+  // NOT consent — it only means consent has to be asked for.
   const rewardsNeedLiveAcknowledgement =
     !creatingNew &&
     mutationCapabilities?.can_edit_rewards === false &&
@@ -3316,7 +3333,14 @@ export default function QuestTable({
                 Boolean(rewardValidationError) ||
                 saveAllMutation.isPending
               }
-              onClick={() => saveAllMutation.mutate()}
+              onClick={() => {
+                if (rewardsNeedLiveAcknowledgement && rewardsDirty) {
+                  setLiveRewardPromptOpen(true);
+                  return;
+                }
+                liveRewardChangeConfirmedRef.current = false;
+                saveAllMutation.mutate();
+              }}
             >
               {saveAllMutation.isPending
                 ? "Saving complete quest…"
@@ -3331,6 +3355,71 @@ export default function QuestTable({
           </div>
         </div>
       </div>
+
+      {/*
+        The live reward-change confirmation. The API refuses a reward edit on a
+        running campaign without `acknowledge_live_reward_change`; this is where
+        that acknowledgement is actually earned. Sending it automatically would
+        make the client grant its own consent and reduce the API gate to
+        ceremony.
+      */}
+      <Modal
+        isOpen={liveRewardPromptOpen}
+        onClose={() => setLiveRewardPromptOpen(false)}
+      >
+        <div className="p-4">
+          <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
+            This campaign is already running
+          </h4>
+          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            Entrants are competing for the current prize tiers. Changing them
+            now changes what they are playing for.
+          </p>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">
+                Current total
+              </dt>
+              <dd
+                data-testid="live-reward-current-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsBaseline.rewards)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">New total</dt>
+              <dd
+                data-testid="live-reward-next-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsPayload.rewards)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            The banner artwork still shows the previous amounts. Re-upload it
+            separately if the figures are printed on the image.
+          </p>
+          <div className="mt-5 flex justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => setLiveRewardPromptOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                liveRewardChangeConfirmedRef.current = true;
+                setLiveRewardPromptOpen(false);
+                saveAllMutation.mutate();
+              }}
+            >
+              Change prize tiers
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={detailsOpen} onClose={() => setDetailsOpen(false)}>
         <div className="p-4">

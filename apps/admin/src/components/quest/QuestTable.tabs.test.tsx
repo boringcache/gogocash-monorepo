@@ -788,6 +788,41 @@ describe("QuestTable management tabs", () => {
    * freezes them. Showing the freeze banner while a campaign runs told the
    * operator the opposite of what the API would accept.
    */
+  /**
+   * The API refuses a live reward change without acknowledge_live_reward_change.
+   * If the client sent that flag purely because the campaign is running, the
+   * gate would be ceremony — the client granting its own consent. These pin
+   * that the acknowledgement is earned from the operator.
+   */
+  it("asks before changing prize tiers on a running campaign, and sends nothing if declined", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_rewards: false,
+        can_edit_rewards_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
+    const reward = screen.getByLabelText("Reward");
+    await user.clear(reward);
+    await user.type(reward, "9999");
+    await user.click(
+      screen.getByRole("button", { name: /Save quest changes/i }),
+    );
+
+    expect(
+      await screen.findByText(/campaign is already running/i),
+    ).toBeVisible();
+    expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
   it("does not show the economics freeze banner while a campaign is still running", async () => {
     questQueries.fetchAdminQuests.mockResolvedValue([quest]);
     questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
