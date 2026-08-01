@@ -1683,6 +1683,57 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).toHaveBeenCalled();
     });
 
+    /**
+     * Live editing is scoped to the task list. audience, reward_caps,
+     * reward_model and timezone ride in the same payload, and the admin UI
+     * keeps them on the strict flag — but a direct API call bypasses the UI, so
+     * the refusal has to live here. Raising a cap mid-campaign would
+     * retroactively change how much anyone could have earned.
+     */
+    it('given a running campaign > then a task-only edit is accepted but a reward-cap change is refused', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const runningQuest = () =>
+        futureQuest({
+          start_date: new Date('2020-01-01T00:00:00.000Z'),
+          end_date: new Date('2099-01-01T00:00:00.000Z'),
+          audience: { kind: 'all' },
+          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
+          tasks: [
+            {
+              ...referralTask(),
+              task_key: taskKey,
+              sort_order: 0,
+              wording: 'Invite a friend',
+            },
+          ],
+        });
+
+      questModel.findById.mockReturnValue(makeQuery(runningQuest()));
+      await service
+        .updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        )
+        .catch(() => undefined);
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+
+      questModel.findOneAndUpdate.mockClear();
+      questModel.findById.mockReturnValue(makeQuery(runningQuest()));
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...config([referralTask({ task_key: taskKey })]),
+          reward_caps: {
+            max_awards_per_user: 99,
+            max_referrals_per_user: null,
+          },
+        } as never),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'QUEST_TASK_CONFIG_FROZEN' }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('rejects economic edits once the earning window has closed with a stable 409 code', async () => {
       const taskKey = 'task_existing_key_1234';
       const quest = futureQuest({

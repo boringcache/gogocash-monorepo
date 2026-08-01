@@ -13,11 +13,23 @@ export const REQUIRED_ROUTE_BUNDLE = [
 ];
 
 const DEFAULT_BASE_URL = 'https://api-staging.gogocash.co';
-const BANNER_ROLES = [
+/**
+ * Every slot in QUEST_MEDIA_SLOTS (packages/contracts/src/quest-media.ts).
+ *
+ * Duplicated rather than imported because this script runs as plain ESM and
+ * @gogocash/contracts does not resolve at runtime from apps/api. The parity
+ * test in quest-media-qa.test.mjs fails if this drifts — which it had: the two
+ * right-hand sub banners were missing, so staging acceptance never exercised
+ * them. Adding a role also needs a colour in `distinctPngs`, or its upload
+ * slot gets `undefined` and the distinct-ref check fails.
+ */
+export const BANNER_ROLES = [
   'banner_en',
   'banner_th',
   'sub_banner_en',
   'sub_banner_th',
+  'sub_banner_right_en',
+  'sub_banner_right_th',
 ];
 
 function normalizeBaseUrl(value) {
@@ -116,13 +128,22 @@ async function distinctPngs(replacement = false) {
         { r: 6, g: 182, b: 212, alpha: 1 },
         { r: 236, g: 72, b: 153, alpha: 1 },
         { r: 132, g: 204, b: 22, alpha: 1 },
+        { r: 168, g: 85, b: 247, alpha: 1 },
+        { r: 20, g: 184, b: 166, alpha: 1 },
       ]
     : [
         { r: 220, g: 38, b: 38, alpha: 1 },
         { r: 37, g: 99, b: 235, alpha: 1 },
         { r: 22, g: 163, b: 74, alpha: 1 },
         { r: 147, g: 51, b: 234, alpha: 1 },
+        { r: 234, g: 88, b: 12, alpha: 1 },
+        { r: 8, g: 145, b: 178, alpha: 1 },
       ];
+  if (colors.length !== BANNER_ROLES.length) {
+    throw new Error(
+      `distinctPngs has ${colors.length} colours for ${BANNER_ROLES.length} banner roles; every role needs its own image or its upload slot is undefined`,
+    );
+  }
   return Promise.all(
     colors.map((background) =>
       sharp({
@@ -246,7 +267,9 @@ async function proveRefsUsable(refs, fetchImpl, { timeoutMs, retryMs }) {
     ) ||
     new Set(refs).size !== BANNER_ROLES.length
   ) {
-    throw new Error('Created quest does not contain four distinct HTTPS refs');
+    throw new Error(
+      `Created quest does not contain ${BANNER_ROLES.length} distinct HTTPS refs`,
+    );
   }
   const deadline = Date.now() + timeoutMs;
   let results = [];
@@ -435,10 +458,12 @@ export async function runQuestMediaQa({
     });
     if (
       createdStatus?.command?.status !== 'committed' ||
-      createdStatus?.command?.planned_object_count !== 4 ||
-      createdStatus?.quest?.refs?.length !== 4
+      createdStatus?.command?.planned_object_count !== BANNER_ROLES.length ||
+      createdStatus?.quest?.refs?.length !== BANNER_ROLES.length
     ) {
-      throw new Error('Committed four-object quest status could not be proven');
+      throw new Error(
+        `Committed ${BANNER_ROLES.length}-object quest status could not be proven`,
+      );
     }
     cleanupIdentity = replacementIdentity;
     const replacedQuest = await replaceQaQuest({
@@ -464,14 +489,15 @@ export async function runQuestMediaQa({
     });
     if (
       replacementStatus?.command?.status !== 'committed' ||
-      replacementStatus?.command?.planned_object_count !== 4 ||
-      replacementStatus?.quest?.refs?.length !== 4 ||
+      replacementStatus?.command?.planned_object_count !==
+        BANNER_ROLES.length ||
+      replacementStatus?.quest?.refs?.length !== BANNER_ROLES.length ||
       !replacementRefs.every(
         (ref, index) => replacementStatus.quest.refs[index] === ref,
       )
     ) {
       throw new Error(
-        'Persisted four-object quest replacement could not be proven',
+        `Persisted ${BANNER_ROLES.length}-object quest replacement could not be proven`,
       );
     }
     await proveRefsAbsent(createdRefs, fetchImpl, {

@@ -1889,16 +1889,29 @@ export class PointService {
       reward_caps: rewardCaps,
       tasks: normalizedTasks as unknown as Array<Record<string, unknown>>,
     };
+    const currentEconomicConfig = {
+      reward_model: (quest as any).reward_model,
+      timezone: (quest as any).timezone,
+      start_date: (quest as any).start_date,
+      end_date: (quest as any).end_date,
+      audience: (quest as any).audience,
+      reward_caps: (quest as any).reward_caps,
+      tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+    };
     const economicChange = hasQuestTaskEconomicChange(
-      {
-        reward_model: (quest as any).reward_model,
-        timezone: (quest as any).timezone,
-        start_date: (quest as any).start_date,
-        end_date: (quest as any).end_date,
-        audience: (quest as any).audience,
-        reward_caps: (quest as any).reward_caps,
-        tasks: currentTasks as unknown as Array<Record<string, unknown>>,
-      },
+      currentEconomicConfig,
+      nextConfig,
+    );
+    /**
+     * Did anything OTHER than the task list move?
+     *
+     * Holding tasks constant and re-running the same comparator isolates the
+     * rest of the payload — audience, per-user caps, reward_model, timezone —
+     * without restating its normalisation, which is where a hand-rolled diff
+     * would drift. A live campaign may edit tasks; those it may not.
+     */
+    const nonTaskEconomicChange = hasQuestTaskEconomicChange(
+      { ...currentEconomicConfig, tasks: nextConfig.tasks },
       nextConfig,
     );
     const configChange = hasQuestTaskConfigChange(
@@ -1951,7 +1964,7 @@ export class PointService {
         this.questEconomicMutationPolicy.assertTaskEconomicMutationAllowed(
           quest as any,
           state,
-          { now },
+          { now, touches_non_task_economics: nonTaskEconomicChange },
         );
       }
 

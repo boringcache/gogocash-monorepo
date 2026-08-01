@@ -376,14 +376,22 @@ export class QuestTaskCatalogService {
   ): Promise<ResolvedCatalog> {
     const storedTasks = Array.isArray(quest.tasks) ? quest.tasks : [];
     if (storedTasks.length > 0) {
+      const rendersLegacyFallback =
+        effectiveQuestRewardModel(quest.reward_model) === 'legacy_v1' &&
+        allowLegacyCompatibility;
+      // One fetch serves both the canonical tasks' offers and the uncovered
+      // brands. Fetching qualifying offers first — rather than merging both
+      // sets into a single $or — keeps LEGACY_CATALOG_TASK_LIMIT applied by
+      // Mongo instead of pulling an unbounded catalogue back to sort locally.
+      const qualifyingOffers = rendersLegacyFallback
+        ? await this.qualifyingLegacyOffers()
+        : [];
       const canonicalTasks = await this.resolveCanonicalTasks(
         quest,
         storedTasks,
+        qualifyingOffers,
       );
-      if (
-        effectiveQuestRewardModel(quest.reward_model) !== 'legacy_v1' ||
-        !allowLegacyCompatibility
-      ) {
+      if (!rendersLegacyFallback) {
         return {
           quest,
           catalog_source: 'canonical',
@@ -396,7 +404,8 @@ export class QuestTaskCatalogService {
       // its merchant, and every other qualifying offer still renders. The old
       // rule showed canonical tasks alone, so a brand that kept PAYING from
       // the Offer catalogue silently vanished from the app.
-      const uncoveredBrands = await this.resolveUncoveredLegacyBrandTasks(
+      const uncoveredBrands = this.resolveUncoveredLegacyBrandTasks(
+        qualifyingOffers,
         storedTaskCoverage(storedTasks),
         nextSortOrder(canonicalTasks),
       );
@@ -432,6 +441,7 @@ export class QuestTaskCatalogService {
   private async resolveCanonicalTasks(
     quest: QuestRecord,
     storedTasks: Record<string, any>[],
+    prefetchedOffers?: readonly OfferRecord[],
   ): Promise<ResolvedTask[]> {
     const enabled = storedTasks
       .filter((task) => task.enabled !== false)
@@ -452,16 +462,22 @@ export class QuestTaskCatalogService {
       .map((task) => offerObjectId(task as unknown as Record<string, any>))
       .filter((id): id is string => Boolean(id))
       .map((id) => new Types.ObjectId(id));
-    const offers =
-      offerIds.length === 0
-        ? []
-        : ((await this.offerModel
-            .find({ _id: { $in: offerIds }, ...ACTIVE_OFFER_FILTER } as any)
-            .select(CATALOG_OFFER_SELECT)
-            .lean()) as OfferRecord[]);
+    // The legacy path has already fetched every qualifying offer. Reuse those
+    // rather than asking again, and top up only the ids they do not cover — a
+    // canonical task may point at an offer with extra_point <= 1, which never
+    // appears in the qualifying set. When stored tasks point at qualifying
+    // offers, which is the state seeding produces, this issues no query at all.
     const offersById = new Map(
-      offers.map((offer) => [String(offer._id), offer]),
+      (prefetchedOffers ?? []).map((offer) => [String(offer._id), offer]),
     );
+    const missingIds = offerIds.filter((id) => !offersById.has(String(id)));
+    if (missingIds.length > 0) {
+      const topUp = (await this.offerModel
+        .find({ _id: { $in: missingIds }, ...ACTIVE_OFFER_FILTER } as any)
+        .select(CATALOG_OFFER_SELECT)
+        .lean()) as OfferRecord[];
+      for (const offer of topUp) offersById.set(String(offer._id), offer);
+    }
 
     return enabled.flatMap((task) => {
       const resolved = this.canonicalTask(task, offersById);
@@ -583,11 +599,11 @@ export class QuestTaskCatalogService {
    * continue after the canonical rows so `sort_order` stays strictly ascending
    * across the seam.
    */
-  private async resolveUncoveredLegacyBrandTasks(
+  private resolveUncoveredLegacyBrandTasks(
+    offers: readonly OfferRecord[],
     coverage: StoredTaskCoverage,
     sortOffset: number,
-  ): Promise<ResolvedTask[]> {
-    const offers = await this.qualifyingLegacyOffers();
+  ): ResolvedTask[] {
     return offers
       .filter(
         (offer) =>

@@ -211,10 +211,28 @@ export class QuestEconomicMutationPolicy {
   assertTaskEconomicMutationAllowed(
     quest: QuestEconomicRecord,
     state?: QuestEconomicState,
-    options: { now?: Date; next_start_date?: Date } = {},
+    options: {
+      now?: Date;
+      next_start_date?: Date;
+      /**
+       * The payload changes something other than the task list — audience,
+       * per-user caps, reward_model or timezone. `updateQuestTasks` carries
+       * all of those in one request.
+       */
+      touches_non_task_economics?: boolean;
+    } = {},
   ): void {
     const now = options.now ?? new Date();
     if (!hasStarted(quest, now)) {
+      this.assertEconomicMutationAllowed(quest, state, options);
+      return;
+    }
+
+    // The live relaxation is scoped to TASKS. Audience and caps are the terms
+    // an entrant joined under — raising a cap mid-campaign retroactively
+    // changes how much anyone could have earned — and reward_model or timezone
+    // reinterpret the campaign wholesale. Those keep the strict gate.
+    if (options.touches_non_task_economics) {
       this.assertEconomicMutationAllowed(quest, state, options);
       return;
     }
