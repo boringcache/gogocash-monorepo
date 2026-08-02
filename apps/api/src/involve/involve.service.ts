@@ -104,8 +104,25 @@ const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
 const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
+/**
+ * Slots a provider payload may legitimately displace an admin upload in.
+ *
+ * `logo` is deliberately ABSENT. It is the feed's own field — Involve sends it
+ * on every offer — whereas `logo_desktop` / `logo_mobile` are admin upload
+ * slots the feed has no opinion about. Grouping them meant the feed merely
+ * CARRYING a `logo` key marked the admin asset displaced, so every sync unset
+ * those slots and journalled the R2 object for physical deletion. Banners
+ * escaped only by accident: Involve sends no banner key, so that group
+ * short-circuits before the same logic can run.
+ *
+ * The customer resolver already prefers `logo_desktop` over `logo`, so both can
+ * coexist — the feed refreshes its field, the admin upload keeps winning.
+ *
+ * Verified in production before this changed: all 199 offers rewritten inside
+ * one two-minute window on 2026-08-01T12:00Z (the monthly sync), after which
+ * 0/199 retained `logo_asset` while 130/199 kept `banner_asset`.
+ */
 const INVOLVE_LOGO_FIELDS = [
-  'logo',
   'logo_desktop',
   'logo_mobile',
   'logo_circle',
