@@ -49,6 +49,20 @@ describe('assertSafeTrackingLink', () => {
     expect(() => assertSafeTrackingLink('   ')).toThrow(BadRequestException);
   });
 
+  it.each([
+    'https://localhost/track',
+    'https://partner.local/track',
+    'https://127.0.0.1/track',
+    'https://10.1.2.3/track',
+    'https://169.254.1.2/track',
+    'https://192.168.1.2/track',
+    'https://[::1]/track',
+  ])('given an internal or reserved destination (%s) > rejects it', (value) => {
+    expect(() => assertSafeTrackingLink(value)).toThrow(
+      /loopback, private, or reserved host/i,
+    );
+  });
+
   it('given a custom field label > names it in the error message', () => {
     expect(() =>
       assertSafeTrackingLink('javascript:alert(1)', 'affiliate_tracking_link'),
