@@ -80,12 +80,12 @@ describe("isMyCashbackLinkFlowAvailable (#810 / #957)", () => {
     expect(isMyCashbackLinkFlowAvailable("backend", false)).toBe(false);
   });
 
-  it("given a live backend build with claim enabled > then the real claim wizard is available", () => {
-    expect(isMyCashbackLinkFlowAvailable("backend", true)).toBe(true);
+  it("given a live backend build with the environment flag enabled > then the product kill switch still blocks linking", () => {
+    expect(isMyCashbackLinkFlowAvailable("backend", true)).toBe(false);
   });
 
-  it("given the design-fixtures build > then the demo flow still runs", () => {
-    expect(isMyCashbackLinkFlowAvailable("fixtures", false)).toBe(true);
+  it("given the design-fixtures build > then the product kill switch also blocks the demo flow", () => {
+    expect(isMyCashbackLinkFlowAvailable("fixtures", false)).toBe(false);
   });
 
   it("given any non-fixtures mode with claim dark > then the wizard is unavailable", () => {
@@ -94,9 +94,9 @@ describe("isMyCashbackLinkFlowAvailable (#810 / #957)", () => {
 });
 
 describe("resolveMyCashbackClaimClientEnabled (#957)", () => {
-  it("given true > then enabled", () => {
-    expect(resolveMyCashbackClaimClientEnabled("true")).toBe(true);
-    expect(resolveMyCashbackClaimClientEnabled("TRUE")).toBe(true);
+  it("given true > then the source-owned product kill switch still wins", () => {
+    expect(resolveMyCashbackClaimClientEnabled("true")).toBe(false);
+    expect(resolveMyCashbackClaimClientEnabled("TRUE")).toBe(false);
   });
 
   it("given unset or other values > then fail-closed", () => {
@@ -117,12 +117,12 @@ describe("resolveDefaultPostLoginPath (#957)", () => {
     expect(resolveDefaultPostLoginPath("backend", false, true)).toBe("/method/create");
   });
 
-  it("given a new user and claim enabled on backend > then keeps the link intro funnel", () => {
-    expect(resolveDefaultPostLoginPath("backend", true, true)).toBe("/link-mycashback");
+  it("given a new user and claim enabled in the environment > then skips disabled MCB linking", () => {
+    expect(resolveDefaultPostLoginPath("backend", true, true)).toBe("/method/create");
   });
 
-  it("given a new user on fixtures > then keeps the link intro funnel", () => {
-    expect(resolveDefaultPostLoginPath("fixtures", false, true)).toBe("/link-mycashback");
+  it("given a new user on fixtures > then skips disabled MCB linking", () => {
+    expect(resolveDefaultPostLoginPath("fixtures", false, true)).toBe("/method/create");
   });
 });
 
@@ -196,27 +196,40 @@ describe("MyCashback claim flag wiring (#957)", () => {
     );
   });
 
-  it('eas.json production profile pins the claim flag to "true"', () => {
+  it('eas.json production profile pins the claim flag to "false"', () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
     expect(eas.build.production.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "true",
+      "false",
     );
   });
 
-  // Staging API has MYCASHBACK_CLAIM_ENABLED=true (#957). Preview/closedtest
-  // binaries must mirror that or native internal builds stay fail-closed while
-  // web/staging already link.
-  it('eas.json preview and closedtest profiles pin the claim flag to "true"', () => {
+  // Keep every shipped binary explicitly dark as defense in depth with the
+  // source-owned product switch.
+  it('eas.json preview and closedtest profiles pin the claim flag to "false"', () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
     expect(eas.build.preview.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "true",
+      "false",
     );
     expect(eas.build.closedtest.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "true",
+      "false",
     );
   });
+});
+
+describe("disabled MyCashback route fencing", () => {
+  for (const route of [
+    "app/link-mycashback/index.tsx",
+    "app/link-mycashback/my-cashback-sign-in.tsx",
+    "app/profile/mycashback.tsx",
+  ]) {
+    it(`${route} redirects before rendering the dormant linking screen`, () => {
+      const source = readMobileFile(route);
+      expect(source).toContain("isMyCashbackLinkFlowAvailable");
+      expect(source).toContain("<Redirect");
+    });
+  }
 });

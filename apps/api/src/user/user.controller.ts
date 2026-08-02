@@ -200,7 +200,8 @@ export class UserController {
   // #810 — claim a MyCashback account by PROVING possession of the contact
   // stored on it. Never infers a link from the caller's own profile fields:
   // that inference is what let a recycled Thai mobile hand one customer
-  // another's balance. Dark unless MYCASHBACK_CLAIM_ENABLED=true.
+  // another's balance. Product-disabled in source; an environment value cannot
+  // reactivate these endpoints.
   @UseGuards(FirebaseAuthGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()

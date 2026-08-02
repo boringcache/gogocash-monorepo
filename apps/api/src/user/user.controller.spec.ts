@@ -18,8 +18,8 @@ describe('UserController', () => {
     uploadProfileAvatar: jest.fn(),
     streamProfileAvatar: jest.fn(),
   };
-  // #810 claim routes live on this controller; the service itself is covered by
-  // mycashback-claim.spec.ts, so here it only has to satisfy the injector.
+  // #810 claim routes live on this controller; the service kill switch is
+  // covered by mycashback-claim.service.spec.ts, so this only satisfies DI.
   const myCashbackClaimService = {
     requestEmailClaim: jest.fn().mockResolvedValue({ success: true }),
     verifyEmailClaim: jest.fn().mockResolvedValue({ success: true }),

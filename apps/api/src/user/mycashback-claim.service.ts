@@ -25,6 +25,7 @@ import {
   MyCashbackClaimOtp,
   MyCashbackClaimOtpDocument,
 } from './schemas/mycashback-claim-otp.schema';
+import { resolveMyCashbackClaimEnabled } from './mycashback-linking-availability';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
 
@@ -33,20 +34,11 @@ const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
 
 /**
- * Dark by default. Claiming decides which MyCashback balances an account may
- * spend, and 36 legacy companion withdraw rows are still un-adjudicated (#810):
- * until those are resolved, the first customer to link would silently inherit a
- * phantom debit. Set MYCASHBACK_CLAIM_ENABLED=true only once that is settled.
+ * Disabled by a source-owned product switch. Claiming decides which MyCashback
+ * balances an account may spend, and 36 legacy companion withdraw rows are
+ * still un-adjudicated (#810). Environment configuration alone must never
+ * reactivate this money-path capability.
  */
-// Not exported: the only caller is `claim` below. The dead export tripped the
-// dead-code gate (npx knip, which feeds the required ci-gate). The GATE ITSELF IS
-// STILL WIRED — do not read this as the flag being unused.
-function isMyCashbackClaimEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return env.MYCASHBACK_CLAIM_ENABLED?.trim().toLowerCase() === 'true';
-}
-
 function hashOtp(otp: string): string {
   return createHash('sha256').update(otp).digest('hex');
 }
@@ -79,7 +71,7 @@ export class MyCashbackClaimService {
   ) {}
 
   private assertEnabled(): void {
-    if (!isMyCashbackClaimEnabled()) {
+    if (!resolveMyCashbackClaimEnabled()) {
       throw new ForbiddenException(
         'MyCashback account linking is not enabled.',
       );
@@ -306,8 +298,8 @@ export class MyCashbackClaimService {
     }
 
     // Re-resolve at verify time rather than trusting what the request saw.
-    // The collection is synced from MyCashback and can change between the two
-    // calls; the set that gets linked must be the set that is true now.
+    // This path is product-disabled, but keeping its original consistency
+    // boundary makes any future reviewed reactivation safe.
     const candidates = await this.resolveCandidates('email', normalized);
     const result = await this.linkAccounts(id, candidates);
 
