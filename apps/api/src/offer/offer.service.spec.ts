@@ -2651,6 +2651,47 @@ describe('OfferService', () => {
       });
     });
 
+    it('getDisplayTopBrands > given a legacy Mongoose document > then preserves its offer name in the public card', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [{ offerId: 'legacy-offer', cashback: '' }],
+        }),
+      });
+      // Mongoose exposes selected fields through document accessors. They are
+      // readable directly but do not survive an object spread until toObject()
+      // converts the document to a plain row.
+      const legacyOfferDocument = Object.create({
+        _id: 'legacy-offer',
+        offer_id: 4648,
+        offer_name: 'Lazada Talent (TH)',
+        logo: 'https://media.gogocash.co/brands/lazada.png',
+      }) as {
+        _id: string;
+        offer_id: number;
+        offer_name: string;
+        logo: string;
+        toObject: jest.Mock;
+      };
+      legacyOfferDocument.toObject = jest.fn().mockReturnValue({
+        _id: 'legacy-offer',
+        offer_id: 4648,
+        offer_name: 'Lazada Talent (TH)',
+        logo: 'https://media.gogocash.co/brands/lazada.png',
+      });
+      offerModel.find.mockReturnValue(makeQuery([legacyOfferDocument]));
+
+      await expect(service.getDisplayTopBrands()).resolves.toMatchObject({
+        data: [
+          {
+            _id: 'legacy-offer',
+            offer_id: 4648,
+            brand: 'Lazada Talent (TH)',
+          },
+        ],
+      });
+      expect(legacyOfferDocument.toObject).toHaveBeenCalledTimes(1);
+    });
+
     it('getDisplayTopBrands > projects a linked Brand name and R2 logo without changing saved Offer order', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({

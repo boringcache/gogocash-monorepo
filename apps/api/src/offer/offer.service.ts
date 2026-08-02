@@ -121,9 +121,25 @@ type TopBrandCard = {
   cashback: string;
 };
 
+/**
+ * Public-card projection spreads selected fields. Convert a Mongoose document
+ * first so its accessor-backed fields survive that projection.
+ */
+function toPlainTopBrandOffer(offer: unknown): unknown {
+  if (
+    offer !== null &&
+    typeof offer === 'object' &&
+    'toObject' in offer &&
+    typeof (offer as { toObject?: unknown }).toObject === 'function'
+  ) {
+    return (offer as { toObject: () => unknown }).toObject();
+  }
+  return offer;
+}
+
 /** Map a selected/ranked offer document to a public Top Brands card. */
 function toTopBrandCard(offer: unknown, canonicalBrand?: Brand): TopBrandCard {
-  const row = offer as {
+  const row = toPlainTopBrandOffer(offer) as {
     _id: unknown;
     offer_id: number;
     offer_name: string;
@@ -147,7 +163,8 @@ function toTopBrandCard(offer: unknown, canonicalBrand?: Brand): TopBrandCard {
     brand:
       canonicalBrand?.brand_name?.trim() ||
       projected.offer_name_display?.trim() ||
-      projected.offer_name,
+      projected.offer_name?.trim() ||
+      '',
     logo: resolvePublicOfferLogo(projected),
     cashback: resolveOfferCashbackLabel(projected),
   };
