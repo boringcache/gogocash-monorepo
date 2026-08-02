@@ -49,11 +49,15 @@ describe("Play Store launch readiness", () => {
     expect(easJson.build.production.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
       "true",
     );
-    // Closed testing lives on the custom Play track "GoGoCash Alpha"
+    // Closed testing lives on Play's default closed track, whose ID is
+    // `alpha`. Console shows it renamed to "GoGoCash Alpha" — that label is
+    // NOT addressable: submitting it returns
+    // `Google Api Error: Invalid request - Track not found: GoGoCash Alpha.`
+    // Verified empirically — `alpha` submitted build 65 successfully.
     // (Thailand). The system track named "alpha" has no countries and
     // rejects supply with "Release in track targeting no countries".
     expect(easJson.submit["production-closed"].android).toMatchObject({
-      track: "GoGoCash Alpha",
+      track: "alpha",
       releaseStatus: "completed",
     });
   });
@@ -236,7 +240,7 @@ describe("Play Store launch readiness", () => {
     // src/config/featureFlags.ts).
     expect(beta.env.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     // Distribution rides the existing closed-testing track until cutover.
-    expect(easJson.submit.beta.android.track).toBe("GoGoCash Alpha");
+    expect(easJson.submit.beta.android.track).toBe("alpha");
   });
 
   it("android app links > given app.gogocash.co URLs > then autoVerify intent filters exist", () => {

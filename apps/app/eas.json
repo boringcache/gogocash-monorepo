@@ -160,14 +160,14 @@
     "closedtest": {
       "ios": {},
       "android": {
-        "track": "GoGoCash Alpha",
+        "track": "alpha",
         "releaseStatus": "completed"
       }
     },
     "beta": {
       "ios": {},
       "android": {
-        "track": "GoGoCash Alpha",
+        "track": "alpha",
         "releaseStatus": "completed"
       }
     },
@@ -182,7 +182,7 @@
     },
     "production-closed": {
       "android": {
-        "track": "GoGoCash Alpha",
+        "track": "alpha",
         "releaseStatus": "completed"
       }
     }
