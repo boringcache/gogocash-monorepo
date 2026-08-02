@@ -171,6 +171,13 @@ describe('API route inventory', () => {
       roles: [],
     });
     expect(
+      findRoute(inventory, 'POST', '/user/mycashback/claim/email/request'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'MyCashbackLinkingClosedGuard'],
+      roles: [],
+    });
+    expect(
       findRoute(inventory, 'PATCH', '/withdraw/{id}/approve'),
     ).toMatchObject({
       classification: 'role-gated',
