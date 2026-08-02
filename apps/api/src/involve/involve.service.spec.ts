@@ -3032,6 +3032,77 @@ describe('InvolveService', () => {
       expect(update.$set.disabled).toBe(true);
     });
 
+    /*
+     * #1329 — the Involve sync was deleting admin-uploaded logos.
+     *
+     * `logo` is feed-owned; `logo_desktop` / `logo_mobile` / `logo_asset` are
+     * admin upload slots the feed has no opinion about. Grouping them meant the
+     * feed merely CARRYING a `logo` key condemned the admin asset: the slots
+     * were unset and the R2 object physically deleted. Banners were immune only
+     * because Involve sends no banner key at all.
+     *
+     * Confirmed in production: every offer rewritten in one 2-minute window on
+     * 2026-08-01T12:00Z, after which 0/199 offers had `logo_asset` while
+     * 130/199 kept `banner_asset`.
+     */
+    it('findAll > keeps an admin-uploaded logo when the feed supplies only its own logo', async () => {
+      primeFindAll();
+      const asset = {
+        provider: 'r2',
+        ownership: 'command-owned',
+        owner_key: 'admin-logo',
+        owner_attempt_token: 'admin-logo-attempt',
+        url: 'https://media.example/admin-square-logo.png',
+        bucket: 'media',
+        object_key: `brands/admin-logo/admin-logo-attempt/${'b'.repeat(64)}.png`,
+        sha256: 'b'.repeat(64),
+        original_name: 'admin-square-logo.png',
+        content_type: 'image/png',
+      };
+      offerModel.findOne.mockReturnValue(
+        query({
+          _id: new Types.ObjectId(),
+          offer_id: 1,
+          source: 'involve',
+          logo: asset.url,
+          logo_desktop: asset.url,
+          logo_mobile: asset.url,
+          logo_asset: asset,
+        }),
+      );
+      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
+        data: {
+          data: [
+            {
+              offer_id: 1,
+              offer_name: 'feed refresh',
+              logo: 'https://img.involve.asia/ia_logo/4243.png',
+            },
+          ],
+          nextPage: null,
+        },
+      } as never);
+
+      await service.findAll();
+
+      // The admin asset must not be queued for deletion.
+      expect(
+        policyMediaCleanup.journalCommandOwnedAssets,
+      ).not.toHaveBeenCalled();
+
+      const replacement = offerModel.updateOne.mock.calls.find(
+        (call) => call[2]?.upsert === true,
+      )?.[1];
+      // The feed still owns `logo` and may refresh it...
+      expect(replacement.$set.logo).toBe(
+        'https://img.involve.asia/ia_logo/4243.png',
+      );
+      // ...but the admin slots survive, and the card resolver prefers them.
+      expect(replacement.$unset?.logo_desktop).toBeUndefined();
+      expect(replacement.$unset?.logo_mobile).toBeUndefined();
+      expect(replacement.$unset?.logo_asset).toBeUndefined();
+    });
+
     it('findAll > replaces tracked media by journaling and clearing structured proof in the same session', async () => {
       primeFindAll();
       const asset = {
@@ -3064,7 +3135,10 @@ describe('InvolveService', () => {
             {
               offer_id: 1,
               offer_name: 'provider replacement',
-              logo: 'https://provider.example/new-logo.png',
+              // A provider that supplies the ADMIN slot itself legitimately
+              // displaces the upload. Its own `logo` field does not — see the
+              // preceding test.
+              logo_desktop: 'https://provider.example/new-logo.png',
             },
           ],
           nextPage: null,
@@ -3092,16 +3166,19 @@ describe('InvolveService', () => {
       )?.[1];
       expect(replacement).toMatchObject({
         $set: {
-          logo: 'https://provider.example/new-logo.png',
+          logo_desktop: 'https://provider.example/new-logo.png',
           source: 'involve',
         },
         $unset: {
           logo_asset: 1,
-          logo_desktop: 1,
+          // `logo_desktop` is NOT unset: the provider supplied a value for it,
+          // so it is overwritten rather than cleared. The other slots still
+          // held the displaced asset's url and are cleared.
           logo_mobile: 1,
           logo_circle: 1,
         },
       });
+      expect(replacement.$unset.logo_desktop).toBeUndefined();
       expect(
         policyMediaCleanup.journalCommandOwnedAssets.mock
           .invocationCallOrder[0],
