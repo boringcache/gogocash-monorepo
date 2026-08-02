@@ -1857,13 +1857,13 @@ describe('AdminService', () => {
       });
     });
 
-    it('updateOffer > given a new canonical banner > then it journals all replaced references and aliases the new reference', async () => {
+    it('updateOffer > given a new canonical banner > then it clears a cover-mirrored circle without aliasing the new banner as a logo', async () => {
       offerModel.findById.mockReturnValue(
         makeQuery({
           _id: offerId,
           banner: 'old-banner',
           banner_mobile: 'old-mobile-banner',
-          logo_circle: 'old-circle-cover',
+          logo_circle: 'old-banner',
         }),
       );
       storedMediaService.upload.mockResolvedValue(
@@ -1888,7 +1888,6 @@ describe('AdminService', () => {
           references: expect.arrayContaining([
             'old-banner',
             'old-mobile-banner',
-            'old-circle-cover',
           ]),
         }),
         expect.objectContaining({ id: 'integrity-session' }),
@@ -1901,7 +1900,32 @@ describe('AdminService', () => {
         'https://storage.googleapis.com/gogocash-catalog-staging/brands/new-banner.png',
       );
       expect(persisted.banner_mobile).toBe(persisted.banner);
-      expect(persisted.logo_circle).toBe(persisted.banner);
+      expect(persisted.logo_circle).toBeNull();
+    });
+
+    it('updateOffer > given a new banner and a distinct square circle logo > then it preserves the square logo', async () => {
+      offerModel.findById.mockReturnValue(
+        makeQuery({
+          _id: offerId,
+          banner: 'old-banner',
+          banner_mobile: 'old-banner',
+          logo_circle: 'square-logo',
+        }),
+      );
+      storedMediaService.upload.mockResolvedValue('new-banner');
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, {
+        banner: { originalname: 'banner.png' } as Express.Multer.File,
+        product_type: [],
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.logo_circle).toBe('square-logo');
+      expect(
+        policyMediaCleanup.journalLegacyReplacements.mock.calls[0][0]
+          .references,
+      ).not.toContain('square-logo');
     });
 
     it('updateOffer > given duplicated legacy media fields > then replaces each physical asset only once', async () => {

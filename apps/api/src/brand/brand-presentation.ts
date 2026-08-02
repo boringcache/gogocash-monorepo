@@ -1,6 +1,7 @@
 import type { Brand } from './schemas/brand.schema';
 import type { Offer } from '../offer/schemas/offer.schema';
 import type { CategoryMediaAsset } from '../offer/schemas/category.schema';
+import { resolvePublicOfferLogo } from '../offer/offer-logo.util';
 
 const GOGOCASH_MEDIA_ORIGIN = 'https://media.gogocash.co';
 
@@ -54,14 +55,35 @@ export function projectBrandPresentation<T extends Brand>(brand: T): T {
   const logoAsset = trustedAsset(brand.logo_asset);
   const logoCircleAsset = trustedAsset(brand.logo_circle_asset);
   const bannerAsset = trustedAsset(brand.banner_asset);
+  const banner = firstTrusted(bannerAsset?.url, brand.banner) ?? '';
+  const logo =
+    firstTrusted(
+      resolvePublicOfferLogo({
+        logo_desktop: firstTrusted(logoAsset?.url, brand.logo),
+        logo_circle: firstTrusted(logoCircleAsset?.url, brand.logo_circle),
+        banner,
+      }),
+    ) ?? '';
+  const circle =
+    firstTrusted(
+      resolvePublicOfferLogo({
+        logo_circle: firstTrusted(logoCircleAsset?.url, brand.logo_circle),
+        banner,
+      }),
+    ) ?? '';
+  const projectedLogoAsset = logoAsset?.url === logo ? logoAsset : undefined;
+  const projectedCircleAsset =
+    logoCircleAsset?.url === circle ? logoCircleAsset : undefined;
   return {
     ...brand,
-    logo: firstTrusted(logoAsset?.url, brand.logo) ?? '',
-    logo_circle: firstTrusted(logoCircleAsset?.url, brand.logo_circle) ?? '',
-    banner: firstTrusted(bannerAsset?.url, brand.banner) ?? '',
-    ...(logoAsset ? { logo_asset: logoAsset } : { logo_asset: undefined }),
-    ...(logoCircleAsset
-      ? { logo_circle_asset: logoCircleAsset }
+    logo,
+    logo_circle: circle,
+    banner,
+    ...(projectedLogoAsset
+      ? { logo_asset: projectedLogoAsset }
+      : { logo_asset: undefined }),
+    ...(projectedCircleAsset
+      ? { logo_circle_asset: projectedCircleAsset }
       : { logo_circle_asset: undefined }),
     ...(bannerAsset
       ? { banner_asset: bannerAsset }
@@ -87,18 +109,25 @@ export function projectIntegrationWithBrandPresentation<T extends Offer>(
   } = integration as T & Record<string, unknown>;
   const canonical = projectBrandPresentation(brand);
   const legacyLogo = firstTrusted(
-    integration.logo_asset?.url,
-    integration.logo_desktop,
-    integration.logo_mobile,
-    integration.logo_circle,
-    integration.logo,
+    resolvePublicOfferLogo({
+      logo_desktop: firstTrusted(
+        integration.logo_asset?.url,
+        integration.logo_desktop,
+      ),
+      logo_mobile: integration.logo_mobile,
+      logo_circle: integration.logo_circle,
+      logo: integration.logo,
+      banner: integration.banner,
+      banner_mobile: integration.banner_mobile,
+    }),
   );
   const legacyBanner = firstTrusted(
     integration.banner_asset?.url,
     integration.banner,
     integration.banner_mobile,
   );
-  const logo = firstTrusted(canonical.logo, legacyLogo) ?? '';
+  const logo =
+    firstTrusted(canonical.logo, canonical.logo_circle, legacyLogo) ?? '';
   const circle = firstTrusted(canonical.logo_circle, logo) ?? '';
   const banner = firstTrusted(canonical.banner, legacyBanner) ?? '';
   return {

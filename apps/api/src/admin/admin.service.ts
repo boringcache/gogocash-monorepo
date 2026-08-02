@@ -120,6 +120,7 @@ import {
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { requireProductTypeRowsField } from 'src/offer/product-type.util';
 import { assertSafeTrackingLink } from 'src/offer/safe-tracking-link';
+import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
@@ -1435,7 +1436,11 @@ export class AdminService {
     const nextLogoMobile = logoAsset ?? offer.logo_mobile;
     const nextBanner = bannerAsset ?? offer.banner;
     const nextBannerMobile = bannerAsset ?? offer.banner_mobile;
-    const nextLogoCircle = bannerAsset ?? offer.logo_circle;
+    const nextLogoCircle =
+      logoAsset ??
+      (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
+        ? null
+        : offer.logo_circle);
     return this.offerModel
       .findByIdAndUpdate(
         requireObjectId(id),
@@ -1561,7 +1566,11 @@ export class AdminService {
       const nextLogoMobile = logoAsset ?? offer.logo_mobile;
       const nextBanner = bannerAsset ?? offer.banner;
       const nextBannerMobile = bannerAsset ?? offer.banner_mobile;
-      const nextLogoCircle = bannerAsset ?? offer.logo_circle;
+      const nextLogoCircle =
+        logoAsset ??
+        (isOfferCoverMediaRef(String(offer.logo_circle ?? ''), offer)
+          ? null
+          : offer.logo_circle);
       return mongoSetUpdate({
         logo_desktop: nextLogoDesktop,
         logo_mobile: nextLogoMobile,
@@ -1695,6 +1704,7 @@ export class AdminService {
             currentForCleanup.logo_desktop,
             currentForCleanup.logo_mobile,
             currentForCleanup.logo,
+            currentForCleanup.logo_circle,
           ]) {
             if (typeof value === 'string' && value && value !== logoAsset) {
               replacedReferences.add(value);
@@ -1705,11 +1715,17 @@ export class AdminService {
           if (currentForCleanup.banner_asset) {
             replacedReferences.add(currentForCleanup.banner_asset);
           }
-          for (const value of [
+          const bannerReferences = [
             currentForCleanup.banner,
             currentForCleanup.banner_mobile,
-            currentForCleanup.logo_circle,
-          ]) {
+            ...(isOfferCoverMediaRef(
+              String(currentForCleanup.logo_circle ?? ''),
+              currentForCleanup,
+            )
+              ? [currentForCleanup.logo_circle]
+              : []),
+          ];
+          for (const value of bannerReferences) {
             if (typeof value === 'string' && value && value !== bannerAsset) {
               replacedReferences.add(value);
             }

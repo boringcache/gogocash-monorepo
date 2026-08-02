@@ -1301,7 +1301,7 @@ export class OfferService implements OnApplicationBootstrap {
           logo_mobile: logoAsset,
           banner: bannerAsset,
           banner_mobile: bannerAsset,
-          logo_circle: bannerAsset,
+          logo_circle: logoAsset,
           disabled: parseBoolean(body.disabled, false),
           commission_store: commissionStore,
           max_cap: maxCap,
@@ -1398,7 +1398,7 @@ export class OfferService implements OnApplicationBootstrap {
           logo_mobile: String(body.logo_mobile ?? body.logo ?? '').trim(),
           banner: String(body.banner ?? '').trim(),
           banner_mobile: String(body.banner_mobile ?? body.banner ?? '').trim(),
-          logo_circle: String(body.logo_circle ?? body.banner ?? '').trim(),
+          logo_circle: String(body.logo_circle ?? body.logo ?? '').trim(),
           disabled: parseBoolean(body.disabled, false),
           commission_store: commissionStore,
           max_cap: maxCap,
@@ -1441,6 +1441,7 @@ export class OfferService implements OnApplicationBootstrap {
                   logo: uploadedLogo.url,
                   logo_desktop: uploadedLogo.url,
                   logo_mobile: uploadedLogo.url,
+                  logo_circle: uploadedLogo.url,
                   logo_asset: uploadedLogo,
                 }
               : {}),
@@ -1448,7 +1449,6 @@ export class OfferService implements OnApplicationBootstrap {
               ? {
                   banner: uploadedBanner.url,
                   banner_mobile: uploadedBanner.url,
-                  logo_circle: uploadedBanner.url,
                   banner_asset: uploadedBanner,
                 }
               : {}),

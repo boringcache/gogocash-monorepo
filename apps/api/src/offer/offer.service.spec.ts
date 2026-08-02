@@ -1796,7 +1796,7 @@ describe('OfferService', () => {
           logo_mobile: 'stored-logo',
           banner: 'stored-banner',
           banner_mobile: 'stored-banner',
-          logo_circle: 'stored-banner',
+          logo_circle: 'stored-logo',
         }),
       );
     });
