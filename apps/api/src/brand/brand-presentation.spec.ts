@@ -63,4 +63,58 @@ describe('Brand presentation projection', () => {
     expect(JSON.stringify(result)).not.toContain('partner.example/logo.png');
     expect(JSON.stringify(result)).not.toContain('Private provider copy');
   });
+
+  it('rejects a Brand cover stored in logo fields and falls back to the integration square logo', () => {
+    delete process.env.R2_PUBLIC_BASE_URL;
+    const cover = 'https://media.gogocash.co/brand-banners/acme.webp';
+    const square = 'https://media.gogocash.co/brands/acme.webp';
+    const result = projectIntegrationWithBrandPresentation(
+      {
+        brand_name: 'Acme',
+        logo: cover,
+        logo_asset: { url: cover },
+        logo_circle: cover,
+        banner: cover,
+        banner_asset: { url: cover },
+      } as Brand,
+      {
+        _id: 'offer-1',
+        logo_desktop: square,
+        banner: cover,
+      } as unknown as Offer,
+    );
+
+    expect(result.logo).toBe(square);
+    expect(result.logo_desktop).toBe(square);
+    expect(result.logo_mobile).toBe(square);
+    expect(result.logo_circle).toBe(square);
+    expect(result.banner).toBe(cover);
+    expect(result.logo_asset).toBeUndefined();
+  });
+
+  it('returns no logo when Brand and integration logo aliases all equal the cover', () => {
+    delete process.env.R2_PUBLIC_BASE_URL;
+    const cover = 'https://media.gogocash.co/brand-banners/acme.webp';
+    const result = projectIntegrationWithBrandPresentation(
+      {
+        brand_name: 'Acme',
+        logo: cover,
+        banner: cover,
+      } as Brand,
+      {
+        _id: 'offer-1',
+        logo: cover,
+        logo_desktop: cover,
+        logo_mobile: cover,
+        logo_circle: cover,
+        banner: cover,
+      } as unknown as Offer,
+    );
+
+    expect(result.logo).toBe('');
+    expect(result.logo_desktop).toBe('');
+    expect(result.logo_mobile).toBe('');
+    expect(result.logo_circle).toBe('');
+    expect(result.banner).toBe(cover);
+  });
 });
