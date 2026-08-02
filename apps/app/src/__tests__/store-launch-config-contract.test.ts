@@ -28,10 +28,10 @@ const PRODUCTION_LANE_PROFILES = new Set(["production", "production-closed"]);
  */
 const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
   preview: "internal",
-  closedtest: "GoGoCash Alpha",
-  beta: "GoGoCash Alpha",
+  closedtest: "alpha",
+  beta: "alpha",
   production: "production",
-  "production-closed": "GoGoCash Alpha",
+  "production-closed": "alpha",
 };
 
 type EasProfile = {
