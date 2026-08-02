@@ -57,6 +57,8 @@ import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { OfferDisplayTags } from 'src/offer/offer-display-tags.util';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -256,6 +258,7 @@ export class AdminService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
+    @InjectModel(Brand.name) private brandModel: Model<Brand>,
     @InjectModel(Category.name) private categoryModel: Model<Category>,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(UserMyCashback.name)
@@ -1298,6 +1301,43 @@ export class AdminService {
         `Disabled or missing offers cannot be top brands: ${bad.join(', ')}`,
       );
     }
+  }
+
+  /**
+   * Persist a stable Brand identity beside the legacy Offer selection. The
+   * server owns this projection so a request cannot attach an Offer to an
+   * arbitrary Brand id.
+   */
+  private async attachCanonicalTopBrandIds(
+    ...lists: Array<
+      readonly { offerId: string; brandId?: string; cashback: string }[]
+    >
+  ): Promise<Array<{ offerId: string; brandId?: string; cashback: string }[]>> {
+    const offerIds = [
+      ...new Set(lists.flatMap((list) => list.map((entry) => entry.offerId))),
+    ];
+    if (offerIds.length === 0) return lists.map((list) => [...list]);
+    const offers = await this.offerModel
+      .find({ _id: { $in: offerIds } })
+      .select('_id brand_id')
+      .lean()
+      .exec();
+    const brandIdByOfferId = new Map(
+      offers.map((offer) => [
+        String(offer._id),
+        offer.brand_id ? String(offer.brand_id) : undefined,
+      ]),
+    );
+    return lists.map((list) =>
+      list.map((entry) => {
+        const brandId = brandIdByOfferId.get(entry.offerId);
+        return {
+          offerId: entry.offerId,
+          ...(brandId ? { brandId } : {}),
+          cashback: '',
+        };
+      }),
+    );
   }
 
   /**
@@ -2527,17 +2567,50 @@ export class AdminService {
     const offers = await this.offerModel
       .find({ _id: { $in: unionIds } })
       .exec();
+    const brandIds = [
+      ...new Set(
+        offers
+          .map((offer) => offer.brand_id)
+          .filter((brandId): brandId is NonNullable<typeof brandId> =>
+            Boolean(brandId),
+          )
+          .map(String),
+      ),
+    ];
+    const brands = brandIds.length
+      ? await this.brandModel
+          .find({ _id: { $in: brandIds } })
+          .select(
+            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
+          )
+          .lean()
+      : [];
+    const brandById = new Map(
+      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+    );
+    const presentedOffers = offers.map((offer) =>
+      projectIntegrationWithBrandPresentation(
+        ((offer.brand_id ? brandById.get(String(offer.brand_id)) : undefined) ??
+          {}) as Brand,
+        offer,
+      ),
+    );
     const offerById = new Map(
-      offers.map((offer) => [String(offer._id), offer]),
+      presentedOffers.map((offer) => [String(offer._id), offer]),
     );
 
     const withLiveCashback = (
       entries: { offerId: string; cashback: string }[],
     ) =>
-      entries.map((entry) => ({
-        ...entry,
-        cashback: resolveOfferCashbackLabel(offerById.get(entry.offerId)),
-      }));
+      entries.map((entry) => {
+        const offer = offerById.get(entry.offerId);
+        const brandId = offer?.brand_id ? String(offer.brand_id) : undefined;
+        return {
+          ...entry,
+          ...(brandId ? { brandId } : {}),
+          cashback: resolveOfferCashbackLabel(offer),
+        };
+      });
 
     const liveDesktop = withLiveCashback(brandsDesktop);
     const liveMobile = withLiveCashback(brandsMobile);
@@ -2557,7 +2630,9 @@ export class AdminService {
   }
 
   /**
-   * Save admin-curated top-brands as ordered offer identities.
+   * Save admin-curated top-brands as ordered compatibility Offer identities.
+   * Each persisted entry also carries a server-derived Brand identity once an
+   * integration is linked, without changing the existing money-path pointer.
    * Legacy `{ brands }` writes the same list to all three fields.
    * Phase 2 `{ brandsDesktop, brandsMobile }` persists independent orders
    * and mirrors desktop into legacy `brands` for older readers.
@@ -2569,7 +2644,9 @@ export class AdminService {
       | null
       | undefined,
   ) {
-    const body = Array.isArray(input) ? { brands: input } : (input ?? {});
+    const body: Partial<SaveTopBrandsDto> = Array.isArray(input)
+      ? { brands: input }
+      : (input ?? {});
     const hasDeviceLists =
       body.brandsDesktop !== undefined || body.brandsMobile !== undefined;
 
@@ -2591,13 +2668,15 @@ export class AdminService {
       await this.assertTopBrandOffersEligible(
         topBrandMemberIds(brandsDesktop, brandsMobile),
       );
+      const [persistedDesktop, persistedMobile] =
+        await this.attachCanonicalTopBrandIds(brandsDesktop, brandsMobile);
       await this.topBrandConfigModel.updateOne(
         {},
         {
           $set: {
-            brands: brandsDesktop,
-            brandsDesktop,
-            brandsMobile,
+            brands: persistedDesktop,
+            brandsDesktop: persistedDesktop,
+            brandsMobile: persistedMobile,
           },
         },
         { upsert: true },
@@ -2608,9 +2687,9 @@ export class AdminService {
       );
       return {
         success: true,
-        brands: brandsDesktop,
-        brandsDesktop,
-        brandsMobile,
+        brands: persistedDesktop,
+        brandsDesktop: persistedDesktop,
+        brandsMobile: persistedMobile,
       };
     }
 
@@ -2623,14 +2702,16 @@ export class AdminService {
     await this.assertTopBrandOffersEligible(
       topBrandMemberIds(normalizedBrands, normalizedBrands),
     );
+    const [persistedBrands] =
+      await this.attachCanonicalTopBrandIds(normalizedBrands);
 
     await this.topBrandConfigModel.updateOne(
       {},
       {
         $set: {
-          brands: normalizedBrands,
-          brandsDesktop: normalizedBrands,
-          brandsMobile: normalizedBrands,
+          brands: persistedBrands,
+          brandsDesktop: persistedBrands,
+          brandsMobile: persistedBrands,
         },
       },
       { upsert: true },
@@ -2641,9 +2722,9 @@ export class AdminService {
     );
     return {
       success: true,
-      brands: normalizedBrands,
-      brandsDesktop: normalizedBrands,
-      brandsMobile: normalizedBrands,
+      brands: persistedBrands,
+      brandsDesktop: persistedBrands,
+      brandsMobile: persistedBrands,
     };
   }
 

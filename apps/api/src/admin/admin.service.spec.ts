@@ -16,6 +16,7 @@ import { WithdrawFeeCouponRedemption } from 'src/withdraw/schemas/withdraw-fee-c
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Category } from 'src/offer/schemas/category.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
@@ -80,6 +81,7 @@ describe('AdminService', () => {
   let userModel: any;
   let feeRateModel: any;
   let offerModel: any;
+  let brandModel: any;
   let categoryModel: any;
   let conversionModel: any;
   let userMyCashbackModel: any;
@@ -203,6 +205,9 @@ describe('AdminService', () => {
       updateMany: jest.fn().mockReturnValue({
         exec: jest.fn().mockResolvedValue({ acknowledged: true }),
       }),
+    };
+    brandModel = {
+      find: jest.fn(),
     };
     categoryModel = {
       create: jest.fn(),
@@ -357,6 +362,7 @@ describe('AdminService', () => {
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         {
@@ -3699,6 +3705,41 @@ describe('AdminService', () => {
       ]);
     });
 
+    it('saveTopBrands > derives the canonical Brand id instead of trusting a client value', async () => {
+      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      offerModel.find
+        .mockReturnValueOnce(
+          makeQuery([{ _id: 'offer-1', disabled: false, status: 'approved' }]),
+        )
+        .mockReturnValueOnce(
+          makeQuery([{ _id: 'offer-1', brand_id: 'brand-canonical' }]),
+        );
+
+      const result = await service.saveTopBrands({
+        brands: [
+          {
+            offerId: 'offer-1',
+            brandId: 'brand-forged-by-client',
+            cashback: 'forged',
+          },
+        ],
+      });
+
+      const persisted = [
+        {
+          offerId: 'offer-1',
+          brandId: 'brand-canonical',
+          cashback: '',
+        },
+      ];
+      expect(topBrandConfigModel.updateOne.mock.calls[0][1].$set).toEqual({
+        brands: persisted,
+        brandsDesktop: persisted,
+        brandsMobile: persisted,
+      });
+      expect(result.brands).toEqual(persisted);
+    });
+
     it('saveTopBrands > given more than the configured maximum > then rejects before persistence', async () => {
       await expect(
         service.saveTopBrands(
@@ -3924,9 +3965,74 @@ describe('AdminService', () => {
           { offerId: 'missing-offer', cashback: '' },
           { offerId: 'offer-1', cashback: '8%' },
         ],
-        items: [offer2, offer1],
+        items: [
+          {
+            ...offer2,
+            logo: '',
+            logo_desktop: '',
+            logo_mobile: '',
+            logo_circle: '',
+            banner: '',
+            banner_mobile: '',
+            logo_asset: undefined,
+            banner_asset: undefined,
+          },
+          {
+            ...offer1,
+            logo: '',
+            logo_desktop: '',
+            logo_mobile: '',
+            logo_circle: '',
+            banner: '',
+            banner_mobile: '',
+            logo_asset: undefined,
+            banner_asset: undefined,
+          },
+        ],
         maxBrands: 16,
       });
+    });
+
+    it('getTopBrands > given a linked Brand > then projects canonical R2 media over provider media', async () => {
+      const brandId = new Types.ObjectId().toString();
+      const canonicalLogo =
+        'https://media.gogocash.co/brands/adidas/logo-square.png';
+      topBrandConfigModel.findOne.mockReturnValue(
+        makeQuery({ brands: [{ offerId: 'offer-1' }] }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-1',
+            brand_id: brandId,
+            offer_name: 'Partner supplied name',
+            logo: 'https://partner.example/adidas.png',
+            commission_store: 12,
+          },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: brandId,
+            brand_name: 'Adidas',
+            logo: canonicalLogo,
+          },
+        ]),
+      );
+
+      const result = await service.getTopBrands();
+
+      expect(brandModel.find).toHaveBeenCalledWith({ _id: { $in: [brandId] } });
+      expect(result.items).toEqual([
+        expect.objectContaining({
+          _id: 'offer-1',
+          logo: canonicalLogo,
+          logo_desktop: canonicalLogo,
+          logo_mobile: canonicalLogo,
+          logo_circle: canonicalLogo,
+        }),
+      ]);
     });
 
     it('getTopBrands > given no saved config > then returns an empty editable config and skips offer lookup', async () => {
@@ -3962,7 +4068,10 @@ describe('AdminService', () => {
       expect(result.orderDesktop).toEqual(['d1']);
       expect(result.orderMobile).toEqual(['m1']);
       expect(result.order).toEqual(['d1']);
-      expect(result.items).toEqual([offer1, offer2]);
+      expect(result.items).toEqual([
+        expect.objectContaining({ _id: 'd1', logo: '', banner: '' }),
+        expect.objectContaining({ _id: 'm1', logo: '', banner: '' }),
+      ]);
     });
   });
 
