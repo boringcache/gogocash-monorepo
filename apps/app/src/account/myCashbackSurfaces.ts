@@ -1,6 +1,15 @@
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 
 /**
+ * Product kill switch for creating new MyCashBack account links.
+ *
+ * Keep this source-owned and false while the feature is disabled. Deployment
+ * environment flags remain a second gate, but cannot override this switch.
+ * Existing persisted links are intentionally unaffected.
+ */
+const MYCASHBACK_ACCOUNT_LINKING_ENABLED = false;
+
+/**
  * #810 — what the app is allowed to claim about MyCashback.
  *
  * BACKGROUND
@@ -9,12 +18,9 @@ import type { AccountDataSource } from "@mobile/auth/routeGuard";
  * authority, money settles only against an explicitly persisted link
  * (`User.mycashback_linked_ids`), and an unlinked user resolves to nothing.
  *
- * #957 — the post-login link wizard is wired to
- * `POST /user/mycashback/claim/*` when BOTH gates are on:
- *   - API: `MYCASHBACK_CLAIM_ENABLED=true` (ops; legacy withdraw adjudication)
- *   - App: `EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true` (build-time mirror)
- * Until then a live build must not funnel users into a fillable form that only
- * shows "This sign-in method is not available yet."
+ * #957 originally wired the post-login link wizard to
+ * `POST /user/mycashback/claim/*`. The product kill switch now blocks that
+ * wiring before the environment gates are considered.
  *
  * Fails CLOSED: fixtures render ONLY under the explicit `"fixtures"` data
  * source. Claim-enabled live linking requires the explicit client env string
@@ -74,13 +80,17 @@ export function shouldRenderMyCashbackFixtureSummary(
 }
 
 /**
- * Client mirror of API `MYCASHBACK_CLAIM_ENABLED`. Only the literal `true`
- * (case-insensitive) enables live claim wiring — fail-closed like the API.
+ * Client mirror of API `MYCASHBACK_CLAIM_ENABLED`. The source-owned product
+ * switch must also be enabled; deployment configuration alone cannot turn the
+ * feature back on.
  */
 export function resolveMyCashbackClaimClientEnabled(
   value: string | undefined = process.env.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED,
 ): boolean {
-  return value?.trim().toLowerCase() === "true";
+  return (
+    MYCASHBACK_ACCOUNT_LINKING_ENABLED &&
+    value?.trim().toLowerCase() === "true"
+  );
 }
 
 export function isMyCashbackClaimClientEnabled(): boolean {
@@ -90,14 +100,14 @@ export function isMyCashbackClaimClientEnabled(): boolean {
 /**
  * Whether the MyCashback link wizard may run.
  *
- * - fixtures → mock OTP demo (no network)
- * - backend + EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true → real claim APIs
- * - anything else → unavailable (no fake OTP, no dead-end form as the happy path)
+ * Currently unavailable for every data source. The old fixture/backend rules
+ * remain below the source-owned switch so a future re-enable stays explicit.
  */
 export function isMyCashbackLinkFlowAvailable(
   accountDataSource: AccountDataSource,
   claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
 ): boolean {
+  if (!MYCASHBACK_ACCOUNT_LINKING_ENABLED) return false;
   if (isDesignFixtureBuild(accountDataSource)) return true;
   if (accountDataSource === "backend") return claimClientEnabled;
   return false;

@@ -16,6 +16,7 @@ import {
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import {
+  isMyCashbackLinkFlowAvailable,
   resolveLinkedMyCashbackAccounts,
 } from "@mobile/account/myCashbackSurfaces";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
@@ -202,6 +203,15 @@ const PROFILE_SOCIAL_PROVIDERS: {
  * #1119 — prominent entry to MyCashBack Setup (full link/unlink UI lives there).
  */
 function ProfileMyCashbackSetupEntry() {
+  const accountDataSource = getMobileEnv().accountDataSource;
+  if (!isMyCashbackLinkFlowAvailable(accountDataSource)) {
+    return null;
+  }
+
+  return <ActiveProfileMyCashbackSetupEntry />;
+}
+
+function ActiveProfileMyCashbackSetupEntry() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const tc = useCopy();
   const accountDataSource = getMobileEnv().accountDataSource;
@@ -1420,4 +1430,3 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
 });
 }
-

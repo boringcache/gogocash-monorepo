@@ -23,40 +23,38 @@ const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as cons
  * is live (#957). Unlink stays a placeholder toast until a real unlink API ships.
  */
 export function ProfileMyCashbackLinkSection() {
+  const accountDataSource = getMobileEnv().accountDataSource;
+  if (!isMyCashbackLinkFlowAvailable(accountDataSource)) {
+    return null;
+  }
+
+  return <ActiveProfileMyCashbackLinkSection />;
+}
+
+function ActiveProfileMyCashbackLinkSection() {
   const styles = useThemedStyles(createMyCashbackLinkSectionStyles);
   const tc = useCopy();
   const toast = useToast();
   const accountDataSource = getMobileEnv().accountDataSource;
-  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
   const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
   const linkedAccounts = resolveLinkedMyCashbackAccounts(
     accountDataSource,
     PROFILE_LINKED_MYCASHBACK,
     liveLinkedAccounts,
   );
+
   const linkCtaLabel = tc("Link your account here !!");
-  const unavailableToast = `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`;
   return (
     <View style={styles.linkSectionCard}>
       <View style={styles.myCashbackHeaderRow}>
         <Text style={styles.myCashbackQuestion}>
           {tc("Have you ever had an account(s) with MyCashBack?")}
         </Text>
-        {linkFlowAvailable ? (
-          <Link asChild href="/link-mycashback">
-            <Pressable accessibilityRole="link" style={styles.linkInline}>
-              <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
-            </Pressable>
-          </Link>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => toast.show(unavailableToast)}
-            style={styles.linkInline}
-          >
+        <Link asChild href="/link-mycashback">
+          <Pressable accessibilityRole="link" style={styles.linkInline}>
             <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
           </Pressable>
-        )}
+        </Link>
       </View>
       <Text style={styles.myCashbackDescription}>
         {tc(

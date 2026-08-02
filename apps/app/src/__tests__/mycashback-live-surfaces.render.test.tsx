@@ -110,7 +110,7 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
     expect(next.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("given a live build with claim client enabled > then the unavailable banner is gone and Next can enable", () => {
+  it("given a live build with the environment flag enabled > then the product kill switch still blocks Next", () => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
     const queryClient = new QueryClient({
@@ -121,15 +121,15 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
     );
 
     expect(
-      screen.queryByText("This sign-in method is not available yet."),
-    ).toBeNull();
+      screen.getByText("This sign-in method is not available yet."),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
       target: { value: "0812345678" },
     });
     const next = screen.getByRole("button", { name: "Next" });
-    expect(next.getAttribute("aria-disabled")).not.toBe("true");
+    expect(next.getAttribute("aria-disabled")).toBe("true");
   });
 
   // The core lie: consent + a phone number + the constant "123456" produced a
@@ -152,12 +152,12 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
     ).toBeTruthy();
   });
 
-  it("given the design-fixtures build > then the demo flow still advances to the OTP step", () => {
+  it("given the design-fixtures build > then the product kill switch blocks the demo flow", () => {
     renderFixtures(signInScreen);
 
     expect(
-      screen.queryByText("This sign-in method is not available yet."),
-    ).toBeNull();
+      screen.getByText("This sign-in method is not available yet."),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
@@ -165,7 +165,10 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
     });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    expect(screen.getByText("Verification Code")).toBeTruthy();
+    expect(screen.queryByText("Verification Code")).toBeNull();
+    expect(
+      screen.getByText("Select Your Preferred Linking Method"),
+    ).toBeTruthy();
   });
 });
 

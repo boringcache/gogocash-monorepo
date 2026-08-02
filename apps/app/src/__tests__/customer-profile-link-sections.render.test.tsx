@@ -100,40 +100,40 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByDisplayValue("Jan")).toBeTruthy();
   });
 
-  it("profile > given the MyCashBack setup entry (#1119) > then links to Setup without the buried form", () => {
+  it("profile > given MCB account linking is disabled > then hides the setup entry", () => {
     renderPanel();
-    expect(screen.getByText("MyCashBack Setup")).toBeTruthy();
-    expect(screen.getByText("Not linked yet")).toBeTruthy();
+    expect(screen.queryByText("MyCashBack Setup")).toBeNull();
+    expect(screen.queryByText("Not linked yet")).toBeNull();
     expect(
-      screen.getByText("Recover your MyCashBack balance from any sign-in method."),
-    ).toBeTruthy();
+      screen.queryByText("Recover your MyCashBack balance from any sign-in method."),
+    ).toBeNull();
     expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
     expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
 
   // #810 — REGRESSION. Fixture "***5678" must not appear for every live user on the entry card.
-  it("profile > given a live backend build with no API links > then NO linked MyCashBack account is asserted on entry", () => {
+  it("profile > given a live backend build with no API links > then no MCB setup entry is shown", () => {
     accountDataSource.current = "backend";
     renderPanel();
     expect(screen.queryByText("***5678")).toBeNull();
-    expect(screen.getByText("Not linked yet")).toBeTruthy();
+    expect(screen.queryByText("Not linked yet")).toBeNull();
   });
 
-  it("profile > given a live backend build with API-linked rows > then entry shows Connected status", () => {
+  it("profile > given a live backend build with API-linked rows > then disabled setup entry stays hidden", () => {
     accountDataSource.current = "backend";
     liveLinkedAccounts.current = [
       { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
     ];
     renderPanel();
-    expect(screen.getByText("Connected")).toBeTruthy();
-    expect(screen.getByText(/MyCashBack \*\*\*5678/)).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByText(/MyCashBack \*\*\*5678/)).toBeNull();
   });
 
-  it("profile > given the design-fixtures build > then the entry shows Connected with parity mask", () => {
+  it("profile > given the design-fixtures build > then disabled setup entry stays hidden", () => {
     accountDataSource.current = "fixtures";
     renderPanel();
-    expect(screen.getByText("Connected")).toBeTruthy();
-    expect(screen.getByText(/MyCashBack \*\*\*5678/)).toBeTruthy();
+    expect(screen.queryByText("Connected")).toBeNull();
+    expect(screen.queryByText(/MyCashBack \*\*\*5678/)).toBeNull();
   });
 
   it("profile > given the social block > then shows the launch providers and hides Apple/X", () => {
