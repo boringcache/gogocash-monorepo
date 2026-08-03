@@ -1,5 +1,10 @@
 import { Types } from 'mongoose';
 
+import {
+  approvedConversionStatusMongoMatch,
+  approvedConversionStatusMongoMatchUserScoped,
+} from 'src/common/conversion-status';
+
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
  * `aff_sub1` string encodes ("user_id:<hex24>"). Used by the backfill script
@@ -62,12 +67,43 @@ export function buildUserConversionScopeFilter(
   };
 }
 
+/**
+ * The single withdrawable-balance predicate.
+ *
+ * Status is pushed INTO each `$or` branch rather than sitting beside it. With a
+ * top-level status and `$or: [{user_id}, {aff_sub1}]`, Mongo needs every branch
+ * indexed to build an index-union plan — and `aff_sub1` has no index — so the
+ * whole balance check degraded to a collection scan. Per-branch predicates let
+ * each branch be planned on its own:
+ *
+ *  - user_id branch: seeks `{user_id, conversion_status}` on the user_id prefix,
+ *    so the tolerant status pattern only filters that member's own rows. Worth
+ *    paying for here: listCheckWithdrawNew and the wallet mapper canonicalise in
+ *    JS, so a row stored as 'Paid' is DISPLAYED as settled cashback, and an
+ *    exact gate would make that money visible but not withdrawable.
+ *  - aff_sub1 branch: legacy rows whose user_id was never backfilled. `aff_sub1`
+ *    is unindexed, so this branch keeps the EXACT status match — a
+ *    case-insensitive regex here would be unseekable on both fields and take
+ *    the plan back to a scan.
+ *
+ * The asymmetry is deliberate: an anomalous status AND a missing user_id on the
+ * same row is the intersection of two conditions ingest cannot produce.
+ */
 export function buildApprovedUserConversionsFilter(
   userId: string | Types.ObjectId,
 ) {
+  const oid = toUserObjectId(userId);
   return {
-    conversion_status: 'approved',
-    ...buildUserConversionScopeFilter(userId),
+    $or: [
+      {
+        user_id: oid,
+        conversion_status: approvedConversionStatusMongoMatchUserScoped(),
+      },
+      {
+        aff_sub1: affSub1ForUserId(oid),
+        conversion_status: approvedConversionStatusMongoMatch(),
+      },
+    ],
   };
 }
 

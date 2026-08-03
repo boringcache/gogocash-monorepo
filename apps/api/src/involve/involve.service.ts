@@ -38,6 +38,7 @@ import {
   buildConversionOfferLookupVariables,
   buildConversionPolicyResolvedExpression,
 } from 'src/withdraw/conversion-offer-identity.util';
+import { resolveMaxCapEnforceFrom } from 'src/withdraw/withdraw-conversion-cap';
 import {
   resolveManualActivationRetentionMs,
   resolveTrackingPeriod,
@@ -2384,6 +2385,11 @@ export class InvolveService {
     if (!fee) {
       throw new HttpException({ message: 'Fee rate not found' }, 400);
     }
+    // #998: same disclosure cutoff as checkWithdraw / listCheckWithdrawNew
+    // (F7 lockstep) — pre-cutoff conversions are fee-only, no Max cap.
+    const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
+      process.env.MAX_CAP_ENFORCE_FROM,
+    );
     // const allConversions = await this.conversionModel
     //   .find({
     //     aff_sub1: { $regex: `user_id:${id}` },
@@ -2394,6 +2400,45 @@ export class InvolveService {
       .aggregate([
         {
           $match: buildUserConversionScopeFilter(user._id),
+        },
+        {
+          // Canonicalise conversion_status ONCE, up front: lowercased, and
+          // `paid` folded into `approved`. Every downstream stage and every
+          // `=== 'approved'` filter below then sees a single vocabulary.
+          //
+          // Without this a legacy `paid` row is excluded from the approved
+          // totals AND rendered to the member with a "Paid" label while
+          // contributing 0 to their balance. Also closes the casing gap.
+          $addFields: {
+            conversion_status: {
+              $let: {
+                vars: {
+                  // Missing status stays EMPTY, never 'pending'. This is a read
+                  // path: defaulting here would push status-less legacy rows
+                  // into the `=== 'pending'` filters below and inflate the
+                  // pending USD/THB totals with money of unknown state. Empty
+                  // matches neither the approved nor the pending filter, which
+                  // is the pre-existing behaviour for those rows.
+                  // Mirrors canonicalConversionStatus: TRIM then lowercase.
+                  // Without $trim a padded legacy value like '  PAID  ' lowers
+                  // to '  paid  ', fails the fold below, and drops out of the
+                  // approved USD/THB totals this endpoint returns.
+                  lowered: {
+                    $toLower: {
+                      $trim: { input: { $ifNull: ['$conversion_status', ''] } },
+                    },
+                  },
+                },
+                in: {
+                  $cond: [
+                    { $eq: ['$$lowered', 'paid'] },
+                    'approved',
+                    '$$lowered',
+                  ],
+                },
+              },
+            },
+          },
         },
         {
           // Source-constrained lookup: offer_id is only unique WITHIN a source
@@ -2450,12 +2495,27 @@ export class InvolveService {
                           },
                         ],
                       },
+                      // #998: missing datetime → epoch → pre-cutoff (fee only).
+                      conversionAt: {
+                        $ifNull: ['$datetime_conversion', new Date(0)],
+                      },
                     },
                     in: {
                       $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
+                        // Pre-disclosure: FeeRate.system only — no Max cap.
+                        // F7 lockstep with checkWithdraw / listCheckWithdrawNew.
+                        // Legacy `paid` rows fold into the approved totals here
+                        // and are pre-cutoff by construction, so without this
+                        // the endpoint would understate historical earnings.
+                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
                         '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
                       ],
                     },
                   },

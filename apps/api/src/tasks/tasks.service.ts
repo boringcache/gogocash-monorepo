@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, QueryFilter, Types } from 'mongoose';
@@ -36,6 +36,17 @@ import {
   buildCashbackConfirmedNotifyHook,
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
+import {
+  anomalousApprovedConversionStatusMongoMatch,
+  approvedConversionStatusMongoMatch,
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+} from 'src/common/conversion-status';
+import {
+  canonicalConversionAddress,
+  type CanonicalConversionAddress,
+} from 'src/quest-task-engine/conversion-provider-identity';
+import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 
 @Injectable()
 export class TasksService {
@@ -52,6 +63,9 @@ export class TasksService {
     private readonly pointService: PointService,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
+    @InjectModel(QuestConversionTransition.name)
+    private questConversionTransitionModel: Model<QuestConversionTransition>,
+    private readonly questTaskTransactions: QuestTaskTransactionService,
   ) {}
 
   private buildReferralBonusHook() {
@@ -92,13 +106,68 @@ export class TasksService {
   }
 
   async changeConversionPaid() {
-    const conversions = await this.conversionModel
-      .find({ conversion_status: 'paid' })
+    // REFUSE if the durable journal is not active. With the task-v2 fence
+    // absent and the flag off, ConversionLifecycleService.ingest() takes its
+    // legacy branch and rewrites the row to `approved` WITHOUT writing a
+    // transition or outbox event. The row then leaves both this sweep's filter
+    // and the backfill's non-canonical filter, so residual reads zero and the
+    // quest lifecycle event is lost silently and permanently.
+    if (!(await this.questTaskTransactions.durableJournalRequired())) {
+      throw new ServiceUnavailableException(
+        'Quest task-v2 durable journal is not active; sweeping conversion statuses now would ' +
+          'canonicalise rows through the legacy path without journaling a transition, losing ' +
+          'their quest lifecycle event permanently. Prepare the canonical fence first.',
+      );
+    }
+
+    // Same scope as the backfill migration: every stored spelling of approved
+    // that is NOT already canonical. The `$ne` is load-bearing: without it this
+    // would re-ingest every already-canonical row through the lifecycle.
+    const candidates = await this.conversionModel
+      .find(
+        {
+          conversion_status: {
+            // TOLERANT here on purpose: this is the remediation sweep, not a hot
+            // read. With the exact read matcher it could never find a 'Paid' or
+            // '  PAID  ' row, so those rows could never be journaled — and the
+            // backfill would then skip them for lacking a transition. Deadlock.
+            ...anomalousApprovedConversionStatusMongoMatch(),
+            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+          },
+        },
+        { _id: 1 },
+      )
       .lean();
-    for (const conversion of conversions) {
-      const sourcePayload = {
-        ...(conversion as unknown as Record<string, unknown>),
-      };
+
+    const upserted: string[] = [];
+    const notUpserted: string[] = [];
+    const skippedChangedUnderfoot: string[] = [];
+
+    for (const candidate of candidates) {
+      // Re-read immediately before writing, and only proceed while the row is
+      // STILL non-canonical. The previous shape snapshotted every row up front
+      // and then replayed a stale payload with `authoritative: true`, so a
+      // postback that reversed a row to `rejected` mid-sweep was forced back to
+      // `approved` — making deliberately reversed cashback withdrawable again.
+      const fresh = (await this.conversionModel
+        .findOne({
+          _id: candidate._id,
+          conversion_status: {
+            // TOLERANT here on purpose: this is the remediation sweep, not a hot
+            // read. With the exact read matcher it could never find a 'Paid' or
+            // '  PAID  ' row, so those rows could never be journaled — and the
+            // backfill would then skip them for lacking a transition. Deadlock.
+            ...anomalousApprovedConversionStatusMongoMatch(),
+            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+          },
+        })
+        .lean()) as unknown as Record<string, unknown> | null;
+      if (!fresh) {
+        skippedChangedUnderfoot.push(String(candidate._id));
+        continue;
+      }
+
+      const sourcePayload = { ...fresh };
       delete sourcePayload._id;
       delete sourcePayload.__v;
       delete sourcePayload.createdAt;
@@ -107,11 +176,75 @@ export class TasksService {
         { ...sourcePayload, conversion_status: 'approved' },
         { adapter: 'admin', authoritative: true },
       );
+
+      // canonicalConversionAddress THROWS when a row has neither
+      // provider_conversion_id nor conversion_id. Letting that escape would
+      // abort the whole sweep with no receipt, leaving every later candidate
+      // unswept and the backfill unable to proceed. Such a row can never have
+      // been journaled, so report it and continue — same handling the backfill
+      // migration already gives identity-less candidates.
+      let address: CanonicalConversionAddress;
+      try {
+        address = canonicalConversionAddress(fresh);
+      } catch {
+        notUpserted.push(String(candidate._id));
+        continue;
+      }
+
+      // upsertConversion returns a TRUTHY payload even for quarantined,
+      // duplicate and stale outcomes, so its return value proves nothing. Ask
+      // the journal instead — and require the LATEST transition, exactly as the
+      // backfill migration does. A bare existence check would report success
+      // for a row whose old approved transition was followed by a reversal,
+      // while the migration then rejects that same row: the operator receipt
+      // would claim a success the backfill disagrees with.
+      const transitions = await this.questConversionTransitionModel
+        .find(
+          {
+            source: address.source,
+            provider_account: address.provider_account,
+            provider_conversion_id: address.provider_conversion_id,
+          },
+          { transition_version: 1, to_status: 1, quarantined: 1 },
+        )
+        .lean();
+      let latest: {
+        transition_version?: number;
+        to_status?: string;
+        quarantined?: boolean;
+      } | null = null;
+      for (const transition of transitions as Array<{
+        transition_version?: number;
+        to_status?: string;
+        quarantined?: boolean;
+      }>) {
+        if (
+          latest === null ||
+          (transition.transition_version ?? 0) >
+            (latest.transition_version ?? 0)
+        ) {
+          latest = transition;
+        }
+      }
+      const journaled =
+        latest !== null &&
+        latest.to_status === CANONICAL_APPROVED_CONVERSION_STATUS &&
+        latest.quarantined !== true;
+
+      if (journaled) {
+        upserted.push(String(candidate._id));
+      } else {
+        notUpserted.push(String(candidate._id));
+      }
     }
+
     return {
       acknowledged: true,
-      matchedCount: conversions.length,
-      modifiedCount: conversions.length,
+      scanned: candidates.length,
+      matchedCount: candidates.length,
+      modifiedCount: upserted.length,
+      not_upserted: notUpserted,
+      skipped_changed_underfoot: skippedChangedUnderfoot,
     };
   }
 
@@ -120,7 +253,9 @@ export class TasksService {
     from.setDate(from.getDate() - windowDays);
     const conversions = await this.conversionModel
       .find({
-        conversion_status: 'approved',
+        // Every stored spelling — see tasksService.handleCron. A legacy `paid`
+        // row missed here never receives purchase points.
+        conversion_status: approvedConversionStatusMongoMatch(),
         add_point: { $ne: true },
         payout: { $gt: 0 },
         ...legacyPurchaseReadyFilter,

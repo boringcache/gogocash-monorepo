@@ -13,6 +13,8 @@ import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PointService } from 'src/point/point.service';
+import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import {
   legacyQuestPayoutConfigChecksum,
   legacyRewardManifestHash,
@@ -65,6 +67,8 @@ interface Mocks {
     addPointsToUser: jest.Mock;
   };
   notifications: { dispatch: jest.Mock };
+  questConversionTransitionModel: { find: jest.Mock };
+  questTaskTransactions: { durableJournalRequired: jest.Mock };
   constructedPoints: Array<{ data: Record<string, unknown>; save: jest.Mock }>;
 }
 
@@ -144,7 +148,10 @@ async function buildService(): Promise<{
   const { PointModel, constructed } = makePointModelMock();
   const involveService = { getConversionAll: jest.fn() };
   const conversionIngestService = {
-    upsertConversion: jest.fn().mockResolvedValue(undefined),
+    // Truthy = the lifecycle journaled the row. upsertConversion returns null
+    // on its NON-THROWING failures (quarantined / duplicate / stale), which the
+    // receipt must report as not_upserted rather than counting as success.
+    upsertConversion: jest.fn().mockResolvedValue({ conversion_id: 1 }),
   };
   const pointService = {
     getSpacialPointNextRound: jest.fn(),
@@ -155,6 +162,19 @@ async function buildService(): Promise<{
   };
   const analytics = {
     capture: jest.fn().mockResolvedValue(undefined),
+  };
+  // The receipt requires the LATEST transition to be a non-quarantined approved
+  // one, matching what the backfill migration independently demands.
+  const questConversionTransitionModel = {
+    find: jest.fn().mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue([{ transition_version: 1, to_status: 'approved' }]),
+    }),
+  };
+  // The sweep refuses to run unless the durable journal is active.
+  const questTaskTransactions = {
+    durableJournalRequired: jest.fn().mockResolvedValue(true),
   };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
@@ -181,6 +201,14 @@ async function buildService(): Promise<{
       { provide: PointService, useValue: pointService },
       { provide: NotificationService, useValue: notifications },
       { provide: AnalyticsService, useValue: analytics },
+      {
+        provide: getModelToken(QuestConversionTransition.name),
+        useValue: questConversionTransitionModel,
+      },
+      {
+        provide: QuestTaskTransactionService,
+        useValue: questTaskTransactions,
+      },
     ],
   }).compile();
 
@@ -196,6 +224,8 @@ async function buildService(): Promise<{
       conversionIngestService,
       pointService,
       notifications,
+      questConversionTransitionModel,
+      questTaskTransactions,
       constructedPoints: constructed,
     },
   };
@@ -239,16 +269,88 @@ describe('TasksService', () => {
       mocks.conversionModel.find.mockReturnValueOnce({
         lean: jest.fn().mockResolvedValue(conversions),
       });
+      // Each row is re-read immediately before its write.
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
 
       await expect(service.changeConversionPaid()).resolves.toEqual({
         acknowledged: true,
+        scanned: 2,
         matchedCount: 2,
         modifiedCount: 2,
+        not_upserted: [],
+        skipped_changed_underfoot: [],
+      });
+    });
+
+    /**
+     * `upsertConversion` fails NON-THROWINGLY — quarantined, duplicate and
+     * stale outcomes all return null. Counting attempts would report those rows
+     * as swept, and the backfill migration would then canonicalise them and
+     * strand their quest transition permanently. The receipt must name them.
+     */
+    it('given a row the lifecycle did not journal > then it is reported, not counted as modified', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'ok-row', conversion_id: 11, conversion_status: 'paid' },
+        {
+          _id: 'quarantined-row',
+          conversion_id: 12,
+          conversion_status: 'Paid',
+        },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
+      // upsertConversion returns a TRUTHY payload even when the outcome was
+      // quarantined/duplicate/stale, so the receipt is derived from the JOURNAL:
+      // the second row has no approved transition.
+      mocks.questConversionTransitionModel.find
+        .mockReturnValueOnce({
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              { transition_version: 1, to_status: 'approved' },
+            ]),
+        })
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
+
+      await expect(service.changeConversionPaid()).resolves.toEqual({
+        acknowledged: true,
+        scanned: 2,
+        matchedCount: 2,
+        modifiedCount: 1,
+        not_upserted: ['quarantined-row'],
+        skipped_changed_underfoot: [],
       });
 
-      expect(mocks.conversionModel.find).toHaveBeenCalledWith({
-        conversion_status: 'paid',
-      });
+      // Same scope as the backfill migration: every stored spelling of approved
+      // EXCEPT the canonical one. Matching only lowercase 'paid' would report
+      // success while leaving 'Paid' / '  PAID  ' rows behind for the contract
+      // phase to drop; omitting the $ne would re-ingest every already-canonical
+      // row through the authoritative lifecycle.
+      const filter = mocks.conversionModel.find.mock.calls[0][0] as {
+        conversion_status: { $in: RegExp[]; $ne: string };
+      };
+      expect(filter.conversion_status.$ne).toBe('approved');
+      for (const swept of ['paid', 'Paid', 'PAID', '  PAID  ']) {
+        expect(filter.conversion_status.$in.some((p) => p.test(swept))).toBe(
+          true,
+        );
+      }
+      for (const untouched of ['pending', 'rejected', 'quarantined']) {
+        expect(
+          filter.conversion_status.$in.some((p) => p.test(untouched)),
+        ).toBe(false);
+      }
       expect(
         mocks.conversionIngestService.upsertConversion,
       ).toHaveBeenCalledTimes(2);
@@ -260,6 +362,122 @@ describe('TasksService', () => {
         { adapter: 'admin', authoritative: true },
       );
       expect(mocks.conversionModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    /**
+     * With the task-v2 fence absent and the flag off, ConversionLifecycleService
+     * takes its LEGACY branch and rewrites the row to `approved` without writing
+     * a transition. The row then leaves both this sweep's filter and the
+     * backfill's non-canonical filter, so residual reads zero while the quest
+     * lifecycle event is lost silently and permanently.
+     */
+    it('given the durable journal is not active > then it refuses to sweep', async () => {
+      const { service, mocks } = await buildService();
+      mocks.questTaskTransactions.durableJournalRequired.mockResolvedValue(
+        false,
+      );
+
+      await expect(service.changeConversionPaid()).rejects.toThrow(
+        /durable journal is not active/i,
+      );
+      expect(mocks.conversionModel.find).not.toHaveBeenCalled();
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).not.toHaveBeenCalled();
+    });
+
+    /**
+     * A postback can reverse a row to `rejected` mid-sweep. Replaying the
+     * snapshot payload with `authoritative: true` would force it back to
+     * `approved` and make deliberately reversed cashback withdrawable again, so
+     * each row is re-read and skipped when it is no longer non-canonical.
+     */
+    it('given a row reversed mid-sweep > then it is skipped, not forced back to approved', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'stable', conversion_id: 21, conversion_status: 'paid' },
+        { _id: 'reversed', conversion_id: 22, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[0]),
+        })
+        // Re-read finds nothing: the row is no longer non-canonical approved.
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue(null) });
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.modifiedCount).toBe(1);
+      expect(result.skipped_changed_underfoot).toEqual(['reversed']);
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * The receipt must agree with what the backfill will accept. The migration
+     * requires the LATEST transition to be approved, so a bare existence check
+     * here would report success for a row whose old approved transition was
+     * followed by a reversal — and the migration would then reject that same
+     * row, leaving the operator with a receipt that claims a success the
+     * backfill disagrees with.
+     */
+    it('given an approved transition superseded by a reversal > then it is not reported as modified', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'stale', conversion_id: 41, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions[0]),
+      });
+      mocks.questConversionTransitionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          { transition_version: 1, to_status: 'approved' },
+          { transition_version: 2, to_status: 'rejected' },
+        ]),
+      });
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.modifiedCount).toBe(0);
+      expect(result.not_upserted).toEqual(['stale']);
+    });
+
+    /**
+     * canonicalConversionAddress throws when a row has neither
+     * provider_conversion_id nor conversion_id. Letting that escape would abort
+     * the whole sweep with no receipt, so every later candidate stays unswept
+     * and the backfill can never proceed.
+     */
+    it('given an identity-less row > then it is reported and the sweep continues', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'nameless', conversion_status: 'paid' },
+        { _id: 'fine', conversion_id: 31, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.not_upserted).toEqual(['nameless']);
+      expect(result.modifiedCount).toBe(1);
+      // The later candidate was still processed — the sweep did not abort.
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).toHaveBeenCalledTimes(2);
     });
 
     it('does not directly mutate source rows when there are no paid conversions', async () => {

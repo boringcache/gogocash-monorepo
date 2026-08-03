@@ -52,14 +52,103 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     expect(JSON.stringify(filter)).not.toContain('$regex');
   });
 
-  it('buildApprovedUserConversionsFilter > given a user id > then adds approved status', () => {
-    expect(buildApprovedUserConversionsFilter(HEX24)).toEqual({
-      conversion_status: 'approved',
-      $or: [
-        { user_id: new Types.ObjectId(HEX24) },
-        { aff_sub1: affSub1ForUserId(HEX24) },
-      ],
+  const branches = () =>
+    buildApprovedUserConversionsFilter(HEX24).$or as Array<
+      Record<string, unknown>
+    >;
+
+  const userBranch = () =>
+    branches().find((b) => b.user_id !== undefined) as {
+      conversion_status: { $in: RegExp[] };
+    };
+  const affSubBranch = () =>
+    branches().find((b) => b.aff_sub1 !== undefined) as {
+      conversion_status: { $in: string[] };
+    };
+
+  const matchesStatus = (status: string): boolean =>
+    userBranch().conversion_status.$in.some((pattern) => pattern.test(status));
+
+  it('buildApprovedUserConversionsFilter > given a user id > then scopes each branch on its own', () => {
+    expect(branches()).toHaveLength(2);
+    expect(userBranch()).toMatchObject({ user_id: new Types.ObjectId(HEX24) });
+    expect(affSubBranch()).toMatchObject({
+      aff_sub1: affSub1ForUserId(HEX24),
     });
+    expect(matchesStatus('approved')).toBe(true);
+  });
+
+  /**
+   * Status lives INSIDE each branch. With it beside the `$or`, Mongo needed
+   * every branch indexed to build an index-union plan — and aff_sub1 has none —
+   * so the balance check degraded to a collection scan.
+   */
+  it('buildApprovedUserConversionsFilter > then no branch carries a bare top-level status', () => {
+    const filter = buildApprovedUserConversionsFilter(HEX24) as Record<
+      string,
+      unknown
+    >;
+    expect(filter.conversion_status).toBeUndefined();
+    for (const branch of branches()) {
+      expect(branch.conversion_status).toBeDefined();
+    }
+  });
+
+  /**
+   * Regression: rows written before the `paid -> approved` ingest fold still
+   * carry `paid`. Matching only `approved` silently withholds money the member
+   * earned, so the withdrawable-balance predicate must accept both spellings.
+   */
+  it('buildApprovedUserConversionsFilter > given a legacy paid row > then it is not excluded from the balance', () => {
+    expect(matchesStatus('paid')).toBe(true);
+  });
+
+  /**
+   * Tolerant on the user_id branch only. listCheckWithdrawNew and the wallet
+   * mapper canonicalise in JS, so a 'Paid' row is displayed as settled cashback;
+   * an exact gate there would make that money visible but not withdrawable.
+   * Affordable because the branch seeks on the indexed user_id prefix.
+   */
+  it('buildApprovedUserConversionsFilter > given mixed-case or padded rows > then the user branch still counts them', () => {
+    for (const spelling of ['Paid', 'PAID', 'pAiD', '  paid  ', 'Approved']) {
+      expect(matchesStatus(spelling)).toBe(true);
+    }
+  });
+
+  /**
+   * The aff_sub1 branch keeps EXACT statuses: that field is unindexed, so a
+   * case-insensitive regex would be unseekable on both fields and take the plan
+   * back to a scan.
+   */
+  it('buildApprovedUserConversionsFilter > then the unindexed aff_sub1 branch stays exact and indexable', () => {
+    expect(affSubBranch().conversion_status.$in).toEqual(['approved', 'paid']);
+  });
+
+  it('buildApprovedUserConversionsFilter > then never matches a rejected or quarantined row', () => {
+    for (const excluded of [
+      'rejected',
+      'pending',
+      'quarantined',
+      'declined',
+      'cancelled',
+      'reversed',
+      '',
+    ]) {
+      expect(matchesStatus(excluded)).toBe(false);
+      expect(affSubBranch().conversion_status.$in).not.toContain(excluded);
+    }
+  });
+
+  /** Anchored: never substring-match a longer status that merely contains one. */
+  it('buildApprovedUserConversionsFilter > then does not substring-match a longer status', () => {
+    for (const near of [
+      'unapproved',
+      'approved_pending',
+      'prepaid',
+      'paid_x',
+    ]) {
+      expect(matchesStatus(near)).toBe(false);
+    }
   });
 });
 

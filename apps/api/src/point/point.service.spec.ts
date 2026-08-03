@@ -2750,10 +2750,23 @@ describe('PointService', () => {
       const matchStage = conversionModel.aggregate.mock.calls[0][0][0].$match;
       expect(matchStage).toEqual(
         expect.objectContaining({
-          conversion_status: 'approved',
+          // Both stored spellings — legacy rows carry `paid`, which means the
+          // same as `approved`, and quest rank must agree with the balance.
           user_id: { $exists: true, $ne: null },
         }),
       );
+      // Both stored spellings, case-insensitively — quest rank must agree with
+      // the withdrawable balance, which uses the same matcher.
+      const statusPatterns = matchStage.conversion_status.$in as string[];
+      for (const included of ['approved', 'paid']) {
+        expect(statusPatterns.includes(included)).toBe(true);
+      }
+      for (const excluded of ['pending', 'rejected', 'quarantined']) {
+        expect(statusPatterns.includes(excluded)).toBe(false);
+      }
+      // P1-COLLSCAN: the USER scope must never use $regex (that forced a
+      // collection scan on every balance check). Status patterns are RegExp
+      // objects, which JSON.stringify elides — this still guards the scope.
       expect(JSON.stringify(matchStage)).not.toContain('$regex');
     });
 

@@ -54,10 +54,26 @@ function num(value: unknown): number {
   return 0;
 }
 
+/**
+ * `paid` is the same settled state as `approved` — legacy rows written before
+ * the server-side fold still carry it. The API now canonicalises these buckets,
+ * so this is defence in depth: without it a `paid` row is dropped from BOTH
+ * accumulators and its money disappears from the wallet summary entirely,
+ * while the transaction list still renders the row as "Success".
+ */
+function isApprovedConversionStatus(status: string): boolean {
+  // Trim as well as lowercase, mirroring the API canonicaliser. Without it a
+  // padded "  PAID  " misses this check AND is not caught by the rejected list
+  // below, so it lands in the PENDING accumulator — settled money reported as
+  // still-pending in the wallet summary.
+  const s = status.trim().toLowerCase();
+  return s === "approved" || s === "paid";
+}
+
 /** Same vocabulary as wallet tx rows — pending = not success and not failed. */
 function isPendingConversionStatus(status: string): boolean {
-  const s = status.toLowerCase();
-  if (s === "approved" || s === "paid") return false;
+  const s = status.trim().toLowerCase();
+  if (isApprovedConversionStatus(s)) return false;
   if (s === "rejected" || s === "failed" || s === "cancelled") return false;
   return true;
 }
@@ -80,7 +96,7 @@ export function resolveWalletListCheckMetricExtras(
   for (const row of rows) {
     if (row == null || typeof row !== "object" || Array.isArray(row)) continue;
     const status = typeof row.status === "string" ? row.status : "";
-    if (status.toLowerCase() === "approved") {
+    if (isApprovedConversionStatus(status)) {
       approvedAmountTHB += num(row.totalTHB);
       continue;
     }
@@ -90,7 +106,9 @@ export function resolveWalletListCheckMetricExtras(
 
   const withdrawn = payload.withdrawSumThbApproved;
   const withdrawnAmountTHB =
-    withdrawn != null && typeof withdrawn === "object" && !Array.isArray(withdrawn)
+    withdrawn != null &&
+    typeof withdrawn === "object" &&
+    !Array.isArray(withdrawn)
       ? num((withdrawn as { netAmount?: unknown }).netAmount)
       : 0;
 
@@ -137,20 +155,14 @@ export function mapCheckWithdrawToWalletMetrics(
 
   return fixtureMetrics.map((metric, index) => {
     let amountTHB = 0;
-    if (
-      index === 0 ||
-      /total\s*(cashback|accumulated)/i.test(metric.label)
-    ) {
+    if (index === 0 || /total\s*(cashback|accumulated)/i.test(metric.label)) {
       amountTHB = totalAccumulated;
     } else if (
       index === 1 ||
       /withdrawable.*gogocash|pending\s*cashback/i.test(metric.label)
     ) {
       amountTHB = gogocashWithdrawable;
-    } else if (
-      index === 2 ||
-      /withdrawable.*mycashback/i.test(metric.label)
-    ) {
+    } else if (index === 2 || /withdrawable.*mycashback/i.test(metric.label)) {
       amountTHB = myCashbackWithdrawable;
     } else if (
       index === 3 ||

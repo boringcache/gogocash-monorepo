@@ -96,7 +96,9 @@ import {
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -2953,7 +2955,31 @@ export class AdminService {
       }
     }
     if (status) {
-      filter.conversion_status = mongoCaseInsensitiveRegex(status);
+      // Fold the requested status to canonical, then match every stored
+      // spelling of it: asking for "approved" must also return legacy `paid`
+      // rows, otherwise an admin cannot find them at all once the `paid`
+      // dropdown option goes away.
+      //
+      // Anchored on purpose — `mongoCaseInsensitiveRegex` is UNANCHORED, so a
+      // bare status regex substring-matches (a search for "approved" would
+      // also hit a hypothetical "unapproved"). Keep case-insensitivity, drop
+      // the substring behaviour.
+      const canonical = normalizeConversionStatus(status);
+      filter.conversion_status =
+        canonical === 'approved'
+          ? // Tolerant on purpose: this is a paginated operator filter, not a
+            // hot p95 read, and its whole point is that an admin can still find
+            // legacy 'Paid' / '  PAID  ' rows before the backfill normalises
+            // them. The exact matcher is for unscoped high-volume reads.
+            anomalousApprovedConversionStatusMongoMatch()
+          : {
+              // Same shape for every other status: `\s*` mirrors the `.trim()`
+              // in canonicalConversionStatus, so a padded '  pending  ' row is
+              // still reachable from the filter that claims to list it.
+              $in: [
+                new RegExp(`^\\s*${escapeRegexLiteral(canonical)}\\s*$`, 'i'),
+              ],
+            };
     }
     return mongoFilter(filter);
   }

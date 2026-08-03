@@ -27,8 +27,13 @@ function formatDate(d: Date | string | undefined): string {
 }
 
 function statusColor(status: string): "success" | "warning" | "error" {
-  const s = (status || "").toLowerCase();
-  if (s === "approved") return "success";
+  // Trimmed as well as lowercased, mirroring the API canonicaliser: a padded
+  // "  PAID  " would otherwise fall through to the rejected colour.
+  const s = (status || "").trim().toLowerCase();
+  // `paid` is the same settled state as `approved` for a conversion, and a
+  // legitimate terminal success for a withdrawal (this helper serves both).
+  // Without it a paid row renders in the rejected colour.
+  if (s === "approved" || s === "paid") return "success";
   if (s === "pending") return "warning";
   return "error";
 }
