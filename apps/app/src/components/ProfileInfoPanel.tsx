@@ -619,6 +619,11 @@ function ProfilePersonalInformationPanel({
       ) : null}
 
       <View style={styles.formCard}>
+        {/* #1339 — default is VIEW mode. Input-box chrome before tapping Edit
+            read as editable and confused members, even though the controls were
+            already non-editable. Fields are ABSENT here, not disabled. */}
+        {isEditing ? (
+          <>
         {/* Name — placeholder-only input, no label, no icon */}
         <View style={[styles.inputBox, focusedField === "name" ? styles.inputBoxFocused : null]}>
           <TextInput
@@ -776,12 +781,60 @@ function ProfilePersonalInformationPanel({
           </View>
         </View>
 
+          </>
+        ) : (
+          <View style={styles.readOnlyList} testID="personal-information-view">
+            <ProfileReadOnlyRow label={tc("Name")} value={username} />
+            {/* `idType` defaults to "national" even when nothing was entered, so
+                labelling an empty row "National ID" would assert a choice the
+                member never made. Only name the type once an ID exists. */}
+            <ProfileReadOnlyRow
+              label={idNumber ? (idType === "passport" ? tc("Passport ID") : tc("National ID")) : tc("Citizen or Passport ID")}
+              value={idNumber}
+            />
+            <ProfileReadOnlyRow label={tc("Legal Address")} value={address} />
+            <ProfileReadOnlyRow label={tc("Country")} value={country} />
+            <ProfileReadOnlyRow label={tc("State")} value={state} />
+            <ProfileReadOnlyRow label={tc("City")} value={city} />
+            <ProfileReadOnlyRow label={tc("Zip Code")} value={zip} />
+            {/* Linking stays reachable: navigation, not editing. */}
+            <View style={styles.readOnlyRow}>
+              <Link asChild href="/profile/info">
+                <Text style={styles.linkText}>{tc("Link Email")}</Text>
+              </Link>
+              <Text style={email ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{email || EMPTY_VALUE_DASH}</Text>
+            </View>
+            <View style={styles.readOnlyRow}>
+              <Link asChild href="/profile/verify-phone">
+                <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
+              </Link>
+              <Text style={phone ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{phone || EMPTY_VALUE_DASH}</Text>
+            </View>
+            <ProfileReadOnlyRow label={tc("Gender")} value={gender} />
+            <ProfileReadOnlyRow label={tc("Birthdate")} value={birthdate} />
+          </View>
+        )}
+
         <Text style={styles.privacyDisclaimer}>
           {tc(
             "We use this information only to verify your identity and process withdrawals, as described in our Privacy Notice.",
           )}
         </Text>
       </View>
+    </View>
+  );
+}
+
+/** Locale-neutral placeholder: a word would need catalog + overlay entries. */
+const EMPTY_VALUE_DASH = "\u2014";
+
+/** #1339 — borderless read-only row. Anything that looks like a form field belongs in the edit branch. */
+function ProfileReadOnlyRow({ label, value }: { label: string; value: string }) {
+  const styles = useThemedStyles(createProfileInfoPanelStyles);
+  return (
+    <View style={styles.readOnlyRow}>
+      <Text style={styles.readOnlyLabel}>{label}</Text>
+      <Text style={value ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{value || EMPTY_VALUE_DASH}</Text>
     </View>
   );
 }
@@ -1383,6 +1436,30 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 14,
     textAlign: "right",
+  },
+  readOnlyList: {
+    gap: 14,
+  },
+  readOnlyRow: {
+    gap: 4,
+  },
+  readOnlyLabel: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  readOnlyValue: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  readOnlyValueEmpty: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 16,
+    lineHeight: 22,
   },
   privacyDisclaimer: {
     color: colors.muted,
