@@ -3,6 +3,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 describe('AffiliateTrackingService', () => {
@@ -64,14 +65,17 @@ describe('AffiliateTrackingService', () => {
       ),
     ).resolves.toEqual({ deeplink: 'https://tracking.example/member-link' });
 
-    expect(offerModel.findOne).toHaveBeenCalledWith({
-      source: 'optimise',
-      offer_id: 5031,
-      merchant_id: 103877,
-      disabled: { $ne: true },
-      status: { $nin: ['pending_review', 'rejected'] },
-      partner_availability: { $ne: 'unavailable' },
-    });
+    // Reference the shared constant rather than restating its clauses, so a
+    // future edit to the liveness rule propagates here instead of leaving this
+    // test asserting a rule the mint no longer uses.
+    expect(offerModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'optimise',
+        offer_id: 5031,
+        merchant_id: 103877,
+        ...ACTIVE_OFFER_FILTER,
+      }),
+    );
     expect(provider.mintTrackingLink).toHaveBeenCalledWith({
       userId,
       offerId: 5031,
@@ -104,6 +108,61 @@ describe('AffiliateTrackingService', () => {
       'https://clk.omgt1.com/member-link',
       'https://tracking.example/c/5031',
     );
+  });
+
+  // A brand created through admin's "Paste tracking URL" mode is stored as
+  // `source: 'manual'` with no registered provider, so it renders to customers
+  // but can never mint. The identity lookup misses (the caller asks for the
+  // partner network the brand advertises), and the generic "not available"
+  // conflated that with a genuinely absent offer — the same conflation #1503
+  // split for `missing_row`. Ops needs to tell "nothing here" from "here, but
+  // wired to no network".
+  it('distinguishes an unmintable manual integration from a genuinely missing offer', async () => {
+    const lean = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ source: 'manual' });
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const registry = {
+      providerFor: jest.fn((source: string) =>
+        source === 'manual' ? null : { isEnabled: () => true },
+      ),
+    };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'involve',
+          offer_id: 116955730846111,
+          merchant_id: 116955730846111,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toThrow(/manual integration/i);
+  });
+
+  it('keeps the generic refusal when no offer row exists at all', async () => {
+    const lean = jest.fn().mockResolvedValue(null);
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const registry = { providerFor: jest.fn().mockReturnValue(null) };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        { source: 'involve', offer_id: 999, merchant_id: 999, deeplink: '' },
+        userId,
+      ),
+    ).rejects.toThrow('Affiliate offer is not available');
   });
 
   it('treats the exact stored coupon tracking link as a general mint', async () => {
