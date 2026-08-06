@@ -367,7 +367,11 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: spacing.xs,
       justifyContent: "center",
-      minHeight: 40,
+      // 44 is the tap-target floor (docs/UI_DESIGN_SYSTEM.md §1). Raising this
+      // ALSO requires raising the trailing constant in
+      // getProductDiscoveryCardHeight — the virtualised list reserves each row
+      // from that number, so a taller button without it overflows and clips.
+      minHeight: 44,
       paddingHorizontal: spacing.md,
     },
     productDiscoveryShopNowText: {
@@ -606,7 +610,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       borderRadius: 8,
       flexDirection: "row",
       gap: spacing.sm,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
     },
