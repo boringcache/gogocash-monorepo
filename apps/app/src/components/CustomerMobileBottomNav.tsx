@@ -1,14 +1,18 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import {
+  Animated,
+  type LayoutChangeEvent,
   Modal,
   Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
 import { BlurView } from "expo-blur";
+import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import {
   CircleUserRound as ProfileIcon,
   Home as HomeIcon,
@@ -19,6 +23,13 @@ import {
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import {
+  NAV_COLLAPSED_MIN_TAP_TARGET,
+  resolveCollapsedNavInset,
+  useBottomNavCollapseProgress,
+  WALLET_TAB_FLEX,
+} from "@mobile/components/bottomNavScrollCollapse";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
@@ -45,12 +56,56 @@ import {
   type BottomNavRouteId,
 } from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
-import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, typography } from "@mobile/theme/tokens";
+
+/**
+ * Shrunk-state geometry (owner-approved 2026-08-06). The open values stay where they
+ * are: `mobileShellLayout.bottomNavMinHeight` (62) is read by
+ * `getToastBottomClearance`, and toasts deliberately keep clearing the OPEN height —
+ * sizing them to the shrunk bar would let a toast slide under the nav the moment it
+ * re-expands.
+ */
+const BOTTOM_NAV_COLLAPSED_MIN_HEIGHT = 46;
+/**
+ * Wallet is a fully rounded mint FRAME inside the bar, not a raised disc
+ * (owner-approved 2026-08-06, design D1 wide).
+ *
+ * The raised 46pt disc overhung the pill by 26pt, which put its "Wallet" title below
+ * the other four titles — the owner's actual complaint. Wrapping the icon and the
+ * title in one frame lands the title on the same line as its neighbours, and with
+ * nothing overhanging, the bar shrinks as a single shape.
+ *
+ * Wider than tall on purpose: at full radius a near-square frame just reads as a
+ * circle, which is what the disc already was.
+ */
+const BOTTOM_NAV_WALLET_FRAME_PAD_X = 10;
+const BOTTOM_NAV_WALLET_FRAME_MARGIN_X = 2;
+
+/**
+ * Pill chrome. Named because the collapsed-width floor has to reserve it — the tabs
+ * divide the bar MINUS these, and treating them as zero silently broke the 44pt
+ * minimum on small phones.
+ */
+const BOTTOM_NAV_PILL_PAD_X = 6;
+const BOTTOM_NAV_PILL_BORDER = 1;
+
+/**
+ * True Liquid Glass, where the OS has it (owner-approved 2026-08-06: "both versions
+ * — real glass for those that have it, current design for the rest").
+ *
+ * iOS 26 only; expo-glass-effect falls back to a plain View on Android and web,
+ * which is why the frosted path below is not optional — it is what everyone else
+ * actually sees, and the fallback would otherwise be an untinted transparent box.
+ *
+ * Resolved once at module scope: the OS cannot gain Liquid Glass mid-session, and
+ * calling it per render would be a native bridge hop on every collapse frame.
+ */
+const usesLiquidGlass = isLiquidGlassAvailable();
 
 type BottomNavIconComponent = ComponentType<{
   color?: string;
@@ -94,6 +149,80 @@ export function CustomerMobileBottomNav({
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
   const walletReveal = useWalletReveal();
+  const { width: windowWidth } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  const collapse = useBottomNavCollapseProgress(reducedMotion);
+  /**
+   * Natural label height, measured once. It cannot be a constant: Thai labels wrap
+   * to two lines by design (#1148), so the box is 12pt or 24pt depending on locale,
+   * and a hardcoded value would clip Thai in the OPEN state.
+   *
+   * Until it is known the labels keep `height: auto`, which is already correct —
+   * the nav mounts open, and a number is only needed once the user scrolls.
+   */
+  const [labelBox, setLabelBox] = useState<number | null>(null);
+  const onLabelLayout = (event: LayoutChangeEvent) => {
+    const measured = event.nativeEvent.layout.height;
+    setLabelBox((current) =>
+      current === null && measured > 0 ? measured : current,
+    );
+  };
+  /**
+   * The shrunk bar also loses LENGTH, matching Instagram's minimised bar.
+   *
+   * Derived from the real width and the real visible tab count rather than being a
+   * constant: featureFlags can hide tabs, and an inset tuned on a 430pt phone would
+   * leave a 320pt one with unreachable targets. resolveCollapsedNavInset gives up
+   * the shrink before it gives up reachability.
+   */
+  const visibleNavItems = filterHiddenBottomNavItems(webMobileBottomNavItems);
+  const navAvailableWidth =
+    Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
+    mobileShellLayout.bottomNavEdgeGap * 2;
+  const navSideInset = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [
+      0,
+      resolveCollapsedNavInset({
+        availableWidth: navAvailableWidth,
+        // Chrome the tabs never get to share. Derived, not a literal: the pill's
+        // border and padding plus the Wallet frame's margins. Omitting it measured
+        // 38.2pt per neighbour on a 320pt phone while the sums claimed 44.
+        chromeWidth:
+          BOTTOM_NAV_PILL_BORDER * 2 +
+          BOTTOM_NAV_PILL_PAD_X * 2 +
+          BOTTOM_NAV_WALLET_FRAME_MARGIN_X * 2,
+        // Flex UNITS, not a tab count: Wallet is wider, so the narrowest tab gets
+        // the remainder / (4 + WALLET_TAB_FLEX). Counting tabs put a 320pt phone
+        // at 43.99pt per neighbour.
+        flexUnits: visibleNavItems.length - 1 + WALLET_TAB_FLEX,
+      }),
+    ],
+  });
+  const navMinHeight = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [
+      mobileShellLayout.bottomNavMinHeight,
+      BOTTOM_NAV_COLLAPSED_MIN_HEIGHT,
+    ],
+  });
+  const labelOpacity = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0],
+  });
+  const labelHeight =
+    labelBox === null
+      ? undefined
+      : collapse.interpolate({ inputRange: [0, 1], outputRange: [labelBox, 0] });
+  // Holds the strip the pill gave up, so a scroll-and-tap cannot reach the offer
+  // underneath it — the exact mis-tap Instagram users report on their own collapse.
+  const deadZoneHeight = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [
+      0,
+      mobileShellLayout.bottomNavMinHeight - BOTTOM_NAV_COLLAPSED_MIN_HEIGHT,
+    ],
+  });
   const walletFabRef = useRef<View | null>(null);
   // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
   // be invoked on unmount: otherwise a measureInWindow callback that
@@ -188,12 +317,28 @@ export function CustomerMobileBottomNav({
           webScrollContainerChild ? webFixedBottomNavStyle : null,
         ]}
       >
-        <View
+        {/* Inert filler for the height the pill gave up. It must sit OUTSIDE the
+            pill: once the pill is short, this is the only thing standing between a
+            mid-scroll tap and the offer card underneath. */}
+        <Animated.View style={[styles.bottomNavDeadZone, { height: deadZoneHeight }]} />
+        <Animated.View
           style={[
             styles.bottomNav,
             {
-              backgroundColor: surfaces.bottomNavBackground,
-              borderColor: surfaces.bottomNavBorder,
+              // Liquid Glass brings its own material. Keeping the 0.52 tint on top
+              // of it would be the "glass sandwich" — two translucent layers
+              // fighting, and the tint wins, so the real glass would be paid for
+              // and then hidden. The rim goes too: the material draws its own edge.
+              backgroundColor: usesLiquidGlass
+                ? "transparent"
+                : surfaces.bottomNavBackground,
+              borderColor: usesLiquidGlass
+                ? "transparent"
+                : surfaces.bottomNavBorder,
+              // Pulls the pill in from both sides while shrunk. The tabs are
+              // flex:1 so they redistribute themselves inside the narrower bar.
+              marginHorizontal: navSideInset,
+              minHeight: navMinHeight,
             },
           ]}
         >
@@ -206,7 +351,15 @@ export function CustomerMobileBottomNav({
               getToastBottomClearance derives from that constant, so toasts
               follow automatically and the #1421 contract still holds. */}
           <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
-            {Platform.OS === "web" ? (
+            {usesLiquidGlass ? (
+              // iOS 26. "regular" rather than "clear": clear is for glass over a
+              // controlled backdrop, and this pill floats over arbitrary brand
+              // artwork where the labels still have to be readable.
+              <GlassView
+                glassEffectStyle="regular"
+                style={StyleSheet.absoluteFill}
+              />
+            ) : Platform.OS === "web" ? (
               // Web: drive backdrop-filter directly. expo-blur's web build ties
               // its scrim alpha to `intensity` — the 18px blur the design calls
               // for drags a ~0.7 darkening with it, which alone is heavier than
@@ -223,13 +376,17 @@ export function CustomerMobileBottomNav({
               />
             )}
           </View>
-          {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
+          {visibleNavItems.map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
             const emphasized = "emphasized" in item && item.emphasized;
             const comingSoon = isGoLinkComingSoonTab(item.href);
             // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
-            const showActivePill = active && !emphasized;
+            // Wallet used to be excluded from every active cue, so being ON the
+            // wallet page looked identical to being anywhere else. A filled mint
+            // frame reads as selected already, so it needs the second cue MORE
+            // than the flat tabs do, not less.
+            const showActivePill = active;
             const label = tc(item.label);
             const webSelectedProps =
               Platform.OS === "web" ? ({ "aria-selected": active } as const) : null;
@@ -254,18 +411,13 @@ export function CustomerMobileBottomNav({
                 style={StyleSheet.flatten([
                   styles.bottomNavItem,
                   emphasized ? styles.bottomNavItemEmphasized : null,
-                  showActivePill ? styles.bottomNavItemActive : null,
+                  showActivePill && !emphasized ? styles.bottomNavItemActive : null,
+                  emphasized && active ? styles.bottomNavItemEmphasizedActive : null,
                 ])}
               >
-                <View
+                <Animated.View
                   ref={emphasized ? walletFabRef : undefined}
-                  style={[
-                    styles.bottomNavIcon,
-                    emphasized ? styles.bottomNavIconEmphasized : null,
-                    emphasized && active
-                      ? styles.bottomNavIconEmphasizedActive
-                      : null,
-                  ]}
+                  style={styles.bottomNavIcon}
                 >
                   {/* The fade sits HERE, not on the pressable: opacity applies
                       to the whole subtree and a child can never be more opaque
@@ -287,21 +439,46 @@ export function CustomerMobileBottomNav({
                     />
                   </View>
                   {comingSoon ? <GoLinkSoonBadge /> : null}
-                </View>
-                <Text
-                  numberOfLines={2}
+                </Animated.View>
+                {/* Once the labels are gone, colour is the ONLY thing left marking
+                    the active tab — and it sits over a blurred photo. This dot is
+                    the non-colour cue, fading in exactly as the label fades out.
+                    Absolutely positioned so it needs none of the height the label
+                    just surrendered. */}
+                {showActivePill ? (
+                  <Animated.View
+                    style={[
+                      styles.bottomNavActiveDot,
+                      // A mint dot on the mint frame is invisible.
+                      emphasized ? styles.bottomNavActiveDotEmphasized : null,
+                      { opacity: collapse },
+                    ]}
+                  />
+                ) : null}
+                <Animated.View
+                  onLayout={labelBox === null ? onLabelLayout : undefined}
                   style={[
-                    styles.bottomNavLabel,
-                    active ? styles.bottomNavTextActive : null,
-                    comingSoon ? styles.bottomNavComingSoonLabel : null,
+                    styles.bottomNavLabelBox,
+                    { opacity: labelOpacity },
+                    labelHeight === undefined ? null : { height: labelHeight },
                   ]}
                 >
-                  {label}
-                </Text>
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      styles.bottomNavLabel,
+                      active ? styles.bottomNavTextActive : null,
+                      emphasized ? styles.bottomNavLabelEmphasized : null,
+                      comingSoon ? styles.bottomNavComingSoonLabel : null,
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </Animated.View>
               </MotionPressable>
             );
           })}
-        </View>
+        </Animated.View>
       </View>
       {goLinkSheetOpen ? (
         <Modal animationType="none" statusBarTranslucent transparent visible>
@@ -417,7 +594,7 @@ function BottomNavIcon({
   return (
     <Icon
       color={color}
-      size={emphasized ? 20 : 21}
+      size={21}
       strokeWidth={typography.iconStrokeWidth}
     />
   );
@@ -436,18 +613,20 @@ function createBottomNavStyles(colors: ThemeColors) {
     bottomNav: {
       alignItems: "center",
       borderRadius: 26,
-      borderWidth: 1,
+      borderWidth: BOTTOM_NAV_PILL_BORDER,
       boxShadow: shadows.bottomNavCss,
       flexDirection: "row",
       justifyContent: "space-between",
       // Single source of truth: the toast measures this to clear the nav
       // (getToastBottomClearance). Two copies of 86 would drift apart.
       minHeight: mobileShellLayout.bottomNavMinHeight,
-      paddingHorizontal: 6,
+      paddingHorizontal: BOTTOM_NAV_PILL_PAD_X,
     },
     // The blur is clipped by its OWN wrapper, not by the nav. Putting
-    // overflow:"hidden" on bottomNav would clip the emphasized Wallet item,
-    // which deliberately overhangs the pill by 32pt (bottomNavItemEmphasized).
+    // overflow:"hidden" on bottomNav is still wrong, but no longer because of the
+    // Wallet item — that stopped overhanging when it became an inline frame. The
+    // remaining reason is the GoGoLink "Soon" badge, which sits at right:-12/top:-8
+    // and would be clipped.
     bottomNavBlurClip: {
       borderRadius: 26,
       overflow: "hidden",
@@ -468,14 +647,48 @@ function createBottomNavStyles(colors: ThemeColors) {
       flex: 1,
       gap: 2,
       justifyContent: "center",
+      /**
+       * A floor, not a calculation. The collapsed-width maths reserves room for
+       * 44pt per flex unit, but measured on the page the Wallet frame took 1.84x a
+       * neighbour rather than the 1.5 its flexGrow asks for — its content and
+       * padding push its basis above zero. Rather than model that, every tab
+       * refuses to render below the minimum, so no arithmetic error can produce an
+       * untappable tab. The inset floor still prevents the row overflowing.
+       */
+      minWidth: NAV_COLLAPSED_MIN_TAP_TARGET,
       paddingHorizontal: 2,
       paddingVertical: 6,
     },
     // The approved design marks the active tab with colour alone — no filled
     // pill behind it. A wash would fight the frosted panel it sits on.
     bottomNavItemActive: {},
+    /**
+     * The Wallet frame. No `marginTop` — it does not overhang any more.
+     *
+     * `flex: WALLET_TAB_FLEX` makes it wider than tall, which is what lets the full
+     * radius read as a stadium instead of collapsing back into a circle. It also
+     * takes width from the four neighbours, which is why the collapsed-width floor
+     * counts flex units rather than tabs.
+     *
+     * `overflow: hidden` is what tightens the frame around the icon alone once the
+     * label box has surrendered its height.
+     */
     bottomNavItemEmphasized: {
-      marginTop: -26,
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      flex: WALLET_TAB_FLEX,
+      marginHorizontal: BOTTOM_NAV_WALLET_FRAME_MARGIN_X,
+      overflow: "hidden",
+      paddingHorizontal: BOTTOM_NAV_WALLET_FRAME_PAD_X,
+    },
+    /**
+     * On the Wallet page. A filled mint frame already looks selected, so selection
+     * needs a cue the resting state does not already spend: a light inner rim, plus
+     * the same dot the flat tabs use.
+     */
+    bottomNavItemEmphasizedActive: {
+      boxShadow:
+        "inset 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 14px rgba(0, 204, 153, 0.4)",
     },
     bottomNavIcon: {
       alignItems: "center",
@@ -483,23 +696,6 @@ function createBottomNavStyles(colors: ThemeColors) {
       justifyContent: "center",
       minWidth: 21,
     },
-    // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
-    bottomNavIconEmphasized: {
-      backgroundColor: colors.primary,
-      // Dark: a near-black rim so the disc punches a hole in the frosted panel
-      // rather than sitting on it as a light ring.
-      // Light: that same rim read as a hard black outline on the white bar, so
-      // the ring borrows the green the selected tab label already uses.
-      borderColor: pickThemed(colors, colors.primaryDark, "rgba(15,17,16,0.9)"),
-      borderRadius: radii.chip,
-      borderWidth: 3,
-      boxShadow: "0 6px 16px rgba(0, 204, 153, 0.4)",
-      height: 46,
-      width: 46,
-    },
-    // Emphasize is not selection: the approved design draws one Wallet disc and
-    // never grows it, so selected and unselected share the same geometry.
-    bottomNavIconEmphasizedActive: {},
     // Auth not yet resolved: a neutral disc that matches neither final state.
     bottomNavProfilePending: {
       backgroundColor: colors.borderStrong,
@@ -535,6 +731,42 @@ function createBottomNavStyles(colors: ThemeColors) {
       // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
       height: 21,
       width: 21,
+    },
+    // Wraps the label so its height can collapse to zero. The Text itself cannot
+    // own that: clipping a Text to 0 leaves the glyphs painted outside the box on
+    // web, and the pill only shrinks if this space is actually surrendered.
+    bottomNavLabelBox: {
+      overflow: "hidden",
+      width: "100%",
+    },
+    // Non-colour marker for the shrunk state, where the label is gone. 3pt is
+    // deliberately small: at rest the labels already say where you are, so this
+    // must not read as a second selection style in the open state.
+    bottomNavActiveDot: {
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      bottom: 3,
+      height: 3,
+      position: "absolute",
+      width: 3,
+    },
+    // Absorbs taps in the strip the shrunk pill no longer covers.
+    bottomNavDeadZone: {
+      width: "100%",
+    },
+    /**
+     * White, per the owner's explicit call on design D1 after being shown the
+     * measurement: white on colors.primary is 2.08:1, under the 4.5:1 that 9px text
+     * wants. Their decision, recorded here so it reads as a choice rather than an
+     * oversight — the alternatives offered were a near-black title (9.15:1) or a
+     * deeper green frame (5.12:1).
+     */
+    bottomNavLabelEmphasized: {
+      color: colors.white,
+    },
+    // White rather than mint: the dot sits ON the mint frame here.
+    bottomNavActiveDotEmphasized: {
+      backgroundColor: colors.white,
     },
     bottomNavLabel: {
       color: colors.muted,
