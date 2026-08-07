@@ -824,6 +824,107 @@ describe("QuestTable management tabs", () => {
   });
 
   /**
+   * GGQ August 2026 was created 1h41m AFTER its own start instant, so it was
+   * born already-running and every prize edit since has landed on this path.
+   * The operator reported "looked fine, saving, saved — setup gone", and the
+   * quest still carries `rewards: []`, so the tiers they typed never reached
+   * the API. Declining is already pinned above; this pins the other half —
+   * once the operator accepts the live change, the amounts they actually typed
+   * must be what gets sent.
+   */
+  it("sends the typed prize tiers once the live change is confirmed", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_rewards: false,
+        can_edit_rewards_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    questQueries.saveQuestRewards.mockResolvedValue(quest);
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
+    const reward = screen.getByLabelText("Reward");
+    await user.clear(reward);
+    await user.type(reward, "9999");
+    await user.click(
+      screen.getByRole("button", { name: /Save quest changes/i }),
+    );
+
+    expect(
+      await screen.findByText(/campaign is already running/i),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Change prize tiers" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          acknowledge_live_reward_change: true,
+          rewards: [{ rank: 1, reward: 9999, currency: "THB" }],
+        }),
+      ),
+    );
+  });
+
+  /**
+   * The notice inside the effective-tasks panel was gated on
+   * `campaignEconomicsFrozen`, which is true for EVERY started campaign.
+   * Rendered above the task list it reads as "your tasks are frozen" — the
+   * operator saw it on GGQ August and stopped trying to swap out an offer the
+   * merchant had paused, so a dead task sat on the board all month.
+   *
+   * Campaign economics (window, audience, caps) genuinely are frozen once
+   * entrants are competing. Task economics are not, until the earning window
+   * closes. This panel speaks for the latter, and the comment above the notice
+   * already said so — the condition simply did not match it.
+   */
+  it("given a running campaign > then the freeze notice says the task list is still editable", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      await screen.findByText(/task list below is still editable/i),
+    ).toBeVisible();
+  });
+
+  /**
+   * The other direction: once the earning window closes the task list really is
+   * frozen, and promising otherwise would be worse than saying nothing.
+   */
+  it("given a closed earning window > then no editable promise is made", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: false,
+        freeze_reason: "QUEST_ECONOMICS_WINDOW_CLOSED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      (await screen.findAllByText(/earning window has closed/i))[0],
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/task list below is still editable/i),
+    ).not.toBeInTheDocument();
+  });
+
+  /**
    * Six bare file inputs told an operator nothing about where an image lands
    * or how large it should be. Placement and spec both come from the media
    * registry, so a dimension change reaches the editor without an edit here.
