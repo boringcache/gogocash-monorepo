@@ -543,7 +543,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  // POST that only reads. The class carries RolesGuard but no class-level
+  // @Roles, so a route without its own tier is one RolesGuard fails open on.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('getConversionInWithdraw')
@@ -867,6 +870,7 @@ export class AdminController {
   // Class-level AuthAdminGuard + RolesGuard already apply; no @Roles so any
   // authenticated admin (including viewer) may read — matches RBAC contract.
   // POST kept for the current UI client; GET is the preferred list shape.
+  @Roles('viewer')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ListMyCashbackUsersDto })

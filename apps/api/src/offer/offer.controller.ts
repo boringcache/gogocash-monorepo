@@ -152,7 +152,10 @@ export class OfferController {
     return this.offerService.getCouponId(offerId);
   }
 
-  @UseGuards(AuthAdminGuard)
+  // Editing a coupon must not be cheaper than deleting one: archiveCoupon
+  // (DELETE /offer/coupons/:id) below already requires approver.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: UpdateCouponDto })

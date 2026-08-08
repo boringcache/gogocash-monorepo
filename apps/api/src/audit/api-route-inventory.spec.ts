@@ -102,19 +102,31 @@ describe('API route inventory', () => {
     // +1 controller, +2 paths, +2 role_gated: stuck-reservation-admin controller
     // with GET /admin/affiliate/stuck-reservations and
     // POST /admin/affiliate/stuck-reservations/clear.
-    // -3 authenticated / +3 role_gated, total unchanged: the three withdraw
-    // reward-minting routes (add-reward-conversion, create-reward-list,
-    // create-conversion-reward) gained RolesGuard + @Roles('superadmin'). They
-    // were reachable by any authenticated admin because RolesGuard fails open
-    // without @Roles; they now count as role_gated rather than merely
-    // authenticated. No route was added or removed.
+    // -31 authenticated / +31 role_gated, total unchanged. Routes carrying
+    // AuthAdminGuard with no @Roles were reachable by any authenticated admin,
+    // because RolesGuard fails open on an empty requirement; declaring a tier
+    // moves them from `authenticated` to `role_gated`. No route was added or
+    // removed. The 31:
+    //   3  withdraw reward minting (add-reward-conversion, create-reward-list,
+    //      create-conversion-reward) -> superadmin
+    //   7  TasksController, class-level -> superadmin. GETs that mutate: the
+    //      monthly rank payout and conversion payment status.
+    //   7  GoogleDriveController, class-level -> superadmin (0 callers)
+    //   3  withdraw contact-change flow (send/verify OTP, update-withdraw-user)
+    //      -> approver, tiered as one unit
+    //   3  withdraw admin eligibility checks -> viewer (POSTs that only read)
+    //   2  AdminController read POSTs -> viewer
+    //   2  involve-xtra sync (campaigns, shops) -> superadmin
+    //   2  InvolveController update/remove -> superadmin
+    //   1  OfferController.updateCoupon -> approver, matching archiveCoupon
+    //   1  AuthController.loginAi -> viewer (existence oracle only)
     expect(inventory.counts).toEqual({
       total: 399,
       controllers: 54,
       paths: 345,
       public: 60,
-      authenticated: 180,
-      role_gated: 152,
+      authenticated: 152,
+      role_gated: 180,
       partner_scoped: 1,
       internal: 6,
     });
