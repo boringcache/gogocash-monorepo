@@ -382,20 +382,26 @@ export class WithdrawController {
     return this.withdrawService.updateMethodData(id, userId, body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  // Reward minting is superadmin-only. `AuthAdminGuard` alone authenticates but
+  // never authorizes, and `RolesGuard` fails open without `@Roles`, so omitting
+  // either line here reopens all three routes to every admin down to `viewer`.
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Patch('admin/add-reward-conversion')
   async adminAddRewardConversion() {
     return this.withdrawService.adminAddRewardConversionForQuest();
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @ApiBody({ type: RequestCreateRewardList })
   @Post('create-reward-list')
   async createRewardList(@Body() body: RequestCreateRewardList) {
     return this.withdrawService.createRewardList(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('superadmin')
   @Post('create-conversion-reward')
   @ApiBody({ type: RequestCreateConversionReward })
   async createConversionReward(@Body() body: RequestCreateConversionReward) {

@@ -102,13 +102,19 @@ describe('API route inventory', () => {
     // +1 controller, +2 paths, +2 role_gated: stuck-reservation-admin controller
     // with GET /admin/affiliate/stuck-reservations and
     // POST /admin/affiliate/stuck-reservations/clear.
+    // -3 authenticated / +3 role_gated, total unchanged: the three withdraw
+    // reward-minting routes (add-reward-conversion, create-reward-list,
+    // create-conversion-reward) gained RolesGuard + @Roles('superadmin'). They
+    // were reachable by any authenticated admin because RolesGuard fails open
+    // without @Roles; they now count as role_gated rather than merely
+    // authenticated. No route was added or removed.
     expect(inventory.counts).toEqual({
       total: 399,
       controllers: 54,
       paths: 345,
       public: 60,
-      authenticated: 183,
-      role_gated: 149,
+      authenticated: 180,
+      role_gated: 152,
       partner_scoped: 1,
       internal: 6,
     });
