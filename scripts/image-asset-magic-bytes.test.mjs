@@ -35,8 +35,9 @@
 // coupling the two would mean the security check gets disabled to land an
 // unrelated asset rename.
 //
-// Trivy cannot cover this: its DB does not carry either advisory at any
-// severity, verified against a 2026-08-07 database. This test is the gate.
+// Trivy coverage is time-dependent: its 2026-08-07 DB missed both advisories,
+// while a fresh 2026-08-08 DB reports them. Trivy now enforces the dated risk
+// acceptance; this test is the input-side control that makes it defensible.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { openSync, readSync, closeSync } from "node:fs";
@@ -50,7 +51,15 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // narrower, but a future config change could widen it, and reading a few
 // hundred file headers costs milliseconds.
 const IMAGE_EXTENSIONS =
-  /\.(png|jpe?g|gif|webp|bmp|psd|tiff?|ktx|ico|icns|heic|heif|jxl|avif)$/i;
+  /\.(png|jpe?g|gif|webp|bmp|psd|tiff?|ktx|ico|icns|heic|heif|jxl|avif|svg)$/i;
+
+test("assets > SVG filenames cannot bypass dangerous magic-byte detection", () => {
+  assert.match("crafted.svg", IMAGE_EXTENSIONS);
+  assert.equal(
+    dangerousFormat(Buffer.concat([Buffer.from("icns", "ascii"), Buffer.alloc(4)])),
+    "ICNS (GHSA-w3rx-r6r6-pgpr)",
+  );
+});
 
 // ISOBMFF brands handled by image-size's HEIF path. `findBox` in 1.2.1 already
 // guards its offset (`offset += box.size > 0 ? box.size : 8`), so HEIF is NOT
@@ -124,7 +133,7 @@ function readHeader(absolutePath, bytes = 32) {
   }
 }
 
-test("assets > no tracked image carries magic bytes for an unpatchable image-size parser", () => {
+test("assets > tracked images stay outside the reviewed image-size parser risk boundary", () => {
   const files = trackedImageFiles();
 
   // Guard the guard: if the glob or `git ls-files` ever silently returns
@@ -146,6 +155,6 @@ test("assets > no tracked image carries magic bytes for an unpatchable image-siz
   assert.deepEqual(
     offenders,
     [],
-    "a tracked asset carries magic bytes for an image-size parser that loops forever on malformed input, and NO published version of image-size fixes it. metro parses every committed asset during `expo export`, so this hangs the web build (and the Depot cache-warm bake on pull requests). Remove or re-encode the file — do not rename it, image-size ignores the extension. Context: knowledge/practice/security-baseline.md",
+    "a tracked asset carries forbidden ICNS/JXL/HEIF-family magic bytes inside the reviewed image-size risk boundary. ICNS/JXL can loop on malformed input with NO published fix; HEIF is prohibited prophylactically because the current offset guard is the only boundary. Metro parses committed assets during `expo export`, before image scanning. Remove or re-encode the file — do not rename it, image-size ignores the extension. Context: knowledge/practice/security-baseline.md",
   );
 });
