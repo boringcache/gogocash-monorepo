@@ -149,10 +149,55 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
   });
 
   it("feedback > given the current destination is reselected > does not emit a false state-change cue", () => {
-    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+    const onActiveTabPress = vi.fn();
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
 
     fireEvent.click(findTab("Home"));
 
+    expect(hapticsSelection).not.toHaveBeenCalled();
+    expect(onActiveTabPress).toHaveBeenCalledTimes(1);
+    expect(onActiveTabPress).toHaveBeenCalledWith("home");
+    expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("reselect > given Wallet itself is already open > skips the reveal and delegates to the page", () => {
+    pathnameState.pathname = "/wallet";
+    const onActiveTabPress = vi.fn();
+
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
+
+    fireEvent.click(findTab("Wallet"));
+
+    expect(onActiveTabPress).toHaveBeenCalledWith("wallet");
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(hapticsSelection).not.toHaveBeenCalled();
+  });
+
+  it("reselect > given a Quest subpage is open > navigates to the Quest root instead of refreshing the subpage", () => {
+    pathnameState.pathname = "/quest/history";
+    const onActiveTabPress = vi.fn();
+
+    render(
+      createElement(CustomerMobileBottomNav, {
+        bottomInset: 0,
+        onActiveTabPress,
+      }),
+    );
+
+    fireEvent.click(findTab("Quest"));
+
+    expect(onActiveTabPress).not.toHaveBeenCalled();
+    expect(routerPush).toHaveBeenCalledWith("/quest");
     expect(hapticsSelection).not.toHaveBeenCalled();
   });
 

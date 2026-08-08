@@ -54,35 +54,47 @@ banner only marks itself dismissed after the server confirms the write. Data
 export goes through the session-bound `POST /pdpa/data-export`, never a fake
 success toast. Details in [data-rights](../compliance/data-rights.md).
 
-## The Trivy gate is not a complete dependency scanner
+## Trivy advisory coverage changes over time
 
 A green `DevSecOps / trivy · filesystem` does **not** mean zero known HIGH
 advisories in production dependencies. Measured on `main` at `e4fcc4e7`
 (2026-08-08), with a Trivy DB built 2026-08-07T19:08Z:
 
-| Advisory | Package (installed) | GitHub | Trivy at ANY severity |
+| Advisory | Package (installed) | GitHub | Trivy at ANY severity in that DB snapshot |
 | --- | --- | --- | --- |
 | GHSA-w3rx-r6r6-pgpr | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
 | GHSA-5p2g-fcmc-qvqq | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
 | GHSA-2v37-7h3g-55p8 | nanoid 3.3.16 | HIGH, CVSS 5.9 | **not reported** |
 | GHSA-55q2-fjhq-7xh7 | dompurify 3.4.12 | MEDIUM | MEDIUM (below the gate's `--severity CRITICAL,HIGH`) |
 
-Trivy found exactly **one** vulnerability in the whole tree at every severity
-including UNKNOWN and LOW. All four packages are `scope=runtime`.
+**Coverage update, 2026-08-08 07:27Z.** A fresh Depot scan later the same day
+downloaded a newer DB and reported the first three rows as HIGH under
+`CVE-2025-71329`, `CVE-2025-71330`, and `CVE-2026-67213`. The table above is
+retained as measured evidence that scanner coverage is time-dependent, not as
+current suppression guidance. The exact-version exceptions are now recorded in
+`.trivyignore.yaml`: nanoid expires immediately after its patch clears the
+seven-day release hold, while the two no-fix image-size entries force a monthly
+reachability and upstream re-review.
 
-It is a missing-advisory problem, not a threshold or a skipped path. Verified by
-scanning a synthetic lockfile pinning `nanoid@3.1.20`: Trivy reported
+In that DB snapshot, Trivy found exactly **one** vulnerability in the whole tree
+at every severity including UNKNOWN and LOW. All four packages are
+`scope=runtime`.
+
+At that DB snapshot it was a missing-advisory problem, not a threshold or a
+skipped path. Verified by scanning a synthetic lockfile pinning
+`nanoid@3.1.20`: Trivy reported
 CVE-2021-23566 and CVE-2024-55565 against it, so its DB covers the *package* and
 the npm ecosystem is being parsed — it simply does not carry the newer GHSA. The
 same synthetic scan reported nothing at all for `image-size`.
 
-Note also that Trivy rated both nanoid CVEs it *does* know as MEDIUM, and
-GitHub rates the missing one HIGH off a CVSS of 5.9. So even once Trivy ingests
-it, the `CRITICAL,HIGH` gate may still not fire. Severity is not portable
-between sources; do not treat one scanner's rating as the rating.
+At that snapshot Trivy rated both older nanoid CVEs it knew as MEDIUM, while
+GitHub rated the then-missing advisory HIGH off a CVSS of 5.9. The later DB did
+rate it HIGH, but that outcome is not guaranteed: severity is not portable
+between sources, so do not treat one scanner's rating as the rating.
 
 **How to actually check.** Trivy is the blocking gate and stays that way, but it
-is the floor, not the ceiling. For an authoritative view of known advisories:
+is the floor, not the ceiling: the same-day coverage change above proves its DB
+can lag an authoritative advisory source. For the current GitHub view:
 
 ```bash
 gh api "repos/mygogocash/gogocash-monorepo/dependabot/alerts?state=open" \
@@ -156,7 +168,9 @@ ship those file types."** `image-size` dispatches on magic bytes, not on the
 extension, so a `.png` carrying crafted ICNS bytes reaches the vulnerable parser.
 Content confusion is already the status quo here: several tracked `.png` files
 begin `ff d8 ff e0` (JPEG). `scripts/image-asset-magic-bytes.test.mjs` is the
-control that closes this, since Trivy's DB does not carry these advisories.
+control that closes this. Trivy's earlier DB did not carry these advisories;
+the fresh 2026-08-08 DB does, so the control is also the basis for the narrow
+build-time exceptions rather than a substitute for reporting them.
 
 **Precise status inside 1.2.1**, because the advisory titles overstate it:
 
@@ -174,11 +188,13 @@ reaches only `detector() → validate()`, which terminates, and the full
 `imageSize()` call is gated on `opts.isDev` — false in the deployed server. Worth
 knowing it is there before concluding "one copy, one dependent".
 
-**Do not add a `.trivyignore.yaml` entry for these.** Trivy does not report them
-at any severity, so a waiver gates nothing, and the contract in
-`scripts/ci-workflows.test.mjs` requires every entry to carry a future
-`expired_at` whose failure message says to land the version pin instead — an
-instruction no version can satisfy here.
+**Trivy exception policy changed with the DB evidence.** The fresh 2026-08-08 DB
+now reports both CVEs, so `.trivyignore.yaml` contains exact
+`pkg:npm/image-size@1.2.1` entries expiring 2026-09-08. Expiry means re-run this
+reachability review and check whether Metro replaced the dependency; there is
+no version pin to land while every published image-size release remains
+affected. The contract in `scripts/ci-workflows.test.mjs` pins both CVE IDs and
+their exact purl scope so a waiver cannot silently widen.
 
 ## Related
 
