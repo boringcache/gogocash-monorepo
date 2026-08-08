@@ -179,6 +179,11 @@ export interface LegacyRewardReconciliationCounts {
   unknown_model_quests: number;
   points_scanned: number;
   conversions_scanned: number;
+  /**
+   * MyCashback purchases removed from quest scope. Reported so the exclusion is
+   * auditable: a silent drop and a correct drop look identical in a total.
+   */
+  mycashback_conversions_excluded: number;
   social_rewards_scanned: number;
   reward_lists_scanned: number;
   manifests_scanned: number;
@@ -254,6 +259,38 @@ function conversionUserIdentityConflicts(
   const direct = stringId(conversion.user_id);
   const affiliate = affSub1UserId(conversion);
   return Boolean(direct && affiliate && direct !== affiliate);
+}
+
+/**
+ * MyCashback partner prefixes. `aff_sub1` on a MyCashback purchase is the FULL
+ * `buyerId` from `usermycashbacks` — prefix included — so `tmn.12345678901` is
+ * a complete, valid owner reference, just in a scheme this reconciler was never
+ * taught. Verified 2026-08: 4,942 of 4,967 distinct `tmn.` ids in `conversions`
+ * resolve to a real MyCashback member.
+ *
+ * EXPLICIT ALLOWLIST, ON PURPOSE. Matching the *shape* `<letters>.<digits>`
+ * would be less code and worse: an unrecognised partner would be silently
+ * dropped from quest scope, which is exactly how a real attribution bug hides.
+ * An unknown prefix keeps quarantining, so a human has to look at it.
+ */
+const MYCASHBACK_BUYER_PREFIXES = new Set(['tmn']);
+
+/**
+ * MyCashback purchases are OUT OF SCOPE for GoGoQuest prizes (founder decision,
+ * 2026-08). They are a separate product surface with its own cashback, and a
+ * quest prize is not payable against them.
+ *
+ * They must be EXCLUDED rather than quarantined. Quarantining treats valid data
+ * as damaged, and because any quarantined purchase holds its quest back, 28,067
+ * in-scope-looking MyCashback rows were enough to block EVERY quest payout —
+ * `quests_ready_planned: 0`. Excluding them removes them from consideration
+ * without asserting that anything is wrong.
+ */
+function isMyCashbackConversion(conversion: LegacyConversionEvidence): boolean {
+  const affSub1 = (conversion as { aff_sub1?: unknown }).aff_sub1;
+  if (typeof affSub1 !== 'string') return false;
+  const match = /^([a-z]+)\.\d+$/.exec(affSub1.trim());
+  return match !== null && MYCASHBACK_BUYER_PREFIXES.has(match[1]);
 }
 
 function stableValue(value: unknown): unknown {
@@ -554,8 +591,15 @@ export function buildLegacyRewardReconciliationPlan(
   const purchasePoints = snapshot.points.filter(
     (candidate) => candidate.type === 'add' && candidate.action === 'purchase',
   );
+  // Excluded at the SELECTION boundary, not at each lineage check. A MyCashback
+  // purchase should never enter the pipeline at all, so there is no later step
+  // that can mistake it for a main-app purchase with a broken owner.
+  const myCashbackConversions = snapshot.conversions.filter((conversion) =>
+    isMyCashbackConversion(conversion),
+  );
   const purchaseConversions = snapshot.conversions.filter(
     (conversion) =>
+      !isMyCashbackConversion(conversion) &&
       conversion.offer_name !== 'reward_conversion_quest' &&
       conversion.quest_synthetic_reward !== true &&
       conversion.conversion_id !== undefined &&
@@ -1432,6 +1476,7 @@ export function buildLegacyRewardReconciliationPlan(
     unknown_model_quests: unknownModelQuests.length,
     points_scanned: snapshot.points.length,
     conversions_scanned: snapshot.conversions.length,
+    mycashback_conversions_excluded: myCashbackConversions.length,
     social_rewards_scanned: snapshot.socialRewards.length,
     reward_lists_scanned: snapshot.rewardLists.length,
     manifests_scanned: snapshot.manifests.length,
