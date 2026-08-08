@@ -62,6 +62,8 @@ import {
   resolveProductTypeUpdate,
 } from 'src/offer/product-type.util';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
+import { AdminSessionService } from './session/admin-session.service';
+import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
@@ -315,15 +317,42 @@ export class AdminController {
     private readonly userAdminService: UserAdminService,
     private readonly adminInviteService: AdminInviteService,
     private readonly closedBetaInviteService: ClosedBetaInviteService,
+    private readonly adminSessions: AdminSessionService,
   ) {}
 
+  /**
+   * ADDITIVE ONLY. The response body is unchanged — same long-lived `token` the
+   * current Next.js admin stores server-side through NextAuth. Shortening it
+   * here would sign every operator out mid-session, because that client knows
+   * nothing about /admin/session/refresh.
+   *
+   * What is new is a Set-Cookie carrying an httpOnly refresh token, ignored by
+   * the existing client and consumed by the static SPA that replaces it. The
+   * body token gets shortened in Phase 1, once the SPA is the only caller.
+   */
   @Public()
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: LoginAdminDto })
   @Post('login')
-  login(@Body() createAdminDto: LoginAdminDto) {
-    return this.userAdminService.login(createAdminDto);
+  async login(
+    @Body() createAdminDto: LoginAdminDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.userAdminService.login(createAdminDto);
+
+    const { refreshToken } = this.adminSessions.issueTokens(
+      result as unknown as { _id: unknown; session_version?: number },
+      { rememberMe: createAdminDto.rememberMe },
+    );
+    const cookie = buildAdminRefreshCookie(refreshToken, {
+      // Server configuration only — never a request header, which the caller
+      // controls and could use to downgrade the cookie to plaintext.
+      secure: process.env.NODE_ENV === 'production',
+    });
+    response.cookie(cookie.name, cookie.value, cookie.options);
+
+    return result;
   }
 
   // ─── Admin invite + password reset (Resend-backed) ───
