@@ -434,8 +434,9 @@ export class AuthController {
    * unauthenticated enumeration of which Telegram IDs have GoGoCash
    * accounts (which then feeds Telegram-login impersonation attacks).
    */
+  @Roles('viewer')
   @Get('check-account-telegram/:id')
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   async checkAccountTelegram(@Req() req: Request) {

@@ -144,10 +144,11 @@ export class InvolveController {
     private readonly conversionIngestService: ConversionIngestService,
   ) {}
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiResponse({ status: 201, description: 'User login successfully' })
+  @Roles('viewer')
   @Get()
   findAll() {
     return this.involveService.findAll();
@@ -155,7 +156,8 @@ export class InvolveController {
 
   // V-5/stubs: admin-only. Per-method guards (this controller has no class-level
   // guard), so each previously-open route must be locked individually.
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('viewer')
   @Get('checkOfferDuplicate')
   checkOfferDuplicate() {
     return this.involveService.checkOfferDuplicate();

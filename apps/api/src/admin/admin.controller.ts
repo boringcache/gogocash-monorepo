@@ -389,18 +389,20 @@ export class AdminController {
     return this.adminInviteService.resetPassword(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('profile')
   getProfile(@Req() req: Request) {
     const user = req['user'] as any;
     return this.userAdminService.findById(user?.sub);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('roles')
   getRoles() {
     return {
@@ -411,9 +413,10 @@ export class AdminController {
     };
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('created-conversions')
   getCreatedConversions(
     @Query('limit') limit?: number,
@@ -425,9 +428,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('top-brands')
   getTopBrands() {
     return this.adminService.getTopBrands();
@@ -444,9 +448,10 @@ export class AdminController {
     return this.adminService.saveTopBrands(body);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('landing-rails')
   getLandingRails() {
     return this.adminService.getLandingRails();
@@ -499,9 +504,10 @@ export class AdminController {
     return this.adminService.create(createAdminDto);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('withdraw-all')
   withdrawAll(
     @Query('limit') limit?: number,
@@ -520,9 +526,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('conversion-all')
   getConversionAll(
     @Query('page') page?: string,
@@ -554,9 +561,10 @@ export class AdminController {
     return this.adminService.getConversionInWithdraw(body.data);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get('get-fee-rate')
   getFeeRate() {
     return this.adminService.getFeeRate();
@@ -629,9 +637,10 @@ export class AdminController {
     return this.adminService.remove(id, requireAdminActor(req));
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
+  @Roles('viewer')
   @Get()
   findAll(
     @Query('limit') limit?: number,
@@ -857,10 +866,11 @@ export class AdminController {
     return this.adminService.updateUser(id, updateUserDto?.mobile);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiBody({ type: UpdateUserDto })
+  @Roles('viewer')
   @Get('get-mycashback-user/:id')
   viewMyCahsback(@Param('id') id: string) {
     return this.adminService.getMyCashBackUser(id);
@@ -881,6 +891,7 @@ export class AdminController {
 
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('list-mycashback-users')
   listMyCashbackUsersGet(
     @Query(adminAuthValidation) query: ListMyCashbackUsersDto,
@@ -913,9 +924,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-home')
   getBannerHome() {
     return this.adminService.getBannerHome();
@@ -945,9 +957,10 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-specific-page/:target')
   getSpecificPageBanner(@Param('target') target: string) {
     return this.adminService.getSpecificPageBanner(target);
@@ -977,17 +990,19 @@ export class AdminController {
     );
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('banner-all-brand-page')
   getAllBrandBanner() {
     return this.adminService.getAllBrandBanner();
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('stored-media/stream')
   async streamStoredMedia(@Query('ref') ref: string, @Res() res: Response) {
     const { stream, contentType } =
@@ -1006,9 +1021,10 @@ export class AdminController {
     return this.adminService.updateConversionDataByConversionId(id);
   }
 
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
+  @Roles('viewer')
   @Get('get-deep-link-list')
   getDeepLinkList() {
     // console.log('Updating conversion data for ID:', id);

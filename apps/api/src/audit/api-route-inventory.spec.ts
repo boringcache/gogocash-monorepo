@@ -120,13 +120,24 @@ describe('API route inventory', () => {
     //   2  InvolveController update/remove -> superadmin
     //   1  OfferController.updateCoupon -> approver, matching archiveCoupon
     //   1  AuthController.loginAi -> viewer (existence oracle only)
+    //
+    // Then a further -62 authenticated / +62 role_gated: every remaining admin
+    // route carrying AuthAdminGuard without @Roles, all of them GET reads,
+    // declared `viewer`. That grants exactly the access they already had --
+    // `viewer` is the lowest tier and roleHasAccess is a rank comparison, so
+    // every admin role satisfies it. The point is not to restrict them, it is
+    // that a DECLARED tier cannot fail open, which is what lets the guard-tuple
+    // audit become CI-blocking.
+    //
+    // `authenticated` is now 90, and none of those 90 is admin-guarded: they
+    // are FirebaseAuthGuard customer routes. Zero admin routes remain ungated.
     expect(inventory.counts).toEqual({
       total: 399,
       controllers: 54,
       paths: 345,
       public: 60,
-      authenticated: 152,
-      role_gated: 180,
+      authenticated: 90,
+      role_gated: 242,
       partner_scoped: 1,
       internal: 6,
     });
