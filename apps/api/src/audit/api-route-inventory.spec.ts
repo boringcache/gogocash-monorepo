@@ -294,6 +294,77 @@ describe('API route inventory', () => {
     );
   });
 
+  /**
+   * The inverse of the two contracts below, and the one that was missing.
+   *
+   * `RolesGuard` fails OPEN — roles.guard.ts:33 returns true when no `@Roles()`
+   * metadata is present. So `AuthAdminGuard` on its own authenticates but does
+   * not authorize: every admin reaches the route, `viewer` included. The two
+   * existing assertions catch a declared role with the wrong guards; nothing
+   * caught an admin guard with no declared role at all, which classified as a
+   * benign 'authenticated' and read as safe in the inventory.
+   *
+   * This matters most once the admin panel becomes a static SPA and the
+   * client-side gate is editable by anyone holding the bundle — the API is then
+   * the only thing that refuses.
+   */
+  it('fails closed on an admin route that authenticates but never authorizes', () => {
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard],
+        rolesMetadata: undefined,
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'UNGATED_ADMIN_ROUTE',
+      }),
+    );
+
+    // RolesGuard present but no roles declared is the same hole at runtime --
+    // the guard short-circuits to true, so pairing it changes nothing on its
+    // own. It is reported as BROKEN_ROLE_CONTRACT rather than
+    // UNGATED_ADMIN_ROUTE because `normalizeRoles` rejects an explicitly empty
+    // array before classification: a bare `@Roles()` is a MALFORMED decorator,
+    // which is a different defect from an ABSENT one and was already covered.
+    // Both fail closed, which is what matters; asserting the specific code here
+    // pins which check owns the case.
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: [],
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'BROKEN_ROLE_CONTRACT',
+      }),
+    );
+
+    // And the absent-metadata case -- the one this rule exists for -- is
+    // UNGATED_ADMIN_ROUTE even when RolesGuard is correctly paired.
+    expect(() =>
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: undefined,
+        isPublic: false,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: 'UNGATED_ADMIN_ROUTE',
+      }),
+    );
+
+    // The correct shape still classifies, so the new rule cannot over-trigger.
+    expect(
+      classifyRouteSecurity({
+        guardMetadata: [AuthAdminGuard, RolesGuard],
+        rolesMetadata: ['approver'],
+        isPublic: false,
+      }),
+    ).toEqual(expect.objectContaining({ classification: 'role-gated' }));
+  });
+
   it('fails closed on broken or contradictory role contracts', () => {
     expect(() =>
       classifyRouteSecurity({
