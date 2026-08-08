@@ -53,6 +53,7 @@ import {
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
 import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
+import { normalizePathname } from "@mobile/auth/routeGuard";
 import { resolveProfileInitials } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -130,11 +131,14 @@ const bottomNavIcons: Record<string, BottomNavIconComponent> = {
 export function CustomerMobileBottomNav({
   activeRouteId: activeRouteIdOverride,
   bottomInset,
+  onActiveTabPress,
   onGoLinkPress,
   webScrollContainerChild = false,
 }: {
   activeRouteId?: BottomNavRouteId;
   bottomInset: number;
+  /** Re-select the route root that is already visible (scroll-to-top / refresh). */
+  onActiveTabPress?: (routeId: BottomNavRouteId) => void;
   /** When set, GoGoLink opens as a sheet overlay instead of navigating to `/golink`. */
   onGoLinkPress?: () => void;
   /**
@@ -275,19 +279,24 @@ export function CustomerMobileBottomNav({
       return;
     }
 
+    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+      isAuthed,
+      ready,
+    });
+    const isExactRouteReselect = normalizePathname(pathname) === href;
+    const canUseProtectedRoute =
+      !protectedTarget || (ready && isAuthed && protectedTarget === href);
+    if (isExactRouteReselect && canUseProtectedRoute && onActiveTabPress) {
+      onActiveTabPress(bottomNavRouteIdFromHref(href));
+      return;
+    }
+
     if (href === "/wallet") {
       // The reveal must never bypass the auth guard: an unauthed tap has to
       // land wherever the guard actually sends it (login), not on a wallet
       // reveal it's about to be redirected away from. A not-ready (hydrating)
       // session resolves to "/wallet" here too (queued), so it falls through
       // to the reveal below exactly like the authed case.
-      const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(
-        href,
-        {
-          isAuthed,
-          ready,
-        },
-      );
       if (protectedTarget && protectedTarget !== "/wallet") {
         router.push(protectedTarget as never);
         return;
@@ -312,10 +321,6 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
-      isAuthed,
-      ready,
-    });
     const routeChanged = bottomNavRouteIdFromHref(href) !== activeRouteId;
     if (protectedTarget) {
       if (ready && isAuthed && protectedTarget === href && routeChanged) {

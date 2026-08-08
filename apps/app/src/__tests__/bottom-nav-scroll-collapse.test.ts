@@ -8,6 +8,7 @@ import {
   decideNavCollapse,
   NAV_COLLAPSE_DEADZONE,
   NAV_COLLAPSE_NEAR_TOP,
+  resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 
@@ -100,6 +101,65 @@ describe("nav collapse direction", () => {
     // Bigger than a fling's per-frame delta would make the nav feel unresponsive.
     expect(NAV_COLLAPSE_DEADZONE).toBeLessThan(24);
     expect(NAV_COLLAPSE_NEAR_TOP).toBeGreaterThanOrEqual(NAV_COLLAPSE_DEADZONE);
+  });
+});
+
+describe("active bottom-nav tab reselect", () => {
+  it("scrolls to the top before refreshing a page that is away from the top", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: NAV_COLLAPSE_NEAR_TOP + 1,
+        refreshing: false,
+      }),
+    ).toBe("scroll-to-top");
+  });
+
+  it("refreshes when the page is already at the top", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: 0,
+        refreshing: false,
+      }),
+    ).toBe("refresh");
+  });
+
+  it("holds repeated reselects while a refresh is already running", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: 0,
+        refreshing: true,
+      }),
+    ).toBe("hold");
+  });
+
+  it("holds at the top when the current page has no refresh contract", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: false,
+        offsetY: 0,
+        refreshing: false,
+      }),
+    ).toBe("hold");
+  });
+
+  it("treats iOS rubber-band offsets as top and ignores invalid offsets", () => {
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: -12,
+        refreshing: false,
+      }),
+    ).toBe("refresh");
+    expect(
+      resolveBottomNavReselectAction({
+        canRefresh: true,
+        offsetY: Number.NaN,
+        refreshing: false,
+      }),
+    ).toBe("hold");
   });
 });
 
