@@ -20,7 +20,7 @@ The two full screens intentionally contain different route content: the source i
 - Colors and tokens: light-theme card/field surfaces, muted inactive copy, teal active copy, and the teal active edge match the source intent. Dark-theme values use existing semantic tokens rather than hard-coded light colors.
 - Image quality and asset fidelity: the tab control requires no image assets. No emoji, CSS illustration, handcrafted SVG, or placeholder asset was introduced. Existing Quest imagery remains sharp and correctly cropped.
 - Copy and content: Quest correctly substitutes `How to score!`, `Task`, and `Leaderboard` for Wallet transaction labels while preserving the same visual grammar.
-- Accessibility and interaction: the rendered control exposes `tablist` / `tab` semantics and selected state. All three tabs selected correctly; the browser keyboard focus treatment remains available on web. Active Quest reselect scrolled the page from 620 px to the top, and a second reselect completed the refresh path.
+- Accessibility and interaction: the rendered control exposes `tablist` / `tab` semantics and selected state. All three tabs selected correctly; keyboard focus now uses the product's teal border instead of the browser/OS accent color. Active Quest reselect scrolled the page from 620 px to the top, and a second reselect completed the refresh path.
 - Responsive/polish: no clipping, overlap, awkward wrapping, or persistent-control obstruction was visible at 393 x 852.
 
 ## Browser verification
@@ -32,7 +32,7 @@ The two full screens intentionally contain different route content: the source i
 ## Comparison history
 
 - Pass 1: normalized source and implementation, then compared both full-view and focused tab-region inputs. No P0/P1/P2 finding was identified, so no visual correction iteration was required.
-- A blue web focus ring appeared only in a post-click diagnostic capture. It is the intentional keyboard accessibility state, not the touch-selected state; the final comparison uses the untouched selected-state capture while retaining that focus treatment in the product.
+- The post-click diagnostic capture exposed the browser/OS accent focus ring. Review follow-up replaced it with a theme-aware teal border while preserving an obvious keyboard focus state.
 
 ## Follow-up polish
 

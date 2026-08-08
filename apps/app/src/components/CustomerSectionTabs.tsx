@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -27,6 +28,7 @@ export function CustomerSectionTabs<TValue extends string>({
   readonly value: TValue;
 }) {
   const styles = useThemedStyles(createCustomerSectionTabsStyles);
+  const [focusedTab, setFocusedTab] = useState<TValue | null>(null);
 
   return (
     <View accessibilityRole="tablist" style={styles.tabStrip}>
@@ -40,9 +42,17 @@ export function CustomerSectionTabs<TValue extends string>({
             aria-selected={selected}
             hoverLift={false}
             key={item.id}
+            onBlur={() =>
+              setFocusedTab((current) => (current === item.id ? null : current))
+            }
+            onFocus={() => setFocusedTab(item.id)}
             onPress={() => onValueChange(item.id)}
             pressScale={0.98}
-            style={[styles.tabButton, selected ? styles.tabButtonActive : null]}
+            style={[
+              styles.tabButton,
+              selected ? styles.tabButtonActive : null,
+              focusedTab === item.id ? styles.tabButtonFocused : null,
+            ]}
           >
             <Text
               ellipsizeMode="tail"
@@ -70,14 +80,20 @@ export function createCustomerSectionTabsStyles(colors: ThemeColors) {
     tabButton: {
       alignItems: "center",
       backgroundColor: colors.fieldMuted,
+      borderColor: "transparent",
       borderBottomColor: "transparent",
       borderBottomWidth: 2,
+      borderWidth: 2,
       borderTopLeftRadius: radii.md,
       borderTopRightRadius: radii.md,
       flex: 1,
       justifyContent: "center",
       minHeight: 44,
       minWidth: 0,
+      // RN Web inherits the browser/OS accent for its default outline. Keep
+      // focus inside the product palette through tabButtonFocused below.
+      outlineColor: "transparent",
+      outlineWidth: 0,
       overflow: "hidden",
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.md,
@@ -85,6 +101,9 @@ export function createCustomerSectionTabsStyles(colors: ThemeColors) {
     tabButtonActive: {
       backgroundColor: colors.card,
       borderBottomColor: pickThemed(colors, colors.accentSoft, colors.primary),
+    },
+    tabButtonFocused: {
+      borderColor: colors.primary,
     },
     tabText: {
       color: pickThemed(colors, "#5F6368", colors.muted),

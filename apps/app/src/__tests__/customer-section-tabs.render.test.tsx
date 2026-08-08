@@ -54,4 +54,25 @@ describe("CustomerSectionTabs", () => {
       window.getComputedStyle(screen.getAllByText("Leaderboard")[0]).whiteSpace,
     ).toBe("nowrap");
   });
+
+  it("replaces the browser focus outline with the themed green border", () => {
+    render(
+      createElement(
+        ThemeProvider,
+        {},
+        createElement(CustomerSectionTabs, {
+          items,
+          onValueChange: vi.fn(),
+          value: "score",
+        }),
+      ),
+    );
+
+    const task = screen.getByRole("tab", { name: "Task" });
+    fireEvent.focus(task);
+
+    const computed = window.getComputedStyle(task);
+    expect(computed.outlineWidth).toBe("0px");
+    expect(computed.borderTopColor).toBe("rgba(0, 204, 153, 1.00)");
+  });
 });
