@@ -1,0 +1,169 @@
+/**
+ * Single source of truth for the admin migration.
+ *
+ * Every screen in the web admin, its risk band, and whether the native app has
+ * a working port. Three separate mechanisms read this rather than each keeping
+ * its own list, because three drifting lists is how a money-path screen gets
+ * cut over by accident:
+ *
+ *   Phase 3  progress is countable instead of asserted
+ *   Phase 4  resolveScreenTarget() decides native vs web per screen, which is
+ *            what makes "both apps addressable" enforceable rather than a note
+ *   Phase 5  canDecommissionWebAdmin() refuses while anything is unported
+ */
+
+export type RiskBand = "read-only" | "catalog" | "money-path";
+export type PortStatus = "ported" | "pending";
+
+export type ScreenEntry = {
+  /** Web admin route path, the identity used by the fallback proxy. */
+  route: string;
+  band: RiskBand;
+  status: PortStatus;
+};
+
+/**
+ * Route inventory enumerated from apps/admin/src/app/(admin) on 2026-08-09:
+ * 55 product screens, excluding `403` and the (admin) index.
+ *
+ * The migration plan says 56. That figure was derived by subtraction
+ * (76 total - 13 template - 5 auth - 2 error) rather than by counting, and it
+ * is one too many. This list is the enumerated truth; a test pins the count so
+ * the two cannot drift again silently.
+ */
+export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
+  // ── read-only (13) ────────────────────────────────────────────────────────
+  { route: "/partners", band: "read-only", status: "ported" },
+  { route: "/activity", band: "read-only", status: "ported" },
+  { route: "/users/mycashback", band: "read-only", status: "ported" },
+  { route: "/support", band: "read-only", status: "ported" },
+  { route: "/gogopass", band: "read-only", status: "ported" },
+  { route: "/dashboard", band: "read-only", status: "pending" },
+  { route: "/executive", band: "read-only", status: "pending" },
+  { route: "/users", band: "read-only", status: "pending" },
+  { route: "/admin-users", band: "read-only", status: "pending" },
+  // Distinct from /admin-users — both exist in the web app, and conflating
+  // them is what made the first draft of this registry two routes short.
+  { route: "/users-admin", band: "read-only", status: "pending" },
+  { route: "/roles", band: "read-only", status: "pending" },
+  { route: "/profile", band: "read-only", status: "pending" },
+  { route: "/partners/[key]", band: "read-only", status: "pending" },
+  { route: "/referral", band: "read-only", status: "pending" },
+  { route: "/credit-score", band: "read-only", status: "pending" },
+
+  // ── catalog / content (Phase 3) ───────────────────────────────────────────
+  { route: "/category", band: "catalog", status: "ported" },
+  { route: "/brands", band: "catalog", status: "pending" },
+  { route: "/brands/[id]", band: "catalog", status: "pending" },
+  { route: "/brands/create-brand", band: "catalog", status: "pending" },
+  { route: "/brands/pending/[id]", band: "catalog", status: "pending" },
+  { route: "/catalog", band: "catalog", status: "pending" },
+  { route: "/catalog/banners", band: "catalog", status: "pending" },
+  { route: "/catalog/inventory", band: "catalog", status: "pending" },
+  { route: "/catalog/orders", band: "catalog", status: "pending" },
+  { route: "/catalog/products", band: "catalog", status: "pending" },
+  { route: "/catalog/shops", band: "catalog", status: "pending" },
+  { route: "/coupon", band: "catalog", status: "pending" },
+  { route: "/coupon/history", band: "catalog", status: "pending" },
+  { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
+  { route: "/banner", band: "catalog", status: "pending" },
+  { route: "/banner/all-brand-page", band: "catalog", status: "pending" },
+  { route: "/banner/modal-popups", band: "catalog", status: "pending" },
+  { route: "/banner/popup-history", band: "catalog", status: "pending" },
+  { route: "/quest", band: "catalog", status: "pending" },
+  { route: "/quest/create", band: "catalog", status: "pending" },
+  { route: "/quest/[questId]/edit", band: "catalog", status: "pending" },
+  { route: "/deeplink", band: "catalog", status: "pending" },
+  { route: "/discover", band: "catalog", status: "pending" },
+  { route: "/search-config", band: "catalog", status: "pending" },
+  { route: "/legal", band: "catalog", status: "pending" },
+  { route: "/policy", band: "catalog", status: "pending" },
+
+  // ── money path (Phase 4) — migrate last, never without parallel run ───────
+  { route: "/withdraw", band: "money-path", status: "pending" },
+  { route: "/withdraw/[id]", band: "money-path", status: "pending" },
+  { route: "/coupon/withdraw-fee", band: "money-path", status: "pending" },
+  { route: "/transactions", band: "money-path", status: "pending" },
+  { route: "/commission-management", band: "money-path", status: "pending" },
+  { route: "/conversion", band: "money-path", status: "pending" },
+  { route: "/conversion/add", band: "money-path", status: "pending" },
+  { route: "/points", band: "money-path", status: "pending" },
+  { route: "/reward", band: "money-path", status: "pending" },
+  { route: "/fee", band: "money-path", status: "pending" },
+  { route: "/membership", band: "money-path", status: "pending" },
+  { route: "/subscription", band: "money-path", status: "pending" },
+  { route: "/missing-orders", band: "money-path", status: "pending" },
+  { route: "/stuck-reservations", band: "money-path", status: "pending" },
+];
+
+export function screensInBand(band: RiskBand): readonly ScreenEntry[] {
+  return SCREEN_REGISTRY.filter((entry) => entry.band === band);
+}
+
+export function migrationProgress(): Record<RiskBand, { ported: number; total: number }> {
+  const bands: RiskBand[] = ["read-only", "catalog", "money-path"];
+  return Object.fromEntries(
+    bands.map((band) => {
+      const rows = screensInBand(band);
+      return [band, { ported: rows.filter((r) => r.status === "ported").length, total: rows.length }];
+    }),
+  ) as Record<RiskBand, { ported: number; total: number }>;
+}
+
+// ── Phase 4: parallel run ───────────────────────────────────────────────────
+
+export type ScreenTarget =
+  | { target: "native" }
+  | { target: "web"; reason: string };
+
+/**
+ * Where a route should be served from.
+ *
+ * A money-path screen NEVER resolves to native on the strength of being ported
+ * alone — it also needs its parallel-run acknowledgement. The plan's hard
+ * requirement is that both apps stay addressable through Phases 2-4 so an
+ * operator can fall back per screen; encoding that here makes it a check rather
+ * than a paragraph someone has to remember.
+ */
+export function resolveScreenTarget(
+  route: string,
+  options: { parallelRunApproved?: ReadonlySet<string> } = {},
+): ScreenTarget {
+  const entry = SCREEN_REGISTRY.find((candidate) => candidate.route === route);
+  if (!entry) {
+    return { target: "web", reason: "route is not in the migration registry" };
+  }
+  if (entry.status !== "ported") {
+    return { target: "web", reason: "screen is not ported yet" };
+  }
+  if (entry.band === "money-path" && !options.parallelRunApproved?.has(route)) {
+    return {
+      target: "web",
+      reason: "money-path screens require an explicit parallel-run approval",
+    };
+  }
+  return { target: "native" };
+}
+
+// ── Phase 5: decommission ───────────────────────────────────────────────────
+
+export type DecommissionVerdict =
+  | { canDecommission: true }
+  | { canDecommission: false; blockedBy: readonly string[] };
+
+/**
+ * Whether the Next.js admin may be retired.
+ *
+ * Fails closed and lists every blocker rather than returning a bare false, so
+ * the answer to "what is left" is the same artifact as the gate itself.
+ */
+export function canDecommissionWebAdmin(
+  registry: readonly ScreenEntry[] = SCREEN_REGISTRY,
+): DecommissionVerdict {
+  const blockedBy = registry
+    .filter((entry) => entry.status !== "ported")
+    .map((entry) => entry.route);
+  return blockedBy.length === 0
+    ? { canDecommission: true }
+    : { canDecommission: false, blockedBy };
+}
