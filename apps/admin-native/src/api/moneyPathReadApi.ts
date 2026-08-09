@@ -129,3 +129,20 @@ export const listSubscriptions = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
 ) => readPage<SubscriptionRow>(c, "/admin/subscription/subscriptions", q);
+
+export type WithdrawFeeCouponRow = {
+  _id: string;
+  code?: string;
+  name?: string;
+  status?: string;
+};
+
+/**
+ * Withdraw-fee coupons. Note this is /admin/withdraw-fee-coupons — a
+ * top-level route, NOT nested under /coupon or /withdraw despite the screen
+ * living at /coupon/withdraw-fee. Neither half of the route name predicts it.
+ */
+export const listWithdrawFeeCoupons = (
+  c: AdminApiClient,
+  q: { page: number; pageSize: number; search: string },
+) => readPage<WithdrawFeeCouponRow>(c, "/admin/withdraw-fee-coupons", q);

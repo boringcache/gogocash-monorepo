@@ -9,6 +9,7 @@ import {
   listStuckReservations,
   listSubscriptions,
   listTransactions,
+  listWithdrawFeeCoupons,
 } from "@admin/api/moneyPathReadApi";
 import { resolveScreenTarget } from "@admin/migration/screenRegistry";
 
@@ -37,6 +38,7 @@ describe("reachability", () => {
       "/fee",
       "/membership",
       "/subscription",
+      "/coupon/withdraw-fee",
     ]) {
       expect(resolveScreenTarget(route), route).toMatchObject({
         target: "web",
@@ -57,6 +59,7 @@ describe("reachability", () => {
       "listStuckReservations",
       "listSubscriptions",
       "listTransactions",
+      "listWithdrawFeeCoupons",
     ]);
   });
 });
@@ -74,6 +77,9 @@ describe("endpoints", () => {
       [listMembershipUsers, "/admin/membership/users"],
       // Nested twice under the subscription namespace.
       [listSubscriptions, "/admin/subscription/subscriptions"],
+      // Top-level route: NOT nested under /coupon or /withdraw, despite the
+      // screen living at /coupon/withdraw-fee. Neither half predicts it.
+      [listWithdrawFeeCoupons, "/admin/withdraw-fee-coupons"],
     ] as const) {
       const c = client();
       await fn(c, q);
