@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 
+import { PUBLIC_BACKEND_PATHS } from "./lib/backendProxy";
 import { isPublicPath, proxy } from "./proxy";
 
 describe("isPublicPath", () => {
@@ -58,5 +59,26 @@ describe("canonical admin hostname", () => {
     expect(response.headers.get("location")).toBe(
       "https://admin.gogocash.co/signin?source=canonical-host-smoke",
     );
+  });
+});
+
+describe("isPublicPath — BFF auth endpoints", () => {
+  // Middleware runs before the route handler. If these are not public at the
+  // edge, `lib/backendProxy`'s allowlist never executes and the request is
+  // answered with `{"message":"Unauthorized"}` before it reaches the BFF.
+  it("lets every PUBLIC_BACKEND_PATHS entry past the edge", () => {
+    for (const path of PUBLIC_BACKEND_PATHS) {
+      expect(isPublicPath(`/api/backend/${path}`)).toBe(true);
+    }
+  });
+
+  it("still gates other backend routes", () => {
+    expect(isPublicPath("/api/backend/admin/users")).toBe(false);
+    expect(isPublicPath("/api/backend/withdraw/list")).toBe(false);
+    expect(isPublicPath("/api/backend")).toBe(false);
+  });
+
+  it("does not open a near-miss sibling", () => {
+    expect(isPublicPath("/api/backend/admin/forgot-password-x")).toBe(false);
   });
 });

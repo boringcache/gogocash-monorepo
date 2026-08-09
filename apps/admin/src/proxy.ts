@@ -16,6 +16,15 @@ const PUBLIC_PREFIXES = [
   "/accept-invite",
   "/error-404",
   "/api/auth",
+  // The BFF calls behind the three pages above. The page being public is not
+  // enough — middleware runs before the route handler, so without these the
+  // form renders and its POST is answered with a 401 by the edge, which is
+  // indistinguishable from a broken backend. Kept in sync with
+  // PUBLIC_BACKEND_PATHS (`lib/backendProxy`) by a test; that module applies
+  // the exact-match check, this list only has to get the request past the edge.
+  "/api/backend/admin/forgot-password",
+  "/api/backend/admin/reset-password",
+  "/api/backend/admin/accept-invite",
   "/_next",
   "/images",
 ] as const;
