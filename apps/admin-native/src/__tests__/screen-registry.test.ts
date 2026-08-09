@@ -10,10 +10,10 @@ import {
 } from "@admin/migration/screenRegistry";
 
 describe("registry integrity", () => {
-  it("covers all 51 enumerated product screens", () => {
+  it("covers all 50 enumerated product screens", () => {
     // 55, not the plan's 56: that number came from subtraction rather than
     // counting. Enumerated from apps/admin/src/app/(admin) minus 403 and index.
-    expect(SCREEN_REGISTRY).toHaveLength(51);
+    expect(SCREEN_REGISTRY).toHaveLength(50);
   });
 
   it("has no duplicate routes", () => {
@@ -23,7 +23,7 @@ describe("registry integrity", () => {
 
   it("bands match the plan's counts", () => {
     expect(screensInBand("read-only")).toHaveLength(14);
-    expect(screensInBand("money-path")).toHaveLength(14);
+    expect(screensInBand("money-path")).toHaveLength(13);
     expect(screensInBand("catalog")).toHaveLength(23);
   });
 });
@@ -87,7 +87,7 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(23);
+      expect(verdict.blockedBy.length).toBe(22);
     }
   });
 

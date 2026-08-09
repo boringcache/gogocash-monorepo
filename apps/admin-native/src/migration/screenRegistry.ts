@@ -164,12 +164,38 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/withdraw/[id]", band: "money-path", status: "pending" },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "pending" },
   { route: "/transactions", band: "money-path", status: "pending" },
-  { route: "/commission-management", band: "money-path", status: "pending" },
+  // /commission-management was REMOVED on 2026-08-09, not ported: its page.tsx
+  // is a bare redirect("/brands?tab=commission"). Fifth redirect stub found in
+  // this inventory, after /users-admin, /deeplink, /policy and /coupon/history.
   { route: "/conversion", band: "money-path", status: "pending" },
-  { route: "/conversion/add", band: "money-path", status: "pending" },
-  { route: "/points", band: "money-path", status: "pending" },
-  { route: "/reward", band: "money-path", status: "pending" },
-  { route: "/fee", band: "money-path", status: "pending" },
+  {
+    route: "/conversion/add",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders AddConversionForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/points",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders CreatePointsForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/reward",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders CreateRewardForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/fee",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders FeeForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
   { route: "/membership", band: "money-path", status: "pending" },
   { route: "/subscription", band: "money-path", status: "pending" },
   { route: "/missing-orders", band: "money-path", status: "pending" },
