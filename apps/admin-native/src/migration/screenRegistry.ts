@@ -54,12 +54,10 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/executive",
     band: "read-only",
-    status: "blocked",
-    blockedReason:
-      "The web screen has no network calls — it renders applyExecutiveFilters() " +
-      "over src/data/executive/mockExecutiveData.ts (284 lines of fixtures) and " +
-      "says so in its own UI. Porting it would ship fabricated funnel, cohort " +
-      "and waterfall figures to a phone. Needs real endpoints first.",
+    status: "ported",
+    // Ported from REAL endpoints, not from the web screen's 284-line fixture
+    // file. The native screen shows only KPIs an endpoint can answer and names
+    // the ones that have no source rather than inventing them.
   },
   { route: "/users", band: "read-only", status: "ported" },
   { route: "/admin-users", band: "read-only", status: "ported" },
