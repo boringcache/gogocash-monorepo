@@ -77,7 +77,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
 
   // ── catalog / content (Phase 3) ───────────────────────────────────────────
   { route: "/category", band: "catalog", status: "ported" },
-  { route: "/brands", band: "catalog", status: "pending" },
+  { route: "/brands", band: "catalog", status: "ported" },
   { route: "/brands/[id]", band: "catalog", status: "pending" },
   { route: "/brands/create-brand", band: "catalog", status: "pending" },
   { route: "/brands/pending/[id]", band: "catalog", status: "pending" },
