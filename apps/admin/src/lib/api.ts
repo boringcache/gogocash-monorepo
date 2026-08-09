@@ -50,6 +50,11 @@ import {
   resolveAdminApiBaseURL,
   resolveAdminRuntimeApiUrl,
 } from "@/lib/backendProxy";
+import {
+  isAdminDirectApiEnabled,
+  resolveAdminTransportBaseURL,
+} from "@/lib/adminDirectApi";
+import { refreshAccessToken, withAccessToken } from "@/lib/adminSession";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 
@@ -651,10 +656,25 @@ class ApiClient {
     });
   }
 
+  /** Phase 0: browser talks to the API directly, not through the BFF. */
+  private get directApi(): boolean {
+    return isAdminDirectApiEnabled();
+  }
+
   private getBaseURL(): string {
     const isBrowser = typeof window !== "undefined";
+    const realApiUrl = this.getRuntimeApiUrl();
+    if (this.directApi && isBrowser && realApiUrl) {
+      return resolveAdminTransportBaseURL({
+        realApiUrl,
+        isBrowser,
+        directApi: true,
+        bffBaseUrl: "/api/backend",
+        mockBaseUrl: "/api/mock",
+      });
+    }
     return resolveAdminApiBaseURL({
-      realApiUrl: this.getRuntimeApiUrl(),
+      realApiUrl,
       isBrowser,
       appOrigin: process.env.NEXTAUTH_URL || "http://localhost:3000",
     });
@@ -697,11 +717,27 @@ class ApiClient {
       }
     }
 
+    // Direct mode: the BFF is out of the path, so this layer attaches the
+    // short-lived access token itself. The token lives only in adminSession's
+    // closure — it is never read from storage, and the Authorization header
+    // above is still stripped first so a caller-supplied one cannot survive.
+    const directBrowserCall =
+      this.directApi && typeof window !== "undefined" && this.isRealApi;
+    const apiOrigin = this.getRuntimeApiUrl();
+    if (directBrowserCall && apiOrigin) {
+      Object.assign(headers, await withAccessToken({}, apiOrigin));
+    }
+
     const config = {
       url,
       method,
       headers,
       data: parsedBody,
+      // Direct mode is cross-ORIGIN (admin.gogocash.co → api.gogocash.co) even
+      // though it is same-SITE. Without this the browser neither stores the
+      // refresh cookie that /admin/login returns nor sends it back, so the
+      // session would silently last exactly one access token and then die.
+      ...(directBrowserCall ? { withCredentials: true } : {}),
     };
 
     if (
@@ -739,6 +775,29 @@ class ApiClient {
       const response = await axios.default(config as AxiosRequestConfig);
       return response.data;
     } catch (error) {
+      // Direct mode: a 401 is the expected steady state, not a dead session —
+      // the access token lives 15 minutes. Refresh ONCE and retry before
+      // bouncing the operator to sign-in. Exactly one retry: a second 401 means
+      // the refresh cookie is spent, and looping would hammer the endpoint.
+      if (
+        directBrowserCall &&
+        apiOrigin &&
+        axios.default.isAxiosError(error) &&
+        error.response?.status === 401
+      ) {
+        try {
+          const renewed = await refreshAccessToken(apiOrigin);
+          if (renewed) {
+            const retried = await axios.default({
+              ...config,
+              headers: { ...headers, Authorization: `Bearer ${renewed}` },
+            } as AxiosRequestConfig);
+            return retried.data;
+          }
+        } catch {
+          // Fall through to the normal error path below.
+        }
+      }
       if (axios.default.isAxiosError(error) && error.response) {
         // Session-expiry recovery: a 401 through the BFF means the NextAuth
         // session is gone — send the browser back to sign-in (same behavior
