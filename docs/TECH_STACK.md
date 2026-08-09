@@ -91,7 +91,7 @@ gogocash-monorepo/
 | Task runner     | **Turborepo ^2.10** — `build`, `lint`, `typecheck`, `test` |
 | Node            | **≥ 24 (LTS)**                                             |
 | Package manager | **npm 12.0.1**                                             |
-| Language        | **TypeScript 7** (API/app/MCP), **5.9** (admin)            |
+| Language        | **TypeScript 7** (every workspace, admin included)         |
 | Branch policy   | **`main`** canonical; staging-first deploys                |
 
 ---
