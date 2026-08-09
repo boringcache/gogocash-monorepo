@@ -1,4 +1,11 @@
-import { Controller, Post, Req, Res, UseGuards } from '@nestjs/common';
+import {
+  Controller,
+  ForbiddenException,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 
@@ -9,7 +16,8 @@ import {
   buildAdminRefreshClearCookie,
   buildAdminRefreshCookie,
 } from './admin-session-cookie';
-import { AdminSessionService } from './admin-session.service';
+import { isAdminSessionOrigin } from './admin-session-origin';
+import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
 
 /**
  * Admin session lifecycle. Mounted at `/admin/session` so it matches
@@ -46,6 +54,19 @@ export class AdminSessionController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    // The cookie alone is NOT sufficient authority to mint an access token.
+    // CORS here runs `credentials: true` over an allowlist that deliberately
+    // includes CUSTOMER origins, and SameSite=Strict does not separate
+    // app.gogocash.co from admin.gogocash.co because they are the same SITE.
+    // Without this, script on the customer app could call refresh with
+    // `credentials: 'include'` and read an admin token out of the response —
+    // turning a customer-app XSS into an admin session.
+    if (!isAdminSessionOrigin(request.headers.origin)) {
+      throw new ForbiddenException(
+        'This endpoint may only be called from the admin application.',
+      );
+    }
+
     const presented = (request.cookies as Record<string, string> | undefined)?.[
       ADMIN_REFRESH_COOKIE
     ];
@@ -71,9 +92,17 @@ export class AdminSessionController {
 
     // Only the access token crosses into JavaScript. The refresh token exists
     // solely in the Set-Cookie header and is never present in a response body.
+    //
+    // `expires_in` describes the token in THIS response — the 15-minute access
+    // token. It previously reported the refresh lifetime (7 or 30 DAYS), so a
+    // client scheduling renewal from it would sit idle for weeks while every
+    // protected request 401'd, and the operator would appear to be signed out
+    // rather than silently refreshed. The refresh lifetime is still available,
+    // under a name that says what it is.
     return {
       token: tokens.accessToken,
-      expires_in: tokens.refreshTtlSeconds,
+      expires_in: ADMIN_ACCESS_TTL,
+      refresh_expires_in: tokens.refreshTtlSeconds,
     };
   }
 
