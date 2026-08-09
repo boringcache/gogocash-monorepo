@@ -1,6 +1,8 @@
 import {
+  Body,
   Controller,
   ForbiddenException,
+  NotFoundException,
   UnauthorizedException,
   Post,
   Req,
@@ -18,6 +20,10 @@ import {
   buildAdminRefreshCookie,
 } from './admin-session-cookie';
 import { isAdminSessionOrigin } from './admin-session-origin';
+import {
+  AdminNativeRefreshDto,
+  isAdminNativeSessionEnabled,
+} from './admin-native-session';
 import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
 
 /**
@@ -111,6 +117,41 @@ export class AdminSessionController {
     // under a name that says what it is.
     return {
       token: tokens.accessToken,
+      expires_in: ADMIN_ACCESS_TTL,
+      refresh_expires_in: tokens.refreshTtlSeconds,
+    };
+  }
+
+  /**
+   * Native refresh. The token arrives in the BODY, not a cookie, and the
+   * rotated one is returned in the body for the client to place in secure
+   * storage. See admin-native-session.ts for why the origin gate is both
+   * impossible and unnecessary on this path.
+   *
+   * Rate limited exactly as the cookie route: it is unauthenticated and
+   * reachable, and a lower ceiling here would be a free oracle.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiOperation({
+    summary:
+      'Exchange a stored refresh token for a new access token (native clients).',
+  })
+  @Post('native/refresh')
+  async nativeRefresh(@Body() body: AdminNativeRefreshDto) {
+    // 404 rather than 403: a disabled route must not advertise that it exists.
+    if (!isAdminNativeSessionEnabled()) {
+      throw new NotFoundException();
+    }
+
+    const tokens = await this.sessions.refresh(body.refreshToken);
+
+    // The rotated refresh token IS returned here, unlike the cookie route
+    // where it exists only in a Set-Cookie header. That is the whole point of
+    // this endpoint, and the reason it must stay unavailable to browsers.
+    return {
+      token: tokens.accessToken,
+      refresh_token: tokens.refreshToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
     };

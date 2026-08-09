@@ -1,0 +1,61 @@
+import { IsString, MaxLength, MinLength } from 'class-validator';
+
+/**
+ * Native admin session support (Phase 2 of the Expo migration).
+ *
+ * WHY THIS EXISTS
+ *
+ * The web admin refreshes with an httpOnly cookie, origin-gated by
+ * `isAdminSessionOrigin`. Neither half of that survives React Native: there is
+ * no browser cookie jar and no httpOnly semantics, and a native client sends no
+ * browser `Origin`, so the existing route answers it with 403 (verified against
+ * api-preview 2026-08-09 — see knowledge/delivery/admin-session-origin.md).
+ *
+ * WHY DROPPING THE ORIGIN CHECK IS SAFE *HERE* AND NOT THERE
+ *
+ * The origin gate protects an AMBIENT credential. A browser attaches the
+ * refresh cookie automatically, so without the gate any same-site script — the
+ * customer app, say — could call refresh with `credentials: 'include'` and read
+ * an admin token out of the response. That is the customer-app-XSS → admin
+ * session path the gate closes, and it must stay closed.
+ *
+ * This route takes the refresh token in the request BODY. Nothing is attached
+ * automatically, so there is no ambient credential to steal: a caller must
+ * already possess the token. Script in another origin cannot read a native
+ * app's secure storage, so the attack the gate prevents does not apply.
+ *
+ * The trade is real and worth stating plainly: on native the refresh token is
+ * readable by the app's own JavaScript, where on web it is not. That is not a
+ * regression introduced here — it is the platform. `expo-secure-store` (the
+ * hardware-backed keystore `apps/app` already uses) is the mitigation, and it
+ * is why this must never be used by a browser client, which has a strictly
+ * better option available.
+ *
+ * FAIL-CLOSED
+ *
+ * Disabled unless ADMIN_NATIVE_SESSION_ENABLED is exactly "true". No native
+ * admin client exists yet; shipping this dark keeps a second credential path
+ * from existing in production before anything needs it.
+ */
+
+export const ADMIN_NATIVE_SESSION_FLAG = 'ADMIN_NATIVE_SESSION_ENABLED';
+
+/** Only the exact string "true" enables it. Anything else fails closed. */
+export function isAdminNativeSessionEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return env[ADMIN_NATIVE_SESSION_FLAG] === 'true';
+}
+
+/**
+ * Bounds are a denial-of-service guard, not a validity check — the token is
+ * verified cryptographically by AdminSessionService.refresh. A signed admin
+ * refresh JWT is a few hundred characters; 4096 is generous and still refuses
+ * a megabyte of junk before any parsing work.
+ */
+export class AdminNativeRefreshDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4096)
+  refreshToken!: string;
+}

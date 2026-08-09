@@ -141,11 +141,16 @@ describe('API route inventory', () => {
     // AdminSessionService re-reads the stored admin row and compares
     // session_version on every call. If either ever gains an admin guard, this
     // count moves and the change gets read.
+    // +1 public path 2026-08-09: POST /admin/session/native/refresh. Public by
+    // the same reasoning as the two routes above — the refresh token is the
+    // credential — but it arrives in the BODY rather than a cookie, so no
+    // origin gate is possible or needed. Disabled unless
+    // ADMIN_NATIVE_SESSION_ENABLED=true; the route 404s otherwise.
     expect(inventory.counts).toEqual({
-      total: 401,
+      total: 402,
       controllers: 55,
-      paths: 347,
-      public: 62,
+      paths: 348,
+      public: 63,
       authenticated: 90,
       role_gated: 242,
       partner_scoped: 1,
