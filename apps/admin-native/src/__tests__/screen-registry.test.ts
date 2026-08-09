@@ -10,10 +10,10 @@ import {
 } from "@admin/migration/screenRegistry";
 
 describe("registry integrity", () => {
-  it("covers all 54 enumerated product screens", () => {
+  it("covers all 52 enumerated product screens", () => {
     // 55, not the plan's 56: that number came from subtraction rather than
     // counting. Enumerated from apps/admin/src/app/(admin) minus 403 and index.
-    expect(SCREEN_REGISTRY).toHaveLength(54);
+    expect(SCREEN_REGISTRY).toHaveLength(52);
   });
 
   it("has no duplicate routes", () => {
@@ -24,7 +24,7 @@ describe("registry integrity", () => {
   it("bands match the plan's counts", () => {
     expect(screensInBand("read-only")).toHaveLength(14);
     expect(screensInBand("money-path")).toHaveLength(14);
-    expect(screensInBand("catalog")).toHaveLength(26);
+    expect(screensInBand("catalog")).toHaveLength(24);
   });
 });
 
@@ -32,7 +32,7 @@ describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(13);
-    expect(progress.catalog.ported).toBe(9);
+    expect(progress.catalog.ported).toBe(10);
     expect(progress["money-path"].ported).toBe(0);
   });
 });
@@ -87,7 +87,7 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(32);
+      expect(verdict.blockedBy.length).toBe(29);
     }
   });
 

@@ -87,7 +87,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/catalog/orders", band: "catalog", status: "ported" },
   { route: "/catalog/products", band: "catalog", status: "ported" },
   { route: "/catalog/shops", band: "catalog", status: "ported" },
-  { route: "/coupon", band: "catalog", status: "pending" },
+  { route: "/coupon", band: "catalog", status: "ported" },
   { route: "/coupon/history", band: "catalog", status: "pending" },
   { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
   { route: "/banner", band: "catalog", status: "pending" },
@@ -97,11 +97,17 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/quest", band: "catalog", status: "pending" },
   { route: "/quest/create", band: "catalog", status: "pending" },
   { route: "/quest/[questId]/edit", band: "catalog", status: "pending" },
-  { route: "/deeplink", band: "catalog", status: "pending" },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
+  // /deeplink and /policy were REMOVED from the registry on 2026-08-09, not
+  // ported. Neither is a screen: both page.tsx files call redirect() into a
+  // /brands tab and render nothing —
+  //     /deeplink -> /brands?tab=deeplink
+  //     /policy   -> /brands?tab=policy
+  // Their UI already ships inside the ported /brands screen, so counting them
+  // as separate ports would have inflated progress by two and produced two
+  // native screens with nothing to render.
   { route: "/legal", band: "catalog", status: "ported" },
-  { route: "/policy", band: "catalog", status: "pending" },
 
   // ── money path (Phase 4) — migrate last, never without parallel run ───────
   { route: "/withdraw", band: "money-path", status: "pending" },
