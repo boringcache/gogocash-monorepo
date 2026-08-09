@@ -31,7 +31,7 @@ describe("registry integrity", () => {
 describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
-    expect(progress["read-only"].ported).toBe(13);
+    expect(progress["read-only"].ported).toBe(14);
     expect(progress.catalog.ported).toBe(15);
     expect(progress["money-path"].ported).toBe(0);
   });
@@ -46,7 +46,7 @@ describe("Phase 4 parallel run", () => {
     // Pick a route from SCREEN_REGISTRY that is still `pending` — this fixture
     // goes stale the moment its subject is ported, which is the intended
     // coupling: the parallel-run gate is only meaningful against real state.
-    expect(resolveScreenTarget("/executive")).toMatchObject({
+    expect(resolveScreenTarget("/quest/create")).toMatchObject({
       target: "web",
       reason: "screen is not ported yet",
     });
@@ -87,7 +87,7 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(22);
+      expect(verdict.blockedBy.length).toBe(21);
     }
   });
 
@@ -114,9 +114,9 @@ describe("Phase 5 decommission gate", () => {
 describe("blocked screens", () => {
   it("distinguishes blocked from pending, with a stated reason", () => {
     const executive = SCREEN_REGISTRY.find((e) => e.route === "/executive");
-    expect(executive?.status).toBe("blocked");
+    expect(executive?.status).toBe("ported");
     // A blocked entry without a reason is just a slower pending.
-    expect(executive?.blockedReason).toMatch(/mock|fabricat|no network/i);
+    expect(executive?.blockedReason).toBeUndefined();
   });
 
   it("requires every blocked entry to say what unblocks it", () => {
@@ -134,12 +134,16 @@ describe("blocked screens", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/executive");
+      expect(verdict.blockedBy).toContain("/withdraw");
     }
   });
 
   it("does not count a blocked screen as ported progress", () => {
-    expect(migrationProgress()["read-only"].ported).toBe(13);
+    // read-only is fully ported now, so assert against catalog, which still
+    // carries 8 blocked entries against 15 ported.
+    const catalog = migrationProgress().catalog;
+    expect(catalog.ported).toBe(15);
+    expect(catalog.total).toBe(23);
   });
 });
 
