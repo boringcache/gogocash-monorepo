@@ -78,7 +78,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   // ── catalog / content (Phase 3) ───────────────────────────────────────────
   { route: "/category", band: "catalog", status: "ported" },
   { route: "/brands", band: "catalog", status: "ported" },
-  { route: "/brands/[id]", band: "catalog", status: "pending" },
+  { route: "/brands/[id]", band: "catalog", status: "ported" },
   {
     route: "/brands/create-brand",
     band: "catalog",
@@ -103,7 +103,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   // /coupon/history was REMOVED from the registry on 2026-08-09, not ported:
   // its page.tsx is a bare redirect("/coupon") with no UI. Fourth such entry
   // after /users-admin, /deeplink and /policy.
-  { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
+  { route: "/coupon/[couponId]/insight", band: "catalog", status: "ported" },
   {
     route: "/banner",
     band: "catalog",
@@ -132,7 +132,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     blockedReason:
       "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
   },
-  { route: "/quest", band: "catalog", status: "pending" },
+  { route: "/quest", band: "catalog", status: "ported" },
   {
     route: "/quest/create",
     band: "catalog",

@@ -34,3 +34,21 @@ export async function listOffers(
   );
   return { rows: body.data ?? [], total: body.total ?? 0 };
 }
+
+/**
+ * One offer (brand) by id.
+ *
+ * The detail endpoint is /offer/:id — the plain namespace, NOT /offer/admin/:id.
+ * /offer/admin is the admin LIST; appending an id to it is not a route.
+ */
+export async function getOffer(
+  client: AdminApiClient,
+  id: string,
+): Promise<OfferRow | null> {
+  const body = await client.request<OfferRow | { data?: OfferRow }>(
+    `/offer/${encodeURIComponent(id)}`,
+  );
+  if (!body || typeof body !== "object") return null;
+  const offer = "_id" in body ? body : body.data;
+  return offer && "_id" in offer ? (offer as OfferRow) : null;
+}
