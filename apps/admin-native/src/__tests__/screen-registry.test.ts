@@ -142,3 +142,55 @@ describe("blocked screens", () => {
     expect(migrationProgress()["read-only"].ported).toBe(13);
   });
 });
+
+describe("backlog is decision-ready", () => {
+  it("separates work-remaining from decision-remaining", () => {
+    const pending = SCREEN_REGISTRY.filter((e) => e.status === "pending");
+    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
+    // A bare "N screens left" hides that some of those need a product call
+    // rather than an afternoon. Keep the two countable separately.
+    expect(pending.length).toBeGreaterThan(0);
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(pending.length + blocked.length).toBe(
+      SCREEN_REGISTRY.filter((e) => e.status !== "ported").length,
+    );
+  });
+
+  it("blocks every catalogue mutation surface on one stated decision", () => {
+    const mutating = [
+      "/brands/create-brand",
+      "/brands/pending/[id]",
+      "/quest/create",
+      "/quest/[questId]/edit",
+    ];
+    for (const route of mutating) {
+      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
+      expect(entry?.status, route).toBe("blocked");
+      expect(entry?.blockedReason, route).toMatch(
+        /product decision|read-only/i,
+      );
+    }
+  });
+
+  it("blocks the banner family as slot-config, not as lists", () => {
+    for (const route of [
+      "/banner",
+      "/banner/all-brand-page",
+      "/banner/modal-popups",
+      "/banner/popup-history",
+    ]) {
+      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
+      expect(entry?.status, route).toBe("blocked");
+      expect(entry?.blockedReason, route).toMatch(/slot-keyed|not a list/i);
+    }
+  });
+
+  it("still counts every blocked screen against decommissioning", () => {
+    const verdict = canDecommissionWebAdmin();
+    expect(verdict.canDecommission).toBe(false);
+    if (!verdict.canDecommission) {
+      expect(verdict.blockedBy).toContain("/banner");
+      expect(verdict.blockedBy).toContain("/quest/create");
+    }
+  });
+});

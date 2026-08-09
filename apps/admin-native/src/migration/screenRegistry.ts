@@ -79,8 +79,20 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/category", band: "catalog", status: "ported" },
   { route: "/brands", band: "catalog", status: "ported" },
   { route: "/brands/[id]", band: "catalog", status: "pending" },
-  { route: "/brands/create-brand", band: "catalog", status: "pending" },
-  { route: "/brands/pending/[id]", band: "catalog", status: "pending" },
+  {
+    route: "/brands/create-brand",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  {
+    route: "/brands/pending/[id]",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
   { route: "/catalog", band: "catalog", status: "pending" },
   { route: "/catalog/banners", band: "catalog", status: "ported" },
   { route: "/catalog/inventory", band: "catalog", status: "pending" },
@@ -90,13 +102,49 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/coupon", band: "catalog", status: "ported" },
   { route: "/coupon/history", band: "catalog", status: "pending" },
   { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
-  { route: "/banner", band: "catalog", status: "pending" },
-  { route: "/banner/all-brand-page", band: "catalog", status: "pending" },
-  { route: "/banner/modal-popups", band: "catalog", status: "pending" },
-  { route: "/banner/popup-history", band: "catalog", status: "pending" },
+  {
+    route: "/banner",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/all-brand-page",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/modal-popups",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/popup-history",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
   { route: "/quest", band: "catalog", status: "pending" },
-  { route: "/quest/create", band: "catalog", status: "pending" },
-  { route: "/quest/[questId]/edit", band: "catalog", status: "pending" },
+  {
+    route: "/quest/create",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  {
+    route: "/quest/[questId]/edit",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
   // /deeplink and /policy were REMOVED from the registry on 2026-08-09, not
