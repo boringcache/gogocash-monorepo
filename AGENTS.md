@@ -69,6 +69,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
+- **Admin session origin gate** — /admin/session/* is origin-gated — verified live; a client sending no Origin is refused, which blocks any native admin client. `knowledge/delivery/admin-session-origin.md`
 - **CI workflows** — Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes. `knowledge/delivery/ci-workflows.md`
 - **Cursor Cloud specific instructions** — Non-obvious startup/run caveats for Cursor Cloud agent VMs — Node 24, local Mongo replica set, and the three dev servers. `knowledge/delivery/cursor-cloud.md`
 - **Deploy lanes** — What actually deploys what, and the Depot CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
