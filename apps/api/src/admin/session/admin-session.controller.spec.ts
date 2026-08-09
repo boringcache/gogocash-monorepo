@@ -5,6 +5,7 @@ import {
 import type { Request, Response } from 'express';
 
 import { AdminSessionController } from './admin-session.controller';
+import { UserAdminService } from '../user-admin/user-admin-service';
 import type { AdminSessionService } from './admin-session.service';
 
 const ADMIN_ORIGIN = 'https://admin.gogocash.co';
@@ -13,9 +14,11 @@ function ctx(refresh: () => Promise<never> | Promise<unknown>) {
   const response = { cookie: jest.fn() } as unknown as Response & {
     cookie: jest.Mock;
   };
-  const controller = new AdminSessionController({
-    refresh,
-  } as unknown as AdminSessionService);
+  const controller = new AdminSessionController(
+    { refresh } as unknown as AdminSessionService,
+    // Cookie routes never touch UserAdminService; only native/login does.
+    {} as unknown as UserAdminService,
+  );
   const request = {
     headers: { origin: ADMIN_ORIGIN },
     cookies: { admin_refresh_token: 'presented' },
@@ -61,9 +64,10 @@ describe('AdminSessionController refresh failure handling', () => {
   it('refuses a non-admin origin before touching the session at all', async () => {
     const refresh = jest.fn();
     const response = { cookie: jest.fn() } as unknown as Response;
-    const controller = new AdminSessionController({
-      refresh,
-    } as unknown as AdminSessionService);
+    const controller = new AdminSessionController(
+      { refresh } as unknown as AdminSessionService,
+      {} as unknown as UserAdminService,
+    );
 
     await expect(
       controller.refresh(
@@ -80,7 +84,10 @@ describe('AdminSessionController refresh failure handling', () => {
 
 describe('AdminSessionController logout origin policy', () => {
   const controller = () =>
-    new AdminSessionController({} as unknown as AdminSessionService);
+    new AdminSessionController(
+      {} as unknown as AdminSessionService,
+      {} as unknown as UserAdminService,
+    );
 
   it('clears the cookie for the admin origin', () => {
     const response = { cookie: jest.fn() } as unknown as Response & {

@@ -1,4 +1,10 @@
-import { IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 
 /**
  * Native admin session support (Phase 2 of the Expo migration).
@@ -58,4 +64,25 @@ export class AdminNativeRefreshDto {
   @MinLength(1)
   @MaxLength(4096)
   refreshToken!: string;
+}
+
+/**
+ * Native login credentials.
+ *
+ * Deliberately has NO `rememberMe`, unlike LoginAdminDto. On web that flag
+ * stretches the refresh token to 30 days, which is a reasonable trade for a
+ * browser on a desk. A phone goes everywhere and is lost far more often, so a
+ * native session is always the 7-day default — and because the field does not
+ * exist on the DTO, the global ValidationPipe's whitelist strips any attempt to
+ * send one rather than silently honouring it.
+ */
+export class AdminNativeLoginDto {
+  @IsEmail()
+  @IsNotEmpty()
+  email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(512)
+  password!: string;
 }

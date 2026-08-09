@@ -21,10 +21,12 @@ import {
 } from './admin-session-cookie';
 import { isAdminSessionOrigin } from './admin-session-origin';
 import {
+  AdminNativeLoginDto,
   AdminNativeRefreshDto,
   isAdminNativeSessionEnabled,
 } from './admin-native-session';
 import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
+import { UserAdminService } from '../user-admin/user-admin-service';
 
 /**
  * Admin session lifecycle. Mounted at `/admin/session` so it matches
@@ -39,7 +41,10 @@ import { ADMIN_ACCESS_TTL, AdminSessionService } from './admin-session.service';
 @ApiTags('Admin session')
 @Controller('admin/session')
 export class AdminSessionController {
-  constructor(private readonly sessions: AdminSessionService) {}
+  constructor(
+    private readonly sessions: AdminSessionService,
+    private readonly userAdmins: UserAdminService,
+  ) {}
 
   /**
    * Never infer `secure` from a request header. `X-Forwarded-Proto` and friends
@@ -119,6 +124,60 @@ export class AdminSessionController {
       token: tokens.accessToken,
       expires_in: ADMIN_ACCESS_TTL,
       refresh_expires_in: tokens.refreshTtlSeconds,
+    };
+  }
+
+  /**
+   * Native login. Validates credentials through the same UserAdminService path
+   * as POST /admin/login, then issues session tokens and returns BOTH in the
+   * body — a native client has no cookie jar we are willing to rely on.
+   *
+   * The token returned here is `issueTokens().accessToken`, which lives 15
+   * minutes. It is NOT the token UserAdminService.login() puts in its own
+   * response body: that one is signed for 7 or 30 days, and shipping a
+   * week-long admin bearer to a device would defeat the entire point of the
+   * short-token-plus-refresh design. `result.token` is deliberately discarded.
+   *
+   * Takes no @Res(), so this handler structurally cannot emit Set-Cookie. That
+   * matters more on native than it looks: React Native's ambient cookie jar
+   * (NSURLSession / OkHttp) would otherwise persist admin_refresh_token and
+   * attach it to every subsequent request to this host — a second, invisible
+   * copy of the credential that no logout path clears.
+   */
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiOperation({
+    summary: 'Sign in and receive session tokens in the body (native clients).',
+  })
+  @Post('native/login')
+  async nativeLogin(@Body() body: AdminNativeLoginDto) {
+    if (!isAdminNativeSessionEnabled()) {
+      throw new NotFoundException();
+    }
+
+    const admin = await this.userAdmins.login({
+      email: body.email,
+      password: body.password,
+    });
+
+    // rememberMe is absent from AdminNativeLoginDto by design, so a native
+    // session is always the 7-day refresh window, never 30.
+    const tokens = this.sessions.issueTokens(
+      admin as unknown as { _id: unknown; session_version?: number },
+      { rememberMe: false },
+    );
+
+    return {
+      token: tokens.accessToken,
+      refresh_token: tokens.refreshToken,
+      expires_in: ADMIN_ACCESS_TTL,
+      refresh_expires_in: tokens.refreshTtlSeconds,
+      admin: {
+        _id: String((admin as { _id?: unknown })._id ?? ''),
+        email: (admin as { email?: string }).email,
+        username: (admin as { username?: string }).username,
+        role: (admin as { role?: string }).role,
+      },
     };
   }
 
