@@ -814,3 +814,97 @@ describe('legacy reward reconciliation', () => {
     },
   );
 });
+
+/**
+ * MyCashback (TrueMoney) purchases are OUT OF SCOPE for GoGoQuest prizes —
+ * confirmed by the founder, 2026-08.
+ *
+ * They must be EXCLUDED, not quarantined. The distinction is the whole point of
+ * these tests. A MyCashback conversion records its owner as
+ * `aff_sub1 = "<partner>.<digits>"`, which is the full `buyerId` in
+ * `usermycashbacks` — a second attribution scheme this reconciler never knew
+ * about. It only understands `user_id` / `aff_sub1 = "user_id:<24hex>"`, so it
+ * read all 28,067 of them as `purchase_lineage_mismatch` and quarantined EVERY
+ * quest. That is why `quests_ready_planned` was 0 and no prize has ever paid.
+ *
+ * The data was never broken; the reconciler was reading the wrong field.
+ */
+describe('MyCashback purchases are out of scope for quest prizes', () => {
+  const withConversion = (
+    extra: Record<string, unknown>,
+  ): LegacyRewardReconciliationSnapshot => {
+    const snapshot = baseSnapshot();
+    snapshot.conversions.push({
+      _id: 'mycashback-conversion',
+      conversion_id: 909,
+      offer_name: 'merchant',
+      currency: 'THB',
+      sale_amount: 120,
+      payout: 5,
+      conversion_status: 'approved',
+      datetime_conversion: new Date('2026-01-12T00:00:00.000Z'),
+      ...extra,
+    } as never);
+    return snapshot;
+  };
+
+  it('excludes a MyCashback purchase instead of quarantining it as broken lineage', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    const lineageComplaints = plan.quarantine.filter(
+      (item) =>
+        item.reason === 'purchase_lineage_mismatch' &&
+        item.record_ids.includes('mycashback-conversion'),
+    );
+    expect(lineageComplaints).toEqual([]);
+  });
+
+  it('reports the exclusion in the counts, so it is visible rather than silent', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(1);
+  });
+
+  it('does not write any reconciliation state onto an excluded conversion', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'tmn.12345678901' }),
+    );
+
+    expect(
+      plan.operations.filter((op) => op.id === 'mycashback-conversion'),
+    ).toEqual([]);
+  });
+
+  /**
+   * FAIL CLOSED. Only known MyCashback partner prefixes are excluded. A
+   * buyer-id-shaped value from an unrecognised partner is still quarantined,
+   * because "looks a bit like MyCashback" is not evidence that a purchase is
+   * out of scope — and silently dropping it would hide a real attribution bug.
+   */
+  it('still quarantines a buyer-id-shaped value from an unknown partner', () => {
+    const plan = buildLegacyRewardReconciliationPlan(
+      withConversion({ aff_sub1: 'zzz.99999999999' }),
+    );
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(0);
+    expect(
+      plan.quarantine.some(
+        (item) =>
+          item.reason === 'purchase_lineage_mismatch' &&
+          item.record_ids.includes('mycashback-conversion'),
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves ordinary main-app purchases fully in scope', () => {
+    const plan = buildLegacyRewardReconciliationPlan(baseSnapshot());
+
+    expect(plan.counts.mycashback_conversions_excluded).toBe(0);
+    // The main-app purchase conversion still earns a payout key.
+    expect(plan.counts.point_keys_planned).toBeGreaterThan(0);
+  });
+});
