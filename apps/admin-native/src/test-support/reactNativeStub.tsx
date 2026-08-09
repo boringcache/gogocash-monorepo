@@ -52,6 +52,7 @@ function stripNativeOnlyProps(props: Props): Props {
 }
 
 export const View = host("div");
+export const ScrollView = host("div");
 export const Text = host("span");
 export const Pressable = host("button");
 export const ActivityIndicator = ({ accessibilityLabel }: Props) =>

@@ -38,7 +38,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/users/mycashback", band: "read-only", status: "ported" },
   { route: "/support", band: "read-only", status: "ported" },
   { route: "/gogopass", band: "read-only", status: "ported" },
-  { route: "/dashboard", band: "read-only", status: "pending" },
+  { route: "/dashboard", band: "read-only", status: "ported" },
   { route: "/executive", band: "read-only", status: "pending" },
   { route: "/users", band: "read-only", status: "ported" },
   { route: "/admin-users", band: "read-only", status: "ported" },
