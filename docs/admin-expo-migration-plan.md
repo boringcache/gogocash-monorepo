@@ -1,0 +1,205 @@
+# Admin panel → Expo migration plan (end to end)
+
+**Status:** approved by the founder 2026-08-09 with the tradeoffs below stated
+and accepted. This is the executable plan. Every count is measured, not
+estimated; two earlier risk claims were wrong and are corrected in place.
+
+## Decision and accepted tradeoffs
+
+Moving `apps/admin` from Next.js to Expo. Recorded objections, accepted:
+
+- Multi-month effort across 116,632 LOC.
+- Charts and the withdraw grids are replaced, not ported.
+- Delivers an iOS/Android admin surface with no requested use case.
+- The Next.js BFF and edge middleware disappear.
+
+## Corrections to the first assessment
+
+| Claim | Reality |
+| ----- | ------- |
+| "Replaces every data grid" | **MUI X Data Grid is used in 2 files**, both `components/withdraw/`. One screen. |
+| "Auth must be rebuilt" | **The API side is already complete.** `POST /admin/login` issues the httpOnly refresh cookie today; `/admin/session/refresh` and `/admin/session/logout` exist. Phase 0 is client-side only. |
+
+## Measured scope (2026-08-09)
+
+| Metric | Count |
+| ------ | ----- |
+| Files (`.ts` / `.tsx`) | 707 |
+| Lines | 116,632 |
+| App Router pages | 76 |
+| Server route handlers | 3 |
+| Files importing `next/*` | 149 |
+| `"use client"` directives | 179 |
+| `next-auth` files | 21 |
+| `document.` / `window.` / `localStorage` | 46 / 36 / 14 |
+| MUI X Data Grid | **2** |
+| ApexCharts / Recharts | 9 (5 real, 4 template/test) |
+| FullCalendar | 1 (template demo) |
+
+### Route inventory — 76 pages, but not 76 to migrate
+
+| Group | Count | Action |
+| ----- | ----- | ------ |
+| TailAdmin template demos — `(ui-elements)/*`, `(chart)/bar-chart`, `(chart)/line-chart`, `(tables)/basic-tables`, `(forms)/form-elements`, `blank`, `calendar` | **13** | **Delete, do not migrate.** Dead template scaffolding. |
+| Auth — `signin`, `signup`, `forgot-password`, `reset-password`, `accept-invite` | 5 | Rebuild in Phase 0/2 |
+| Error — `error-404`, `403` | 2 | Trivial |
+| Product screens | **56** | Migrate, ordered by risk |
+
+Deleting the 13 template routes is worth doing immediately and independently of
+this migration.
+
+### Product screens by risk band
+
+**Money path — migrate last, never without parallel run**
+`withdraw`, `withdraw/[id]`, `coupon/withdraw-fee`, `transactions`,
+`commission-management`, `conversion`, `conversion/add`, `points`, `reward`,
+`fee`, `membership`, `subscription`, `missing-orders`, `stuck-reservations`
+
+**Catalog / content — migrate mid**
+`brands` (+`[id]`, `create-brand`, `pending/[id]`), `catalog/*` (6),
+`category`, `coupon` (+`[couponId]/insight`, `history`), `banner` (+3),
+`quest` (+2), `deeplink`, `discover`, `search-config`, `legal`, `policy`
+
+**Read-mostly — migrate first**
+`dashboard`, `executive`, `activity`, `users`, `users/mycashback`,
+`admin-users`, `roles`, `profile`, `partners` (+`[key]`), `referral`,
+`credit-score`, `gogopass`, `support`
+
+## Auth: what exists, what Phase 0 changes
+
+### Already shipped in `apps/api/src/admin/session/`
+
+- `ADMIN_REFRESH_COOKIE` = `admin_refresh_token` — `httpOnly`, `secure`,
+  `sameSite: 'strict'`, path-scoped to `/admin/session`
+- `AdminSessionService` — `ADMIN_ACCESS_TTL` 15 min, `refresh()`
+- `POST /admin/session/refresh`, `POST /admin/session/logout` (both rate-limited)
+- `admin-session-origin.ts` — origin validation (CSRF defence)
+- `POST /admin/login` already calls `adminSessions.issueTokens` and sets the
+  cookie via `@Res({ passthrough: true })`
+
+### What admin does today instead
+
+NextAuth Credentials provider (`app/api/auth/[...nextauth]/route.ts`) →
+JWT session cookie → BFF (`/api/backend/[...path]`) attaches
+`Authorization: Bearer` server-side. 21 files touch `next-auth`.
+
+### Target
+
+Browser holds the access token **in memory only**. The refresh cookie is
+httpOnly and unreadable by JS. On 401, call `/admin/session/refresh`, retry
+once, else redirect to signin. Same "admin JWT never persisted in JS" property
+the BFF provides, with no web server needed.
+
+## Component replacement matrix
+
+| Current | Files | Replacement | Risk |
+| ------- | ----- | ----------- | ---- |
+| MUI X Data Grid | 2 (`WithdrawDetail.tsx`, `WithdrawDetailLazyGrids.tsx`) | Bespoke virtualised list, or keep these two screens on web | **Medium** — money-path screen, but scoped to one surface |
+| ApexCharts / Recharts | 5 real | `victory-native` + `react-native-svg` | Low |
+| FullCalendar | 1 (template) | Delete with the template routes | None |
+| MUI Material | 11 | RN component set or bespoke | Medium |
+| Tailwind classes | pervasive | NativeWind | **High** — pervasive, mechanical, high volume |
+| `document`/`window`/`localStorage` | 96 | RN equivalents / `expo-secure-store` | High volume |
+
+## Phases
+
+Each phase stands alone. The project can stop at any boundary without stranding
+work.
+
+### Phase 0 — Auth cutover, on Next.js
+
+Replace NextAuth with the existing `admin/session` cookie flow. **No framework
+change. No UI change.**
+
+- Client-side only; the API needs nothing.
+- Removes 21 `next-auth` files and a bespoke auth layer.
+- Fully reversible.
+- Proves the session model in production before any Expo work.
+
+**Exit criteria**
+- Sign in / refresh / sign out work against `/admin/session`
+- No admin token in `localStorage`, `sessionStorage`, or any JS-readable store
+- 401 → single refresh attempt → retry → signin redirect, verified
+- BFF no longer load-bearing for auth (may remain as a proxy)
+- RBAC still enforced API-side (`AuthAdminGuard` + `RolesGuard` already do this);
+  client guards are cosmetic only
+
+**Rollback:** revert the commit. No data or API change.
+
+**Stop condition:** if a JS-reachable admin token cannot be avoided, stop the
+entire migration here.
+
+### Phase 0.5 — Delete template routes
+
+Remove the 13 TailAdmin demo routes and their components. Independent value,
+shrinks every later phase.
+
+### Phase 1 — Replacement decisions, prototyped
+
+No Expo app code until each row of the matrix has a written decision and the
+Data Grid replacement is prototyped **against the real withdraw detail screen
+with production-shape data**.
+
+**Exit criteria:** working prototype of the withdraw grid at parity for sorting,
+filtering, pagination, and virtualisation. Signed off before Phase 2.
+
+### Phase 2 — Expo shell + auth + read-only screens
+
+Stand up the Expo app alongside the Next app. Port the auth flow from Phase 0,
+then the 13 read-mostly screens. Both apps live simultaneously.
+
+**Exit criteria:** an admin can sign in to the Expo app and use every
+read-mostly screen; the Next app is untouched and still serving everything else.
+
+### Phase 3 — Catalog / content screens
+
+Migrate the mid-risk group behind a reverse proxy that routes per path. Both
+apps remain addressable throughout.
+
+### Phase 4 — Money path, last
+
+`withdraw`, `transactions`, `commission-management` and siblings. Requires:
+- Phase 1 grid prototype proven at parity
+- Parallel run: both implementations available, admin can fall back per screen
+- No cutover during a payout window
+
+### Phase 5 — Decommission Next.js
+
+Only after every route is migrated and the money path has run clean for an
+agreed period. Delete the BFF, middleware, and `next-auth` remnants.
+
+## Risks
+
+1. **Tailwind → NativeWind across the whole UI** is now the largest cost. Not
+   hard per file; large in volume.
+2. **96 files use `document`/`window`/`localStorage`** and will not run on RN
+   primitives.
+3. **Withdraw grids** are money-path and the one genuine parity question.
+4. **No parallel-run safety net** unless Phases 2-4 keep both apps addressable.
+   This is a hard requirement, not a preference.
+5. **Long-lived migration branch drift.** Ship each phase to `main` behind
+   routing, never a months-long branch.
+
+## Kill criteria
+
+Stop and reassess if any hold:
+
+- Phase 0 cannot deliver a session without a JS-reachable admin token.
+- The withdraw grid prototype cannot reach parity.
+- Both apps cannot be served simultaneously in Phases 2-4.
+- Money-path screens cannot be parallel-run before cutover.
+
+## Cheaper alternatives, recorded
+
+Rejected in favour of Option A; retained so the reasoning survives:
+
+- **Shared types only** — extend `packages/contracts`. Days.
+- **PWA shell** over the existing responsive admin — about a day.
+- **Stay on Next.js** — currently 16.2.12 / React 19.2.8, both current.
+
+**Phases 0 and 0.5 are worth executing regardless of whether the migration
+continues.**
+
+## Related
+
+`knowledge/delivery/environments.md`, `docs/TECH_STACK.md`
