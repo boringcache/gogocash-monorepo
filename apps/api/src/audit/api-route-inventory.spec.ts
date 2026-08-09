@@ -146,11 +146,17 @@ describe('API route inventory', () => {
     // credential — but it arrives in the BODY rather than a cookie, so no
     // origin gate is possible or needed. Disabled unless
     // ADMIN_NATIVE_SESSION_ENABLED=true; the route 404s otherwise.
+    // +1 public path 2026-08-09: POST /admin/session/native/login. Paired with
+    // native/refresh under the same ADMIN_NATIVE_SESSION_ENABLED flag — refresh
+    // without login is unreachable surface, login without refresh strands a
+    // native operator at 15 minutes. Public for the same reason /admin/login is:
+    // the credentials ARE the authentication. Returns both tokens in the body
+    // and takes no @Res(), so it cannot set a cookie.
     expect(inventory.counts).toEqual({
-      total: 402,
+      total: 403,
       controllers: 55,
-      paths: 348,
-      public: 63,
+      paths: 349,
+      public: 64,
       authenticated: 90,
       role_gated: 242,
       partner_scoped: 1,

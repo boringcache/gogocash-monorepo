@@ -49,8 +49,19 @@ test("admin package.json > keeps FullCalendar on v6 (v7 needs temporal-polyfill)
   const pkg = JSON.parse(
     readFileSync(resolve(repoRoot, "apps/admin/package.json"), "utf8"),
   );
-  assert.match(String(pkg.dependencies["@fullcalendar/core"]), /^[\^~]?6\./);
-  assert.match(String(pkg.dependencies["@fullcalendar/react"]), /^[\^~]?6\./);
+  // FullCalendar was removed entirely when the TailAdmin template routes were
+  // deleted (#1611) — the only consumer was the demo `calendar` page. The guard
+  // still matters: it must stay ABSENT or, if ever reintroduced, be v6. v7
+  // requires temporal-polyfill, which is why this test exists at all.
+  //
+  // Absence is asserted rather than the pin being deleted, so reintroducing
+  // FullCalendar at v7 still trips this rather than passing silently.
+  for (const name of ["@fullcalendar/core", "@fullcalendar/react"]) {
+    const pinned = pkg.dependencies[name];
+    if (pinned !== undefined) {
+      assert.match(String(pinned), /^[\^~]?6\./);
+    }
+  }
   // apexcharts moved to v6 in #1400 (npm-major group). The pin stays — a major
   // bump here should be a deliberate edit, not a silent one — but it tracks the
   // version main actually ships.

@@ -98,7 +98,7 @@ the BFF provides, with no web server needed.
 | ApexCharts / Recharts | 5 real | `victory-native` + `react-native-svg` | Low |
 | FullCalendar | 1 (template) | Delete with the template routes | None |
 | MUI Material | 11 | RN component set or bespoke | Medium |
-| Tailwind classes | pervasive | NativeWind | **High** — pervasive, mechanical, high volume |
+| Tailwind classes | pervasive | RN `StyleSheet` + `src/theme/` tokens — **NOT NativeWind**, see Amendment 3 | **High** — pervasive, mechanical, high volume |
 | `document`/`window`/`localStorage` | 96 | RN equivalents / `expo-secure-store` | High volume |
 
 ## Amendments (2026-08-09, after building Phase 0 and Phase 1)
@@ -269,3 +269,34 @@ continues.**
 ## Related
 
 `knowledge/delivery/environments.md`, `docs/TECH_STACK.md`
+
+### Amendment 3 — the native login gap, and the styling row was wrong
+
+Two corrections found while building Phase 2 increment 1.
+
+**`native/refresh` was unreachable.** It shipped 2026-08-09 without the half that
+feeds it: `admin.controller.ts:344` destructures
+`const { refreshToken } = issueTokens(...)` and discards the 15-minute access
+token, while `user-admin-service.ts:63` signs the login **body** token for
+`7d`/`30d`. So the refresh token left the server only as `Set-Cookie`, and the
+only token a non-browser client could obtain was a week-long admin bearer.
+Enabling `ADMIN_NATIVE_SESSION_ENABLED` bought nothing. Closed by
+`POST /admin/session/native/login`, which returns both tokens in the body, emits
+no cookie, and always uses a 7-day refresh window (`AdminNativeLoginDto` has no
+`rememberMe`).
+
+**The NativeWind row above was wrong** and is corrected in place. `apps/app` has
+never used NativeWind or Tailwind — it uses RN `StyleSheet` plus a token layer in
+`src/theme/` over `@gogocash/brand-shell`. Left uncorrected, every porter would
+have reached for a dependency this monorepo has deliberately never installed.
+
+**The `localStorage` trap.** `apps/app`'s `createAvailableSessionStore` returns
+the web store whenever `window.localStorage` exists — and its `catch` falls back
+to it too. React Native defines `window`. Reusing it would put the admin refresh
+token in `localStorage` on a web export, tripping this plan's own stop condition.
+`apps/admin-native/src/auth/adminSessionStore.ts` therefore **throws** on web
+rather than degrading, and branches on `Platform.OS`, never `typeof window`.
+
+Increment 1 deliberately excluded: EAS, `expo-updates`, Sentry/PostHog/Firebase,
+i18n, fonts, dark mode, RBAC extraction, and any write path (`seedMiniPay` is
+`@Roles('approver')`).
