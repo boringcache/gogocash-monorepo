@@ -4,6 +4,7 @@ import {
   executeMembershipTierAssignmentMigration,
   mongoUriLooksProduction,
   redactMongoCredentials,
+  mongoUriLooksNonProduction,
 } from './membership-tier-assignment-migration';
 
 type Row = Record<string, unknown>;
@@ -265,5 +266,100 @@ describe('membership tier-assignment boundary migration', () => {
         runtime,
       ),
     ).resolves.toMatchObject({ mode: 'dry-run', database: 'test' });
+  });
+});
+
+describe('unverified-target guard', () => {
+  const baseline = '2026-07-17T12:50:00.000Z';
+  // Railway names encode nothing: this is the real preview Mongo, and the
+  // database it serves is literally `test`.
+  const previewUri =
+    'mongodb://operator:secret@mongo-staging.railway.internal:27017/?replicaSet=rs0';
+  // Neither host nor database is positively recognisable.
+  const unknownUri = 'mongodb://operator:secret@db-01.example.net:27017/test';
+
+  it('recognises only positively known non-production hosts', () => {
+    expect(mongoUriLooksNonProduction(previewUri)).toBe(true);
+    expect(mongoUriLooksNonProduction('mongodb://localhost:27017/test')).toBe(
+      true,
+    );
+    expect(mongoUriLooksNonProduction(unknownUri)).toBe(false);
+    // One unrecognised host in a replica set poisons the whole target.
+    expect(
+      mongoUriLooksNonProduction(
+        'mongodb://mongo-staging.railway.internal:27017,db-01.example.net:27017/test',
+      ),
+    ).toBe(false);
+  });
+
+  it('refuses an unrecognised host+database before connecting', async () => {
+    const runtime = makeRuntime();
+    runtime.databaseName.mockReturnValue('test');
+    await expect(
+      executeMembershipTierAssignmentMigration(
+        [
+          '--target=staging',
+          '--confirm-database=test',
+          `--baseline=${baseline}`,
+        ],
+        { MONGO_URI: unknownUri },
+        runtime,
+      ),
+    ).rejects.toThrow('unverified target');
+    expect(runtime.connect).not.toHaveBeenCalled();
+  });
+
+  it('proceeds once the operator acknowledges the unverified target', async () => {
+    const runtime = makeRuntime();
+    runtime.databaseName.mockReturnValue('test');
+    await expect(
+      executeMembershipTierAssignmentMigration(
+        [
+          '--target=staging',
+          '--confirm-database=test',
+          `--baseline=${baseline}`,
+          '--acknowledge-unverified-target',
+        ],
+        { MONGO_URI: unknownUri },
+        runtime,
+      ),
+    ).resolves.toMatchObject({ mode: 'dry-run', database: 'test' });
+  });
+
+  it('does not require the flag for a recognised preview host', async () => {
+    const runtime = makeRuntime();
+    runtime.databaseName.mockReturnValue('test');
+    await expect(
+      executeMembershipTierAssignmentMigration(
+        [
+          '--target=staging',
+          '--confirm-database=test',
+          `--baseline=${baseline}`,
+        ],
+        { MONGO_URI: previewUri },
+        runtime,
+      ),
+    ).resolves.toMatchObject({ mode: 'dry-run', database: 'test' });
+  });
+
+  it('never lets the acknowledgement substitute for --allow-production', async () => {
+    const runtime = makeRuntime();
+    runtime.databaseName.mockReturnValue('test');
+    await expect(
+      executeMembershipTierAssignmentMigration(
+        [
+          '--target=staging',
+          '--confirm-database=test',
+          `--baseline=${baseline}`,
+          '--acknowledge-unverified-target',
+        ],
+        {
+          MONGO_URI:
+            'mongodb+srv://operator:secret@gogocash.abcd1.mongodb.net/test',
+        },
+        runtime,
+      ),
+    ).rejects.toThrow('production-like MongoDB host');
+    expect(runtime.connect).not.toHaveBeenCalled();
   });
 });
