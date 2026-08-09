@@ -39,3 +39,25 @@ export async function listPartners(
   if (Array.isArray(body)) return body;
   return body.data ?? [];
 }
+
+/**
+ * One partner by key.
+ *
+ * The key is path-segment interpolated, so it MUST be encoded: partner keys are
+ * operator-supplied and a `/` or `?` would otherwise rewrite the request path
+ * into a different endpoint entirely.
+ */
+export async function getPartner(
+  client: AdminApiClient,
+  key: string,
+): Promise<PartnerAppSummary | null> {
+  const body = await client.request<
+    PartnerAppSummary | { data?: PartnerAppSummary }
+  >(`/admin/partners/${encodeURIComponent(key)}`);
+  if (!body || typeof body !== "object") return null;
+  const partner = "partner_key" in body ? body : body.data;
+  // A response without the identifying field is a shape change, not a partner.
+  return partner && "partner_key" in partner
+    ? (partner as PartnerAppSummary)
+    : null;
+}

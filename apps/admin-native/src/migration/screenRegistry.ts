@@ -50,7 +50,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   // ComponentCard, BasicTableOne and SearchTable, which had no other consumers.
   { route: "/roles", band: "read-only", status: "ported" },
   { route: "/profile", band: "read-only", status: "ported" },
-  { route: "/partners/[key]", band: "read-only", status: "pending" },
+  { route: "/partners/[key]", band: "read-only", status: "ported" },
   { route: "/referral", band: "read-only", status: "pending" },
   { route: "/credit-score", band: "read-only", status: "pending" },
 
