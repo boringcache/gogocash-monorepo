@@ -31,7 +31,7 @@ flowchart TB
   end
 
   subgraph Data
-    Atlas["MongoDB<br/>db: gogocash<br/>dev/staging: single-node rs0 replica sets<br/>production: Atlas"]
+    Atlas["MongoDB<br/>db name varies by env — see knowledge/delivery/environments.md<br/>dev/staging: single-node rs0 replica sets<br/>production: Atlas"]
     FB["Firebase Auth<br/>gogocash-staging"]
   end
 

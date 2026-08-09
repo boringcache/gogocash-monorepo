@@ -10,6 +10,50 @@ timestamp: 2026-07-27T00:00:00Z
 
 Railway project **GoGoCash** hosts production, staging, and dev.
 
+## ⚠️ Mongo database names are not `gogocash` everywhere
+
+**Preview runs on a database literally named `test`** (verified 2026-08-09 from
+inside the Railway network). `MONGO_URI` on `gogocash-api-preview` carries no
+database path, so both the driver and Mongoose fall back to Mongo's `test`
+default.
+
+| Database on the preview instance | Collections | Size |
+| -------------------------------- | ----------- | ------ |
+| `test`                           | **108**     | 27 MB  |
+| `gogocash`                       | 1           | 40 KB  |
+
+**Do not "fix" this by appending `/gogocash` to `MONGO_URI`.** That does not
+move data — it repoints the app at the near-empty `gogocash` database and
+preview loses every user, admin, offer, and consent record until the URI is
+reverted. Changing it is a dump/restore migration, not a config edit. The
+current setup is self-consistent and has never caused a fault; it is only the
+*name* that is surprising.
+
+Local dev is different and does use `/gogocash` explicitly — see
+[cursor-cloud](./cursor-cloud.md). Production's database name has **not** been
+verified; do not assume it matches either.
+
+### Two consequences
+
+1. **Any script that targets a database named `gogocash` silently misses
+   preview.** Backups, restores, and copy jobs must read the name from the
+   connection string rather than hardcode it.
+2. **Name-based production guards are unreliable here.**
+   `membership-tier-assignment-migration.ts` classifies a target as
+   production-like when the database is called `gogocash` or matches
+   `/prod|production/`. A database named `test` matches neither and passes the
+   `--allow-production` gate without prompting. Confirm the target by
+   connection string and document count, never by name alone.
+
+### Split brain
+
+`gogocash` on the preview instance holds exactly one collection,
+`gogosense_merchants`, with one document — so something once connected with a
+`/gogocash`-suffixed URI. The only code references are under
+`apps/api/src/gototrack/` (agent controller plus a merchant seed script). If a
+GoToTrack path reads from `gogocash` while everything else reads `test`, that
+is a real inconsistency; it has not been traced.
+
 ## Production — Railway (cutover done)
 
 Canonical `api` / `app` / `admin.gogocash.co` are **ACTIVE** Railway custom
