@@ -733,6 +733,11 @@ class ApiClient {
       method,
       headers,
       data: parsedBody,
+      // Direct mode is cross-ORIGIN (admin.gogocash.co → api.gogocash.co) even
+      // though it is same-SITE. Without this the browser neither stores the
+      // refresh cookie that /admin/login returns nor sends it back, so the
+      // session would silently last exactly one access token and then die.
+      ...(directBrowserCall ? { withCredentials: true } : {}),
     };
 
     if (
