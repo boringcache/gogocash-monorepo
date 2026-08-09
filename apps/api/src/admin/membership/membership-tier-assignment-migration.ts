@@ -110,6 +110,7 @@ function parseCommand(argv: string[], now: Date): ParsedCommand {
     '--dry-run',
     '--backup-confirmed',
     '--allow-production',
+    '--acknowledge-unverified-target',
   ]);
   const knownOptions = [
     '--target=',
@@ -178,7 +179,7 @@ export function redactMongoCredentials(message: string): string {
   );
 }
 
-export function mongoUriLooksProduction(uri: string): boolean {
+function mongoUriHosts(uri: string): string[] {
   const authority = uri.match(/^mongodb(?:\+srv)?:\/\/([^/?#]+)/i)?.[1];
   if (!authority) {
     throw new Error('MONGO_URI is not a valid MongoDB connection string.');
@@ -197,6 +198,48 @@ export function mongoUriLooksProduction(uri: string): boolean {
   if (hosts.length === 0) {
     throw new Error('MONGO_URI does not contain a MongoDB hostname.');
   }
+  return hosts;
+}
+
+/**
+ * Hosts positively known to be non-production.
+ *
+ * Railway hostnames do not encode environment: preview's Mongo answers on
+ * `mongo-staging.railway.internal` and serves a database literally named
+ * `test`. So "did not match a production pattern" must never be read as
+ * "is safe" — see knowledge/delivery/environments.md.
+ */
+const NON_PRODUCTION_HOST_PATTERNS: readonly RegExp[] = [
+  /^gogocash-staging\./i,
+  /^mongo-staging\.railway\.internal$/i,
+  /^mongo-preview\.railway\.internal$/i,
+  /^localhost$/i,
+  /^127\.0\.0\.1$/,
+  /^host\.docker\.internal$/i,
+];
+
+/** Database names that positively encode a non-production environment. */
+const NON_PRODUCTION_DATABASES: ReadonlySet<string> = new Set([
+  'gogocash-staging',
+  'gogocash-preview',
+  'gogocash-dev',
+  'gogocash-local',
+]);
+
+/**
+ * True only when EVERY host is positively recognised as non-production. A
+ * single unrecognised host makes the whole target unverified.
+ */
+export function mongoUriLooksNonProduction(uri: string): boolean {
+  return mongoUriHosts(uri).every((rawHost) =>
+    NON_PRODUCTION_HOST_PATTERNS.some((pattern) =>
+      pattern.test(rawHost.toLowerCase()),
+    ),
+  );
+}
+
+export function mongoUriLooksProduction(uri: string): boolean {
+  const hosts = mongoUriHosts(uri);
   return hosts.some((rawHost) => {
     const host = rawHost.toLowerCase();
     if (host.startsWith('gogocash-staging.')) return false;
@@ -277,6 +320,24 @@ export async function executeMembershipTierAssignmentMigration(
   ) {
     throw new Error(
       'Refusing a production-like MongoDB host without --allow-production.',
+    );
+  }
+  // Fail closed on anything we cannot positively place. Naming on this stack
+  // does not encode environment, so an unmatched host/database is unverified,
+  // not safe. Deliberately a DIFFERENT flag from --allow-production: routine
+  // preview runs must not train operators to reach for the production one.
+  if (
+    !mongoUriLooksProduction(mongoUri) &&
+    !mongoUriLooksNonProduction(mongoUri) &&
+    !NON_PRODUCTION_DATABASES.has(command.database.trim().toLowerCase()) &&
+    !argv.includes('--acknowledge-unverified-target')
+  ) {
+    throw new Error(
+      `Refusing an unverified target: neither the MongoDB host nor the database ` +
+        `"${command.database}" is positively recognised as non-production. ` +
+        `Database and host names on this stack do not encode environment ` +
+        `(Railway preview runs on "test"). Confirm MONGO_URI points where you ` +
+        `intend, then re-run with --acknowledge-unverified-target.`,
     );
   }
 
