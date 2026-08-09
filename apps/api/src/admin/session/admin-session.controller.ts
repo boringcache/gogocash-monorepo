@@ -120,10 +120,29 @@ export class AdminSessionController {
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiOperation({ summary: 'Clear the admin refresh cookie for this browser.' })
   @Post('logout')
-  logout(@Res({ passthrough: true }) response: Response) {
-    // Unconditional and unauthenticated on purpose: signing out must work from
-    // a broken or already-expired session. Clearing a cookie that is absent or
-    // invalid is a no-op, so there is nothing to protect here.
+  logout(
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    // Origin-gated, same as refresh. This route grants nothing, which is why it
+    // was first left open — but that reasoning missed the direction of the
+    // attack. A cross-site FORM post needs no CORS approval, and the clearing
+    // `Set-Cookie` takes effect whether or not the attacker can read the
+    // response, so any page could sign an operator out at a moment of its
+    // choosing — mid-approval, repeatedly. Denial of service, not escalation,
+    // but still an outsider controlling an operator's session.
+    //
+    // This does not conflict with "sign-out must work from a broken session":
+    // the check reads the Origin header and never the session, so it holds for
+    // an expired, revoked or absent credential alike.
+    if (!isAdminSessionOrigin(request.headers.origin)) {
+      throw new ForbiddenException(
+        'This endpoint may only be called from the admin application.',
+      );
+    }
+
+    // Clearing a cookie that is absent or invalid is a no-op, so no
+    // authentication is required beyond the origin.
     //
     // This ends the session for THIS BROWSER only. Ending it everywhere is a
     // session_version bump on the stored row — see AdminSessionService.refresh.

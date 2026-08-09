@@ -77,3 +77,37 @@ describe('AdminSessionController refresh failure handling', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 });
+
+describe('AdminSessionController logout origin policy', () => {
+  const controller = () =>
+    new AdminSessionController({} as unknown as AdminSessionService);
+
+  it('clears the cookie for the admin origin', () => {
+    const response = { cookie: jest.fn() } as unknown as Response & {
+      cookie: jest.Mock;
+    };
+    controller().logout(
+      { headers: { origin: ADMIN_ORIGIN } } as unknown as Request,
+      response,
+    );
+    expect(clearedCookie(response)).toBeDefined();
+  });
+
+  /**
+   * A cross-site form POST needs no CORS approval, and the clearing Set-Cookie
+   * applies whether or not the attacker can read the response. Without this,
+   * any page could sign an operator out at a moment of its choosing.
+   */
+  it('refuses a foreign origin, so no outside page can force a sign-out', () => {
+    const response = { cookie: jest.fn() } as unknown as Response & {
+      cookie: jest.Mock;
+    };
+    expect(() =>
+      controller().logout(
+        { headers: { origin: 'https://evil.example' } } as unknown as Request,
+        response,
+      ),
+    ).toThrow();
+    expect(response.cookie).not.toHaveBeenCalled();
+  });
+});
