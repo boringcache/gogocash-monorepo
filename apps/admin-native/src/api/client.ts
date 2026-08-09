@@ -20,7 +20,10 @@
  *     AdminNativeRefreshDto). The RESPONSE shape already matches.
  */
 
-import type { AdminSession, AdminSessionStore } from "@admin/auth/adminSessionStore";
+import type {
+  AdminSession,
+  AdminSessionStore,
+} from "@admin/auth/adminSessionStore";
 
 const LOGIN_PATH = "/admin/session/native/login";
 const REFRESH_PATH = "/admin/session/native/refresh";
@@ -64,7 +67,8 @@ type TokenResponse = {
 
 function toSession(body: TokenResponse, now: number): AdminSession | null {
   if (typeof body.token !== "string" || !body.token) return null;
-  if (typeof body.refresh_token !== "string" || !body.refresh_token) return null;
+  if (typeof body.refresh_token !== "string" || !body.refresh_token)
+    return null;
   const ttl = typeof body.expires_in === "number" ? body.expires_in : 0;
   return {
     access_token: body.token,
@@ -91,7 +95,10 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
           // credentials are never included: there is no cookie in this flow and
           // RN's ambient jar must not be invited into it.
           credentials: "omit",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
           body: JSON.stringify({ refreshToken: failed.refresh_token }),
         });
 
@@ -142,7 +149,10 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
       const response = await fetchImpl(`${base}${LOGIN_PATH}`, {
         method: "POST",
         credentials: "omit",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
         body: JSON.stringify({ email, password }),
       });
       if (!response.ok) {
@@ -153,7 +163,10 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
             : "Sign-in failed.",
         );
       }
-      const session = toSession((await response.json()) as TokenResponse, now());
+      const session = toSession(
+        (await response.json()) as TokenResponse,
+        now(),
+      );
       if (!session) throw new AdminApiError(502, "Malformed sign-in response.");
       await deps.store.write(session);
       return session;
@@ -185,7 +198,10 @@ export function createAdminApiClient(deps: Deps): AdminApiClient {
       }
 
       if (!response.ok) {
-        throw new AdminApiError(response.status, `Request failed (${response.status}).`);
+        throw new AdminApiError(
+          response.status,
+          `Request failed (${response.status}).`,
+        );
       }
       return (await response.json()) as T;
     },

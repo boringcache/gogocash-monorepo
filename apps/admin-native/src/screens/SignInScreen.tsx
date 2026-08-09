@@ -60,7 +60,11 @@ export function SignInScreen({ state, onSubmit }: SignInScreenProps) {
         onPress={() => onSubmit(email.trim(), password)}
         style={styles.button}
       >
-        {busy ? <ActivityIndicator /> : <Text style={styles.buttonText}>Sign in</Text>}
+        {busy ? (
+          <ActivityIndicator />
+        ) : (
+          <Text style={styles.buttonText}>Sign in</Text>
+        )}
       </Pressable>
     </View>
   );

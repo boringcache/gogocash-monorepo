@@ -1,5 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { type PartnerAppSummary, listPartners } from "@admin/api/partnersApi";
@@ -10,14 +16,17 @@ export function PartnersScreen() {
     queryFn: async () => listPartners(await getSharedAdminApiClient()),
   });
 
-  if (isPending) return <ActivityIndicator accessibilityLabel="Loading partners" />;
+  if (isPending)
+    return <ActivityIndicator accessibilityLabel="Loading partners" />;
 
   // Surface the failure. An empty table on an auth error is how a broken
   // session gets mistaken for "no partners yet".
   if (error) {
     return (
       <View style={styles.container}>
-        <Text style={styles.error}>Could not load partners: {error.message}</Text>
+        <Text style={styles.error}>
+          Could not load partners: {error.message}
+        </Text>
       </View>
     );
   }

@@ -1,0 +1,66 @@
+// @vitest-environment happy-dom
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import { ProfileScreen } from "@admin/screens/ProfileScreen";
+
+describe("ProfileScreen", () => {
+  it("shows the signed-in admin's real identity", () => {
+    render(
+      <ProfileScreen
+        state={{
+          status: "signed-in",
+          identity: { _id: "admin-1", role: "support" },
+        }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("admin-1")).toBeTruthy();
+    expect(screen.getByText("support")).toBeTruthy();
+  });
+
+  it("never renders a token — the hook does not expose one", () => {
+    const { container } = render(
+      <ProfileScreen
+        state={{
+          status: "signed-in",
+          identity: { _id: "admin-1", role: "support" },
+        }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    // Guards against a future edit widening the props to carry the session.
+    expect(container.textContent).not.toMatch(/eyJ|Bearer|refresh/i);
+  });
+
+  it("falls back to an em dash rather than rendering empty identity fields", () => {
+    render(
+      <ProfileScreen
+        state={{ status: "signed-in", identity: { _id: "", role: "" } }}
+        onSignOut={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+
+  it("says so plainly when signed out", () => {
+    render(
+      <ProfileScreen state={{ status: "signed-out" }} onSignOut={vi.fn()} />,
+    );
+    expect(screen.getByText("Not signed in.")).toBeTruthy();
+  });
+
+  it("signs out on press", () => {
+    const onSignOut = vi.fn();
+    render(
+      <ProfileScreen
+        state={{ status: "signed-in", identity: { _id: "a", role: "support" } }}
+        onSignOut={onSignOut}
+      />,
+    );
+    // Query the accessibility label: the button and its inner Text both carry
+    // the visible string, so both a text and a role query are ambiguous here.
+    screen.getByLabelText("Sign out of the admin app").click();
+    expect(onSignOut).toHaveBeenCalled();
+  });
+});

@@ -72,14 +72,18 @@ describe("createSecureAdminSessionStore", () => {
     const secure = fakeSecureStore({
       [ADMIN_SESSION_STORAGE_KEY]: "{not json",
     });
-    await expect(createSecureAdminSessionStore(secure).read()).resolves.toBeNull();
+    await expect(
+      createSecureAdminSessionStore(secure).read(),
+    ).resolves.toBeNull();
   });
 
   it("rejects a structurally invalid session", async () => {
     const secure = fakeSecureStore({
       [ADMIN_SESSION_STORAGE_KEY]: JSON.stringify({ access_token: "only" }),
     });
-    await expect(createSecureAdminSessionStore(secure).read()).resolves.toBeNull();
+    await expect(
+      createSecureAdminSessionStore(secure).read(),
+    ).resolves.toBeNull();
   });
 
   it("clears the stored session", async () => {
@@ -97,7 +101,11 @@ describe("replaceIfAccessTokenMatches", () => {
     const store = createSecureAdminSessionStore(secure);
     await store.write(session);
 
-    const rotated = { ...session, access_token: "access-2", refresh_token: "refresh-2" };
+    const rotated = {
+      ...session,
+      access_token: "access-2",
+      refresh_token: "refresh-2",
+    };
     await expect(
       store.replaceIfAccessTokenMatches("access-1", rotated),
     ).resolves.toBe(true);

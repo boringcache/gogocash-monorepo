@@ -10,10 +10,10 @@ import {
 } from "@admin/migration/screenRegistry";
 
 describe("registry integrity", () => {
-  it("covers all 55 enumerated product screens", () => {
+  it("covers all 50 enumerated product screens", () => {
     // 55, not the plan's 56: that number came from subtraction rather than
     // counting. Enumerated from apps/admin/src/app/(admin) minus 403 and index.
-    expect(SCREEN_REGISTRY).toHaveLength(55);
+    expect(SCREEN_REGISTRY).toHaveLength(50);
   });
 
   it("has no duplicate routes", () => {
@@ -22,17 +22,17 @@ describe("registry integrity", () => {
   });
 
   it("bands match the plan's counts", () => {
-    expect(screensInBand("read-only")).toHaveLength(15);
-    expect(screensInBand("money-path")).toHaveLength(14);
-    expect(screensInBand("catalog")).toHaveLength(26);
+    expect(screensInBand("read-only")).toHaveLength(14);
+    expect(screensInBand("money-path")).toHaveLength(13);
+    expect(screensInBand("catalog")).toHaveLength(23);
   });
 });
 
 describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
-    expect(progress["read-only"].ported).toBe(5);
-    expect(progress.catalog.ported).toBe(1);
+    expect(progress["read-only"].ported).toBe(13);
+    expect(progress.catalog.ported).toBe(15);
     expect(progress["money-path"].ported).toBe(0);
   });
 });
@@ -43,7 +43,10 @@ describe("Phase 4 parallel run", () => {
   });
 
   it("falls back to web for an unported screen", () => {
-    expect(resolveScreenTarget("/roles")).toMatchObject({
+    // Pick a route from SCREEN_REGISTRY that is still `pending` — this fixture
+    // goes stale the moment its subject is ported, which is the intended
+    // coupling: the parallel-run gate is only meaningful against real state.
+    expect(resolveScreenTarget("/executive")).toMatchObject({
       target: "web",
       reason: "screen is not ported yet",
     });
@@ -84,13 +87,18 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(49);
+      expect(verdict.blockedBy.length).toBe(22);
     }
   });
 
   it("allows decommission only when every screen is ported", () => {
-    const allPorted = SCREEN_REGISTRY.map((e) => ({ ...e, status: "ported" as const }));
-    expect(canDecommissionWebAdmin(allPorted)).toEqual({ canDecommission: true });
+    const allPorted = SCREEN_REGISTRY.map((e) => ({
+      ...e,
+      status: "ported" as const,
+    }));
+    expect(canDecommissionWebAdmin(allPorted)).toEqual({
+      canDecommission: true,
+    });
   });
 
   it("a single unported screen is enough to block", () => {
@@ -100,5 +108,89 @@ describe("Phase 5 decommission gate", () => {
     }));
     const verdict = canDecommissionWebAdmin(oneLeft);
     expect(verdict.canDecommission).toBe(false);
+  });
+});
+
+describe("blocked screens", () => {
+  it("distinguishes blocked from pending, with a stated reason", () => {
+    const executive = SCREEN_REGISTRY.find((e) => e.route === "/executive");
+    expect(executive?.status).toBe("blocked");
+    // A blocked entry without a reason is just a slower pending.
+    expect(executive?.blockedReason).toMatch(/mock|fabricat|no network/i);
+  });
+
+  it("requires every blocked entry to say what unblocks it", () => {
+    for (const entry of SCREEN_REGISTRY.filter((e) => e.status === "blocked")) {
+      expect(
+        entry.blockedReason,
+        `${entry.route} is blocked without a reason`,
+      ).toBeTruthy();
+    }
+  });
+
+  it("still counts blocked screens against decommissioning", () => {
+    // The web admin cannot retire while a screen only exists there, whatever
+    // the reason it was not ported.
+    const verdict = canDecommissionWebAdmin();
+    expect(verdict.canDecommission).toBe(false);
+    if (!verdict.canDecommission) {
+      expect(verdict.blockedBy).toContain("/executive");
+    }
+  });
+
+  it("does not count a blocked screen as ported progress", () => {
+    expect(migrationProgress()["read-only"].ported).toBe(13);
+  });
+});
+
+describe("backlog is decision-ready", () => {
+  it("separates work-remaining from decision-remaining", () => {
+    const pending = SCREEN_REGISTRY.filter((e) => e.status === "pending");
+    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
+    // A bare "N screens left" hides that some of those need a product call
+    // rather than an afternoon. Keep the two countable separately.
+    expect(pending.length).toBeGreaterThan(0);
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(pending.length + blocked.length).toBe(
+      SCREEN_REGISTRY.filter((e) => e.status !== "ported").length,
+    );
+  });
+
+  it("blocks every catalogue mutation surface on one stated decision", () => {
+    const mutating = [
+      "/brands/create-brand",
+      "/brands/pending/[id]",
+      "/quest/create",
+      "/quest/[questId]/edit",
+    ];
+    for (const route of mutating) {
+      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
+      expect(entry?.status, route).toBe("blocked");
+      expect(entry?.blockedReason, route).toMatch(
+        /product decision|read-only/i,
+      );
+    }
+  });
+
+  it("blocks the banner family as slot-config, not as lists", () => {
+    for (const route of [
+      "/banner",
+      "/banner/all-brand-page",
+      "/banner/modal-popups",
+      "/banner/popup-history",
+    ]) {
+      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
+      expect(entry?.status, route).toBe("blocked");
+      expect(entry?.blockedReason, route).toMatch(/slot-keyed|not a list/i);
+    }
+  });
+
+  it("still counts every blocked screen against decommissioning", () => {
+    const verdict = canDecommissionWebAdmin();
+    expect(verdict.canDecommission).toBe(false);
+    if (!verdict.canDecommission) {
+      expect(verdict.blockedBy).toContain("/banner");
+      expect(verdict.blockedBy).toContain("/quest/create");
+    }
   });
 });

@@ -13,13 +13,25 @@
  */
 
 export type RiskBand = "read-only" | "catalog" | "money-path";
-export type PortStatus = "ported" | "pending";
+
+/**
+ * `blocked` is NOT a slower `pending`.
+ *
+ * Pending means nobody has done the work yet. Blocked means the work cannot
+ * honestly be done — the web screen renders fabricated data, so a "port" would
+ * ship fiction to a phone and count it as migration progress. Collapsing the
+ * two would let effort estimates and the Phase 5 gate treat "someone needs a
+ * day" and "this needs an API that does not exist" as the same thing.
+ */
+export type PortStatus = "ported" | "pending" | "blocked";
 
 export type ScreenEntry = {
   /** Web admin route path, the identity used by the fallback proxy. */
   route: string;
   band: RiskBand;
   status: PortStatus;
+  /** Required when status is `blocked`: what has to change first. */
+  blockedReason?: string;
 };
 
 /**
@@ -38,58 +50,152 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/users/mycashback", band: "read-only", status: "ported" },
   { route: "/support", band: "read-only", status: "ported" },
   { route: "/gogopass", band: "read-only", status: "ported" },
-  { route: "/dashboard", band: "read-only", status: "pending" },
-  { route: "/executive", band: "read-only", status: "pending" },
-  { route: "/users", band: "read-only", status: "pending" },
-  { route: "/admin-users", band: "read-only", status: "pending" },
-  // Distinct from /admin-users — both exist in the web app, and conflating
-  // them is what made the first draft of this registry two routes short.
-  { route: "/users-admin", band: "read-only", status: "pending" },
-  { route: "/roles", band: "read-only", status: "pending" },
-  { route: "/profile", band: "read-only", status: "pending" },
-  { route: "/partners/[key]", band: "read-only", status: "pending" },
-  { route: "/referral", band: "read-only", status: "pending" },
-  { route: "/credit-score", band: "read-only", status: "pending" },
+  { route: "/dashboard", band: "read-only", status: "ported" },
+  {
+    route: "/executive",
+    band: "read-only",
+    status: "blocked",
+    blockedReason:
+      "The web screen has no network calls — it renders applyExecutiveFilters() " +
+      "over src/data/executive/mockExecutiveData.ts (284 lines of fixtures) and " +
+      "says so in its own UI. Porting it would ship fabricated funnel, cohort " +
+      "and waterfall figures to a phone. Needs real endpoints first.",
+  },
+  { route: "/users", band: "read-only", status: "ported" },
+  { route: "/admin-users", band: "read-only", status: "ported" },
+  // /users-admin was REMOVED from the registry on 2026-08-09, not ported. It
+  // was a TailAdmin template leftover — metadata title "Next.js Basic Table |
+  // TailAdmin", rendering <ComponentCard> over fixture rows, no product data.
+  // It survived the Phase 0.5 template purge only because it sat under
+  // (tables)/ rather than (ui-elements)/. Deleted from apps/admin along with
+  // ComponentCard, BasicTableOne and SearchTable, which had no other consumers.
+  { route: "/roles", band: "read-only", status: "ported" },
+  { route: "/profile", band: "read-only", status: "ported" },
+  { route: "/partners/[key]", band: "read-only", status: "ported" },
+  { route: "/referral", band: "read-only", status: "ported" },
+  { route: "/credit-score", band: "read-only", status: "ported" },
 
   // ── catalog / content (Phase 3) ───────────────────────────────────────────
   { route: "/category", band: "catalog", status: "ported" },
-  { route: "/brands", band: "catalog", status: "pending" },
-  { route: "/brands/[id]", band: "catalog", status: "pending" },
-  { route: "/brands/create-brand", band: "catalog", status: "pending" },
-  { route: "/brands/pending/[id]", band: "catalog", status: "pending" },
-  { route: "/catalog", band: "catalog", status: "pending" },
-  { route: "/catalog/banners", band: "catalog", status: "pending" },
-  { route: "/catalog/inventory", band: "catalog", status: "pending" },
-  { route: "/catalog/orders", band: "catalog", status: "pending" },
-  { route: "/catalog/products", band: "catalog", status: "pending" },
-  { route: "/catalog/shops", band: "catalog", status: "pending" },
-  { route: "/coupon", band: "catalog", status: "pending" },
-  { route: "/coupon/history", band: "catalog", status: "pending" },
-  { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
-  { route: "/banner", band: "catalog", status: "pending" },
-  { route: "/banner/all-brand-page", band: "catalog", status: "pending" },
-  { route: "/banner/modal-popups", band: "catalog", status: "pending" },
-  { route: "/banner/popup-history", band: "catalog", status: "pending" },
-  { route: "/quest", band: "catalog", status: "pending" },
-  { route: "/quest/create", band: "catalog", status: "pending" },
-  { route: "/quest/[questId]/edit", band: "catalog", status: "pending" },
-  { route: "/deeplink", band: "catalog", status: "pending" },
-  { route: "/discover", band: "catalog", status: "pending" },
-  { route: "/search-config", band: "catalog", status: "pending" },
-  { route: "/legal", band: "catalog", status: "pending" },
-  { route: "/policy", band: "catalog", status: "pending" },
+  { route: "/brands", band: "catalog", status: "ported" },
+  { route: "/brands/[id]", band: "catalog", status: "ported" },
+  {
+    route: "/brands/create-brand",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  {
+    route: "/brands/pending/[id]",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  { route: "/catalog", band: "catalog", status: "ported" },
+  { route: "/catalog/banners", band: "catalog", status: "ported" },
+  { route: "/catalog/inventory", band: "catalog", status: "ported" },
+  { route: "/catalog/orders", band: "catalog", status: "ported" },
+  { route: "/catalog/products", band: "catalog", status: "ported" },
+  { route: "/catalog/shops", band: "catalog", status: "ported" },
+  { route: "/coupon", band: "catalog", status: "ported" },
+  // /coupon/history was REMOVED from the registry on 2026-08-09, not ported:
+  // its page.tsx is a bare redirect("/coupon") with no UI. Fourth such entry
+  // after /users-admin, /deeplink and /policy.
+  { route: "/coupon/[couponId]/insight", band: "catalog", status: "ported" },
+  {
+    route: "/banner",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/all-brand-page",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/modal-popups",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  {
+    route: "/banner/popup-history",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+  },
+  { route: "/quest", band: "catalog", status: "ported" },
+  {
+    route: "/quest/create",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  {
+    route: "/quest/[questId]/edit",
+    band: "catalog",
+    status: "blocked",
+    blockedReason:
+      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+  },
+  { route: "/discover", band: "catalog", status: "ported" },
+  { route: "/search-config", band: "catalog", status: "ported" },
+  // /deeplink and /policy were REMOVED from the registry on 2026-08-09, not
+  // ported. Neither is a screen: both page.tsx files call redirect() into a
+  // /brands tab and render nothing —
+  //     /deeplink -> /brands?tab=deeplink
+  //     /policy   -> /brands?tab=policy
+  // Their UI already ships inside the ported /brands screen, so counting them
+  // as separate ports would have inflated progress by two and produced two
+  // native screens with nothing to render.
+  { route: "/legal", band: "catalog", status: "ported" },
 
   // ── money path (Phase 4) — migrate last, never without parallel run ───────
   { route: "/withdraw", band: "money-path", status: "pending" },
   { route: "/withdraw/[id]", band: "money-path", status: "pending" },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "pending" },
   { route: "/transactions", band: "money-path", status: "pending" },
-  { route: "/commission-management", band: "money-path", status: "pending" },
+  // /commission-management was REMOVED on 2026-08-09, not ported: its page.tsx
+  // is a bare redirect("/brands?tab=commission"). Fifth redirect stub found in
+  // this inventory, after /users-admin, /deeplink, /policy and /coupon/history.
   { route: "/conversion", band: "money-path", status: "pending" },
-  { route: "/conversion/add", band: "money-path", status: "pending" },
-  { route: "/points", band: "money-path", status: "pending" },
-  { route: "/reward", band: "money-path", status: "pending" },
-  { route: "/fee", band: "money-path", status: "pending" },
+  {
+    route: "/conversion/add",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders AddConversionForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/points",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders CreatePointsForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/reward",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders CreateRewardForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
+  {
+    route: "/fee",
+    band: "money-path",
+    status: "blocked",
+    blockedReason:
+      "Creation form on the MONEY PATH. The web screen renders FeeForm — this does not display value, it mints it. A wrong read here shows a bad number; a wrong write credits real balances. Requires the mobile-mutation decision AND a parallel run, not either one alone.",
+  },
   { route: "/membership", band: "money-path", status: "pending" },
   { route: "/subscription", band: "money-path", status: "pending" },
   { route: "/missing-orders", band: "money-path", status: "pending" },
@@ -100,12 +206,21 @@ export function screensInBand(band: RiskBand): readonly ScreenEntry[] {
   return SCREEN_REGISTRY.filter((entry) => entry.band === band);
 }
 
-export function migrationProgress(): Record<RiskBand, { ported: number; total: number }> {
+export function migrationProgress(): Record<
+  RiskBand,
+  { ported: number; total: number }
+> {
   const bands: RiskBand[] = ["read-only", "catalog", "money-path"];
   return Object.fromEntries(
     bands.map((band) => {
       const rows = screensInBand(band);
-      return [band, { ported: rows.filter((r) => r.status === "ported").length, total: rows.length }];
+      return [
+        band,
+        {
+          ported: rows.filter((r) => r.status === "ported").length,
+          total: rows.length,
+        },
+      ];
     }),
   ) as Record<RiskBand, { ported: number; total: number }>;
 }
@@ -113,8 +228,7 @@ export function migrationProgress(): Record<RiskBand, { ported: number; total: n
 // ── Phase 4: parallel run ───────────────────────────────────────────────────
 
 export type ScreenTarget =
-  | { target: "native" }
-  | { target: "web"; reason: string };
+  { target: "native" } | { target: "web"; reason: string };
 
 /**
  * Where a route should be served from.
@@ -160,6 +274,8 @@ export type DecommissionVerdict =
 export function canDecommissionWebAdmin(
   registry: readonly ScreenEntry[] = SCREEN_REGISTRY,
 ): DecommissionVerdict {
+  // `blocked` counts here exactly as `pending` does: the web admin cannot be
+  // retired while a screen only exists there, whatever the reason.
   const blockedBy = registry
     .filter((entry) => entry.status !== "ported")
     .map((entry) => entry.route);

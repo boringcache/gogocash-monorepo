@@ -17,7 +17,10 @@ function client(overrides: Partial<AdminApiClient> = {}): AdminApiClient {
 describe("initial resolution", () => {
   it("starts loading then settles signed-out with no stored session", async () => {
     const { result } = renderHook(() =>
-      useAdminSession({ getClient: async () => client(), readIdentity: async () => null }),
+      useAdminSession({
+        getClient: async () => client(),
+        readIdentity: async () => null,
+      }),
     );
     expect(result.current.state.status).toBe("loading");
     await waitFor(() => expect(result.current.state.status).toBe("signed-out"));
@@ -78,7 +81,9 @@ describe("signIn", () => {
     });
     // The token must not be reachable from the hook's surface at all.
     expect(JSON.stringify(result.current.state)).not.toContain("secret-access");
-    expect(JSON.stringify(result.current.state)).not.toContain("secret-refresh");
+    expect(JSON.stringify(result.current.state)).not.toContain(
+      "secret-refresh",
+    );
   });
 
   it("surfaces a failure without stranding the UI in loading", async () => {
@@ -104,7 +109,9 @@ describe("signIn", () => {
   it("reports the flag being off in the operator's own words", async () => {
     const login = vi
       .fn()
-      .mockRejectedValue(new Error("Native admin sign-in is not enabled on this server."));
+      .mockRejectedValue(
+        new Error("Native admin sign-in is not enabled on this server."),
+      );
     const { result } = renderHook(() =>
       useAdminSession({
         getClient: async () => client({ login }),

@@ -23,7 +23,9 @@ beforeEach(() => vi.useRealTimers());
 describe("initial load", () => {
   it("fetches page 0 with an empty search", async () => {
     const fetcher = vi.fn().mockResolvedValue({ rows: rows("a"), total: 1 });
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
 
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(fetcher).toHaveBeenCalledWith({ page: 0, pageSize: 20, search: "" });
@@ -35,7 +37,9 @@ describe("initial load", () => {
 describe("search", () => {
   it("debounces input into the queried value", async () => {
     const fetcher = vi.fn().mockResolvedValue({ rows: [], total: 0 });
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 20 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 20 }),
+    );
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     fetcher.mockClear();
 
@@ -46,20 +50,28 @@ describe("search", () => {
 
     await waitFor(() => expect(result.current.search).toBe("ab"));
     await waitFor(() =>
-      expect(fetcher).toHaveBeenCalledWith({ page: 0, pageSize: 20, search: "ab" }),
+      expect(fetcher).toHaveBeenCalledWith({
+        page: 0,
+        pageSize: 20,
+        search: "ab",
+      }),
     );
   });
 
   it("trims the queried value", async () => {
     const fetcher = vi.fn().mockResolvedValue({ rows: [], total: 0 });
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
     act(() => result.current.setSearchInput("  spaced  "));
     await waitFor(() => expect(result.current.search).toBe("spaced"));
   });
 
   it("returns to page 0 so a new search cannot land on a stale offset", async () => {
     const fetcher = vi.fn().mockResolvedValue({ rows: rows("a"), total: 100 });
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => result.current.nextPage());
@@ -79,7 +91,9 @@ describe("out-of-order replies", () => {
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
 
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
 
     // Second request supersedes the first.
     act(() => result.current.setSearchInput("newer"));
@@ -106,7 +120,9 @@ describe("errors", () => {
       .mockResolvedValueOnce({ rows: rows("a", "b"), total: 2 })
       .mockRejectedValueOnce(new Error("network down"));
 
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
     await waitFor(() => expect(result.current.rows).toHaveLength(2));
 
     act(() => result.current.refetch());
@@ -123,7 +139,9 @@ describe("errors", () => {
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce({ rows: rows("a"), total: 1 });
 
-    const { result } = renderHook(() => useListQuery<Row>(fetcher, { debounceMs: 0 }));
+    const { result } = renderHook(() =>
+      useListQuery<Row>(fetcher, { debounceMs: 0 }),
+    );
     await waitFor(() => expect(result.current.error).toBe("boom"));
 
     act(() => result.current.refetch());

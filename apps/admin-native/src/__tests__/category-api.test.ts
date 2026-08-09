@@ -35,7 +35,11 @@ describe("listCategories", () => {
   it("falls back to the row count when total is absent", async () => {
     const rows = [{ _id: "1" }, { _id: "2" }];
     await expect(
-      listCategories(client({ data: rows }), { page: 0, pageSize: 20, search: "" }),
+      listCategories(client({ data: rows }), {
+        page: 0,
+        pageSize: 20,
+        search: "",
+      }),
     ).resolves.toEqual({ rows, total: 2 });
   });
 

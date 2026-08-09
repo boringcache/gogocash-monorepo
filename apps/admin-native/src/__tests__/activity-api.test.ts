@@ -20,15 +20,17 @@ describe("listAdminActivity", () => {
     await listAdminActivity(c, { page: 3, pageSize: 20, search: "" });
     // Off by one here shows page 2 when the operator asked for page 1 and
     // silently hides the first page of results.
-    expect(c.request).toHaveBeenLastCalledWith("/admin/activity?page=4&limit=20");
+    expect(c.request).toHaveBeenLastCalledWith(
+      "/admin/activity?page=4&limit=20",
+    );
   });
 
   it("omits an empty search rather than sending search=", async () => {
     const c = client();
     await listAdminActivity(c, { page: 0, pageSize: 20, search: "" });
-    expect(String((c.request as ReturnType<typeof vi.fn>).mock.calls[0][0])).not.toContain(
-      "search",
-    );
+    expect(
+      String((c.request as ReturnType<typeof vi.fn>).mock.calls[0][0]),
+    ).not.toContain("search");
   });
 
   it("includes and encodes a search term", async () => {

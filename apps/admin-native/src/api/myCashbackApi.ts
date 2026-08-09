@@ -18,7 +18,12 @@ export type MyCashbackUser = {
 
 export type MyCashbackListResponse = {
   data?: MyCashbackUser[];
-  pagination?: { page: number; limit: number; total: number; totalPages: number };
+  pagination?: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
 };
 
 export async function listMyCashbackUsers(

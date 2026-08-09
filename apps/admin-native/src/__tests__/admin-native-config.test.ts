@@ -8,9 +8,13 @@ import {
 
 describe("isAdminNativeEnabled", () => {
   it("requires the exact string true", () => {
-    expect(isAdminNativeEnabled({ [ADMIN_NATIVE_ENABLED_FLAG]: "true" })).toBe(true);
+    expect(isAdminNativeEnabled({ [ADMIN_NATIVE_ENABLED_FLAG]: "true" })).toBe(
+      true,
+    );
     for (const v of ["TRUE", "1", "yes", "", " true"]) {
-      expect(isAdminNativeEnabled({ [ADMIN_NATIVE_ENABLED_FLAG]: v })).toBe(false);
+      expect(isAdminNativeEnabled({ [ADMIN_NATIVE_ENABLED_FLAG]: v })).toBe(
+        false,
+      );
     }
     expect(isAdminNativeEnabled({})).toBe(false);
   });
@@ -22,8 +26,8 @@ describe("resolveApiBaseUrl", () => {
   });
 
   it("honours an explicit URL and strips trailing slashes", () => {
-    expect(resolveApiBaseUrl({ EXPO_PUBLIC_API_URL: "https://api.example/" })).toBe(
-      "https://api.example",
-    );
+    expect(
+      resolveApiBaseUrl({ EXPO_PUBLIC_API_URL: "https://api.example/" }),
+    ).toBe("https://api.example");
   });
 });
