@@ -98,9 +98,9 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/quest/create", band: "catalog", status: "pending" },
   { route: "/quest/[questId]/edit", band: "catalog", status: "pending" },
   { route: "/deeplink", band: "catalog", status: "pending" },
-  { route: "/discover", band: "catalog", status: "pending" },
-  { route: "/search-config", band: "catalog", status: "pending" },
-  { route: "/legal", band: "catalog", status: "pending" },
+  { route: "/discover", band: "catalog", status: "ported" },
+  { route: "/search-config", band: "catalog", status: "ported" },
+  { route: "/legal", band: "catalog", status: "ported" },
   { route: "/policy", band: "catalog", status: "pending" },
 
   // ── money path (Phase 4) — migrate last, never without parallel run ───────
