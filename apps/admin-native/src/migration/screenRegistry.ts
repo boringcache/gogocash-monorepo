@@ -42,9 +42,12 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/executive", band: "read-only", status: "pending" },
   { route: "/users", band: "read-only", status: "ported" },
   { route: "/admin-users", band: "read-only", status: "ported" },
-  // Distinct from /admin-users — both exist in the web app, and conflating
-  // them is what made the first draft of this registry two routes short.
-  { route: "/users-admin", band: "read-only", status: "pending" },
+  // /users-admin was REMOVED from the registry on 2026-08-09, not ported. It
+  // was a TailAdmin template leftover — metadata title "Next.js Basic Table |
+  // TailAdmin", rendering <ComponentCard> over fixture rows, no product data.
+  // It survived the Phase 0.5 template purge only because it sat under
+  // (tables)/ rather than (ui-elements)/. Deleted from apps/admin along with
+  // ComponentCard, BasicTableOne and SearchTable, which had no other consumers.
   { route: "/roles", band: "read-only", status: "ported" },
   { route: "/profile", band: "read-only", status: "pending" },
   { route: "/partners/[key]", band: "read-only", status: "pending" },
