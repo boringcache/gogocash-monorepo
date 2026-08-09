@@ -7,6 +7,7 @@ const pathnameState = vi.hoisted(() => ({
   callbackUrl: undefined as string | undefined,
 }));
 const routerPush = vi.hoisted(() => vi.fn());
+const routerReplace = vi.hoisted(() => vi.fn());
 const hapticsSelection = vi.hoisted(() => vi.fn(async () => {}));
 const authGuardState = vi.hoisted(() => ({
   isAuthed: true,
@@ -16,7 +17,7 @@ const authGuardState = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({
   useRouter: () => ({
     push: routerPush,
-    replace: vi.fn(),
+    replace: routerReplace,
     back: vi.fn(),
     navigate: vi.fn(),
   }),
@@ -55,6 +56,7 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     pathnameState.pathname = "/";
     pathnameState.callbackUrl = undefined;
     routerPush.mockClear();
+    routerReplace.mockClear();
     hapticsSelection.mockClear();
     authGuardState.isAuthed = true;
     authGuardState.ready = true;
@@ -199,6 +201,63 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     expect(onActiveTabPress).not.toHaveBeenCalled();
     expect(routerPush).toHaveBeenCalledWith("/quest");
     expect(hapticsSelection).not.toHaveBeenCalled();
+  });
+
+  /*
+   * The auth screen renders this nav too, and resolveBottomNavActiveRouteId
+   * reads the callbackUrl there — so the tab you are signing in for renders as
+   * selected, which invites a re-tap. router.push never dedupes, so without a
+   * guard each re-tap stacks another identical /login behind the current one.
+   */
+  it("login > given the tab already being signed in for is re-tapped > does not stack another login", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Wallet"));
+
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Swallowing every protected tap on /login would fix the stacking by making
+   * the other tab dead. Switching which tab you are signing in for is a real
+   * intent — it has to still work, just without deepening the stack.
+   */
+  it("login > given a different protected tab is tapped > swaps the callback in place instead of stacking", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(routerPush).not.toHaveBeenCalled();
+    expect(routerReplace).toHaveBeenCalledWith("/login?callbackUrl=%2Fprofile");
+  });
+
+  /*
+   * Guards the `protectedTarget !== href` half of the stacking check. While the
+   * session is still hydrating the guard resolves to the tab itself, not a
+   * login redirect, so the tap must still navigate — broadening the check to
+   * "any protected target" would strand a hydrating user on /login.
+   */
+  it("login > given the session is still hydrating > still navigates instead of absorbing the tap", () => {
+    pathnameState.pathname = "/login";
+    pathnameState.callbackUrl = "/wallet";
+    authGuardState.isAuthed = false;
+    authGuardState.ready = false;
+
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    fireEvent.click(findTab("Profile"));
+
+    expect(routerPush).toHaveBeenCalledWith("/profile");
+    expect(routerReplace).not.toHaveBeenCalled();
   });
 
   it("feedback > given an authenticated Profile destination > emits one selection cue and navigates", () => {

@@ -291,6 +291,22 @@ export function CustomerMobileBottomNav({
       return;
     }
 
+    // The auth screen renders this nav, and a login redirect keeps the tab you
+    // are signing in for marked selected — so re-tapping it is expected. A
+    // push() never dedupes, so without this the stack would grow one identical
+    // /login per tap. `protectedTarget !== href` isolates the resolved login
+    // redirect from the hydrating case, where the target is still the tab.
+    const isRedirectingToLogin =
+      Boolean(protectedTarget) && protectedTarget !== href;
+    if (isRedirectingToLogin && normalizePathname(pathname) === "/login") {
+      // Switching which tab you are signing in for is a real intent, so it
+      // still navigates — replace, not push, so the depth stays at one login.
+      if (bottomNavRouteIdFromHref(href) !== activeRouteId) {
+        router.replace(protectedTarget as never);
+      }
+      return;
+    }
+
     if (href === "/wallet") {
       // The reveal must never bypass the auth guard: an unauthed tap has to
       // land wherever the guard actually sends it (login), not on a wallet
