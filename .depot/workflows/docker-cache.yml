@@ -11,6 +11,14 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
+      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
+      # forbids `next build` in it), so without these a change to either half is
+      # never compiled anywhere before merge — and the compat test guarding them
+      # only regex-matches file text, which a commented-out flag still satisfies.
+      # First failure would otherwise be the Railway image build, post-merge.
+      - "apps/admin/next.config.ts"
+      - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
@@ -29,6 +37,14 @@ on:
     paths:
       - "apps/api/Dockerfile"
       - "apps/admin/Dockerfile"
+      # The two halves of admin's TypeScript 7 build contract. `next build` runs
+      # ONLY here (ci.yml is deliberately lean and scripts/ci-workflows.test.mjs
+      # forbids `next build` in it), so without these a change to either half is
+      # never compiled anywhere before merge — and the compat test guarding them
+      # only regex-matches file text, which a commented-out flag still satisfies.
+      # First failure would otherwise be the Railway image build, post-merge.
+      - "apps/admin/next.config.ts"
+      - "apps/admin/package.json"
       - "apps/app/Dockerfile.web.railway"
       - "apps/app/Dockerfile.web.depot"
       - "scripts/backup/Dockerfile"
