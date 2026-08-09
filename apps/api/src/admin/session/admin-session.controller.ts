@@ -1,6 +1,7 @@
 import {
   Controller,
   ForbiddenException,
+  UnauthorizedException,
   Post,
   Req,
   Res,
@@ -75,13 +76,22 @@ export class AdminSessionController {
     try {
       tokens = await this.sessions.refresh(presented ?? '');
     } catch (error) {
-      // A rejected refresh means this browser's cookie is worthless. Clear it,
-      // so the SPA sees a clean signed-out state instead of retrying against a
-      // credential that can never succeed.
-      const cleared = buildAdminRefreshClearCookie({
-        secure: this.useSecureCookies,
-      });
-      response.cookie(cleared.name, cleared.value, cleared.options);
+      // Clear the cookie ONLY when the credential itself is bad. A rejected
+      // refresh means this browser's cookie is worthless, so clearing it gives
+      // the SPA a clean signed-out state instead of retrying forever.
+      //
+      // An INFRASTRUCTURE failure is the opposite case and must not be
+      // conflated with it: `refresh` reads the admin row from Mongo, so a
+      // transient outage surfaces here too. Clearing on that would convert a
+      // few seconds of database trouble into a forced re-login for every
+      // operator whose SPA happened to renew during the window — destroying a
+      // valid credential because the server, not the caller, was at fault.
+      if (error instanceof UnauthorizedException) {
+        const cleared = buildAdminRefreshClearCookie({
+          secure: this.useSecureCookies,
+        });
+        response.cookie(cleared.name, cleared.value, cleared.options);
+      }
       throw error;
     }
 
