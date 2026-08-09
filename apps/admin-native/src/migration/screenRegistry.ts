@@ -93,14 +93,16 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     blockedReason:
       "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
   },
-  { route: "/catalog", band: "catalog", status: "pending" },
+  { route: "/catalog", band: "catalog", status: "ported" },
   { route: "/catalog/banners", band: "catalog", status: "ported" },
-  { route: "/catalog/inventory", band: "catalog", status: "pending" },
+  { route: "/catalog/inventory", band: "catalog", status: "ported" },
   { route: "/catalog/orders", band: "catalog", status: "ported" },
   { route: "/catalog/products", band: "catalog", status: "ported" },
   { route: "/catalog/shops", band: "catalog", status: "ported" },
   { route: "/coupon", band: "catalog", status: "ported" },
-  { route: "/coupon/history", band: "catalog", status: "pending" },
+  // /coupon/history was REMOVED from the registry on 2026-08-09, not ported:
+  // its page.tsx is a bare redirect("/coupon") with no UI. Fourth such entry
+  // after /users-admin, /deeplink and /policy.
   { route: "/coupon/[couponId]/insight", band: "catalog", status: "pending" },
   {
     route: "/banner",
