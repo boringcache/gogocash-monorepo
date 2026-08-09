@@ -2,7 +2,20 @@ import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 
 const FIXTURE_WITHDRAW_FEE = 20;
-const FIXTURE_MIN_WITHDRAW = 300;
+/**
+ * The GoGoCash minimum, in THB. Matches what the back office configures and
+ * what a live wallet reports.
+ *
+ * This is not only the fixtures value — it is also the floor used whenever a
+ * wallet response omits every minimum field, so it is the number a real
+ * customer can be held to. It read 300 for a long time: six times the actual
+ * floor, which would tell someone holding 85 THB they cannot withdraw at all
+ * while the API would have accepted the request.
+ *
+ * The minimum applies to the GoGoCash leg alone. A MyCashback amount riding
+ * along does not help an under-floor GoGoCash amount clear it.
+ */
+const FIXTURE_MIN_WITHDRAW = 50;
 
 /**
  * Parity with API `resolveBaseWithdrawFee` for THB bank-transfer UI:
