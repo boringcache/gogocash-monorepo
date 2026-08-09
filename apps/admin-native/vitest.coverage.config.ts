@@ -22,6 +22,10 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@admin\/(.*)$/, replacement: path.resolve(__dirname, "./src/$1") },
+      {
+        find: /^react-native$/,
+        replacement: path.resolve(__dirname, "./src/test-support/reactNativeStub.ts"),
+      },
     ],
   },
 });
