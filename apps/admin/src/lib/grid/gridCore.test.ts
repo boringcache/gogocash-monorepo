@@ -9,6 +9,7 @@ import {
   paginateRows,
   sortRows,
   toggleSort,
+  resolveValue,
   windowRows,
 } from "./gridCore";
 
@@ -249,5 +250,75 @@ describe("windowRows", () => {
       scrollTopPx: 5_000_000,
     });
     expect(w.endIndex - w.startIndex).toBeLessThan(40);
+  });
+});
+
+describe("derived columns (valueGetter equivalent)", () => {
+  type Conversion = {
+    id: string;
+    payout: number;
+    fee: number;
+    currency: string;
+  };
+
+  // Mirrors the shape of conversionGgcEarning / conversionUserEarning in
+  // components/withdraw/WithdrawDetail.tsx: computed from the whole row, with
+  // NO matching field on the record.
+  const ggc = (row: Conversion) => row.payout * 0.3;
+  const net = (row: Conversion) => row.payout - row.payout * (row.fee / 100);
+  const accessors = { payout_ggc: ggc, payout_user: net };
+
+  const conversions: Conversion[] = [
+    { id: "a", payout: 100, fee: 10, currency: "THB" },
+    { id: "b", payout: 300, fee: 0, currency: "THB" },
+    { id: "c", payout: 200, fee: 50, currency: "THB" },
+  ];
+
+  it("resolveValue prefers an accessor and falls back to row[key]", () => {
+    expect(resolveValue(conversions[0], "payout_ggc", accessors)).toBe(30);
+    expect(resolveValue(conversions[0], "payout", accessors)).toBe(100);
+    expect(resolveValue(conversions[0], "missing", accessors)).toBeUndefined();
+  });
+
+  it("sorts by the DERIVED value, not the absent field", () => {
+    const sorted = sortRows(
+      conversions,
+      { key: "payout_user" as keyof Conversion & string, direction: "asc" },
+      accessors,
+    );
+    // net: a=90, b=300, c=100  → a, c, b
+    expect(sorted.map((r) => r.id)).toEqual(["a", "c", "b"]);
+  });
+
+  it("without accessors the same column reads undefined and cannot order", () => {
+    const sorted = sortRows(conversions, {
+      key: "payout_user" as keyof Conversion & string,
+      direction: "asc",
+    });
+    // Every value missing → input order preserved. This is the silent failure
+    // the accessors exist to prevent.
+    expect(sorted.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("filters on the derived value", () => {
+    const filtered = filterRows(
+      conversions,
+      [{ key: "payout_ggc" as keyof Conversion & string, query: "90" }],
+      accessors,
+    );
+    expect(filtered.map((r) => r.id)).toEqual(["b"]); // 300 * 0.3 = 90
+  });
+
+  it("applyGridState threads accessors through filter and sort", () => {
+    const result = applyGridState(conversions, {
+      ...initialGridState<Conversion>(10),
+      sort: {
+        key: "payout_ggc" as keyof Conversion & string,
+        direction: "desc",
+      },
+      accessors,
+    });
+    // ggc: a=30, b=90, c=60 → b, c, a
+    expect(result.rows.map((r) => r.id)).toEqual(["b", "c", "a"]);
   });
 });
