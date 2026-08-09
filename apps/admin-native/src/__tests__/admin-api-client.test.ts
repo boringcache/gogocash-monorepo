@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  AdminApiError,
-  createAdminApiClient,
-} from "@admin/api/client";
+import { AdminApiError, createAdminApiClient } from "@admin/api/client";
 import {
   type AdminSession,
   type SecureStoreLike,
@@ -57,7 +54,12 @@ describe("login", () => {
         admin: { _id: "admin-1", role: "support" },
       }),
     );
-    const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl, now: () => 0 });
+    const client = createAdminApiClient({
+      baseUrl: BASE,
+      store,
+      fetchImpl,
+      now: () => 0,
+    });
 
     await client.login("ops@gogocash.co", "pw");
 
@@ -75,8 +77,15 @@ describe("login", () => {
     const store = await storeWith();
     const fetchImpl = vi
       .fn()
-      .mockResolvedValue(json({ token: "a", refresh_token: "r", expires_in: 900 }));
-    const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl, now: () => 0 });
+      .mockResolvedValue(
+        json({ token: "a", refresh_token: "r", expires_in: 900 }),
+      );
+    const client = createAdminApiClient({
+      baseUrl: BASE,
+      store,
+      fetchImpl,
+      now: () => 0,
+    });
 
     await client.login("ops@gogocash.co", "pw");
     // 900s TTL minus the 60s skew.
@@ -128,12 +137,23 @@ describe("refresh behaviour", () => {
       .fn()
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(
-        json({ token: "access-2", refresh_token: "refresh-2", expires_in: 900 }),
+        json({
+          token: "access-2",
+          refresh_token: "refresh-2",
+          expires_in: 900,
+        }),
       )
       .mockResolvedValueOnce(json({ data: "ok" }));
-    const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl, now: () => 0 });
+    const client = createAdminApiClient({
+      baseUrl: BASE,
+      store,
+      fetchImpl,
+      now: () => 0,
+    });
 
-    await expect(client.request("/admin/partners")).resolves.toEqual({ data: "ok" });
+    await expect(client.request("/admin/partners")).resolves.toEqual({
+      data: "ok",
+    });
 
     const refreshCall = fetchImpl.mock.calls[1] as [string, RequestInit];
     expect(refreshCall[0]).toBe(`${BASE}/admin/session/native/refresh`);
@@ -153,10 +173,19 @@ describe("refresh behaviour", () => {
       .fn()
       .mockResolvedValueOnce(json({}, 401))
       .mockResolvedValueOnce(
-        json({ token: "access-2", refresh_token: "refresh-2", expires_in: 900 }),
+        json({
+          token: "access-2",
+          refresh_token: "refresh-2",
+          expires_in: 900,
+        }),
       )
       .mockResolvedValueOnce(json({}));
-    const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl, now: () => 0 });
+    const client = createAdminApiClient({
+      baseUrl: BASE,
+      store,
+      fetchImpl,
+      now: () => 0,
+    });
 
     await client.request("/admin/partners");
     // The refresh response carries no admin block; identity must survive.
@@ -200,7 +229,9 @@ describe("refresh behaviour", () => {
     const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl });
 
     await expect(client.request("/admin/partners")).rejects.toThrow();
-    await expect(store.read()).resolves.toMatchObject({ refresh_token: "refresh-1" });
+    await expect(store.read()).resolves.toMatchObject({
+      refresh_token: "refresh-1",
+    });
   });
 
   it("does NOT clear on a network error", async () => {
@@ -212,7 +243,9 @@ describe("refresh behaviour", () => {
     const client = createAdminApiClient({ baseUrl: BASE, store, fetchImpl });
 
     await expect(client.request("/admin/partners")).rejects.toThrow();
-    await expect(store.read()).resolves.toMatchObject({ refresh_token: "refresh-1" });
+    await expect(store.read()).resolves.toMatchObject({
+      refresh_token: "refresh-1",
+    });
   });
 
   it("collapses concurrent 401s into ONE refresh", async () => {
@@ -221,7 +254,11 @@ describe("refresh behaviour", () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.endsWith("/native/refresh")) {
         refreshCalls += 1;
-        return json({ token: "access-2", refresh_token: "refresh-2", expires_in: 900 });
+        return json({
+          token: "access-2",
+          refresh_token: "refresh-2",
+          expires_in: 900,
+        });
       }
       return json({}, 401);
     });
@@ -246,7 +283,11 @@ describe("refresh behaviour", () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(
-        json({ token: "access-2", refresh_token: "refresh-2", expires_in: 900 }),
+        json({
+          token: "access-2",
+          refresh_token: "refresh-2",
+          expires_in: 900,
+        }),
       )
       .mockResolvedValueOnce(json({ ok: true }));
     const client = createAdminApiClient({
@@ -258,7 +299,9 @@ describe("refresh behaviour", () => {
 
     await client.request("/admin/partners");
     // Refresh happened FIRST, without waiting for a 401.
-    expect((fetchImpl.mock.calls[0] as [string])[0]).toContain("/native/refresh");
+    expect((fetchImpl.mock.calls[0] as [string])[0]).toContain(
+      "/native/refresh",
+    );
   });
 });
 

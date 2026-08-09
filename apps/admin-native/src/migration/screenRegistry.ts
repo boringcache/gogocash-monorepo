@@ -49,7 +49,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   // (tables)/ rather than (ui-elements)/. Deleted from apps/admin along with
   // ComponentCard, BasicTableOne and SearchTable, which had no other consumers.
   { route: "/roles", band: "read-only", status: "ported" },
-  { route: "/profile", band: "read-only", status: "pending" },
+  { route: "/profile", band: "read-only", status: "ported" },
   { route: "/partners/[key]", band: "read-only", status: "pending" },
   { route: "/referral", band: "read-only", status: "pending" },
   { route: "/credit-score", band: "read-only", status: "pending" },
@@ -103,12 +103,21 @@ export function screensInBand(band: RiskBand): readonly ScreenEntry[] {
   return SCREEN_REGISTRY.filter((entry) => entry.band === band);
 }
 
-export function migrationProgress(): Record<RiskBand, { ported: number; total: number }> {
+export function migrationProgress(): Record<
+  RiskBand,
+  { ported: number; total: number }
+> {
   const bands: RiskBand[] = ["read-only", "catalog", "money-path"];
   return Object.fromEntries(
     bands.map((band) => {
       const rows = screensInBand(band);
-      return [band, { ported: rows.filter((r) => r.status === "ported").length, total: rows.length }];
+      return [
+        band,
+        {
+          ported: rows.filter((r) => r.status === "ported").length,
+          total: rows.length,
+        },
+      ];
     }),
   ) as Record<RiskBand, { ported: number; total: number }>;
 }
@@ -116,8 +125,7 @@ export function migrationProgress(): Record<RiskBand, { ported: number; total: n
 // ── Phase 4: parallel run ───────────────────────────────────────────────────
 
 export type ScreenTarget =
-  | { target: "native" }
-  | { target: "web"; reason: string };
+  { target: "native" } | { target: "web"; reason: string };
 
 /**
  * Where a route should be served from.

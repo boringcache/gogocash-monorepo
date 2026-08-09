@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { GOGOPASS_SECTIONS, SUPPORT_SECTIONS } from "@admin/content/staticScreens";
+import {
+  GOGOPASS_SECTIONS,
+  SUPPORT_SECTIONS,
+} from "@admin/content/staticScreens";
 
 describe("static screen content", () => {
   it("every section has a non-empty body", () => {

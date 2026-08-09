@@ -93,7 +93,7 @@ function parse(raw: string | null): AdminSession | null {
  */
 function createQueue(): <T>(task: () => Promise<T>) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
-  return <T,>(task: () => Promise<T>): Promise<T> => {
+  return <T>(task: () => Promise<T>): Promise<T> => {
     const run = tail.then(task, task);
     tail = run.then(
       () => undefined,
@@ -151,9 +151,11 @@ export class AdminSecureStoreUnavailableError extends Error {
 
 export type ResolveStoreDeps = {
   platformOS: string;
-  loadSecureStore: () => Promise<SecureStoreLike & {
-    isAvailableAsync?: () => Promise<boolean>;
-  }>;
+  loadSecureStore: () => Promise<
+    SecureStoreLike & {
+      isAvailableAsync?: () => Promise<boolean>;
+    }
+  >;
 };
 
 /**

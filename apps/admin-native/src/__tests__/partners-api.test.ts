@@ -24,7 +24,9 @@ describe("listPartners", () => {
   });
 
   it("unwraps a {data} envelope", async () => {
-    await expect(listPartners(clientReturning({ data: rows }))).resolves.toEqual(rows);
+    await expect(
+      listPartners(clientReturning({ data: rows })),
+    ).resolves.toEqual(rows);
   });
 
   it("tolerates a bare array", async () => {

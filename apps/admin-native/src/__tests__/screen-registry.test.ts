@@ -31,7 +31,7 @@ describe("registry integrity", () => {
 describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
-    expect(progress["read-only"].ported).toBe(8);
+    expect(progress["read-only"].ported).toBe(9);
     expect(progress.catalog.ported).toBe(1);
     expect(progress["money-path"].ported).toBe(0);
   });
@@ -87,13 +87,18 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(45);
+      expect(verdict.blockedBy.length).toBe(44);
     }
   });
 
   it("allows decommission only when every screen is ported", () => {
-    const allPorted = SCREEN_REGISTRY.map((e) => ({ ...e, status: "ported" as const }));
-    expect(canDecommissionWebAdmin(allPorted)).toEqual({ canDecommission: true });
+    const allPorted = SCREEN_REGISTRY.map((e) => ({
+      ...e,
+      status: "ported" as const,
+    }));
+    expect(canDecommissionWebAdmin(allPorted)).toEqual({
+      canDecommission: true,
+    });
   });
 
   it("a single unported screen is enough to block", () => {

@@ -11,20 +11,27 @@ export default defineConfig({
   root: __dirname,
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["./vitest.setup.ts"],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts"],
-      exclude: ["src/**/*.test.ts", "src/test-support/**"],
+      exclude: ["src/**/*.test.{ts,tsx}", "src/test-support/**"],
       thresholds: { lines: 60, functions: 60, branches: 60, statements: 60 },
     },
   },
   resolve: {
     alias: [
-      { find: /^@admin\/(.*)$/, replacement: path.resolve(__dirname, "./src/$1") },
+      {
+        find: /^@admin\/(.*)$/,
+        replacement: path.resolve(__dirname, "./src/$1"),
+      },
       {
         find: /^react-native$/,
-        replacement: path.resolve(__dirname, "./src/test-support/reactNativeStub.ts"),
+        replacement: path.resolve(
+          __dirname,
+          "./src/test-support/reactNativeStub.tsx",
+        ),
       },
     ],
   },

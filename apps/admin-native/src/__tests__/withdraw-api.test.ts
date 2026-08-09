@@ -17,7 +17,9 @@ describe("withdraw screen reachability", () => {
     // The whole point of shipping this module dark: it exists and is tested,
     // but no operator can be routed to it without an explicit approval entry.
     expect(resolveScreenTarget("/withdraw")).toMatchObject({ target: "web" });
-    expect(resolveScreenTarget("/withdraw/[id]")).toMatchObject({ target: "web" });
+    expect(resolveScreenTarget("/withdraw/[id]")).toMatchObject({
+      target: "web",
+    });
   });
 });
 
@@ -25,7 +27,9 @@ describe("listWithdrawals", () => {
   it("converts 0-indexed paging to 1-indexed", async () => {
     const c = client();
     await listWithdrawals(c, { page: 1, pageSize: 20, search: "" });
-    expect(c.request).toHaveBeenCalledWith("/admin/withdraw-all?page=2&limit=20");
+    expect(c.request).toHaveBeenCalledWith(
+      "/admin/withdraw-all?page=2&limit=20",
+    );
   });
 
   it("prefers an explicit total over the row count", async () => {
