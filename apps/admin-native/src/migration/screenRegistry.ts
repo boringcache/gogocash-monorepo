@@ -51,8 +51,8 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/roles", band: "read-only", status: "ported" },
   { route: "/profile", band: "read-only", status: "ported" },
   { route: "/partners/[key]", band: "read-only", status: "ported" },
-  { route: "/referral", band: "read-only", status: "pending" },
-  { route: "/credit-score", band: "read-only", status: "pending" },
+  { route: "/referral", band: "read-only", status: "ported" },
+  { route: "/credit-score", band: "read-only", status: "ported" },
 
   // ── catalog / content (Phase 3) ───────────────────────────────────────────
   { route: "/category", band: "catalog", status: "ported" },
