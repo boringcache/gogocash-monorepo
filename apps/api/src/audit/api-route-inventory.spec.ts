@@ -131,11 +131,21 @@ describe('API route inventory', () => {
     //
     // `authenticated` is now 90, and none of those 90 is admin-guarded: they
     // are FirebaseAuthGuard customer routes. Zero admin routes remain ungated.
+    // +1 controller, +2 total, +2 paths, +2 PUBLIC: AdminSessionController with
+    // POST /admin/session/refresh and POST /admin/session/logout. `public` is
+    // the correct and intended bucket, not an oversight the audit should have
+    // caught: neither route carries an admin guard, because the httpOnly
+    // refresh cookie IS the credential and the caller's access token has
+    // usually just expired. Requiring a valid one would make refresh
+    // unreachable exactly when it is needed. Both are rate limited, and
+    // AdminSessionService re-reads the stored admin row and compares
+    // session_version on every call. If either ever gains an admin guard, this
+    // count moves and the change gets read.
     expect(inventory.counts).toEqual({
-      total: 399,
-      controllers: 54,
-      paths: 345,
-      public: 60,
+      total: 401,
+      controllers: 55,
+      paths: 347,
+      public: 62,
       authenticated: 90,
       role_gated: 242,
       partner_scoped: 1,
