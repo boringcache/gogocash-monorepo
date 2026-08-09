@@ -17,7 +17,7 @@
 import React, { useCallback, useRef, useState } from "react";
 
 import { useGrid } from "@/lib/grid/useGrid";
-import { windowRows } from "@/lib/grid/gridCore";
+import { windowRows, type ValueAccessors } from "@/lib/grid/gridCore";
 
 export type Column<T> = {
   key: keyof T & string;
@@ -39,6 +39,8 @@ export type VirtualTableProps<T> = {
   viewportPx?: number;
   emptyMessage?: string;
   caption?: string;
+  /** Derived-column readers, e.g. from `fromMuiColumns()`. */
+  accessors?: ValueAccessors<T>;
 };
 
 function defaultCell<T>(row: T, key: keyof T & string): React.ReactNode {
@@ -57,8 +59,12 @@ export function VirtualTable<T>({
   viewportPx = 480,
   emptyMessage = "No rows to show.",
   caption,
+  accessors,
 }: VirtualTableProps<T>) {
-  const grid = useGrid(rows, pageSize ? { pageSize } : undefined);
+  const grid = useGrid(rows, {
+    ...(pageSize ? { pageSize } : {}),
+    ...(accessors ? { accessors } : {}),
+  });
   const [scrollTop, setScrollTop] = useState(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 

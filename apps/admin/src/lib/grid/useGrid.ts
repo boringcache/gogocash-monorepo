@@ -17,6 +17,7 @@ import {
   type GridResult,
   type GridState,
   type SortSpec,
+  type ValueAccessors,
   applyGridState,
   initialGridState,
   toggleSort,
@@ -36,13 +37,25 @@ export type UseGridResult<T> = GridResult<T> & {
 
 export function useGrid<T>(
   rows: readonly T[],
-  options?: { pageSize?: number },
+  options?: { pageSize?: number; accessors?: ValueAccessors<T> },
 ): UseGridResult<T> {
+  const accessors = options?.accessors;
   const [state, setState] = useState<GridState<T>>(() =>
     initialGridState<T>(options?.pageSize ?? DEFAULT_PAGE_SIZE),
   );
 
-  const result = useMemo(() => applyGridState(rows, state), [rows, state]);
+  // Accessors are configuration, not state: they come from the column defs and
+  // must not be captured in the initial state, or a column set swapped at
+  // runtime would keep resolving derived values with the previous readers.
+  const stateWithAccessors = useMemo<GridState<T>>(
+    () => (accessors ? { ...state, accessors } : state),
+    [state, accessors],
+  );
+
+  const result = useMemo(
+    () => applyGridState(rows, stateWithAccessors),
+    [rows, stateWithAccessors],
+  );
 
   const onSortColumn = useCallback((key: keyof T & string) => {
     // Re-sorting returns to the first page. Staying put would leave the

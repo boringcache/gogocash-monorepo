@@ -6,6 +6,9 @@ import type { GridColDef, GridPaginationModel } from "@mui/x-data-grid";
 import { paginationModel as defaultPaginationModel } from "@/components/offer/muiGridShared";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { getWithdrawDetailDataGridSx } from "./withdrawDataGridSx";
+import { isAdminGridV2Enabled } from "@/lib/grid/gridFlag";
+import { fromMuiColumns } from "@/lib/grid/muiColumnAdapter";
+import { VirtualTable } from "@/components/grid/VirtualTable";
 
 export type WithdrawDetailGridProps = {
   rows: Record<string, unknown>[];
@@ -42,6 +45,29 @@ export default function WithdrawDetailDataGrid({
   const [pagination, setPagination] = useState<GridPaginationModel>(
     defaultPaginationModel,
   );
+
+  // Phase 1 comparison path. Default OFF: every figure below decides a payout,
+  // and while the adapter has cell-by-cell equivalence tests against
+  // lib/conversionFormat, nothing here proves parity at production row counts.
+  if (isAdminGridV2Enabled()) {
+    const adapted = fromMuiColumns<Record<string, unknown>>(
+      columns as unknown as Parameters<
+        typeof fromMuiColumns<Record<string, unknown>>
+      >[0],
+    );
+    return (
+      <VirtualTable<Record<string, unknown>>
+        rows={rows}
+        columns={adapted.columns}
+        accessors={adapted.accessors}
+        rowKey={rowIdFromWithdrawGridRow}
+        pageSize={pagination.pageSize}
+        {...(rowHeight ? { rowHeightPx: rowHeight } : {})}
+        caption="Withdraw detail conversions"
+        emptyMessage="No conversions in this withdrawal."
+      />
+    );
+  }
   const total = rows.length;
   const totalPages = Math.max(1, Math.ceil(total / pagination.pageSize));
   // Clamp to a valid page (derived during render — no effect) so the footer
