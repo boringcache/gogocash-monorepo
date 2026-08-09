@@ -40,7 +40,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/gogopass", band: "read-only", status: "ported" },
   { route: "/dashboard", band: "read-only", status: "pending" },
   { route: "/executive", band: "read-only", status: "pending" },
-  { route: "/users", band: "read-only", status: "pending" },
+  { route: "/users", band: "read-only", status: "ported" },
   { route: "/admin-users", band: "read-only", status: "pending" },
   // Distinct from /admin-users — both exist in the web app, and conflating
   // them is what made the first draft of this registry two routes short.
