@@ -81,3 +81,51 @@ export const listStuckReservations = (
   c: AdminApiClient,
   q: { page: number; pageSize: number; search: string },
 ) => readPage<StuckReservationRow>(c, "/admin/affiliate/stuck-reservations", q);
+
+export type ConversionRow = {
+  _id: string;
+  offer_name?: string;
+  payout?: number;
+  status?: string;
+};
+
+export type FeeRateRow = { _id: string; name?: string; rate?: number };
+
+export type MembershipUserRow = {
+  _id: string;
+  email?: string;
+  tier?: string;
+};
+
+export type SubscriptionRow = {
+  _id: string;
+  user_email?: string;
+  plan?: string;
+  status?: string;
+};
+
+/** Note the singular: /admin/conversion-all, not /admin/conversions. */
+export const listConversions = (
+  c: AdminApiClient,
+  q: { page: number; pageSize: number; search: string },
+) => readPage<ConversionRow>(c, "/admin/conversion-all", q);
+
+/**
+ * Fee rates are a small unpaginated set, but read through the same helper so
+ * a page envelope appearing later does not silently truncate them.
+ */
+export const listFeeRates = (
+  c: AdminApiClient,
+  q: { page: number; pageSize: number; search: string },
+) => readPage<FeeRateRow>(c, "/admin/get-fee-rate", q);
+
+export const listMembershipUsers = (
+  c: AdminApiClient,
+  q: { page: number; pageSize: number; search: string },
+) => readPage<MembershipUserRow>(c, "/admin/membership/users", q);
+
+/** Nested under the subscription namespace, twice: /subscription/subscriptions. */
+export const listSubscriptions = (
+  c: AdminApiClient,
+  q: { page: number; pageSize: number; search: string },
+) => readPage<SubscriptionRow>(c, "/admin/subscription/subscriptions", q);

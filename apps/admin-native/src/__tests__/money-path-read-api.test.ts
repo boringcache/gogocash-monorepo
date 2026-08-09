@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { AdminApiClient } from "@admin/api/client";
 import {
+  listConversions,
+  listFeeRates,
+  listMembershipUsers,
   listMissingOrders,
   listStuckReservations,
+  listSubscriptions,
   listTransactions,
 } from "@admin/api/moneyPathReadApi";
 import { resolveScreenTarget } from "@admin/migration/screenRegistry";
@@ -29,6 +33,10 @@ describe("reachability", () => {
       "/transactions",
       "/missing-orders",
       "/stuck-reservations",
+      "/conversion",
+      "/fee",
+      "/membership",
+      "/subscription",
     ]) {
       expect(resolveScreenTarget(route), route).toMatchObject({
         target: "web",
@@ -42,8 +50,12 @@ describe("reachability", () => {
     // not appear here until a parallel run has been exercised in a non-payout
     // window.
     expect(Object.keys(api).sort()).toEqual([
+      "listConversions",
+      "listFeeRates",
+      "listMembershipUsers",
       "listMissingOrders",
       "listStuckReservations",
+      "listSubscriptions",
       "listTransactions",
     ]);
   });
@@ -56,6 +68,12 @@ describe("endpoints", () => {
       [listMissingOrders, "/admin/missing-orders"],
       // Affiliate namespace — NOT a top-level /admin/stuck-reservations.
       [listStuckReservations, "/admin/affiliate/stuck-reservations"],
+      // Singular: conversion-all, not /admin/conversions.
+      [listConversions, "/admin/conversion-all"],
+      [listFeeRates, "/admin/get-fee-rate"],
+      [listMembershipUsers, "/admin/membership/users"],
+      // Nested twice under the subscription namespace.
+      [listSubscriptions, "/admin/subscription/subscriptions"],
     ] as const) {
       const c = client();
       await fn(c, q);
