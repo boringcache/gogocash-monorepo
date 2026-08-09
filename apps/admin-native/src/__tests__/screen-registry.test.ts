@@ -110,3 +110,35 @@ describe("Phase 5 decommission gate", () => {
     expect(verdict.canDecommission).toBe(false);
   });
 });
+
+describe("blocked screens", () => {
+  it("distinguishes blocked from pending, with a stated reason", () => {
+    const executive = SCREEN_REGISTRY.find((e) => e.route === "/executive");
+    expect(executive?.status).toBe("blocked");
+    // A blocked entry without a reason is just a slower pending.
+    expect(executive?.blockedReason).toMatch(/mock|fabricat|no network/i);
+  });
+
+  it("requires every blocked entry to say what unblocks it", () => {
+    for (const entry of SCREEN_REGISTRY.filter((e) => e.status === "blocked")) {
+      expect(
+        entry.blockedReason,
+        `${entry.route} is blocked without a reason`,
+      ).toBeTruthy();
+    }
+  });
+
+  it("still counts blocked screens against decommissioning", () => {
+    // The web admin cannot retire while a screen only exists there, whatever
+    // the reason it was not ported.
+    const verdict = canDecommissionWebAdmin();
+    expect(verdict.canDecommission).toBe(false);
+    if (!verdict.canDecommission) {
+      expect(verdict.blockedBy).toContain("/executive");
+    }
+  });
+
+  it("does not count a blocked screen as ported progress", () => {
+    expect(migrationProgress()["read-only"].ported).toBe(13);
+  });
+});

@@ -13,13 +13,25 @@
  */
 
 export type RiskBand = "read-only" | "catalog" | "money-path";
-export type PortStatus = "ported" | "pending";
+
+/**
+ * `blocked` is NOT a slower `pending`.
+ *
+ * Pending means nobody has done the work yet. Blocked means the work cannot
+ * honestly be done — the web screen renders fabricated data, so a "port" would
+ * ship fiction to a phone and count it as migration progress. Collapsing the
+ * two would let effort estimates and the Phase 5 gate treat "someone needs a
+ * day" and "this needs an API that does not exist" as the same thing.
+ */
+export type PortStatus = "ported" | "pending" | "blocked";
 
 export type ScreenEntry = {
   /** Web admin route path, the identity used by the fallback proxy. */
   route: string;
   band: RiskBand;
   status: PortStatus;
+  /** Required when status is `blocked`: what has to change first. */
+  blockedReason?: string;
 };
 
 /**
@@ -39,7 +51,16 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/support", band: "read-only", status: "ported" },
   { route: "/gogopass", band: "read-only", status: "ported" },
   { route: "/dashboard", band: "read-only", status: "ported" },
-  { route: "/executive", band: "read-only", status: "pending" },
+  {
+    route: "/executive",
+    band: "read-only",
+    status: "blocked",
+    blockedReason:
+      "The web screen has no network calls — it renders applyExecutiveFilters() " +
+      "over src/data/executive/mockExecutiveData.ts (284 lines of fixtures) and " +
+      "says so in its own UI. Porting it would ship fabricated funnel, cohort " +
+      "and waterfall figures to a phone. Needs real endpoints first.",
+  },
   { route: "/users", band: "read-only", status: "ported" },
   { route: "/admin-users", band: "read-only", status: "ported" },
   // /users-admin was REMOVED from the registry on 2026-08-09, not ported. It
@@ -171,6 +192,8 @@ export type DecommissionVerdict =
 export function canDecommissionWebAdmin(
   registry: readonly ScreenEntry[] = SCREEN_REGISTRY,
 ): DecommissionVerdict {
+  // `blocked` counts here exactly as `pending` does: the web admin cannot be
+  // retired while a screen only exists there, whatever the reason.
   const blockedBy = registry
     .filter((entry) => entry.status !== "ported")
     .map((entry) => entry.route);
