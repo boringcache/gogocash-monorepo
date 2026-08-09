@@ -300,3 +300,55 @@ rather than degrading, and branches on `Platform.OS`, never `typeof window`.
 Increment 1 deliberately excluded: EAS, `expo-updates`, Sentry/PostHog/Firebase,
 i18n, fonts, dark mode, RBAC extraction, and any write path (`seedMiniPay` is
 `@Roles('approver')`).
+
+### Amendment 4 — the inventory was wrong, and the backlog is now decisions
+
+Written 2026-08-09 after porting 27 routes. Two corrections and one pattern.
+
+**The screen count was never 55.** Five registry entries turned out not to be
+screens at all, each found by opening the file rather than trusting the route
+name:
+
+| Route | What it actually is |
+| ----- | ------------------- |
+| `/users-admin` | TailAdmin demo — title "Next.js Basic Table", fixture rows. **Deleted** from apps/admin along with ComponentCard, BasicTableOne, SearchTable. |
+| `/deeplink` | `redirect("/brands?tab=deeplink")` |
+| `/policy` | `redirect("/brands?tab=policy")` |
+| `/coupon/history` | `redirect("/coupon")` |
+| `/commission-management` | `redirect("/brands?tab=commission")` |
+
+55 → 50. The plan's original 56 came from subtraction rather than enumeration;
+the registry is now the enumerated truth and a test pins its length.
+
+**`blocked` is not a slower `pending`.** PortStatus gained a third value
+because collapsing them lets effort estimates treat "someone needs a day" and
+"this needs a decision nobody has made" as the same thing. Every blocked entry
+must state what unblocks it — a test walks the set and fails any that does not.
+
+**Money-path ships dark.** Nine collections have a read path that is written,
+tested, and unreachable: no route exists, and `resolveScreenTarget()` refuses
+every money-path route without an explicit parallel-run approval entry. A test
+asserts the module's ENTIRE export surface, so a mutation cannot be added
+quietly. This separates "the code is ready" from "an operator can reach it" —
+two decisions that should never share a commit on this band.
+
+**Charts needed no library.** The plan named `victory-native`; both blocked
+screens plot one numeric series against category labels, which flexbox Views
+render. See Amendment 3 for the NativeWind correction, which was the same
+mistake in the other direction.
+
+### What actually remains
+
+Code work is nearly exhausted. What is left needs a decision:
+
+| Blocker | Unblocks | Who |
+| ------- | -------- | --- |
+| Two preview flags (`NEXT_PUBLIC_ADMIN_DIRECT_API`, `NEXT_PUBLIC_ADMIN_GRID_V2`) | Phase 0 cookie round-trip, Phase 1 grid benchmark | founder |
+| Mobile-mutation decision — may an admin phone alter catalogue state? | 8 catalog editors | founder, product |
+| Same decision + a payout-free parallel-run window | 4 value-minting forms (`/points`, `/reward`, `/conversion/add`, `/fee`) | founder |
+| A parallel-run window alone | 9 money-path read screens | founder |
+| Real endpoints replacing 284 lines of fixtures | `/executive` | engineering |
+
+If the answer to the mutation question is "mobile admin is read-only", the
+migration finishes at roughly 36 of 50 and the remaining 14 are marked blocked
+with that as the recorded reason — which is what `blocked` exists to express.
