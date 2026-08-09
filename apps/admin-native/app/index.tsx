@@ -11,6 +11,12 @@ export default function IndexScreen() {
       <Link href="/partners" style={styles.link}>
         Partners
       </Link>
+      <Link href="/activity" style={styles.link}>
+        Activity
+      </Link>
+      <Link href="/sign-in" style={styles.link}>
+        Sign in
+      </Link>
     </View>
   );
 }
