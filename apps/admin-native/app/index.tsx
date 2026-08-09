@@ -17,6 +17,9 @@ export default function IndexScreen() {
       <Link href="/mycashback" style={styles.link}>
         MyCashback users
       </Link>
+      <Link href="/category" style={styles.link}>
+        Categories
+      </Link>
       <Link href="/gogopass" style={styles.link}>
         GoGoPass
       </Link>
