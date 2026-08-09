@@ -71,6 +71,9 @@
     "@swc/core"
   ],
   "ignoreIssues": {
+    "apps/admin-native/app.config.js": [
+      "unlisted"
+    ],
     "apps/admin/src/lib/api.ts": [
       "duplicates"
     ],
@@ -156,6 +159,20 @@
       ],
       "ignore": [
         "dist/**"
+      ]
+    },
+    "apps/admin-native": {
+      "entry": [
+        "expo-router/entry",
+        "app/**/*.{ts,tsx}",
+        "src/**/*.{ts,tsx}"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "app/**/*.{ts,tsx}"
+      ],
+      "ignore": [
+        "src/test-support/**"
       ]
     },
     "apps/app": {

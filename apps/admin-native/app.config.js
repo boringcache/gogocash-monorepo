@@ -1,0 +1,33 @@
+// Plain-JS dynamic Expo config, matching apps/app. NOT app.config.ts:
+// TypeScript 7 ships no JS compiler API, and @expo/require-utils prefers
+// require("typescript") for .ts configs — under TS7 that resolves a version
+// stub and crashes on ts.ModuleKind.
+//
+// Identity is deliberately distinct from apps/app so the two Expo apps can be
+// installed side by side without sharing a keychain namespace or a deep link.
+const appIdentity = {
+  displayName: "GoGoCash Admin",
+  slug: "gogocash-admin-native",
+  scheme: "gogocash-admin",
+  iosBundleIdentifier: "co.gogocash.admin",
+  androidPackage: "co.gogocash.admin",
+};
+
+module.exports = ({ config }) => ({
+  ...config,
+  name: appIdentity.displayName,
+  slug: appIdentity.slug,
+  scheme: appIdentity.scheme,
+  version: "0.1.0",
+  orientation: "portrait",
+  userInterfaceStyle: "light",
+  newArchEnabled: true,
+  ios: { bundleIdentifier: appIdentity.iosBundleIdentifier, supportsTablet: true },
+  android: { package: appIdentity.androidPackage },
+  web: { bundler: "metro", output: "single" },
+  plugins: ["expo-router", "expo-secure-store"],
+  extra: {
+    apiUrl: process.env.EXPO_PUBLIC_API_URL,
+    appEnv: process.env.EXPO_PUBLIC_APP_ENV,
+  },
+});
