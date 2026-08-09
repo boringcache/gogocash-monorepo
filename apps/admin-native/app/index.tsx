@@ -14,6 +14,9 @@ export default function IndexScreen() {
       <Link href="/activity" style={styles.link}>
         Activity
       </Link>
+      <Link href="/mycashback" style={styles.link}>
+        MyCashback users
+      </Link>
       <Link href="/sign-in" style={styles.link}>
         Sign in
       </Link>
