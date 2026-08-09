@@ -10,7 +10,10 @@ import {
 } from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
-import { type AdminActivityEvent, listAdminActivity } from "@admin/api/activityApi";
+import {
+  type AdminActivityEvent,
+  listAdminActivity,
+} from "@admin/api/activityApi";
 import { useListQuery } from "@admin/lists/useListQuery";
 
 export function ActivityScreen() {
@@ -55,7 +58,8 @@ export function ActivityScreen() {
           <View style={styles.row}>
             <Text style={styles.summary}>{item.summary}</Text>
             <Text style={styles.meta}>
-              {item.actor_label ?? item.actor_type} · {item.action} · {item.occurred_at}
+              {item.actor_label ?? item.actor_type} · {item.action} ·{" "}
+              {item.occurred_at}
             </Text>
           </View>
         )}
@@ -94,6 +98,10 @@ const styles = StyleSheet.create({
   meta: { fontSize: 12 },
   empty: { fontSize: 14, paddingVertical: 12 },
   error: { fontSize: 13 },
-  pager: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  pager: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
   pagerText: { fontSize: 14 },
 });

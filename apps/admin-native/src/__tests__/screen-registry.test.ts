@@ -31,7 +31,7 @@ describe("registry integrity", () => {
 describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
-    expect(progress["read-only"].ported).toBe(6);
+    expect(progress["read-only"].ported).toBe(8);
     expect(progress.catalog.ported).toBe(1);
     expect(progress["money-path"].ported).toBe(0);
   });
@@ -43,7 +43,10 @@ describe("Phase 4 parallel run", () => {
   });
 
   it("falls back to web for an unported screen", () => {
-    expect(resolveScreenTarget("/roles")).toMatchObject({
+    // Pick a route from SCREEN_REGISTRY that is still `pending` — this fixture
+    // goes stale the moment its subject is ported, which is the intended
+    // coupling: the parallel-run gate is only meaningful against real state.
+    expect(resolveScreenTarget("/executive")).toMatchObject({
       target: "web",
       reason: "screen is not ported yet",
     });
@@ -84,7 +87,7 @@ describe("Phase 5 decommission gate", () => {
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw");
       // 55 total minus the 6 ported so far.
-      expect(verdict.blockedBy.length).toBe(48);
+      expect(verdict.blockedBy.length).toBe(46);
     }
   });
 

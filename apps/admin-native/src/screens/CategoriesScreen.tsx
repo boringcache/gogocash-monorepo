@@ -1,5 +1,12 @@
 import { useCallback } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { type AdminCategory, listCategories } from "@admin/api/categoryApi";
@@ -35,11 +42,15 @@ export function CategoriesScreen() {
         data={list.rows}
         keyExtractor={(item) => item._id}
         ListEmptyComponent={
-          list.isLoading ? null : <Text style={styles.empty}>No categories.</Text>
+          list.isLoading ? null : (
+            <Text style={styles.empty}>No categories.</Text>
+          )
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.name}>{item.name ?? item.slug ?? item._id}</Text>
+            <Text style={styles.name}>
+              {item.name ?? item.slug ?? item._id}
+            </Text>
             <Text style={styles.meta}>{item.status ?? "—"}</Text>
           </View>
         )}

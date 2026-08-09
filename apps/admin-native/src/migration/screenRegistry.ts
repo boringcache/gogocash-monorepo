@@ -41,11 +41,11 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   { route: "/dashboard", band: "read-only", status: "pending" },
   { route: "/executive", band: "read-only", status: "pending" },
   { route: "/users", band: "read-only", status: "ported" },
-  { route: "/admin-users", band: "read-only", status: "pending" },
+  { route: "/admin-users", band: "read-only", status: "ported" },
   // Distinct from /admin-users — both exist in the web app, and conflating
   // them is what made the first draft of this registry two routes short.
   { route: "/users-admin", band: "read-only", status: "pending" },
-  { route: "/roles", band: "read-only", status: "pending" },
+  { route: "/roles", band: "read-only", status: "ported" },
   { route: "/profile", band: "read-only", status: "pending" },
   { route: "/partners/[key]", band: "read-only", status: "pending" },
   { route: "/referral", band: "read-only", status: "pending" },

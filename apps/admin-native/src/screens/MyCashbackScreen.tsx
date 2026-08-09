@@ -1,8 +1,18 @@
 import { useCallback } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
-import { type MyCashbackUser, listMyCashbackUsers } from "@admin/api/myCashbackApi";
+import {
+  type MyCashbackUser,
+  listMyCashbackUsers,
+} from "@admin/api/myCashbackApi";
 import { useListQuery } from "@admin/lists/useListQuery";
 
 export function MyCashbackScreen() {
@@ -39,7 +49,9 @@ export function MyCashbackScreen() {
         }
         renderItem={({ item }) => (
           <View style={styles.row}>
-            <Text style={styles.name}>{item.name ?? item.email ?? item._id}</Text>
+            <Text style={styles.name}>
+              {item.name ?? item.email ?? item._id}
+            </Text>
             <Text style={styles.meta}>{item.status ?? "—"}</Text>
           </View>
         )}

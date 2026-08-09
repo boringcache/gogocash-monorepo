@@ -6,7 +6,8 @@ export default function IndexScreen() {
     <View style={styles.container}>
       <Text style={styles.title}>GoGoCash Admin</Text>
       <Text style={styles.body}>
-        Dark build. Native sign-in requires ADMIN_NATIVE_SESSION_ENABLED on the API.
+        Dark build. Native sign-in requires ADMIN_NATIVE_SESSION_ENABLED on the
+        API.
       </Text>
       <Link href="/partners" style={styles.link}>
         Partners
