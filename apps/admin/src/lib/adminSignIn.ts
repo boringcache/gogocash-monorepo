@@ -19,7 +19,9 @@ export type SignInOutcome = { ok: boolean; error?: string };
 export type NextAuthSignIn = (
   provider: string,
   options: Record<string, unknown>,
-) => Promise<{ ok?: boolean; error?: string } | undefined>;
+) => Promise<
+  { ok?: boolean | undefined; error?: string | undefined } | undefined
+>;
 
 export type DirectLogin = (credentials: {
   email: string;

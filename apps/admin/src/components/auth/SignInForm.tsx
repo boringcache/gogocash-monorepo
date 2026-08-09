@@ -14,6 +14,9 @@ import {
 } from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
+import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
+import { signInAdmin } from "@/lib/adminSignIn";
+import { apiClient } from "@/lib/api";
 
 export default function SignInForm() {
   const emailInputId = "admin-signin-email";
@@ -55,20 +58,33 @@ export default function SignInForm() {
     setError("");
 
     try {
-      const result = await signIn("credentials", {
+      // Transport is chosen by NEXT_PUBLIC_ADMIN_DIRECT_API. Flag off keeps the
+      // NextAuth path byte-identical; flag on posts to /admin/login and holds
+      // the access token in memory. See lib/adminSignIn.
+      const outcome = await signInAdmin({
         email,
         password,
         // "Keep me logged in" → 30-day token/session (else 7-day).
-        rememberMe: String(isChecked),
-        redirect: false,
+        rememberMe: isChecked,
+        directApi: isAdminDirectApiEnabled(),
+        // Adapter, not a direct reference. NextAuth's signIn is generic over
+        // provider type and its SignInResponse carries extra fields, so the
+        // two fields the port needs are mapped explicitly.
+        nextAuthSignIn: async (provider, options) => {
+          const result = await signIn(provider, options);
+          // NextAuth reports "no error" as null; the port uses undefined.
+          return result
+            ? { ok: result.ok, error: result.error ?? undefined }
+            : undefined;
+        },
+        directLogin: (credentials) => apiClient.login(credentials),
       });
 
-      if (result?.error) {
-        setError("Invalid email or password");
-      } else if (result?.ok) {
+      if (outcome.ok) {
         redirectAfterSignIn();
         return;
       }
+      setError(outcome.error ?? "Invalid email or password");
     } catch (err) {
       setError("Something went wrong during sign in. Please try again.");
       devError("Sign in error:", err);
@@ -165,8 +181,7 @@ export default function SignInForm() {
               <div className="space-y-6">
                 <div>
                   <Label htmlFor={emailInputId}>
-                    Email{" "}
-                    <span className="text-error-500">*</span>{" "}
+                    Email <span className="text-error-500">*</span>{" "}
                   </Label>
                   <Input
                     id={emailInputId}
