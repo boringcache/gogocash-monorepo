@@ -18,7 +18,7 @@ Moving `apps/admin` from Next.js to Expo. Recorded objections, accepted:
 | Claim | Reality |
 | ----- | ------- |
 | "Replaces every data grid" | **MUI X Data Grid is used in 2 files**, both `components/withdraw/`. One screen. |
-| "Auth must be rebuilt" | **The API side is already complete.** `POST /admin/login` issues the httpOnly refresh cookie today; `/admin/session/refresh` and `/admin/session/logout` exist. Phase 0 is client-side only. |
+| "Auth must be rebuilt" | **For WEB, the API side is already complete.** `POST /admin/login` issues the httpOnly refresh cookie today; `/admin/session/refresh` and `/admin/session/logout` exist. Phase 0 is client-side only. **This does NOT extend to native — see Amendment 2.** |
 
 ## Measured scope (2026-08-09)
 
@@ -94,12 +94,73 @@ the BFF provides, with no web server needed.
 
 | Current | Files | Replacement | Risk |
 | ------- | ----- | ----------- | ---- |
-| MUI X Data Grid | 2 (`WithdrawDetail.tsx`, `WithdrawDetailLazyGrids.tsx`) | Bespoke virtualised list, or keep these two screens on web | **Medium** — money-path screen, but scoped to one surface |
+| MUI X Data Grid | 2 (`WithdrawDetail.tsx`, `WithdrawDetailLazyGrids.tsx`) | Headless core + adapter, built — see Amendment 1 | **High, not medium** — a correctness problem, not a rendering one |
 | ApexCharts / Recharts | 5 real | `victory-native` + `react-native-svg` | Low |
 | FullCalendar | 1 (template) | Delete with the template routes | None |
 | MUI Material | 11 | RN component set or bespoke | Medium |
 | Tailwind classes | pervasive | NativeWind | **High** — pervasive, mechanical, high volume |
 | `document`/`window`/`localStorage` | 96 | RN equivalents / `expo-secure-store` | High volume |
+
+## Amendments (2026-08-09, after building Phase 0 and Phase 1)
+
+Both corrections run the same direction: the original estimates counted files
+and imports, while the real cost lives in semantics.
+
+### Amendment 1 — the Data Grid is a correctness problem
+
+Rated "medium risk, 2 files, one screen". That counted imports, not columns.
+
+`WithdrawDetail` defines six or more `renderCell` implementations and at least
+two `valueGetter` columns computing money from the whole row:
+
+```text
+field: "payout_ggc",  valueGetter: (_v, row) => conversionGgcEarning(row)
+field: "payout_user", valueGetter: (_v, row) => conversionUserEarning(row)
+```
+
+Neither field exists on the record, and MUI passes `params.value` to
+`renderCell` as the **valueGetter output**. Two failure modes follow, both
+silent:
+
+1. Sorting or filtering such a column against `row[key]` reads `undefined`, so
+   every row compares as "missing" and the sort does nothing.
+2. An adapter handing `row[field]` to `renderCell` renders `0.00 THB` on every
+   row while looking entirely correct.
+
+Both are wrong *numbers on a payout screen*, not layout bugs. Resolved by
+`ValueAccessors` in `lib/grid/gridCore` and `fromMuiColumns()` in
+`lib/grid/muiColumnAdapter`, whose tests assert equivalence against the real
+`lib/conversionFormat` implementations rather than restating the formulas — so
+they fail if either side drifts. The `"Extra cashback"` fee exemption is pinned
+explicitly; it would have been lost by reimplementing the formula in a test.
+
+### Amendment 2 — Phase 0's auth model does not port to native
+
+Phase 2 says "port the auth flow from Phase 0". It cannot be a port.
+
+Phase 0's security property is *the refresh token is httpOnly, so JavaScript
+cannot read it*. React Native has no browser cookie jar and no httpOnly
+semantics — JS owns the network stack. The guarantee does not weaken there; it
+**ceases to exist**.
+
+`apps/app` already demonstrates the native pattern: the session `access_token`
+lives in `expo-secure-store` (hardware-backed) and travels as a Bearer header.
+The only `credentials: "include"` in that app is `auth/telegramLogin.ts`, a
+web-only widget flow.
+
+Consequences:
+
+- Native admin needs a **second** refresh-token strategy — secure-store, not a
+  cookie — alongside the web one. Two trust models, not one.
+- The API must return a refresh token **in the body** for native callers while
+  continuing to set the cookie for web. That is a security-relevant API change
+  requiring its own review, and it contradicts "the API needs no change".
+- `admin-session-origin.ts` origin-gates refresh. A native client sends no
+  browser `Origin`, so that guard needs a deliberate decision rather than a
+  default.
+
+**Phase 2 cannot begin until this is designed and reviewed.** It is a gate of
+the same weight as the Data Grid prototype, and it was not in the original plan.
 
 ## Phases
 
@@ -145,8 +206,13 @@ filtering, pagination, and virtualisation. Signed off before Phase 2.
 
 ### Phase 2 — Expo shell + auth + read-only screens
 
-Stand up the Expo app alongside the Next app. Port the auth flow from Phase 0,
-then the 13 read-mostly screens. Both apps live simultaneously.
+**Blocked on Amendment 2.** Design and review the native refresh-token model
+before any Expo code: secure-store storage, a body-returned refresh token for
+native callers, and an explicit decision on origin-gating for clients that send
+no `Origin`.
+
+Then stand up the Expo app alongside the Next app and port the 13 read-mostly
+screens. Both apps live simultaneously.
 
 **Exit criteria:** an admin can sign in to the Expo app and use every
 read-mostly screen; the Next app is untouched and still serving everything else.
