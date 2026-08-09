@@ -298,11 +298,13 @@ describe("CustomerMoneyActionScreen (render)", () => {
     // the screen must substitute the real floor so the banner never shows the raw placeholder.
     renderWithdrawScreen();
     const amountInput = screen.getAllByPlaceholderText("0.00")[0];
-    fireEvent.change(amountInput, { target: { value: "100" } });
+    // Below the 50 THB floor. 100 used to be under it, back when the fallback
+    // minimum was a wrong 300.
+    fireEvent.change(amountInput, { target: { value: "25" } });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     expect(
-      screen.getByText(/Minimum withdrawal is 300\.00 THB\./),
+      screen.getByText(/Minimum withdrawal is 50\.00 THB\./),
     ).toBeTruthy();
     expect(screen.queryByText(/\{min\}/)).toBeNull();
   });
@@ -365,7 +367,8 @@ describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
     capture.mockClear();
 
     const amountInput = screen.getAllByPlaceholderText("0.00")[0];
-    fireEvent.change(amountInput, { target: { value: "100" } });
+    // Below the 50 THB floor, so the min-amount reject actually fires.
+    fireEvent.change(amountInput, { target: { value: "25" } });
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
 
     await waitFor(() => {
@@ -389,7 +392,9 @@ describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
     });
     expect(blocked?.[1]).toMatchObject({
       block_reason: "min_amount",
-      amount_band: "100-500",
+      // 25 THB now sits below the 50 floor; it used to take 100 to be
+      // rejected, which banded differently.
+      amount_band: "0-100",
     });
     expect(formError?.[1]).not.toHaveProperty("amount");
     expect(JSON.stringify(capture.mock.calls)).not.toMatch(/account/i);

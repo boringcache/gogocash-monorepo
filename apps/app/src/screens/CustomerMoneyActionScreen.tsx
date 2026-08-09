@@ -96,6 +96,7 @@ import {
   resolveWithdrawAvailableBalanceUsd,
   shouldBlockWithdrawForm,
 } from "@mobile/withdraw/withdrawWalletGate";
+import { resolveWithdrawAmountProblem } from "@mobile/withdraw/withdrawAmountProblem";
 import {
   resolveMyCashbackInclusionAmount,
   resolveMyCashbackInclusionBlocker,
@@ -272,6 +273,10 @@ const withdrawCopy = {
   cardHeading: "Withdraw Your Cashback Earnings",
   amountLabel: "Enter Amount to Withdraw",
   availableLabel: "Available Amount",
+  // Said the moment the amount becomes unusable, not after the customer
+  // presses Withdraw and is bounced.
+  amountAboveBalanceLabel: "You only have {amount} THB available",
+  amountBelowMinimumLabel: "The minimum withdrawal is {amount} THB",
   methodLabel: "Withdrawal Method",
   bankTransfer: "Bank Transfer",
   bankPlaceholder: "Select your bank",
@@ -627,6 +632,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     localFeePreviewResult && !("ok" in localFeePreviewResult)
       ? localFeePreviewResult
       : null;
+  /*
+    The preview already refuses an unusable amount and says why; the screen used
+    to keep only the success case, so every refusal read as the same em dash.
+  */
+  const withdrawAmountProblem = resolveWithdrawAmountProblem(
+    localFeePreviewResult && "ok" in localFeePreviewResult
+      ? localFeePreviewResult.reason
+      : undefined,
+    knownBalance ?? 0,
+    minWithdraw,
+  );
   // Once a coupon is applied, its server preview is the complete, immutable quote shown to
   // the customer. Recomputing from only `discount` can disagree with changed fees or balances.
   const feePreview = appliedFeePreview ?? localFeePreview;
@@ -1482,6 +1498,22 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     ? "—"
                     : `${formatThb(displayBalance)} THB`}
                 </Text>
+                {withdrawAmountProblem ? (
+                  <Text
+                    style={styles.amountProblem}
+                    testID="withdraw-amount-problem"
+                  >
+                    {withdrawAmountProblem.kind === "above_balance"
+                      ? tc(withdrawCopy.amountAboveBalanceLabel).replace(
+                          "{amount}",
+                          formatThb(withdrawAmountProblem.available),
+                        )
+                      : tc(withdrawCopy.amountBelowMinimumLabel).replace(
+                          "{amount}",
+                          formatThb(withdrawAmountProblem.minimum),
+                        )}
+                  </Text>
+                ) : null}
               </View>
 
               {showMyCashbackToggle ? (
@@ -2930,6 +2962,15 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 15,
       marginTop: 8,
+      textAlign: "center",
+    },
+    // Sits under the balance caption, in the danger colour: it is the reason
+    // the payout line is blank, so it belongs beside the amount that caused it.
+    amountProblem: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 14,
+      marginTop: 6,
       textAlign: "center",
     },
     fieldBlock: {
