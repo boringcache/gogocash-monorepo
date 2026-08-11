@@ -1,4 +1,5 @@
 {
+  "brandDirectoryExploreTitle": "Explore Brands",
   "authLegalConsentJoiner": "and",
   "authConsentRequiredPrompt": "Please accept the required terms to continue",
   "authConsentRowHint": "Required to sign in",
@@ -644,5 +645,6 @@
   "mobileRatingLoading": "Loading your rating score…",
   "mobileRatingErrorTitle": "We could not load your rating score",
   "mobileRatingErrorBody": "Your points are safe — this was a connection problem, not a change to your score.",
-  "mobileRatingRetry": "Try again"
+  "mobileRatingRetry": "Try again",
+  "walletTotalCashbackAvailable": "Total Cashback Available"
 }
