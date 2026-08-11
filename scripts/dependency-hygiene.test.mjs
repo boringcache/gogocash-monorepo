@@ -177,7 +177,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "@firebase/util": false,
     "@scarf/scarf": false,
     "@sentry/cli@2.58.4": true,
-    "@swc/core@1.15.46": true,
+    "@swc/core@1.15.47": true,
     "bcrypt@6.0.0": true,
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
@@ -554,6 +554,13 @@ const OVERRIDE_EXPLAINED = [
     wants: "8.5.19",
     reason:
       "next pins postcss to exactly 8.5.19, which is inside CVE-2026-69153. The root override forces ^8.5.24 so it dedupes onto the patched copy already in the tree. Deleting the override silently reopens the CVE (the 8.5.10 floor above stays green).",
+  },
+  {
+    requiredBy: "node_modules/next",
+    dependency: "postcss",
+    wants: "8.5.23",
+    reason:
+      "next 16.3.x pins postcss to exactly 8.5.23, below the patched override floor. The root override keeps the root web toolchain on patched 8.5.24+ copies so a lockfile regeneration cannot silently reintroduce the vulnerable exact edge.",
   },
   {
     requiredBy: "node_modules/@nestjs/swagger",
