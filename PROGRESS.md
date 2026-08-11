@@ -29,7 +29,7 @@ the status rollup.
 | C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
-| C4 | Money-path write screens — 5 files | `feat/admin-native-money-path-styles` | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | rebased onto `main`, CLEAN | `[PR Pending]` — **AWAITING FOUNDER MERGE. Verified, deliberately not merged.** |
+| C4 | Money-path write screens — 5 files | merged, branch deleted | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | 11 SUCCESS / 9 skipped / 0 failed | `[x] Completed` — merged `6cf58997` on founder authorisation ("if ci pass merge it") |
 | C5 | Flip `DARK_MODE_ENABLED`, theme picker, ratchet → 0 | — | — | — | `[ ] Pending` — blocked on C3+C4 |
 | D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
