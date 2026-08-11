@@ -22,6 +22,9 @@
 # Optional admin login probe (A2):
 #   ADMIN_EMAIL=... ADMIN_PASSWORD=... ./scripts/railway-acceptance.sh
 #
+# Optional authenticated customer data probe:
+#   CUSTOMER_JWT=<a valid customer Bearer token> ./scripts/railway-acceptance.sh
+#
 # This script is READ-ONLY against the platform. It performs HTTP GETs only.
 # The admin /tasks/* routes it can call are idempotent re-syncs (guarded by
 # add_point/conversion_status idempotency in the controller).
@@ -35,6 +38,7 @@ ADMIN_URL="${ADMIN_URL:-https://gogocash-admin-production.up.railway.app}"
 STAGING_API_URL="${STAGING_API_URL:-}"
 STAGING_ADMIN_URL="${STAGING_ADMIN_URL:-}"
 ADMIN_JWT="${ADMIN_JWT:-}"
+CUSTOMER_JWT="${CUSTOMER_JWT:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
 
@@ -121,6 +125,20 @@ http_status() {
 http_body() {
   curl -s --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
     "$1" 2>/dev/null || true
+}
+
+customer_http_status() {
+  printf 'header = "Authorization: Bearer %s"\n' "$CUSTOMER_JWT" \
+    | curl -s -o /dev/null -w '%{http_code}' --config - \
+        --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+        "$1" 2>/dev/null || echo "000"
+}
+
+customer_http_body() {
+  printf 'header = "Authorization: Bearer %s"\n' "$CUSTOMER_JWT" \
+    | curl -s --config - \
+        --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+        "$1" 2>/dev/null || true
 }
 
 # url_host <url> — bare hostname (strip scheme, path, port, query, fragment).
@@ -408,18 +426,35 @@ else
     "$(c_dim SKIP)"
 fi
 
-merchants_status="$(http_status "$API_URL/gototrack/merchants")"
-merchants="$(http_body "$API_URL/gototrack/merchants" | head -c 500)"
-if [ "$merchants_status" = "401" ]; then
-  warn "gototrack/merchants requires authentication (guarded since Task 10) — skipping data check" \
-       "supply a customer bearer token in this script if live data verification is needed"
-elif [ "$merchants_status" = "200" ] && [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
-  pass "gototrack/merchants has data (external Mongo seeded)"
-elif [ "$merchants_status" = "200" ]; then
-  warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
+merchants_guard_status="$(http_status "$API_URL/gototrack/merchants")"
+if [ "$merchants_guard_status" = "401" ]; then
+  pass "gototrack/merchants rejects unauthenticated calls (401)" \
+       "status=$merchants_guard_status"
+elif [ "$merchants_guard_status" = "200" ]; then
+  fail "gototrack/merchants did NOT reject unauthenticated calls" \
+       "status=$merchants_guard_status — customer-scoped merchant routes may be exposed"
 else
-  fail "gototrack/merchants returned unexpected status (expected 200 or 401)" \
-       "status=$merchants_status body[0:200]=$merchants"
+  fail "gototrack/merchants unauthenticated guard returned unexpected status" \
+       "status=$merchants_guard_status"
+fi
+
+if [ -n "$CUSTOMER_JWT" ]; then
+  merchants_status="$(customer_http_status "$API_URL/gototrack/merchants")"
+  merchants="$(customer_http_body "$API_URL/gototrack/merchants" | head -c 500)"
+  if [ "$merchants_status" = "200" ] && [ -n "$merchants" ] && [ "$merchants" != "[]" ]; then
+    pass "gototrack/merchants has data (authenticated customer probe)"
+  elif [ "$merchants_status" = "401" ] || [ "$merchants_status" = "403" ]; then
+    fail "gototrack/merchants rejected CUSTOMER_JWT" \
+         "status=$merchants_status (bad, expired, or wrong-scope customer token)"
+  elif [ "$merchants_status" = "200" ]; then
+    warn "gototrack/merchants empty — point MONGO_URI at Atlas staging for real data"
+  else
+    fail "gototrack/merchants returned unexpected authenticated status" \
+         "status=$merchants_status body[0:200]=$merchants"
+  fi
+else
+  printf '[%s] gototrack/merchants authenticated data probe skipped (set CUSTOMER_JWT to enable)\n' \
+    "$(c_dim SKIP)"
 fi
 
 # ── Cross-environment API-host guard (#646) ───────────────────────────────────
