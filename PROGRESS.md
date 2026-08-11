@@ -29,7 +29,7 @@ the status rollup.
 | C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
 | C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
-| C4 | Money-path write screens — 5 files: `FeeRateScreen`, `ManualConversionScreen`, `ValueGrantScreen`, `WithdrawDetailScreen`, `SignInScreen` | `feat/admin-native-money-path-styles` | — | — | `[/] In Progress` — subagent, isolated worktree. **Opens a PR and stops — does not auto-merge.** |
+| C4 | Money-path write screens — 5 files | `feat/admin-native-money-path-styles` | [#1679](https://github.com/mygogocash/gogocash-monorepo/pull/1679) | rebased onto `main`, CLEAN | `[PR Pending]` — **AWAITING FOUNDER MERGE. Verified, deliberately not merged.** |
 | C5 | Flip `DARK_MODE_ENABLED`, theme picker, ratchet → 0 | — | — | — | `[ ] Pending` — blocked on C3+C4 |
 | D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
@@ -46,7 +46,19 @@ progress bar. Seeded at the measured **36**; the count may only fall.
 | Seed | 36 |
 | After C1 | 32 |
 | After C2 | 18 |
-| After C3 | **5** |
+| After C3 | 5 |
+| After C4 (#1679, unmerged) | **0** |
+
+Ratchet reaches 0 when #1679 merges, which unblocks C5. C5 is deliberately not
+queued: flipping `DARK_MODE_ENABLED` is the first time any screen renders dark,
+and no test can tell you whether it looks right. That wants eyes on a device.
+
+#1679 was verified against `main` rather than taken on the subagent's word —
+`parallelRunApprovals.ts`, `screenRegistry.ts`, `darkModeFlag.ts` and
+`useConfirmedMutation.ts` are all byte-identical to `main`.
+
+`feat/admin-native-design-system` is fully merged into `main` and nothing depends
+on it now. Safe to delete; left in place rather than removed unasked.
 
 ## Phases that do NOT auto-merge
 
