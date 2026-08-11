@@ -54,10 +54,10 @@ describe("mobile Expo SDK target", () => {
   });
 
   it("Expo SDK 57 compatibility > given native packages validated by this repo > then their compatibility pins stay fixed", () => {
-    expect(packageJson.dependencies["@sentry/react-native"]).toBe("~7.11.0");
+    expect(packageJson.dependencies["@sentry/react-native"]).toBe("~7.13.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
-      "~5.8.0",
+      "~5.8.1",
     );
     expect(packageJson.dependencies["react-native-screens"]).toBe("4.26.2");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
