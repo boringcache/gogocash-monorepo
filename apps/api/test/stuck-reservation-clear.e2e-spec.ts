@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import type { ClientSession, Model } from 'mongoose';
 import type { Collection } from 'mongodb';
+import { createHash } from 'node:crypto';
 
 import { AFFILIATE_MINT_RESERVATION_COLLECTION } from '../src/involve/schemas/affiliate-mint-reservation.schema';
 import {
@@ -30,6 +31,10 @@ const suite = MONGO_URI ? describe : describe.skip;
 const RUN = Date.now();
 const HOUR = 60 * 60 * 1000;
 const ACTOR = { id: `e2e-admin-${RUN}`, label: 'E2E Admin' };
+const DESTINATION = 'https://merchant.example/e2e-deal';
+const TRACKED = 'https://invol.co/e2e-adopted';
+const destinationHash = (destination: string) =>
+  createHash('sha256').update(destination, 'utf8').digest('hex');
 
 suite('stuck reservation clear — real Mongo', () => {
   let connection: mongoose.Connection;
@@ -91,8 +96,8 @@ suite('stuck reservation clear — real Mongo', () => {
       offer_id: 5005,
       merchant_id: 103851,
       user_id: new mongoose.Types.ObjectId(),
-      destination_hash: 'hash',
-      destination_url: 'https://example.com',
+      destination_hash: destinationHash(DESTINATION),
+      destination_url: DESTINATION,
       owner_token: 'owner',
       attempt_token: 'attempt',
       lease_expires_at: new Date(Date.now() - 3 * HOUR),
@@ -163,6 +168,64 @@ suite('stuck reservation clear — real Mongo', () => {
     ).toBe(false);
   });
 
+  it('refuses a reservation-owned tracked link and leaves no path to downstream reclaim', async () => {
+    const id = `res-e2e-clear-${RUN}-owned-link`;
+    await reservationCollection.insertOne(
+      reservationFixture(id, { tracked_deeplink: TRACKED }) as never,
+    );
+
+    const listed = await service.listStuck();
+    const result = await service.clear([id], ACTOR);
+
+    expect(listed).toContainEqual(
+      expect.objectContaining({
+        reservation_id: id,
+        has_deeplink: true,
+        deeplink_evidence: 'review_required',
+        clearable: false,
+      }),
+    );
+    expect(result).toEqual({
+      cleared: 0,
+      refused: [{ reservation_id: id, reason: 'deeplink_review_required' }],
+    });
+
+    const after = await reservationCollection.findOne({ _id: id as never });
+    expect(after).toMatchObject({
+      status: 'provider_started',
+      tracked_deeplink: TRACKED,
+    });
+    await expect(
+      activityModel
+        .findOne({
+          entity_id: id,
+          action: 'affiliate.stuck_reservation.cleared',
+        })
+        .lean(),
+    ).resolves.toBeNull();
+
+    // This is the exact status gate used by
+    // InvolveService.reclaimProviderRejectedReservation. Because the clear
+    // stayed fail-closed, the row cannot become `reserved` and drive another
+    // paid provider mint.
+    const reclaimProbe = await reservationCollection.findOneAndUpdate(
+      {
+        _id: id as never,
+        status: 'provider_rejected',
+        lease_expires_at: { $lte: new Date() },
+      },
+      { $set: { status: 'reserved' } },
+      { returnDocument: 'after' },
+    );
+    expect(reclaimProbe).toBeNull();
+    await expect(
+      reservationCollection.findOne({ _id: id as never }),
+    ).resolves.toMatchObject({
+      status: 'provider_started',
+      tracked_deeplink: TRACKED,
+    });
+  });
+
   // The whole reason appendRequired + a session exist: if the audit write
   // fails inside the transaction, the reservation write must not survive
   // either. Only a real aborted transaction can prove that — a mock cannot,
@@ -204,6 +267,75 @@ suite('stuck reservation clear — real Mongo', () => {
     expect(after?.status).toBe('provider_started');
     expect(await reservationCollection.countDocuments({})).toBe(countBefore);
 
+    await failingAuditCollection.drop().catch(() => undefined);
+  });
+
+  it('adopts one exact trusted cache row and commits the link plus audit atomically', async () => {
+    const id = `res-e2e-adopt-${RUN}-ok`;
+    const reservation = reservationFixture(id);
+    await reservationCollection.insertOne(reservation as never);
+    await deeplinkModel.create({
+      source: reservation.source,
+      user_id: reservation.user_id,
+      offer_id: reservation.offer_id,
+      merchant_id: reservation.merchant_id,
+      destination_hash: reservation.destination_hash,
+      destination_url: reservation.destination_url,
+      deeplink: TRACKED,
+    });
+
+    const result = await service.autoClear();
+
+    expect(result.adopted).toBe(1);
+    const after = await reservationCollection.findOne({ _id: id as never });
+    expect(after).toMatchObject({
+      status: 'provider_succeeded',
+      tracked_deeplink: TRACKED,
+      provider_succeeded_at: expect.any(Date),
+      updated_at: expect.any(Date),
+    });
+    await expect(
+      activityModel
+        .findOne({
+          entity_id: id,
+          action: 'affiliate.stuck_reservation.auto_adopted',
+        })
+        .lean(),
+    ).resolves.toBeTruthy();
+  });
+
+  it('rolls back an adopted link when the required audit insert fails', async () => {
+    const id = `res-e2e-adopt-${RUN}-rollback`;
+    const reservation = reservationFixture(id);
+    await reservationCollection.insertOne(reservation as never);
+    await deeplinkModel.create({
+      source: reservation.source,
+      user_id: reservation.user_id,
+      offer_id: reservation.offer_id,
+      merchant_id: reservation.merchant_id,
+      destination_hash: reservation.destination_hash,
+      destination_url: reservation.destination_url,
+      deeplink: TRACKED,
+    });
+    const failingAuditCollection = connection.db.collection(
+      `stuck_adopt_e2e_failing_audit_${RUN}`,
+    );
+    await failingAuditCollection.insertOne({ _id: 'dup' as never });
+    const failingService = new StuckReservationAdminService(deeplinkModel, {
+      appendRequired: async (_input: unknown, session: ClientSession) => {
+        await failingAuditCollection.insertOne(
+          { _id: 'dup' as never },
+          { session },
+        );
+      },
+    } as never);
+
+    await expect(failingService.autoClear()).rejects.toThrow();
+
+    const after = await reservationCollection.findOne({ _id: id as never });
+    expect(after?.status).toBe('provider_started');
+    expect(after?.tracked_deeplink).toBeUndefined();
+    expect(after?.provider_succeeded_at).toBeUndefined();
     await failingAuditCollection.drop().catch(() => undefined);
   });
 });
