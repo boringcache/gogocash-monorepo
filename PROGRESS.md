@@ -23,13 +23,13 @@ the status rollup.
 
 | Phase | Scope | Branch | PR | CI | Status |
 |---|---|---|---|---|---|
-| A | Token foundation — palette, contrast, tokens, typography, breakpoints, elevation, numeric, gate test | `feat/admin-native-design-system` | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
-| B1 | Provider slice — ThemeProvider, useThemedStyles, preference store, ThemedStack, stub extensions | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
-| B2 | `surfaces.ts` composite recipes | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
-| C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
-| C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | running | `[PR Pending]` |
-| C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[PR Merged]` — verified locally: tsc clean, 572 tests, gate 25/25 |
-| C4 | Money-path write screens — 5 files: `FeeRateScreen`, `ManualConversionScreen`, `ValueGrantScreen`, `WithdrawDetailScreen`, `SignInScreen` | `feat/admin-native-money-path-styles` | — | — | `[ ] Pending` — **founder gate** |
+| A | Token foundation — palette, contrast, tokens, typography, breakpoints, elevation, numeric, gate test | `feat/admin-native-design-system` | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| B1 | Provider slice — ThemeProvider, useThemedStyles, preference store, ThemedStack, stub extensions | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| B2 | `surfaces.ts` composite recipes | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| C1 | Shared primitives — BarChart, MoneyPathListScreen, ConfirmWriteSheet, WebFallbackScreen | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| C2 | Read-only band — 14 files | same | [#1677](https://github.com/mygogocash/gogocash-monorepo/pull/1677) | CLEAN 17/17 | `[x] Completed` |
+| C3 | Catalog band — 13 files | merged into `feat/admin-native-design-system` | [#1678](https://github.com/mygogocash/gogocash-monorepo/pull/1678) | n/a (feature-branch base) | `[x] Completed` — merged via #1677; verified locally: tsc clean, 572 tests, gate 25/25 |
+| C4 | Money-path write screens — 5 files: `FeeRateScreen`, `ManualConversionScreen`, `ValueGrantScreen`, `WithdrawDetailScreen`, `SignInScreen` | `feat/admin-native-money-path-styles` | — | — | `[/] In Progress` — subagent, isolated worktree. **Opens a PR and stops — does not auto-merge.** |
 | C5 | Flip `DARK_MODE_ENABLED`, theme picker, ratchet → 0 | — | — | — | `[ ] Pending` — blocked on C3+C4 |
 | D | Read-only analytics backfill (API) | — | — | — | `[ ] Pending` |
 | E | Region + settlement (schema) | — | — | — | `[ ] Pending` — security review |
@@ -73,3 +73,13 @@ auto-merges once Depot is green.
   PR is checked out as `refs/pull/N/merge` and inherits base defects.
 - `min-release-age=7` means CI can go red ~7 days after a dependency publishes,
   on a commit that changed nothing. A red with no culprit commit is that.
+
+## Merged to main
+
+| Commit | Contents |
+|---|---|
+| `0131b10a` (#1677) | Phases A, B1, B2, C1, C2 + C3 (catalog band, via #1678). Verified on `main`: tsc clean, 53 files / 572 tests, ratchet at 5. |
+
+`feat/admin-native-design-system` is deliberately NOT deleted: C4 is in flight
+against it. Once C4 lands, rebase onto `main` and open a fresh PR rather than
+re-merging a squashed branch.
