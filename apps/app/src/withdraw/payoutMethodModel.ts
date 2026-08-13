@@ -1,4 +1,5 @@
 import { webWithdrawMethodPage } from "@mobile/design/webDesignParity";
+import { randomUUID as createNativeUuid } from "expo-crypto";
 
 import type { WithdrawMethodRecord } from "./api";
 
@@ -170,14 +171,39 @@ export function buildFixturePayoutMethods(): PayoutMethod[] {
   });
 }
 
+/**
+ * Hermes exposes no `crypto` global, so a bare `crypto.randomUUID()` throws
+ * "Property 'crypto' doesn't exist" and crashes the payout-method save on
+ * native. expo-crypto is the platform-backed source used elsewhere in the app;
+ * the web global and a timestamp remain as fallbacks so an id is always minted.
+ */
+function createPayoutMethodId(): string {
+  try {
+    return createNativeUuid();
+  } catch {
+    return (
+      globalThis.crypto?.randomUUID?.() ??
+      `payout-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
+    );
+  }
+}
+
+/**
+ * `draft.id` is present on the backend create path, which maps the API
+ * response and merges it back in with no `existingId`. Preferring it over a
+ * freshly minted id keeps the cache addressable: a locally minted id is one
+ * the API has never seen, so the next edit or delete of that method would
+ * target a record that does not exist. Locally-owned methods (fixtures and
+ * session-local MiniPay entries) carry no id and still get one minted.
+ */
 export function mergePayoutMethodSave(
   methods: readonly PayoutMethod[],
-  draft: PayoutMethodDraft,
+  draft: PayoutMethodDraft & { id?: string },
   existingId?: string,
 ): { methods: PayoutMethod[]; saved: PayoutMethod } {
   const saved: PayoutMethod = {
     ...draft,
-    id: existingId ?? crypto.randomUUID(),
+    id: existingId ?? draft.id ?? createPayoutMethodId(),
     maskedAccount: draft.maskedAccount ?? maskAccountNumber(draft.accountNo),
   };
 
