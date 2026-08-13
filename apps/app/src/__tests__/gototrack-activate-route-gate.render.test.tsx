@@ -9,12 +9,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // on a platform where the surface is hidden — which, on iOS, is every platform
 // state until Apple approves DeviceActivity.
 
-let isGoGoTrackEnabledValue = true;
+let goGoTrackModeValue: "hidden" | "catalog" | "automatic" = "automatic";
 vi.mock("@mobile/config/featureFlags", () => ({
-  isGoGoTrackEnabled: () => isGoGoTrackEnabledValue,
+  getGoGoTrackMode: () => goGoTrackModeValue,
 }));
 
-const activate = vi.hoisted(() => vi.fn(async () => ({ deeplink: "https://x" })));
+const activate = vi.hoisted(() =>
+  vi.fn(async () => ({ deeplink: "https://x" })),
+);
 vi.mock("@mobile/gototrack/useGoGoTrackApi", () => ({
   useGoGoTrackApi: () => ({ activate }),
 }));
@@ -47,18 +49,17 @@ vi.mock("expo-router", () => ({
   }),
 }));
 
-const { default: GoGoTrackActivateRoute } = await import(
-  "../../app/gototrack/activate"
-);
+const { default: GoGoTrackActivateRoute } =
+  await import("../../app/gototrack/activate");
 
 afterEach(() => {
-  isGoGoTrackEnabledValue = true;
+  goGoTrackModeValue = "automatic";
   vi.clearAllMocks();
 });
 
 describe("gototrack/activate deeplink route > rollout gate", () => {
   it("given the surface is hidden > then it redirects out and never activates", () => {
-    isGoGoTrackEnabledValue = false;
+    goGoTrackModeValue = "hidden";
 
     render(createElement(GoGoTrackActivateRoute));
 
@@ -70,8 +71,18 @@ describe("gototrack/activate deeplink route > rollout gate", () => {
     expect(activate).not.toHaveBeenCalled();
   });
 
-  it("given the surface is enabled > then the activation path still runs", () => {
-    isGoGoTrackEnabledValue = true;
+  it("given catalog-only mode > redirects to the catalog and never activates", () => {
+    goGoTrackModeValue = "catalog";
+
+    render(createElement(GoGoTrackActivateRoute));
+
+    expect(redirectSpy).toHaveBeenCalledWith("/gototrack");
+    expect(ensureGoGoTrackPromptCoordinator).not.toHaveBeenCalled();
+    expect(activateFromNative).not.toHaveBeenCalled();
+  });
+
+  it("given automatic mode > then the activation path still runs", () => {
+    goGoTrackModeValue = "automatic";
 
     render(createElement(GoGoTrackActivateRoute));
 

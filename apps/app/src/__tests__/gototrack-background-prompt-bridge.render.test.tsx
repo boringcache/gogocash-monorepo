@@ -10,12 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // stale — the bridge mounts once inside AppProviders so login (JWT change) always
 // re-syncs, even with no GoGoTrack screen on the stack.
 
-const syncBackgroundPromptMonitorConfig = vi.hoisted(() => vi.fn(async () => {}));
+const syncBackgroundPromptMonitorConfig = vi.hoisted(() =>
+  vi.fn(async () => {}),
+);
 const gototrackDetector = { kind: "root-bridge-detector" } as const;
 
-let isGoGoTrackEnabledValue = true;
+let automaticDetectionEnabledValue = true;
 vi.mock("@mobile/config/featureFlags", () => ({
-  isGoGoTrackEnabled: () => isGoGoTrackEnabledValue,
+  isGoGoTrackAutomaticDetectionEnabled: () => automaticDetectionEnabledValue,
 }));
 
 vi.mock("@mobile/gototrack/detectorInstance", () => ({
@@ -59,9 +61,7 @@ vi.mock("@mobile/gototrack/useGoGoTrackSettings", async () => {
 });
 
 async function loadBridge() {
-  const mod = await import(
-    "@mobile/gototrack/GoGoTrackBackgroundPromptBridge"
-  );
+  const mod = await import("@mobile/gototrack/GoGoTrackBackgroundPromptBridge");
   return mod.GoGoTrackBackgroundPromptBridge;
 }
 
@@ -84,7 +84,7 @@ function renderBridge() {
 describe("GoGoTrackBackgroundPromptBridge (render)", () => {
   beforeEach(() => {
     syncBackgroundPromptMonitorConfig.mockClear();
-    isGoGoTrackEnabledValue = true;
+    automaticDetectionEnabledValue = true;
     settingsReady = true;
     currentSession = null;
     currentSettings = {
@@ -100,8 +100,8 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
     syncBackgroundPromptMonitorConfig.mockClear();
   });
 
-  it("mounts null and never invokes sync when GoGoTrack feature flag is off", async () => {
-    isGoGoTrackEnabledValue = false;
+  it("mounts null and never invokes sync when automatic detection is unavailable", async () => {
+    automaticDetectionEnabledValue = false;
     currentSession = { access_token: "jwt-1", _id: "user-1" };
     currentSettings.backgroundPromptsEnabled = true;
 
@@ -198,7 +198,7 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
 
     currentSession = { access_token: "jwt-b", _id: "account-b" };
     settingsReady = false;
-    rerender(createElement((await loadBridge())));
+    rerender(createElement(await loadBridge()));
 
     await waitFor(() =>
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenLastCalledWith(

@@ -62,26 +62,60 @@ export function isCreditScoreEnabled(): boolean {
  * It is REQUIRED on purpose — an optional parameter would let a new call site
  * silently re-expose the surface on iOS by forgetting it.
  */
+export type GoGoTrackMode = "hidden" | "catalog" | "automatic";
+
+/**
+ * Production Android is intentionally a different capability from the
+ * internal detector build. The store bundle keeps UsageStats and its
+ * foreground service stripped, but can still expose the provider-backed
+ * merchant catalog and route customers through manual GoGoLink attribution.
+ */
+export function resolveGoGoTrackMode(
+  value: string | undefined,
+  updateChannel: string | undefined,
+  platformOS: string,
+  catalogValue?: string,
+): GoGoTrackMode {
+  if (platformOS === "ios") {
+    return "hidden";
+  }
+
+  if (isProductionUpdateChannel(updateChannel)) {
+    return platformOS === "android" && catalogValue === "1"
+      ? "catalog"
+      : "hidden";
+  }
+
+  return resolveFeatureEnabled(value) ? "automatic" : "hidden";
+}
+
 export function resolveGoGoTrackEnabled(
   value: string | undefined,
   updateChannel: string | undefined,
   platformOS: string,
+  catalogValue?: string,
 ): boolean {
-  if (platformOS === "ios") {
-    return false;
-  }
-  if (isProductionUpdateChannel(updateChannel)) {
-    return false;
-  }
-  return resolveFeatureEnabled(value);
+  return (
+    resolveGoGoTrackMode(value, updateChannel, platformOS, catalogValue) !==
+    "hidden"
+  );
 }
 
-export function isGoGoTrackEnabled(): boolean {
-  return resolveGoGoTrackEnabled(
+export function getGoGoTrackMode(): GoGoTrackMode {
+  return resolveGoGoTrackMode(
     process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK,
     getMobileUpdateChannel(),
     Platform.OS,
+    process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG,
   );
+}
+
+export function isGoGoTrackEnabled(): boolean {
+  return getGoGoTrackMode() !== "hidden";
+}
+
+export function isGoGoTrackAutomaticDetectionEnabled(): boolean {
+  return getGoGoTrackMode() === "automatic";
 }
 
 // #586 — Involve Commission Xtra shops on the Explore Shops directory. Same
