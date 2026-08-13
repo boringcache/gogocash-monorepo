@@ -33,6 +33,10 @@ Production EAS profiles keep it at `0`, which makes the config plugin strip
 Production profiles pin it to `1`; every other value keeps the surface hidden.
 The catalog flag never enables native monitoring.
 
+The flag must exist in both release planes: production profiles in `eas.json`
+for native builds and the remote EAS `production` environment for OTA bundles.
+Build and OTA preflights reject a missing or non-`1` value before publication.
+
 ## Customer behavior
 
 The production GoGoTrack hub fetches `GET /gototrack/merchants`. That endpoint is
