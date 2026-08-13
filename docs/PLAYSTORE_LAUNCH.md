@@ -6,21 +6,21 @@ what remains, who owns it, and in what order. Update it as items close.
 
 ## Status at a glance
 
-| #   | Item                                                        | Owner                                                 | Severity                    | Status                       |
-| --- | ----------------------------------------------------------- | ----------------------------------------------------- | --------------------------- | ---------------------------- |
-| 1   | Production Firebase project + google-services secret        | Founder (console)                                     | **Blocker**                 | ☐                            |
-| 2   | Account deletion — real backend flow + web URL              | Repo                                                  | **Blocker**                 | ✅ (30-day soft delete)      |
-| 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds   | Repo                                                  | **Blocker**                 | ✅ this PR                   |
-| 4   | Android App Links (intentFilters + assetlinks.json)         | Repo + Founder (SHA)                                  | Required                    | ✅ config / ☐ real SHA       |
-| 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                   |
-| 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact |
-| 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                            |
+| #   | Item                                                        | Owner                                                 | Severity                    | Status                          |
+| --- | ----------------------------------------------------------- | ----------------------------------------------------- | --------------------------- | ------------------------------- |
+| 1   | Production Firebase project + google-services secret        | Founder (console)                                     | **Blocker**                 | ☐                               |
+| 2   | Account deletion — real backend flow + web URL              | Repo                                                  | **Blocker**                 | ✅ (30-day soft delete)         |
+| 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds   | Repo                                                  | **Blocker**                 | ✅ this PR                      |
+| 4   | Android App Links (intentFilters + assetlinks.json)         | Repo + Founder (SHA)                                  | Required                    | ✅ config / ☐ real SHA          |
+| 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                      |
+| 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact    |
+| 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                               |
 | 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
-| 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit    |
-| 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials       |
-| 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe          |
-| 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ✅ `/health` / ☐ exact SHA   |
-| 13  | PostHog production key + consent/device verification        | Founder (EAS secrets)                                 | Required                    | ◐ key / ☐ device evidence    |
+| 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit       |
+| 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials          |
+| 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe             |
+| 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ✅ `/health` / ☐ exact SHA      |
+| 13  | PostHog production key + consent/device verification        | Founder (EAS secrets)                                 | Required                    | ◐ key / ☐ device evidence       |
 
 ## 1. Production Firebase (blocker)
 
@@ -81,6 +81,12 @@ Store builds (`production` / `closedtest` / `beta`) pin
 via `tools:node="remove"`. Dev / the Route C `gototrack` EAS profile keep the
 native surface.
 
+The production Android catalog is a separate store-safe capability. Production
+profiles and the remote EAS `production` environment pin
+`EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG=1`, which exposes enabled provider-backed
+merchants and routes manual starts through GoGoLink without restoring Usage
+Access or the foreground service.
+
 The `FOREGROUND_SERVICE` / `specialUse` service is **already declared** in the
 native module library manifest
 (`apps/app/modules/gototrack-detector/android/src/main/AndroidManifest.xml`) as
@@ -88,10 +94,11 @@ native module library manifest
 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` matching
 `docs/gototrack-play-internal-checklist.md`. It merges at Gradle time — do not
 re-add it in the config plugin (store-privacy tests forbid a raw `<service>`
-string there). To ship GoGoTrack in a store build later: use a dedicated track,
-set `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` only on that profile, and complete Play's
-restricted-permission + Data safety paperwork (prominent disclosure + demo
-video). **Never** arm the flag on profiles that submit to `GoGoCash Alpha`.
+string there). To ship automatic GoGoTrack detection in a store build later:
+use a dedicated track, set `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` only on that profile,
+and complete Play's restricted-permission + Data safety paperwork (prominent
+disclosure + demo video). **Never** arm the detector flag on profiles that
+submit to `GoGoCash Alpha`.
 
 ## 4. Android App Links
 

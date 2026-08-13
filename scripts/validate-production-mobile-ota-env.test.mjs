@@ -17,6 +17,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
     EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
     EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
+    EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG: "1",
     EXPO_PUBLIC_FIREBASE_API_KEY: "AIza-public-mobile-key",
     EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:abc123",
     EXPO_PUBLIC_FACEBOOK_APP_ID: "1234567890",
@@ -270,6 +271,20 @@ test("production OTA preflight > rejects an OTA that would re-hide launched GoGo
         readAppConfig: () => validAppConfig(env),
       }),
     /EXPO_PUBLIC_GOLINK_COMING_SOON/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that would re-hide the GoGoTrack catalog", () => {
+  const env = validEnv();
+  delete env.EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG;
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG/,
   );
 });
 

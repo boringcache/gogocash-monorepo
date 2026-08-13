@@ -75,6 +75,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
     EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
     EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
+    EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG: "1",
     EXPO_PUBLIC_FIREBASE_API_KEY: "firebase-public-api-key",
     EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:def456",
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
@@ -690,5 +691,16 @@ test("fails closed when the iOS native API key does not match the approved finge
           ),
       }),
     /API_KEY must match the approved fingerprint/,
+  );
+});
+
+test("fails closed when a production build would hide the GoGoTrack catalog", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({ EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG: "0" }),
+        readFile,
+      }),
+    /EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG must equal the production release contract/,
   );
 });
