@@ -25,6 +25,7 @@ import {
 } from "@mobile/theme/icons";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   resolvePayoutMethodTabs,
@@ -427,6 +428,20 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const tc = useCopy();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  /**
+   * Return the member to the screen they arrived from.
+   *
+   * `router.back()` is a no-op when there is no history to pop — a deep link or a
+   * refresh straight onto this URL — so it falls back to the page this mode belongs
+   * under, which is what the fixed hrefs used to do unconditionally.
+   */
+  const goBackToOrigin = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace(mode === "methodCreate" ? "/method" : "/wallet");
+  }, [mode, router]);
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const stackMyCashbackToggle = shouldStackWithdrawMyCashbackToggle(width);
@@ -538,6 +553,45 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
   const [cryptoAddress, setCryptoAddress] = useState("");
   const [cryptoIsDefault, setCryptoIsDefault] = useState(false);
+
+  /**
+   * Whether Save has anything to do.
+   *
+   * Editing compares against the stored method, so re-saving an untouched form is not
+   * offered at all — it would spend a write and can surface an error for a member who
+   * changed nothing. Adding asks instead whether the active tab's identifying field is
+   * filled, because "unchanged" is meaningless on a blank form. Field-level validation
+   * still runs on submit; this only decides whether the button is live.
+   */
+  const hasPayoutChanges = useMemo(() => {
+    if (isEditingMethod && editMethod) {
+      return (
+        bankName.trim() !== editMethod.bankName.trim() ||
+        bankAccountName.trim() !== editMethod.accountName.trim() ||
+        bankAccountNo.trim() !== editMethod.accountNo.trim() ||
+        bankIsDefault !== editMethod.isDefault
+      );
+    }
+    if (createTab === "bank") {
+      return Boolean(
+        bankName.trim() && bankAccountNo.trim() && bankAccountName.trim(),
+      );
+    }
+    if (createTab === "promptpay") {
+      return Boolean(ppCode.trim());
+    }
+    return Boolean(cryptoAddress.trim());
+  }, [
+    bankAccountName,
+    bankAccountNo,
+    bankIsDefault,
+    bankName,
+    createTab,
+    cryptoAddress,
+    editMethod,
+    isEditingMethod,
+    ppCode,
+  ]);
   const [manualCurrency, setManualCurrency] =
     useState<ManualWithdrawCurrency>("cUSD");
   const [miniPayWithdrawAddress, setMiniPayWithdrawAddress] = useState("");
@@ -2022,15 +2076,26 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       {/* 2. CREATE PAYMENT METHOD */}
       {mode === "methodCreate" ? (
         <View style={styles.sectionWrap}>
-          <Text style={styles.infoTitle}>
-            {tc(
-              isEditingMethod ? "Edit Withdrawal Method" : "Add Payout Method",
-            )}
-          </Text>
+          {/* Phone reads this name from the frame's back row; repeating it in the body
+              would print the page title twice. Desktop has no back row (the persistent
+              rail navigates), so it keeps the in-body heading. */}
+          {isDesktop ? (
+            <Text style={styles.infoTitle}>
+              {tc(
+                isEditingMethod
+                  ? "Edit Withdrawal Method"
+                  : "Add Payout Method",
+              )}
+            </Text>
+          ) : null}
 
           {/* Form tabs */}
           <View style={styles.tabStrip}>
             <Pressable
+              // The payout TYPE is fixed at creation — the save path has never supported
+              // turning a bank method into a PromptPay one. Shown but inert while editing,
+              // so the member can still read which type this method is.
+              disabled={isEditingMethod}
               onPress={() => {
                 setCreateTab("bank");
                 setFocusedField(null);
@@ -2038,6 +2103,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               style={[
                 styles.tabPill,
                 createTab === "bank" && styles.tabPillActive,
+                isEditingMethod && createTab !== "bank" ? styles.tabPillLocked : null,
               ]}
             >
               <BankIcon
@@ -2054,6 +2120,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               </Text>
             </Pressable>
             <Pressable
+              // The payout TYPE is fixed at creation — the save path has never supported
+              // turning a bank method into a PromptPay one. Shown but inert while editing,
+              // so the member can still read which type this method is.
+              disabled={isEditingMethod}
               onPress={() => {
                 setCreateTab("promptpay");
                 setFocusedField(null);
@@ -2061,6 +2131,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               style={[
                 styles.tabPill,
                 createTab === "promptpay" && styles.tabPillActive,
+                isEditingMethod && createTab !== "promptpay" ? styles.tabPillLocked : null,
               ]}
             >
               <PhoneIcon
@@ -2080,6 +2151,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             </Pressable>
             {showCryptoPayoutTab ? (
               <Pressable
+                disabled={isEditingMethod}
                 onPress={() => {
                   setCreateTab("crypto");
                   setFocusedField(null);
@@ -2087,6 +2159,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 style={[
                   styles.tabPill,
                   createTab === "crypto" && styles.tabPillActive,
+                  isEditingMethod && createTab !== "crypto"
+                    ? styles.tabPillLocked
+                    : null,
                 ]}
               >
                 <CryptoIcon
@@ -2420,16 +2495,36 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </View>
               </View>
             ) : null}
-          </View>
 
-          <Pressable onPress={handleSaveMethod} style={styles.primaryAction}>
-            <SaveIcon color={colors.white} size={16} />
-            <Text style={styles.primaryActionText}>
-              {tc(
-                isEditingMethod ? "Update Payout Method" : "Save Payout Method",
-              )}
-            </Text>
-          </Pressable>
+            {/* Commit row INSIDE the card, right-aligned — the locked layout's shape
+                (see ProfileInfoPanel's editActionsRow). The wide green button that used
+                to sit below the card read as the page's only action and pushed the form
+                off the fold. */}
+            <View style={styles.payoutActionsRow}>
+              <Pressable
+                accessibilityLabel={tc("Cancel")}
+                accessibilityRole="button"
+                onPress={goBackToOrigin}
+                style={styles.payoutCancelBtn}
+              >
+                <Text style={styles.payoutCancelBtnText}>{tc("Cancel")}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel={tc("Save")}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !hasPayoutChanges }}
+                disabled={!hasPayoutChanges}
+                onPress={handleSaveMethod}
+                style={[
+                  styles.payoutSaveBtn,
+                  hasPayoutChanges ? null : styles.payoutSaveBtnDisabled,
+                ]}
+              >
+                <Text style={styles.payoutSaveBtnText}>{tc("Save")}</Text>
+                <SaveIcon color={colors.white} size={14} />
+              </Pressable>
+            </View>
+          </View>
         </View>
       ) : null}
 
@@ -2490,15 +2585,23 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         </View>
       ) : null}
 
-      <Link asChild href={mode === "methodCreate" ? "/method" : "/wallet"}>
-        <Pressable style={styles.secondaryAction}>
-          <Text style={styles.secondaryActionText}>
-            {mode === "methodCreate"
-              ? tc("Back to methods")
-              : tc("Back to wallet")}
-          </Text>
+      {/* Founder call 2026-08-13: this returns the member to WHERE THEY CAME FROM, not to
+          a fixed page. Reached from the wallet, /method sent them somewhere they had not
+          been. Kept alongside the frame's back row rather than replaced — it is the
+          control members already use, and it sits where the eye lands after the form. */}
+      {/* Add/Edit drops this: the frame's back row at the top of the page already
+          returns the member to the list, and two identical exits a screen apart read as
+          two different destinations. Withdraw keeps it — those modes have no back row
+          yet, so removing it there would strand the member. */}
+      {mode === "methodCreate" ? null : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={goBackToOrigin}
+          style={styles.secondaryAction}
+        >
+          <Text style={styles.secondaryActionText}>{tc("Back to wallet")}</Text>
         </Pressable>
-      </Link>
+      )}
     </>
   );
 
@@ -2514,6 +2617,25 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       >
         <View style={styles.methodCreateDesktopWrap}>{moneyActionBlocks}</View>
       </AccountPageShell>
+    );
+  }
+
+  // Phone: the locked sub-page layout (back row + white sheet + bottom nav), the same
+  // frame Personal Information uses. Before this, add/edit returned a standalone
+  // `phoneFrame` below — no back control at the top and no bottom nav at all, so a
+  // member who opened this form dropped out of the app's chrome until they found the
+  // button under the fold.
+  if (mode === "methodCreate") {
+    return (
+      <ProfileSubPageFrame
+        keyboardAware
+        onBackPress={goBackToOrigin}
+        title={tc(
+          isEditingMethod ? "Edit Withdrawal Method" : "Add Payout Method",
+        )}
+      >
+        {moneyActionBlocks}
+      </ProfileSubPageFrame>
     );
   }
 
@@ -2685,6 +2807,58 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: 4,
       padding: 4,
+    },
+    /** Editing: the type is settled, so the paths not taken read as unavailable. */
+    tabPillLocked: {
+      opacity: 0.4,
+    },
+    /**
+     * Commit row mirroring ProfileInfoPanel's `editActionsRow` / `cancelBtn` /
+     * `saveBtnActive` (32pt pills, chip radius, right-aligned, 0.45 when disabled).
+     * Duplicated rather than imported because those live module-private inside
+     * ProfileInfoPanel; they belong in a shared component the moment a third page
+     * needs them.
+     */
+    payoutActionsRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+      justifyContent: "flex-end",
+    },
+    payoutCancelBtn: {
+      alignItems: "center",
+      backgroundColor: "transparent",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      height: 32,
+      justifyContent: "center",
+      paddingHorizontal: 16,
+    },
+    payoutCancelBtnText: {
+      color: pickThemed(colors, colors.muted, "#C9D1CE"),
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    payoutSaveBtn: {
+      alignItems: "center",
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      flexDirection: "row",
+      gap: 6,
+      height: 32,
+      justifyContent: "center",
+      paddingHorizontal: 16,
+    },
+    payoutSaveBtnDisabled: {
+      opacity: 0.45,
+    },
+    payoutSaveBtnText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "600",
     },
     tabPill: {
       alignItems: "center",

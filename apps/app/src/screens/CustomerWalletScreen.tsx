@@ -1,11 +1,10 @@
-import { Link } from "expo-router";
+import { Link, useRouter } from "expo-router";
 import {
   BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
   CalendarDays as CalendarIcon,
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
-  ChevronLeft as ChevronLeftIcon,
   Copy as CopyIcon,
   HelpCircle as HelpCircleIcon,
   Hourglass as HourglassIcon,
@@ -34,7 +33,10 @@ import {
   shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
 import { WalletTransactionPagination } from "@mobile/wallet/WalletTransactionPagination";
-import { scrollWalletListIntoView } from "@mobile/wallet/walletListFocus";
+import {
+  scrollWalletListIntoView,
+  WALLET_TX_LIST_ANCHOR_TEST_ID,
+} from "@mobile/wallet/walletListFocus";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import {
@@ -49,6 +51,7 @@ import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate"
 import { shouldShowUnlinkedCashbackNotice } from "@mobile/account/walletUnclaimedCashbackNotice";
 import {
   isWithdrawableGoGoCashMetric,
+  resolveWalletPhoneSummaryLayout,
   resolveWalletMetricTestID,
   walletMetricUsesHourglassIcon,
   walletMetricUsesWalletIcon,
@@ -71,6 +74,7 @@ import {
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   AccountPageShell,
   AccountWalletHeroCard,
@@ -113,6 +117,7 @@ const walletTransactionTabIds = [
 ] as const satisfies readonly WalletTransactionTabId[];
 
 export function CustomerWalletScreen() {
+  const styles = useThemedStyles(createWalletScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -197,6 +202,23 @@ export function CustomerWalletScreen() {
   // The shell owns the page ScrollView; the transactions list needs it to send
   // a paging shopper back to the top of the listing area on native (#1420).
   const pageScrollRef = useRef<ScrollView>(null);
+  const router = useRouter();
+  /**
+   * Return the member to wherever they came from.
+   *
+   * The frame's default destination is `/profile`, which is wrong here: My Wallet owns
+   * a bottom-nav tab, so a member can arrive from anywhere and being sent to Profile is
+   * a place they were never at. `router.back()` is a no-op with no history to pop — a
+   * deep link or a refresh straight onto this URL — so it falls back to Profile, which
+   * is what the old fixed link always did.
+   */
+  const goBackToOrigin = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/profile");
+  }, [router]);
   useEffect(() => {
     if (walletViewedFiredRef.current) return;
     if (walletSummaryBlocking || !liveMetrics) return;
@@ -214,15 +236,8 @@ export function CustomerWalletScreen() {
 
   if (walletSummaryBlocking) {
     const blockingWallet = isWalletResourceBlocking(walletResource.status);
-    return (
-      <AccountPageShell
-        activeRouteId="wallet"
-        onRefresh={refreshWallet}
-        showProfileRail
-        showTitle={false}
-        title={tc("My Wallet")}
-      >
-        {isDesktop ? null : <WalletHeader />}
+    const blockingBody = (
+      <>
         {walletShellWhileLoading ? <ContactSupportSection /> : null}
         <CustomerAccountResourceState
           embedded
@@ -230,21 +245,40 @@ export function CustomerWalletScreen() {
           resource={blockingWallet ? walletResource : txResource}
           resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}
         />
-      </AccountPageShell>
+      </>
+    );
+
+    // Desktop keeps the shell directly: the frame does not pass `showProfileRail`, and
+    // this slice is phone-only, so routing desktop through it would drop the rail.
+    if (isDesktop) {
+      return (
+        <AccountPageShell
+          activeRouteId="wallet"
+          onRefresh={refreshWallet}
+          showProfileRail
+          showTitle={false}
+          title={tc("My Wallet")}
+        >
+          {blockingBody}
+        </AccountPageShell>
+      );
+    }
+
+    return (
+      <ProfileSubPageFrame
+        activeRouteId="wallet"
+        contentStyle={styles.walletContent}
+        onBackPress={goBackToOrigin}
+        onRefresh={refreshWallet}
+        title={tc("My Wallet")}
+      >
+        {blockingBody}
+      </ProfileSubPageFrame>
     );
   }
 
-  return (
-    <AccountPageShell
-      activeRouteId="wallet"
-      onRefresh={refreshWallet}
-      scrollRef={pageScrollRef}
-      showProfileRail
-      showTitle={false}
-      title={tc("My Wallet")}
-    >
-      {/* Mobile-only back link + title — on desktop the persistent sidebar replaces it (web parity). */}
-      {isDesktop ? null : <WalletHeader />}
+  const walletBody = (
+    <>
       {isDesktop ? null : (
         <AccountWalletHeroCard
           amount={walletHeroMoney.amount}
@@ -266,7 +300,40 @@ export function CustomerWalletScreen() {
       {/* #1343 — support follows the self-service content instead of heading the
           page. It used to be the first thing above the cashback overview. */}
       <ContactSupportSection />
-    </AccountPageShell>
+    </>
+  );
+
+  // Desktop keeps the shell directly — see the loading branch above for why.
+  if (isDesktop) {
+    return (
+      <AccountPageShell
+        activeRouteId="wallet"
+        onRefresh={refreshWallet}
+        scrollRef={pageScrollRef}
+        showProfileRail
+        showTitle={false}
+        title={tc("My Wallet")}
+      >
+        {walletBody}
+      </AccountPageShell>
+    );
+  }
+
+  // Phone: the locked sub-page layout. The back row, sheet and bottom clearance now
+  // come from the frame, replacing a hand-rolled header that carried a divider rule and
+  // sat inside the shell's bordered mobile surface — neither of which the locked layout
+  // has.
+  return (
+    <ProfileSubPageFrame
+      activeRouteId="wallet"
+      contentStyle={styles.walletContent}
+      onBackPress={goBackToOrigin}
+      onRefresh={refreshWallet}
+      scrollRef={pageScrollRef}
+      title={tc("My Wallet")}
+    >
+      {walletBody}
+    </ProfileSubPageFrame>
   );
 }
 
@@ -467,22 +534,33 @@ export function WalletTransactions({
             value={search}
           />
         </View>
-        <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
-        <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
+        <View style={styles.filterPillRow}>
+          <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
+          <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
+        </View>
       </View>
-      {/* Order is tabs → filters → pagination → rows → pagination (#1420). The
-          top control sits BELOW the filters so changing a filter and changing a
-          page read as the same column of decisions. */}
-      {showPagination ? (
-        <WalletTransactionPagination
-          anchorRef={listAnchorRef}
-          onChangePage={goToPage}
-          page={safePage}
-          pageCount={pageCount}
-          placement="top"
-          total={rows.length}
-        />
-      ) : null}
+      {/* Order is tabs → filters → rows → pagination.
+
+          #1420 also put a toolbar ABOVE the list, so changing a filter and changing a
+          page read as one column of decisions. Founder call 2026-08-13 removed it: two
+          identical toolbars a screen apart read as two controls, and the top one
+          repeated a summary the member had not asked for yet.
+
+          The anchor it used to carry lives on its own View now. Without it
+          `scrollListToTop` measures nothing, and paging from the bottom silently leaves
+          the member at row 15 of the new page — the exact defect #1420 fixed. */}
+      <View
+        // collapsable={false} keeps the native view alive so `measureLayout` has
+        // something to measure. Android collapses a View that draws nothing, and this
+        // one is deliberately zero-height with no background — exactly the shape that
+        // gets collapsed away. The toolbar this replaced carried the same flag for the
+        // same reason; without it the scroll-back works on web and silently does
+        // nothing on Android.
+        collapsable={false}
+        ref={listAnchorRef}
+        style={styles.listAnchor}
+        testID={WALLET_TX_LIST_ANCHOR_TEST_ID}
+      />
       <ScrollView
         contentContainerStyle={styles.tableScrollContent}
         style={styles.tableShell}
@@ -642,38 +720,6 @@ function walletStatusTextStyle(status: WalletTxStatus, styles: ReturnType<typeof
       : styles.txStatusTextFailed;
 }
 
-function WalletHeader() {
-  const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  const [backHovered, setBackHovered] = useState(false);
-
-  return (
-    <View style={styles.walletHeader}>
-      <Link asChild href="/profile">
-        <MotionPressable
-          accessibilityLabel={tc("Back to Profile")}
-          hitSlop={{ bottom: 8, left: 8, right: 8, top: 8 }}
-          hoverLift={false}
-          onHoverIn={() => setBackHovered(true)}
-          onHoverOut={() => setBackHovered(false)}
-          pressScale={0.98}
-          style={StyleSheet.flatten([
-            styles.backButton,
-            backHovered ? styles.backButtonHovered : null,
-          ])}
-        >
-          <ChevronLeftIcon
-            color={colors.accent}
-            size={28}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-        </MotionPressable>
-      </Link>
-      <Text style={styles.walletHeaderTitle}>{tc("My Wallet")}</Text>
-    </View>
-  );
-}
 
 // #1158 — help lines match the four wallet metric rows.
 const cashbackHelpLines = [
@@ -742,6 +788,7 @@ function WalletCashbackSummary({
   });
   const useCompact =
     compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
+  const phoneSummary = resolveWalletPhoneSummaryLayout(secondaryMetrics);
   return (
     <View
       // #810 — the design-parity label embeds the fixture total ("Total Cashback
@@ -780,24 +827,41 @@ function WalletCashbackSummary({
           ))}
         </View>
       ) : null}
-      <View style={styles.walletMetricLayout}>
-        <View
-          onLayout={(event) => {
-            const { width } = event.nativeEvent.layout;
-            setMetricRowWidth((current) => (current === width ? current : width));
-          }}
-          style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
-        >
-          {secondaryMetrics.map((metric) => (
-            <WalletMetricCard
-              compact={useCompact}
-              key={metric.label}
-              metric={metric}
-              showWithdrawAction={showWithdrawAction}
-            />
-          ))}
+      {/* Phone gets the two-by-two (founder call 2026-08-13); desktop keeps the list,
+          because it renders no hero card and the Withdraw CTA hangs off the GoGoCash
+          row this layout drops. Keyed on the `compact` PROP, not `useCompact` — the
+          latter also flips on a cramped desktop row, which must keep the list. */}
+      {compact ? (
+        <View style={styles.walletMetricLayout}>
+          <View style={styles.phoneMetricGrid}>
+            {phoneSummary.grid.map((metric) => (
+              <WalletPhoneMetricCell key={metric.label} metric={metric} />
+            ))}
+          </View>
+          {phoneSummary.linked ? (
+            <WalletPhoneMetricCell full linked metric={phoneSummary.linked} />
+          ) : null}
         </View>
-      </View>
+      ) : (
+        <View style={styles.walletMetricLayout}>
+          <View
+            onLayout={(event) => {
+              const { width } = event.nativeEvent.layout;
+              setMetricRowWidth((current) => (current === width ? current : width));
+            }}
+            style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
+          >
+            {secondaryMetrics.map((metric) => (
+              <WalletMetricCard
+                compact={useCompact}
+                key={metric.label}
+                metric={metric}
+                showWithdrawAction={showWithdrawAction}
+              />
+            ))}
+          </View>
+        </View>
+      )}
       {showUnlinkedCashbackNotice ? (
         <View style={styles.cashbackHelpPanel} testID="wallet-unlinked-cashback-notice">
           <Text style={styles.cashbackHelpLine}>
@@ -810,6 +874,72 @@ function WalletCashbackSummary({
           </Text>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * One cell of the phone summary's two-by-two — founder call 2026-08-13.
+ *
+ * `full` + `linked` render the MyCashback balance beneath the grid: it is the only live
+ * figure left in this card once the duplicated GoGoCash row is gone (the hero does not
+ * include it), so it gets the brand tint the four reference figures deliberately do not.
+ *
+ * The lifetime pair is drawn on a dashed, unfilled cell so "still moving" and "all time"
+ * separate without a heading above either — the whole point of choosing this layout over
+ * the grouped one.
+ */
+function WalletPhoneMetricCell({
+  full = false,
+  linked = false,
+  metric,
+}: {
+  full?: boolean;
+  linked?: boolean;
+  metric: WalletMetric;
+}) {
+  const styles = useThemedStyles(createWalletScreenStyles);
+  const tc = useCopy();
+  const isLifetime =
+    metric.metricId === "totalEarned" || metric.metricId === "totalWithdrawn";
+  // Grey a figure only when the backend actually said zero. `amountTHB` is absent in
+  // fixtures, where greying every row would misreport the design data as empty.
+  const isZero = metric.amountTHB === 0;
+
+  return (
+    <View
+      style={[
+        styles.phoneMetricCell,
+        isLifetime ? styles.phoneMetricCellLifetime : null,
+        full ? styles.phoneMetricCellFull : null,
+        linked ? styles.phoneMetricCellLinked : null,
+      ]}
+      testID={resolveWalletMetricTestID(metric.metricId)}
+    >
+      <View style={styles.phoneMetricLabelRow}>
+        {metric.metricId === "pending" ? (
+          <View style={[styles.phoneMetricDot, styles.phoneMetricDotPending]} />
+        ) : null}
+        {metric.metricId === "rejected" ? (
+          <View style={[styles.phoneMetricDot, styles.phoneMetricDotRejected]} />
+        ) : null}
+        <Text
+          numberOfLines={2}
+          style={[styles.phoneMetricLabel, linked ? styles.phoneMetricLabelLinked : null]}
+        >
+          {tc(metric.label)}
+        </Text>
+      </View>
+      <Text
+        style={[
+          styles.phoneMetricValue,
+          isZero ? styles.phoneMetricValueZero : null,
+          linked ? styles.phoneMetricValueLinked : null,
+        ]}
+      >
+        {metric.amount}
+        <Text style={styles.phoneMetricCurrency}> {metric.currency}</Text>
+      </Text>
     </View>
   );
 }
@@ -991,33 +1121,107 @@ function FilterPill({
 
 function createWalletScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  walletHeader: {
-    alignItems: "center",
-    borderBottomColor: "#C9D9E8",
-    borderBottomWidth: 1,
+  /**
+   * Section rhythm for the phone page, matching Account Settings (founder call
+   * 2026-08-13). Supplies the padding too: the frame's `contentStyle` REPLACES its
+   * default rather than merging, so passing a gap alone would drop the 16pt gutter.
+   */
+  /**
+   * Zero-height marker for `scrollListToTop`, where the top pagination toolbar used to
+   * be. It measures against the shell's ScrollView, so it has to be a real View in the
+   * layout — but it must add no space of its own, or removing the toolbar would leave a
+   * gap behind it.
+   */
+  listAnchor: {
+    height: 0,
+  },
+  walletContent: {
+    gap: spacing.sectionStackGap,
+    padding: spacing.md,
+  },
+  /* ---- phone summary: the two-by-two (founder call 2026-08-13) ---- */
+  phoneMetricGrid: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.sm,
-    marginHorizontal: -spacing.md,
-    marginTop: -spacing.md,
-    minHeight: 64,
-    paddingHorizontal: spacing.md,
   },
-  backButton: {
-    alignItems: "center",
+  phoneMetricCell: {
+    backgroundColor: pickThemed(colors, "#F7F9F8", colors.card),
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexBasis: 0,
+    flexGrow: 1,
+    // Two per row: anything under half the container forces the wrap, and the gap
+    // takes the remainder. A hard 48% would not survive a long Thai label.
+    minWidth: "44%",
+    padding: spacing.md,
+  },
+  /** Lifetime totals: unfilled and dashed, so history reads apart from live movement. */
+  phoneMetricCellLifetime: {
     backgroundColor: "transparent",
-    height: 44,
-    justifyContent: "center",
-    width: 34,
+    borderStyle: "dashed",
   },
-  backButtonHovered: {
-    backgroundColor: pickThemed(colors, "rgba(0, 100, 214, 0.08)", "rgba(0, 204, 153, 0.12)"),
-    borderRadius: 12,
+  phoneMetricCellFull: {
+    marginTop: spacing.sm,
+    minWidth: "100%",
   },
-  walletHeaderTitle: {
-    color: colors.accent,
+  /** MyCashback — the one live balance the hero above does not already show. */
+  phoneMetricCellLinked: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
+    borderStyle: "solid",
+  },
+  phoneMetricLabelRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: 6,
+    marginBottom: 4,
+  },
+  phoneMetricDot: {
+    borderRadius: 999,
+    height: 7,
+    width: 7,
+  },
+  // Same two hues the transaction list already uses for these states, so one page
+  // does not describe "pending" in two colours.
+  phoneMetricDotPending: {
+    backgroundColor: pickThemed(colors, "#B26A00", "#E8B057"),
+  },
+  phoneMetricDotRejected: {
+    backgroundColor: pickThemed(colors, "#C0392B", colors.danger),
+  },
+  phoneMetricLabel: {
+    color: colors.muted,
+    flex: 1,
     fontFamily: typography.family,
-    fontSize: 22,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  phoneMetricLabelLinked: {
+    color: colors.primaryDark,
+  },
+  phoneMetricValue: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    // 20, not 22: at 375pt a grid cell is ~134pt of usable width, and "3,187.25 THB"
+    // at 22 wraps the currency onto its own line. Never truncate a money figure to fit
+    // — a six-figure balance has to stay readable, so the type gives way instead.
+    fontSize: 20,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "800",
+  },
+  phoneMetricValueZero: {
+    color: colors.muted,
     fontWeight: "700",
+  },
+  phoneMetricValueLinked: {
+    color: colors.primaryDark,
+  },
+  phoneMetricCurrency: {
+    fontFamily: typography.family,
+    fontSize: 11,
+    fontWeight: "600",
   },
   cashbackSummaryCard: {
     backgroundColor: colors.card,
@@ -1294,9 +1498,21 @@ function createWalletScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
     width: "100%",
   },
+  /**
+   * Two sections, not one wrapping row (founder call 2026-08-13): search across the
+   * full width, then Date Range and Status as equal halves beneath it.
+   *
+   * Wrapping made the arrangement a function of screen width — at 375pt search took
+   * the first line and the pills shared the second, but a slightly wider phone put
+   * search and one pill together and dropped the other, so the pair stopped reading
+   * as a pair. Explicit rows have nothing left to wrap.
+   */
   filterRow: {
+    flexDirection: "column",
+    gap: spacing.sm,
+  },
+  filterPillRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: spacing.sm,
   },
   filterPill: {
@@ -1306,9 +1522,14 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     borderWidth: 1,
     flexDirection: "row",
+    // Equal halves: `flexBasis: 0` makes the split ignore each label's width, so
+    // "Last 30 days" cannot make the Date pill wider than Status. The old
+    // `minWidth: 120` is dropped — half of 375pt is ~166, so it only ever fought
+    // the split it no longer needs to guarantee.
+    flexBasis: 0,
+    flexGrow: 1,
     gap: spacing.xs,
     minHeight: 48,
-    minWidth: 120,
     outlineColor: "transparent",
     outlineWidth: 0,
     paddingHorizontal: spacing.md,
@@ -1319,12 +1540,11 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderColor: colors.border,
     borderRadius: radii.chip,
     borderWidth: 1,
-    flexBasis: 170,
     flexDirection: "row",
-    flexGrow: 1,
     gap: spacing.xs,
     minHeight: 48,
     paddingHorizontal: spacing.md,
+    width: "100%",
   },
   searchInput: {
     color: colors.ink,
