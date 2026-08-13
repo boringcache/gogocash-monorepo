@@ -15,6 +15,7 @@ export type GoGoTrackMerchant = {
   enabled: boolean;
   androidPackages: string[];
   domains: string[];
+  cashbackRate?: string;
   affiliateNetwork?: string;
 };
 
@@ -49,12 +50,19 @@ function asString(value: unknown) {
 
 function asStringArray(value: unknown) {
   return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    ? value.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim().length > 0,
+      )
     : [];
 }
 
 function merchantKey(value: string | undefined) {
-  return value?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return value
+    ?.trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
 }
 
 function getMerchantRows(data: unknown) {
@@ -62,7 +70,9 @@ function getMerchantRows(data: unknown) {
     return data;
   }
   const record = asRecord(data);
-  const merchants = record ? pick(record, "merchants", "items", "data") : undefined;
+  const merchants = record
+    ? pick(record, "merchants", "items", "data")
+    : undefined;
   return Array.isArray(merchants) ? merchants : [];
 }
 
@@ -75,7 +85,8 @@ export function mapGoGoTrackMerchants(data: unknown): GoGoTrackMerchant[] {
       }
 
       const id = asString(pick(record, "merchant_id", "merchantId", "id"));
-      const name = asString(pick(record, "merchant_name", "merchantName", "name")) ?? id;
+      const name =
+        asString(pick(record, "merchant_name", "merchantName", "name")) ?? id;
       if (!id || !name) {
         return null;
       }
@@ -84,10 +95,20 @@ export function mapGoGoTrackMerchants(data: unknown): GoGoTrackMerchant[] {
         id,
         name,
         enabled: pick(record, "enabled") !== false,
-        androidPackages: asStringArray(pick(record, "android_packages", "androidPackages")),
+        androidPackages: asStringArray(
+          pick(record, "android_packages", "androidPackages"),
+        ),
         domains: asStringArray(pick(record, "domains")),
       };
-      const affiliateNetwork = asString(pick(record, "affiliate_network", "affiliateNetwork"));
+      const affiliateNetwork = asString(
+        pick(record, "affiliate_network", "affiliateNetwork"),
+      );
+      const cashbackRate = asString(
+        pick(record, "cashback_rate", "cashbackRate"),
+      );
+      if (cashbackRate) {
+        merchant.cashbackRate = cashbackRate;
+      }
       if (affiliateNetwork) {
         merchant.affiliateNetwork = affiliateNetwork;
       }
@@ -106,7 +127,10 @@ export function findGoGoTrackMerchant(
   }
   return (
     merchants.find((merchant) => {
-      return merchantKey(merchant.id) === routeKey || merchantKey(merchant.name) === routeKey;
+      return (
+        merchantKey(merchant.id) === routeKey ||
+        merchantKey(merchant.name) === routeKey
+      );
     }) ?? null
   );
 }
@@ -118,7 +142,11 @@ export function useGoGoTrackMerchants(
 ): MerchantResult {
   const env = useMemo(() => getMobileEnv(), []);
   const defaultApi = useGoGoTrackApi(enabled && apiOverride === undefined);
-  const api = enabled ? (apiOverride === undefined ? defaultApi : apiOverride) : null;
+  const api = enabled
+    ? apiOverride === undefined
+      ? defaultApi
+      : apiOverride
+    : null;
 
   const queryKey = useMemo(() => {
     if (!api) {
@@ -146,10 +174,10 @@ export function useGoGoTrackMerchants(
 
   const merchants = api ? (query.data ?? []) : [];
   const loading = Boolean(api) && query.isLoading;
-  const merchant = useMemo(() => findGoGoTrackMerchant(merchants, merchantId), [
-    merchantId,
-    merchants,
-  ]);
+  const merchant = useMemo(
+    () => findGoGoTrackMerchant(merchants, merchantId),
+    [merchantId, merchants],
+  );
 
   return { loading, merchant, merchants };
 }

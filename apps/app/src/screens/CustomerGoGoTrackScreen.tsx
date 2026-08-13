@@ -7,11 +7,21 @@ import {
   Store as StoreIcon,
 } from "@mobile/theme/icons";
 import { type ComponentType } from "react";
-import { Platform, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  Switch,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
-import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
+import {
+  getGoGoTrackMode,
+  type GoGoTrackMode,
+} from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
 import { haptics } from "@mobile/lib/haptics";
@@ -40,6 +50,7 @@ import {
 } from "@mobile/gototrack/GoGoTrackPermissionGrantSection";
 import { GoGoTrackUsageAccessBanner } from "@mobile/gototrack/GoGoTrackUsageAccessBanner";
 import {
+  findGoGoTrackMerchant,
   type GoGoTrackMerchant,
   useGoGoTrackMerchants,
 } from "@mobile/gototrack/useGoGoTrackMerchants";
@@ -52,11 +63,7 @@ import {
 } from "@mobile/gototrack/settingRows";
 
 export type GoGoTrackFlowMode =
-  | "hub"
-  | "merchant"
-  | "onboarding"
-  | "permissions"
-  | "settings";
+  "hub" | "merchant" | "onboarding" | "permissions" | "settings";
 
 type GoGoTrackIcon = ComponentType<{
   color?: string;
@@ -65,7 +72,9 @@ type GoGoTrackIcon = ComponentType<{
 }>;
 
 type GoGoTrackScreenProps = {
+  capabilityOverride?: GoGoTrackMode;
   merchantId?: string;
+  merchantCatalogOverride?: GoGoTrackMerchant[];
   mode: GoGoTrackFlowMode;
   // The live platform detector. Defaults to the unsupported no-op so render
   // tests + non-Android platforms stay safe; the Android routes inject the
@@ -101,6 +110,19 @@ const gogoSenseFlowCopy = {
   },
 } as const;
 
+const storeSafeFlowCopy = {
+  hub: {
+    eyebrow: "Verified cashback stores",
+    title: "GoGoTrack",
+    body: "Browse supported shopping apps and start cashback manually with GoGoLink. Automatic app detection is not included in this Play build.",
+  },
+  merchant: {
+    eyebrow: "Verified merchant",
+    title: "Merchant cashback detail",
+    body: "Confirm this store is supported, then start the cashback session in GoGoLink before opening the shopping app.",
+  },
+} as const;
+
 const setupRows = [
   "Install native detector",
   "Connect browser and app signals",
@@ -113,7 +135,9 @@ const setupRows = [
 const settingRows = resolveGoGoTrackSettingRows(Platform.OS);
 
 export function CustomerGoGoTrackScreen({
+  capabilityOverride,
   merchantId,
+  merchantCatalogOverride,
   mode,
   detector = createUnsupportedGoGoTrackDetector(),
 }: GoGoTrackScreenProps) {
@@ -122,23 +146,50 @@ export function CustomerGoGoTrackScreen({
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const copy = gogoSenseFlowCopy[mode];
+  const capability = capabilityOverride ?? getGoGoTrackMode();
+  const catalogOnly = capability === "catalog";
+  const copy =
+    catalogOnly && (mode === "hub" || mode === "merchant")
+      ? storeSafeFlowCopy[mode]
+      : gogoSenseFlowCopy[mode];
   const merchantRouteId = mode === "merchant" ? merchantId : undefined;
-  const { loading: merchantLoading, merchant } = useGoGoTrackMerchants(
+  const shouldLoadMerchantCatalog =
+    merchantCatalogOverride === undefined &&
+    (mode === "merchant" || (mode === "hub" && catalogOnly));
+  const {
+    loading: queriedMerchantLoading,
+    merchant: queriedMerchant,
+    merchants: queriedMerchants,
+  } = useGoGoTrackMerchants(
     merchantRouteId,
     undefined,
-    mode === "merchant",
+    shouldLoadMerchantCatalog,
   );
+  const merchants = merchantCatalogOverride ?? queriedMerchants;
+  const merchant = merchantCatalogOverride
+    ? findGoGoTrackMerchant(merchantCatalogOverride, merchantRouteId)
+    : queriedMerchant;
+  const merchantLoading = merchantCatalogOverride
+    ? false
+    : queriedMerchantLoading;
   const merchantLabel = merchant?.name ?? merchantRouteId;
 
   // GoGoTrack rollout flag: when hidden every gototrack route bounces to the
   // profile hub. Guard sits below the hooks so hook order stays unconditional.
-  if (!isGoGoTrackEnabled()) {
+  if (capability === "hidden") {
     return <Redirect href="/profile" />;
+  }
+  if (catalogOnly && mode !== "hub" && mode !== "merchant") {
+    return <Redirect href="/gototrack" />;
   }
 
   return (
-    <AccountPageShell activeRouteId="profile" showProfileRail showTitle={false} title={tc(copy.title)}>
+    <AccountPageShell
+      activeRouteId="profile"
+      showProfileRail
+      showTitle={false}
+      title={tc(copy.title)}
+    >
       <View style={styles.page}>
         {isDesktop ? null : (
           <Link asChild href="/profile">
@@ -183,21 +234,121 @@ export function CustomerGoGoTrackScreen({
           ) : null}
         </View>
 
-        {mode !== "merchant" ? <GoGoTrackSectionNav /> : null}
+        {mode !== "merchant" && !catalogOnly ? <GoGoTrackSectionNav /> : null}
 
-        {mode === "hub" ? <HubContent detector={detector} /> : null}
+        {mode === "hub" ? (
+          catalogOnly ? (
+            <StoreSafeCatalogContent
+              loading={merchantLoading}
+              merchants={merchants}
+            />
+          ) : (
+            <HubContent detector={detector} />
+          )
+        ) : null}
         {mode === "onboarding" ? <OnboardingContent /> : null}
-        {mode === "permissions" ? <PermissionsContent detector={detector} /> : null}
+        {mode === "permissions" ? (
+          <PermissionsContent detector={detector} />
+        ) : null}
         {mode === "settings" ? <SettingsContent detector={detector} /> : null}
         {mode === "merchant" ? (
           <MerchantContent
             loading={merchantLoading}
             merchant={merchant}
             merchantId={merchantId}
+            storeSafe={catalogOnly}
           />
         ) : null}
       </View>
     </AccountPageShell>
+  );
+}
+
+function StoreSafeCatalogContent({
+  loading,
+  merchants,
+}: {
+  loading: boolean;
+  merchants: GoGoTrackMerchant[];
+}) {
+  const styles = useThemedStyles(createGoGoTrackScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const status = loading
+    ? "Loading the live merchant catalog."
+    : merchants.length > 0
+      ? `${merchants.length} verified shopping apps are available for manual cashback.`
+      : "The merchant catalog is temporarily unavailable. No store will be presented as tracked until it loads.";
+
+  return (
+    <View style={{ gap: spacing.lg, width: "100%" }}>
+      <View style={styles.card}>
+        <SectionHeader
+          icon={StoreIcon}
+          subtitle="Provider-backed stores only. Unsupported partners stay hidden."
+          title="Supported shopping apps"
+        />
+        <Text style={styles.rowBody}>{tc(status)}</Text>
+        <View style={styles.catalogGrid}>
+          {[...merchants]
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map((merchant) => {
+              const href = `/gototrack/merchant/${encodeURIComponent(merchant.id)}`;
+              return (
+                <Link asChild href={href as never} key={merchant.id}>
+                  <MotionPressable
+                    accessibilityRole="link"
+                    onPress={() => {
+                      void haptics.impact();
+                    }}
+                    pressScale={motion.scale.subtlePress}
+                    style={styles.catalogMerchant}
+                  >
+                    <View style={styles.catalogMerchantIcon}>
+                      <StoreIcon
+                        color={colors.primaryDark}
+                        size={18}
+                        strokeWidth={typography.iconStrokeWidth}
+                      />
+                    </View>
+                    <View style={styles.catalogMerchantCopy}>
+                      <Text
+                        numberOfLines={1}
+                        style={styles.catalogMerchantTitle}
+                      >
+                        {tc(merchant.name)}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={styles.catalogMerchantRate}
+                      >
+                        {tc(
+                          merchant.cashbackRate
+                            ? `Up to ${merchant.cashbackRate} cashback`
+                            : "Cashback available through GoGoCash",
+                        )}
+                      </Text>
+                    </View>
+                  </MotionPressable>
+                </Link>
+              );
+            })}
+        </View>
+      </View>
+      <View style={styles.card}>
+        <SectionHeader
+          icon={ShieldIcon}
+          subtitle="No Usage Access, background monitoring, or foreground service is used in this Play build."
+          title="Store-safe manual tracking"
+        />
+        <Text style={styles.rowBody}>
+          {tc(
+            "Paste the product or store link into GoGoLink first. GoGoCash will create the attributable cashback link before you continue shopping.",
+          )}
+        </Text>
+        <PrimaryLink href="/golink" label="Start cashback with GoGoLink" />
+      </View>
+    </View>
   );
 }
 
@@ -281,7 +432,8 @@ function SettingsContent({ detector }: { detector: GoGoTrackDetector }) {
   const tc = useCopy();
   const toast = useToast();
   const { settings, setField } = useGoGoTrackSettings(undefined, {
-    onPersistError: () => toast.show(tc(toastErrorMessages.saveGoGoTrackSettingsFailed)),
+    onPersistError: () =>
+      toast.show(tc(toastErrorMessages.saveGoGoTrackSettingsFailed)),
   });
   useGoGoTrackBackgroundPrompts(detector);
 
@@ -352,12 +504,14 @@ type MerchantContentProps = {
   loading: boolean;
   merchant: GoGoTrackMerchant | null;
   merchantId?: string;
+  storeSafe?: boolean;
 };
 
 function MerchantContent({
   loading,
   merchant,
   merchantId,
+  storeSafe = false,
 }: MerchantContentProps) {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const merchantName = merchant?.name ?? merchantId ?? "Selected merchant";
@@ -368,9 +522,11 @@ function MerchantContent({
         ? "Live catalog marks this merchant as supported."
         : "Live catalog found this merchant, but tracking is disabled."
       : "Merchant is not in the live GoGoTrack catalog yet.";
-  const packageSummary = merchant?.androidPackages.length
-    ? `Android packages: ${merchant.androidPackages.join(", ")}.`
-    : "Android package detection details are not available for this route yet.";
+  const packageSummary = storeSafe
+    ? "Automatic app detection is unavailable in this Play build. Start in GoGoLink before opening the supported store."
+    : merchant?.androidPackages.length
+      ? `Android packages: ${merchant.androidPackages.join(", ")}.`
+      : "Android package detection details are not available for this route yet.";
   return (
     <>
       <View style={styles.card}>
@@ -387,17 +543,24 @@ function MerchantContent({
         <InfoRow
           body={packageSummary}
           icon={StoreIcon}
-          title="Android package detection"
+          title={storeSafe ? "Store-safe mode" : "Android package detection"}
         />
         <InfoRow
-          body="Cashback evidence stays on-device until activation is confirmed."
+          body={
+            storeSafe
+              ? "GoGoLink creates the attributable link before the shopping app opens."
+              : "Cashback evidence stays on-device until activation is confirmed."
+          }
           icon={ShieldIcon}
           title="Cashback evidence"
         />
       </View>
       <View style={styles.actionGrid}>
         <PrimaryLink href="/gototrack" label="GoGoTrack overview" />
-        <SecondaryLink href="/gototrack/settings" label="Tracking settings" />
+        <SecondaryLink
+          href={storeSafe ? "/golink" : "/gototrack/settings"}
+          label={storeSafe ? "Start with GoGoLink" : "Tracking settings"}
+        />
       </View>
     </>
   );
@@ -490,7 +653,9 @@ function GoGoTrackSectionNav() {
               <Text
                 numberOfLines={1}
                 style={StyleSheet.flatten([
-                  active ? styles.sectionNavLabelActive : styles.sectionNavLabel,
+                  active
+                    ? styles.sectionNavLabelActive
+                    : styles.sectionNavLabel,
                 ])}
               >
                 {tc(item.label)}
@@ -685,6 +850,44 @@ function createGoGoTrackScreenStyles(colors: ThemeColors) {
     infoCopy: {
       flex: 1,
       gap: 4,
+    },
+    catalogGrid: {
+      gap: spacing.sm,
+    },
+    catalogMerchant: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.md,
+      minHeight: 64,
+      padding: spacing.md,
+    },
+    catalogMerchantIcon: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderRadius: 12,
+      height: 36,
+      justifyContent: "center",
+      width: 36,
+    },
+    catalogMerchantCopy: {
+      flex: 1,
+      gap: 3,
+    },
+    catalogMerchantTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "800",
+    },
+    catalogMerchantRate: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "700",
     },
     rowTitle: {
       color: colors.ink,

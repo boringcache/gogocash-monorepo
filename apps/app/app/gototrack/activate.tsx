@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 
-import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
+import { getGoGoTrackMode } from "@mobile/config/featureFlags";
 import {
   ensureGoGoTrackPromptCoordinator,
   merchantMatchToPromptPayload,
@@ -27,23 +27,30 @@ export default function GoGoTrackActivateRoute() {
   // rollout guard; this one does not, so it was reachable by deeplink even where
   // the surface is hidden. Read once so the effect below cannot activate against
   // a flag the render path already rejected.
-  const enabled = isGoGoTrackEnabled();
+  const capability = getGoGoTrackMode();
+  const automaticDetectionEnabled = capability === "automatic";
 
   useEffect(() => {
-    if (!enabled || !api?.activate || startedRef.current) {
+    if (!automaticDetectionEnabled || !api?.activate || startedRef.current) {
       return;
     }
 
     const merchantId = params.merchantId;
     const offerId = Number(params.offerId);
     const networkMerchantId = Number(params.networkMerchantId);
-    if (!merchantId || !Number.isFinite(offerId) || !Number.isFinite(networkMerchantId)) {
+    if (
+      !merchantId ||
+      !Number.isFinite(offerId) ||
+      !Number.isFinite(networkMerchantId)
+    ) {
       router.replace("/gototrack");
       return;
     }
 
     startedRef.current = true;
-    const coordinator = ensureGoGoTrackPromptCoordinator({ activate: api.activate });
+    const coordinator = ensureGoGoTrackPromptCoordinator({
+      activate: api.activate,
+    });
     const payload = merchantMatchToPromptPayload({
       packageName: params.packageName ?? "unknown",
       detectionEventId: params.detectionEventId,
@@ -57,13 +64,15 @@ export default function GoGoTrackActivateRoute() {
     void coordinator.activateFromNative(payload).finally(() => {
       router.replace("/gototrack");
     });
-  }, [api, enabled, params]);
+  }, [api, automaticDetectionEnabled, params]);
 
   // Guard sits below the hooks so hook order stays unconditional (same shape as
   // CustomerGoGoTrackScreen). Bounce to the profile hub rather than rendering an
   // inert screen, so a stale native notification cannot strand the customer.
-  if (!enabled) {
-    return <Redirect href="/profile" />;
+  if (!automaticDetectionEnabled) {
+    return (
+      <Redirect href={capability === "catalog" ? "/gototrack" : "/profile"} />
+    );
   }
 
   return null;

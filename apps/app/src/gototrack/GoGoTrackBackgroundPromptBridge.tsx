@@ -5,7 +5,7 @@ import {
   resolveMobileSessionIdentity,
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
+import { isGoGoTrackAutomaticDetectionEnabled } from "@mobile/config/featureFlags";
 
 import { gototrackDetector } from "./detectorInstance";
 import { syncBackgroundPromptMonitorConfig } from "./syncBackgroundPromptMonitorConfig";
@@ -32,10 +32,10 @@ import { useGoGoTrackSettings } from "./useGoGoTrackSettings";
  * story, not the *tear-down when off* half.
  */
 export function GoGoTrackBackgroundPromptBridge(): null {
-  // isGoGoTrackEnabled reads process.env at call-time, but its value is fixed
+  // The capability resolver reads process.env at call-time, but its value is fixed
   // for the process lifetime (build-time inlined). Called every render so the
   // dependency list stays stable across test flips of the mocked flag.
-  const enabled = isGoGoTrackEnabled();
+  const automaticDetectionEnabled = isGoGoTrackAutomaticDetectionEnabled();
   const session = useMobileSessionSnapshot();
   const { isSettingsReady, settings } = useGoGoTrackSettings();
   // Watch the JWT itself, not the whole session object — an unrelated session
@@ -53,7 +53,7 @@ export function GoGoTrackBackgroundPromptBridge(): null {
   );
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!automaticDetectionEnabled) return;
     // Logout clears the JWT first; without this guard we race
     // `clearMobileAppSession`'s enabled=false sync and re-enable the native
     // monitor without an authenticated GoGoCash session.
@@ -62,8 +62,7 @@ export function GoGoTrackBackgroundPromptBridge(): null {
     // Account replacement first installs a fail-closed config for B while B's
     // settings query is loading. If B opted in, the ready settings render then
     // enables it. This also supersedes any in-flight enabled=true write from A.
-    const shouldEnable =
-      isSettingsReady && settings.backgroundPromptsEnabled;
+    const shouldEnable = isSettingsReady && settings.backgroundPromptsEnabled;
 
     void syncBackgroundPromptMonitorConfig(
       gototrackDetector,
@@ -71,13 +70,13 @@ export function GoGoTrackBackgroundPromptBridge(): null {
       [],
       requestIdentity,
     ).catch(() => {
-        // Best-effort: `useGoGoTrackBackgroundPrompts` still re-syncs the next
-        // time the customer opens a GoGoTrack surface, so a transient failure
-        // here does not leave the monitor permanently stale.
+      // Best-effort: `useGoGoTrackBackgroundPrompts` still re-syncs the next
+      // time the customer opens a GoGoTrack surface, so a transient failure
+      // here does not leave the monitor permanently stale.
     });
   }, [
     accountScope,
-    enabled,
+    automaticDetectionEnabled,
     isSettingsReady,
     requestIdentity,
     settings.backgroundPromptsEnabled,

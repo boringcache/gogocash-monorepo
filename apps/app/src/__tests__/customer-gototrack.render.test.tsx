@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement, type ComponentProps } from "react";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // CustomerGoGoTrackScreen reaches i18n/LocaleProvider (-> CustomerLocaleRegionControl ->
@@ -20,9 +20,18 @@ import {
   type GoGoTrackFlowMode,
 } from "@mobile/screens/CustomerGoGoTrackScreen";
 import { ToastProvider } from "@mobile/components/Toast";
+import { mapGoGoTrackMerchants } from "@mobile/gototrack/useGoGoTrackMerchants";
 
-function renderGoGoTrackScreen(props: ComponentProps<typeof CustomerGoGoTrackScreen>) {
-  return render(createElement(ToastProvider, {}, createElement(CustomerGoGoTrackScreen, props)));
+function renderGoGoTrackScreen(
+  props: ComponentProps<typeof CustomerGoGoTrackScreen>,
+) {
+  return render(
+    createElement(
+      ToastProvider,
+      {},
+      createElement(CustomerGoGoTrackScreen, props),
+    ),
+  );
 }
 
 // Wave B (B5) per-screen UX adoption for the GoGoTrack feature screen. RENDER suite: it MOUNTS
@@ -72,7 +81,10 @@ const webDesignParitySource = readFileSync(
 );
 
 const settingRowsSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../gototrack/settingRows.ts"),
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../gototrack/settingRows.ts",
+  ),
   "utf8",
 );
 
@@ -98,6 +110,42 @@ describe("CustomerGoGoTrackScreen (render)", () => {
         merchantId: "grocery-galaxy",
       }),
     ).not.toThrow();
+  });
+
+  it("production catalog mode lists API merchants and routes manual cashback through GoGoLink", () => {
+    const merchants = mapGoGoTrackMerchants([
+      {
+        merchant_id: "merchant-shopee",
+        merchant_name: "Shopee",
+        cashback_rate: "18.13%",
+        enabled: true,
+      },
+      {
+        merchant_id: "merchant-klook",
+        merchant_name: "Klook",
+        cashback_rate: "14%",
+        enabled: true,
+      },
+    ]);
+
+    renderGoGoTrackScreen({
+      capabilityOverride: "catalog",
+      merchantCatalogOverride: merchants,
+      mode: "hub",
+    });
+
+    expect(
+      screen.getByText(
+        "2 verified shopping apps are available for manual cashback.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Shopee")).toBeTruthy();
+    expect(screen.getByText("Up to 18.13% cashback")).toBeTruthy();
+    expect(screen.getByText("Klook")).toBeTruthy();
+    expect(screen.getByText("Up to 14% cashback")).toBeTruthy();
+    expect(screen.getByText("Start cashback with GoGoLink")).toBeTruthy();
+    expect(screen.queryByText("Grant usage access")).toBeNull();
+    expect(screen.queryByText("Enable all GoGoTrack permissions")).toBeNull();
   });
 });
 
@@ -160,14 +208,13 @@ describe("CustomerGoGoTrackScreen route wiring", () => {
   });
 
   it("legacy timeline and recovery deep links redirect to the GoGoTrack hub", () => {
-    [
-      "app/gototrack/timeline.tsx",
-      "app/gototrack/recovery.tsx",
-    ].forEach((routeFile) => {
-      const routeSource = readFileSync(routeFile, "utf8");
+    ["app/gototrack/timeline.tsx", "app/gototrack/recovery.tsx"].forEach(
+      (routeFile) => {
+        const routeSource = readFileSync(routeFile, "utf8");
 
-      expect(routeSource).toContain('Redirect href="/gototrack"');
-    });
+        expect(routeSource).toContain('Redirect href="/gototrack"');
+      },
+    );
   });
 });
 
@@ -245,7 +292,9 @@ describe("CustomerGoGoTrackScreen grant-access UI (web parity source signals)", 
   it("grant hero CTA > given mobile > then uses a refined outline button instead of a heavy fill pill", () => {
     expect(grantSectionSource).toContain("hoverLift={false}");
     expect(grantSectionSource).toContain("premiumOutlineButtonStyle");
-    expect(grantSectionSource).toMatch(/permissionCard: premiumPanelCardStyle\(colors/);
+    expect(grantSectionSource).toMatch(
+      /permissionCard: premiumPanelCardStyle\(colors/,
+    );
     expect(grantSectionSource).toMatch(
       /permissionCardTitle:[\s\S]*color: colors\.ink[\s\S]*fontWeight: "600"/,
     );

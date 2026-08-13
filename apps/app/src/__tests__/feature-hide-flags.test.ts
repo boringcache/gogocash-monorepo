@@ -8,6 +8,7 @@ import {
   filterHiddenProfileMenuItems,
   isGoGoTrackEnabled,
   resolveGoGoTrackEnabled,
+  resolveGoGoTrackMode,
   isGoLinkEnabled,
   resolveGoLinkMode,
 } from "@mobile/config/featureFlags";
@@ -40,14 +41,30 @@ describe("isGoGoTrackEnabled", () => {
   });
 
   it.each(["production", "production-closed", "production-gogopass"])(
-    "forces GoGoTrack off on %s OTA even when the build-time flag is missing/on",
+    "exposes catalog-only GoGoTrack on Android %s without enabling detection",
     (channel) => {
-      expect(resolveGoGoTrackEnabled(undefined, channel, "android")).toBe(
-        false,
+      expect(resolveGoGoTrackMode("0", channel, "android", "1")).toBe(
+        "catalog",
       );
-      expect(resolveGoGoTrackEnabled("1", channel, "android")).toBe(false);
+      expect(resolveGoGoTrackEnabled("0", channel, "android", "1")).toBe(true);
+      expect(resolveGoGoTrackMode("1", channel, "android", "0")).toBe("hidden");
     },
   );
+
+  it.each(["production", "production-closed", "production-gogopass"])(
+    "keeps the production GoGoTrack surface hidden on web for %s",
+    (channel) => {
+      expect(resolveGoGoTrackMode("1", channel, "web", "1")).toBe("hidden");
+      expect(resolveGoGoTrackEnabled("1", channel, "web", "1")).toBe(false);
+    },
+  );
+
+  it("keeps automatic detection limited to non-production builds", () => {
+    expect(resolveGoGoTrackMode("1", "preview", "android", "1")).toBe(
+      "automatic",
+    );
+    expect(resolveGoGoTrackMode("0", "preview", "android", "1")).toBe("hidden");
+  });
 
   // Hidden on iOS until Apple approves DeviceActivity + Family Controls. Until
   // then iOS has no detection and no activation entry point, so the surface can
@@ -178,7 +195,8 @@ describe("hide wiring across surfaces (source-pinned)", () => {
 
   it("the GoGoTrack screen redirects when the flag is off", () => {
     const s = readMobileFile("src/screens/CustomerGoGoTrackScreen.tsx");
-    expect(s).toContain("isGoGoTrackEnabled");
+    expect(s).toContain("getGoGoTrackMode");
+    expect(s).toContain('capability === "hidden"');
     expect(s).toContain("Redirect");
   });
 
@@ -229,6 +247,7 @@ describe("hide wiring across surfaces (source-pinned)", () => {
     };
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK_CATALOG).toBe("1");
     // Removing ENABLE_GOLINK alone would leave beta in comingSoon — launch
     // requires the explicit COMING_SOON=0 opt-out on each live profile.
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOLINK).toBeUndefined();
