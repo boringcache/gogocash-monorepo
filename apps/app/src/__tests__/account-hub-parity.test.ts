@@ -652,7 +652,10 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("notificationPreferencesFallback");
     expect(designFile).toContain("comingSoon: true");
     expect(settingsFile).toMatch(/accountSettingsSurfaceSpacing:[\s\S]*marginTop: 8/);
-    expect(settingsFile).toMatch(/content:[\s\S]*paddingHorizontal: 12,[\s\S]*paddingTop: 16/);
+    // Page padding used to live here (12 sides / 16 top). It moved into the shared frame
+    // on 2026-08-14 when one rhythm was locked for every sub-page; this style keeps only
+    // the desktop reading width. `subpage-content-rhythm` owns the spacing now.
+    expect(settingsFile).toMatch(/content:[\s\S]*maxWidth: 696/);
     expect(settingsFile).toMatch(/notificationStack:[\s\S]*gap: 8/);
     expect(settingsFile).not.toContain("Choose the app language");
     expect(settingsFile).not.toContain("Save language");
@@ -774,7 +777,9 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("webMissingOrdersPage");
     expect(designFile).toContain("Self-service form: add your purchase details");
     expect(designFile).toContain("Get help on LINE");
-    expect(designFile).toContain("Your purchase");
+    // Renamed from "Your purchase" on 2026-08-14 (founder call): the heading names the
+    // thing being created, matching the sub-section it sits under.
+    expect(designFile).toContain("Create Missing Order");
     expect(designFile).toContain("Store or marketplace");
     expect(designFile).toContain("Order ID");
     expect(designFile).toContain("Purchase Amount in THB");
@@ -791,15 +796,18 @@ describe("Account hub route parity", () => {
 
     const missingOrdersFile = readMobileFile("src/screens/CustomerMissingOrdersScreen.tsx");
 
-    expect(missingOrdersFile).toContain("MissingOrdersSubPage");
-    expect(missingOrdersFile).toContain("MissingOrdersTopBar");
     expect(missingOrdersFile).toContain("MissingOrdersFormPanel");
     expect(missingOrdersFile).toContain("MissingOrdersFormSection");
     expect(missingOrdersFile).toContain("MissingOrdersQuickCards");
     expect(missingOrdersFile).toContain("MissingOrdersFaqSection");
-    expect(missingOrdersFile).toContain('activeRouteId="profile"');
-    expect(missingOrdersFile).toContain('href="/profile"');
-    expect(missingOrdersFile).toContain("missingOrdersSurfaceSpacing");
+    // The back row, the Profile tab and the page surface are still there; they moved
+    // from this page's hand-rolled `MissingOrdersSubPage` / `MissingOrdersTopBar` into
+    // the shared `ProfileSubPageFrame` when it adopted the locked layout. The guarantee
+    // is unchanged — the owner is not, and `profile-subpage-frame` now asserts it once
+    // for every sub-page instead of per screen.
+    expect(missingOrdersFile).toContain("ProfileSubPageFrame");
+    expect(missingOrdersFile).not.toContain("MissingOrdersSubPage");
+    expect(missingOrdersFile).not.toContain("MissingOrdersTopBar");
     expect(missingOrdersFile).not.toContain("Report order");
     expect(missingOrdersFile).not.toContain("Order evidence");
   });
@@ -870,8 +878,12 @@ describe("Account hub route parity", () => {
 
     const favoriteFile = readMobileFile("src/screens/CustomerFavoriteBrandsScreen.tsx");
 
-    expect(favoriteFile).toContain("FavoriteBrandsSubPage");
-    expect(favoriteFile).toContain("FavoriteBrandsTopBar");
+    // 2026-08-14: the page joined the locked sub-page layout, so the shell, the surface
+    // card and the top bar it used to hand-roll (`FavoriteBrandsSubPage`,
+    // `FavoriteBrandsTopBar`) are the frame's now. The back link and Profile-tab
+    // highlight are asserted in `profile-subpage-frame`, the spacing in
+    // `subpage-content-rhythm`, and the removals in `favorite-brands-subpage-layout`.
+    expect(favoriteFile).toContain("ProfileSubPageFrame");
     expect(favoriteFile).toContain("RecentlyVisitedBrandsGrid");
     // Final-form alignment 2026-07-11: the grid renders the shared BrandCard
     // (category chip + heart are BrandCard options), no local clone.
@@ -884,8 +896,6 @@ describe("Account hub route parity", () => {
     expect(favoriteFile).toContain('from "@mobile/components/FavoriteBrandsHero"');
     expect(favoriteFile).toMatch(/\{isDesktop \? \(\s*<Text style=\{styles\.pageTitle\}/);
     expect(favoriteFile).toMatch(/pageTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
-    expect(favoriteFile).toContain("favoriteBrandsSurfaceSpacing");
-    expect(favoriteFile).toContain("favoriteShell");
 
     const heroFile = readMobileFile("src/components/FavoriteBrandsHero.tsx");
     // Compact mobile banner: text + small illustration in ONE ROW (~ a third
@@ -900,8 +910,13 @@ describe("Account hub route parity", () => {
     expect(heroFile).toMatch(/\{isDesktop \? \(\s*<Image[\s\S]*?favoriteHeroLogoImage/);
     expect(favoriteFile).not.toContain('"#DCEEFF"');
     expect(favoriteFile).not.toContain("favoriteBlueShell");
-    expect(favoriteFile).toContain('activeRouteId="profile"');
-    expect(favoriteFile).toContain('href="/profile"');
+    // The Profile tab highlight comes from ProfileSubPageFrame, which defaults
+    // activeRouteId to "profile" (asserted in `profile-subpage-frame`). Restating it
+    // here would be the drift the default removes, so the page must NOT pass one.
+    expect(favoriteFile).not.toContain("activeRouteId");
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // `profile-subpage-frame`), so the page must NOT draw a second one.
+    expect(favoriteFile).not.toContain('href="/profile"');
     expect(heroFile).toContain('href="/shops"');
     expect(favoriteFile).not.toContain("No favorite brands yet");
     expect(favoriteFile).not.toContain("Browse partners");

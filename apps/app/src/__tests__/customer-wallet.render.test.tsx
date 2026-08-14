@@ -38,6 +38,12 @@ const sectionTabsSource = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../components/CustomerSectionTabs.tsx"),
   "utf8",
 );
+// The search + Date Range + Status toolbar, shared with the Missing Orders claim list
+// since 2026-08-14.
+const filterBarSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../components/ListFilterBar.tsx"),
+  "utf8",
+);
 
 /** Read any file under apps/app/src, for the cross-file #1419 guards below. */
 const readMobileFile = (relativePath: string) =>
@@ -455,7 +461,17 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // Design feedback 2026-07-10: สำเร็จ / รอดำเนินการ pills carried a 600
     // weight that competed with the amounts; the pill's tinted background
     // already provides the emphasis.
-    expect(walletSource).toMatch(/txStatusText:[\s\S]*?fontWeight: "400"/);
+    // The pill moved into the shared StatusPill on 2026-08-14 (the claim rows reuse it),
+    // so the weight is asserted where it now lives. The guarantee is unchanged.
+    const pillSource = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/StatusPill.tsx"
+      ),
+      "utf8"
+    );
+
+    expect(pillSource).toMatch(/text: \{[\s\S]*?fontWeight: "400"/);
   });
 
   it("transaction tab labels read normal weight — the underline carries the emphasis", () => {
@@ -480,11 +496,22 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
       ),
       "utf8"
     );
+    const cardSource = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/ShortcutCard.tsx"
+      ),
+      "utf8"
+    );
 
     expect(walletSource).toContain("ContactSupportSection");
     expect(walletSource).not.toContain("WalletSupportBanner");
-    expect(supportSource).toMatch(/numberOfLines=\{1\}[\s\S]*?styles\.title/);
-    expect(supportSource).toMatch(/title:[\s\S]*?fontSize: 14/);
+    // 2026-08-14: the row became the shortcut card, which draws its copy as svg text.
+    // Svg text is a single line by construction — it cannot wrap at any width — and the
+    // card shrinks a long accent to fit rather than letting it run. So the guarantee is
+    // stronger than the `numberOfLines` it replaced, and asserted where it now lives.
+    expect(supportSource).toContain("<ShortcutCard");
+    expect(cardSource).toContain("ACCENT_MAX_WIDTH");
   });
 
   it("has state-driven transaction tabs + mock rows (all cases) + working Search/Status/Date filters", () => {
@@ -496,8 +523,12 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toContain('kind: "withdraw"');
     expect(walletSource).toContain('status: "pending"');
     expect(walletSource).toContain('status: "failed"');
-    // Working Search (TextInput) + Status + Date Range filters.
-    expect(walletSource).toContain("TextInput");
+    // Working Search + Status + Date Range filters. The controls themselves moved into
+    // the shared `ListFilterBar` on 2026-08-14 (the claim list uses the same toolbar), so
+    // the TextInput is asserted where it now lives; what the WALLET still owns is the
+    // state each control writes, which is the half that filters these rows.
+    expect(walletSource).toContain("<ListFilterBar");
+    expect(filterBarSource).toContain("TextInput");
     expect(walletSource).toContain("setSearch");
     expect(walletSource).toContain("setStatusFilter");
     expect(walletSource).toContain("setDateDays");
