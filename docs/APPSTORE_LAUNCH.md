@@ -11,9 +11,23 @@ TestFlight build, physical-device acceptance, review approval, and live URL.
 - EAS environment: `production`
 - Runtime: production API and web hosts
 - Export compliance: `ITSAppUsesNonExemptEncryption=false`
-- Apple Sign-In: hidden for v1; shipping providers are phone/email and native
-  Google. Facebook/Apple are explicit native rollout gates; LINE/Telegram are
-  web-only. Browser-to-native auth handoff is disabled.
+- Sign-in on iOS: **phone OTP and email/password only — no third-party login
+  service at all**, and no Google account-linking in Profile either. App Review
+  rejected submission `64251591-0394-46a3-a9d5-10d3111b83bd` on 2026-08-13 under
+  Guideline 4.8: offering a third-party login service obliges an equivalent
+  option (Sign in with Apple qualifies), and Google alone still trips it. Android
+  keeps native Google — 4.8 is an App Store rule with no Play equivalent.
+  Facebook is an explicit native rollout gate; LINE/Telegram are web-only.
+  Browser-to-native auth handoff is disabled. Sign in with Apple plus Google
+  return together in a later release; the console prerequisites are recorded in
+  `knowledge/identity/auth-providers.md`.
+- Consent prompt on iOS: says nothing about cookies. Same rejection, Guideline
+  5.1.2(i) — the website's cookie wording was reaching the native binary, which
+  has no WebView and sets no cookies, so Apple read it as a tracking consent.
+  Resolved with Apple's first remediation option (revise the prompt), **not** by
+  adding App Tracking Transparency; the ASC privacy answer stays "tracking → No".
+  Copy is resolved per platform in `apps/app/src/pdpa/consentBannerCopy.ts` and
+  pinned by `src/__tests__/consent-banner-copy.test.ts`.
 - Sentry: disabled by founder policy
 - GoGoTrack and GoGoPass: disabled
 
@@ -82,9 +96,21 @@ update the value here deliberately.
 
 - EAS build ID and artifact hash match the recorded source SHA.
 - Installed iPhone reaches `https://api.gogocash.co`.
-- Cold start, login/logout, phone OTP, every visible social provider, wallet,
-  withdrawal containment, legal links, consent allow/deny, offline recovery,
-  and custom-scheme return pass.
+- Cold start, login/logout, phone OTP, email/password, wallet, withdrawal
+  containment, legal links, consent allow/deny, offline recovery, and
+  custom-scheme return pass. On iOS there is no social provider to exercise —
+  if a provider tile appears at all, the build is wrong and must not be
+  submitted (Guideline 4.8). Android still exercises native Google.
+- The first-run consent prompt reads "We use in-app analytics to improve
+  GoGoCash" with Privacy settings / Essential only / Allow analytics, in EN and
+  TH. The word "cookie" must appear nowhere on that prompt, nor on the Privacy
+  center behind its settings link. `.maestro/flows/consent-prompt-no-cookie-language.yaml`
+  asserts exactly this on-device; run it against a fresh install, since the
+  prompt shows once per install and a dismissed one makes it pass vacuously.
+- Review Notes in App Store Connect carry the sign-in path and the
+  "not a cookie prompt / ATT does not apply" paragraph from
+  `apps/app/store/ios/DECLARATIONS.md`. Both were rejection causes on
+  2026-08-13; do not submit without them.
 - PostHog events appear only with consent and in the production project.
 - App Store Connect upload requires no unexpected capabilities or permission
   purpose strings.
