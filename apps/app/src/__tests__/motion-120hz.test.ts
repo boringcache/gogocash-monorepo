@@ -47,6 +47,53 @@ describe("motion 120Hz compositor contract", () => {
     expect(source).not.toContain("animatedHeight");
   });
 
+  it("GoLink sheet toggle > given a cover/uncover press > then the whole reflow rides one native LayoutAnimation", () => {
+    const source = readMobileFile("src/screens/CustomerHomeScreen.tsx");
+
+    // The cover state reflows three siblings at once (the banner unmount, the
+    // sticky-search padding, and the content sheet). Animating any one of them
+    // in isolation desynchronizes the other two — verified live on the
+    // simulator — so the toggle configures a LayoutAnimation for the NEXT
+    // layout pass and lets the native UI thread move the entire tree together.
+    // Reduced motion skips the configure call and keeps the instant snap.
+    expect(source).toContain("configureStageChange(reducedMotion)");
+    expect(source).toContain("toggleMobileTabletGoLinkCovered");
+  });
+
+  it("stage changes > given menu selection reflows layout > then they ride the shared configureStageChange helper", () => {
+    const helper = readMobileFile("src/theme/stageChange.ts");
+    const sectionTabs = readMobileFile("src/components/CustomerSectionTabs.tsx");
+    const filterBar = readMobileFile("src/components/ListFilterBar.tsx");
+    const home = readMobileFile("src/screens/CustomerHomeScreen.tsx");
+
+    // One helper owns the LayoutAnimation configure + reduced-motion guard so
+    // no call site can forget either. Section-tab selection redistributes tab
+    // widths and filter flips swap option rows/result lists — both are layout
+    // reflows, so both must animate at the state change, never per component.
+    expect(helper).toContain("LayoutAnimation.configureNext");
+    expect(helper).toContain("reducedMotion");
+    expect(helper).toContain("motion.duration.accordionExpand");
+    expect(sectionTabs).toContain("configureStageChange");
+    expect(filterBar).toContain("configureStageChange");
+    expect(home).toContain("configureStageChange");
+    // Call sites must not hand-roll the configure call.
+    expect(sectionTabs).not.toContain("LayoutAnimation.configureNext");
+    expect(filterBar).not.toContain("LayoutAnimation.configureNext");
+    expect(home).not.toContain("LayoutAnimation.configureNext(");
+  });
+
+  it("bottom nav > given a tab press on native > then a selection haptic fires (checklist.design tab bar)", () => {
+    const source = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
+
+    // checklist.design's mobile tab-bar list calls for haptic feedback on tab
+    // switch. expo-haptics ships in the app already; selectionAsync is the
+    // subtle tick appropriate for navigation (not impact). Web is excluded —
+    // the module is native-only, and the promise is fire-and-forget so a
+    // haptics failure can never delay navigation.
+    expect(source).toContain("Haptics.selectionAsync()");
+    expect(source).toMatch(/Platform\.OS !== "web"[\s\S]{0,120}selectionAsync/);
+  });
+
   it("auth web polish > given OTP and consent cells > then CSS transitions avoid paint-heavy properties", () => {
     const source = readMobileFile("src/screens/CustomerAuthScreen.tsx");
 

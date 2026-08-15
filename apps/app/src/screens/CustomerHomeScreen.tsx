@@ -72,6 +72,7 @@ import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
+import { configureStageChange } from "@mobile/theme/stageChange";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
@@ -363,6 +364,21 @@ export function CustomerHomeScreen() {
     outputRange: ["0deg", "180deg"],
   });
 
+  /**
+   * Covering the GoLink banner reflows three siblings at once: the banner
+   * unmounts, the sticky-search padding changes, and the content sheet rises.
+   * Animating any one of them in isolation desynchronizes the other two (a
+   * per-component height animation left the sheet floating over a stale gap —
+   * verified live on the simulator), so the toggle configures ONE native
+   * LayoutAnimation for the next layout pass and the UI thread moves the whole
+   * tree together. Reduced motion keeps the instant snap, and react-native-web
+   * treats configureNext as a no-op, so web behavior is unchanged.
+   */
+  const toggleMobileTabletGoLinkCovered = useCallback(() => {
+    configureStageChange(reducedMotion);
+    setMobileTabletGoLinkCovered((covered) => !covered);
+  }, [reducedMotion]);
+
   const scrollToTopBrands = useCallback(() => {
     const scroll = homeLayout.isDesktop
       ? desktopScrollRef.current
@@ -616,7 +632,7 @@ export function CustomerHomeScreen() {
                     mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
                   )}
                   accessibilityRole="button"
-                  onPress={() => setMobileTabletGoLinkCovered((covered) => !covered)}
+                  onPress={toggleMobileTabletGoLinkCovered}
                   pressScale={motion.scale.subtlePress}
                   style={styles.mobileTabletSheetToggleButton}
                   testID="mobile-tablet-golink-sheet-toggle"
