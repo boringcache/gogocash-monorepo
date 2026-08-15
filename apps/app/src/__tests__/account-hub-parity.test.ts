@@ -588,7 +588,10 @@ describe("Account hub route parity", () => {
     expect(methodFile).toContain("ProfileSubPageFrame");
     expect(methodFile).toContain("WithdrawMethodHeader");
     expect(methodFile).toContain("WithdrawMethodBankCard");
-    expect(methodFile).toContain("DefaultBadge");
+    // The default marker moved into PayoutMethodCard when the saved method became a premium
+    // card (founder call 2026-08-14). Asserted where it now lives, so this keeps proving the
+    // marker exists rather than proving a name that no longer draws anything.
+    expect(readMobileFile("src/components/PayoutMethodCard.tsx")).toContain("defaultBadge");
     // The Profile tab highlight now comes from ProfileSubPageFrame, which sets
     // activeRouteId once for all four sub-pages (asserted in profile-subpage-frame).
     // The back link lives in ProfileSubPageFrame now (asserted in
@@ -597,9 +600,16 @@ describe("Account hub route parity", () => {
     expect(methodFile).toContain('href="/method/create"');
     expect(methodFile).toContain("withdrawMethodSurfaceSpacing");
     expect(methodFile).toContain("methodGrid");
-    expect(methodFile).toContain("minHeight: 183");
-    expect(methodFile).toContain('pickThemed(colors, "#D8EDE4", colors.border)');
-    expect(methodFile).toContain("boxShadow: shadows.cardCss");
+    /*
+     * The saved-method surface moved into PayoutMethodCard and was redrawn as a premium card
+     * (founder call 2026-08-14), so its height, border and lift are asserted there and at
+     * their NEW values. The old numbers described a pale bordered panel that no longer
+     * exists; kept here they would only prove the file still contains some string.
+     */
+    const cardFile = readMobileFile("src/components/PayoutMethodCard.tsx");
+    expect(cardFile).toContain("CARD_MIN_HEIGHT = 196");
+    expect(cardFile).toContain("shadowOnDark");
+    expect(cardFile).toContain("shadowOnLight");
     expect(methodFile).not.toContain("Payout Methods");
     expect(methodFile).not.toContain("Add Payout Method");
     expect(methodFile).not.toContain("0891234567");
@@ -691,26 +701,48 @@ describe("Account hub route parity", () => {
 
     const referralFile = readMobileFile("src/screens/CustomerReferralScreen.tsx");
 
-    expect(referralFile).toContain("ReferralSubPage");
-    expect(referralFile).toContain("ReferralTopBar");
+    // `ReferralSubPage` was this screen's hand-rolled shell + card; it adopted the shared
+    // sub-page frame on 2026-08-14, so the page's chrome is asserted by its presence rather
+    // than by a wrapper name that no longer exists.
+    expect(referralFile).toContain("<ProfileSubPageFrame");
+    // `ReferralTopBar` was the hand-rolled back row the frame replaced; its guarantee — a
+    // titled row with a way back — is asserted on the frame in `profile-subpage-frame`.
+    expect(referralFile).not.toContain("ReferralTopBar");
     expect(referralFile).toContain("ReferralEarnCard");
     expect(referralFile).toContain("ReferralInvitationPanel");
-    expect(referralFile).toContain("ReferralInvitationTabs");
+    // The hand-rolled strip became the shared `CustomerSectionTabs` on 2026-08-14, which is
+    // pinned against Quest's design by `section-tabs-quest-parity`.
+    expect(referralFile).toContain("<CustomerSectionTabs");
+    expect(referralFile).not.toContain("ReferralInvitationTabs");
     expect(referralFile).toContain("ReferralInvitationTable");
 
     // Web ReferralInvitationPanel renders a 4th Status column with a green Success pill.
     expect(designFile).toContain('"Point", "Status"');
     expect(designFile).toContain('status: "Success"');
     expect(referralFile).toContain("{tc(row.status)}");
-    expect(referralFile).toContain("invitationStatusPill");
-    expect(referralFile).toContain("#E6F7ED");
-    expect(referralFile).toContain("#00B14F");
+    // The bespoke green tag became the shared StatusPill on 2026-08-14, which is what gives
+    // a Reversed reward its own tone instead of rendering it green like a successful one.
+    expect(referralFile).toContain("<StatusPill");
+    expect(referralFile).not.toContain("invitationStatusPill");
+    // Those were the bespoke pill's own green fill and ink. StatusPill owns the tones now,
+    // and holds them per theme — asserted where they live rather than as literals here.
+    const pill = readMobileFile("src/components/StatusPill.tsx");
+    expect(pill).toContain("successPill");
+    expect(pill).toContain("failedPill");
     expect(referralFile).toContain("ReferralStepsSection");
     expect(referralFile).toContain("ReferralFaqsSection");
-    expect(referralFile).toContain("referralGiftImage");
+    /*
+     * The gift watermark is gone: it was not part of option A, the design the founder
+     * approved in preview on 2026-08-14. Asserted as ABSENT so it cannot drift back in
+     * without that being a decision — the asset itself is still in the repo.
+     */
+    expect(referralFile).not.toContain("referralGiftImage");
     // Hero marketing banner removed — earn card leads the page.
     expect(referralFile).not.toContain("referralHeroBannerImage");
-    expect(referralFile).toContain("helpBubbleIconImage");
+    // The bitmap help bubble went with the hand-rolled accordion on 2026-08-14; the shared
+    // CustomerFaqAccordion draws the glyph, which a PNG could never recolour per theme.
+    expect(referralFile).toContain("<CustomerFaqAccordion");
+    expect(referralFile).not.toContain("helpBubbleIconImage");
     expect(referralFile).toContain("ContentCopyIcon");
     // Premium pass: how-it-works renders as numbered step cards, not the flat banner image.
     expect(referralFile).toContain("stepCard");
@@ -724,19 +756,34 @@ describe("Account hub route parity", () => {
     expect(referralFile).toContain("openReferralShare");
     expect(referralFile).toContain("handleSocialPress");
     expect(referralFile).toContain("window.open");
-    // Web parity: white surface (the old blue shell #DCEEFF was recolored to white).
-    expect(referralFile).toContain("referralShell");
+    /*
+     * Web parity: white surface (the old blue shell #DCEEFF was recolored to white). The
+     * NEGATIVE half is the guarantee and is unchanged — the blue must never return. The
+     * positive half named this page's own shell, spacing, desktop rhythm, tab id and back
+     * link, all of which ProfileSubPageFrame took over on 2026-08-14; they are asserted on
+     * the frame in `profile-subpage-frame` and `subpage-content-rhythm` instead.
+     */
     expect(referralFile).not.toContain("referralBlueShell");
     expect(referralFile).not.toContain('"#DCEEFF"');
-    expect(referralFile).toContain("referralSurfaceSpacing");
-    expect(referralFile).toContain("referralContentDesktop");
+    expect(referralFile).not.toContain("referralSurfaceSpacing");
+    expect(referralFile).not.toContain("referralContentDesktop");
+    // Still the page's own — the earn card keeps a desktop variant inside the frame.
     expect(referralFile).toContain("earnCardDesktop");
-    expect(referralFile).toContain('activeRouteId="profile"');
-    expect(referralFile).toContain('href="/profile"');
-    expect(referralFile).toMatch(/earnTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
-    expect(referralFile).toMatch(/copyButton:[\s\S]*borderRadius: 16,[\s\S]*minHeight: 56/);
+    /*
+     * 32/40 was this card's own scale — the largest heading in the app. The card adopted the
+     * locked section header on 2026-08-14 (option A in preview), so the size lives in
+     * `sectionHeaderStyle` and is pinned once by `section-header-lock` for every page.
+     */
+    expect(referralFile).toContain("earnTitle: sectionHeaderStyle(colors)");
+    expect(referralFile).not.toMatch(/fontSize: 32/);
+    // The 56pt green copy fill became the app's default box — 44 tall, bordered, white —
+    // when the card was aligned to the locked systems (founder call 2026-08-14).
+    expect(referralFile).toMatch(/copyField:[\s\S]*minHeight: 44/);
+    expect(referralFile).not.toMatch(/minHeight: 56/);
     expect(referralFile).toMatch(/stepCard:[\s\S]*borderRadius: 16/);
-    expect(referralFile).toMatch(/faqTitle:[\s\S]*fontSize: 24,[\s\S]*lineHeight: 31/);
+    // 24/31 was this page's own heading scale. All three of its headings joined the locked
+    // section header on 2026-08-14 and are pinned by `section-header-lock`.
+    expect(referralFile).toContain("faqTitle: sectionHeaderStyle(colors)");
     expect(referralFile).not.toContain("Share GoGoCash and track referral rewards from one place.");
     expect(referralFile).not.toContain("Pending rewards");
     expect(referralFile).not.toContain("Completed referrals");
@@ -835,8 +882,12 @@ describe("Account hub route parity", () => {
 
     const privacyCenterFile = readMobileFile("src/screens/CustomerPrivacyCenterScreen.tsx");
 
-    expect(privacyCenterFile).toContain("PrivacyCenterSubPage");
-    expect(privacyCenterFile).toContain("PrivacyCenterTopBar");
+// 2026-08-14: the page-level wrapper it drew (`PrivacyCenterSubPage`) is
+    // ProfileSubPageFrame now — shell, sheet and back bar in one shared component.
+    expect(privacyCenterFile).toContain("ProfileSubPageFrame");
+    // The back bar is the frame's too — asserted in `profile-subpage-frame`. The page
+    // must NOT draw a second one, or a screen reader announces two back controls.
+    expect(privacyCenterFile).not.toContain("PrivacyCenterTopBar");
     expect(privacyCenterFile).toContain("ConsentHeroCard");
     expect(privacyCenterFile).toContain("OptionalConsentCard");
     expect(privacyCenterFile).toContain("UnavailableConsentCard");
@@ -844,15 +895,26 @@ describe("Account hub route parity", () => {
     expect(privacyCenterFile).not.toContain("CheckCircle2");
     expect(privacyCenterFile).not.toContain("CheckIcon");
     expect(privacyCenterFile).toMatch(/heroTitle:[\s\S]*color: colors\.ink/);
-    expect(privacyCenterFile).toContain("privacyCenterSurfaceSpacing");
-    expect(privacyCenterFile).toContain("privacyTintShell");
-    expect(privacyCenterFile).toContain('activeRouteId="profile"');
-    expect(privacyCenterFile).toContain('href="/profile"');
+    // `privacyCenterSurfaceSpacing` was the 18pt gap above the page's own floating card.
+    // The frame's sheet meets the back bar directly, so the spacer has nothing to space.
+    expect(privacyCenterFile).not.toContain("privacyCenterSurfaceSpacing");
+    // `privacyTintShell` was a transparent wrapper with a 780pt magic height. It is gone:
+    // the frame supplies the fill, and a lone gapless wrapper around every section
+    // swallowed the locked 24 gap — the sections rendered flush until it was removed.
+    expect(privacyCenterFile).not.toContain("privacyTintShell");
+    // The Profile tab highlight comes from ProfileSubPageFrame, which defaults
+    // activeRouteId to "profile". Restating it is the drift the default removes.
+    expect(privacyCenterFile).not.toContain("activeRouteId");
+    // The back link lives in ProfileSubPageFrame now (asserted in
+    // `profile-subpage-frame`), so the page must NOT draw a second one.
+    expect(privacyCenterFile).not.toContain('href="/profile"');
     expect(privacyCenterFile).toContain("setOptionalConsent");
     expect(privacyCenterFile).not.toContain("Update preferences");
     expect(privacyCenterFile).not.toContain("GoGoTrack history");
     // Light-mode nested cards keep mint soft fills; shell follows themed card surface.
-    expect(privacyCenterFile).toMatch(/surface:[\s\S]*backgroundColor: colors\.card/);
+    // The page surface is the frame's sheet now; its themed tokens are asserted in
+    // `customer-privacy-center-dark-mode` against ProfileSubPageFrame.
+    expect(privacyCenterFile).not.toMatch(/\n\s*surface: \{/);
     expect(privacyCenterFile).toContain("premiumPanelCardStyle");
     expect(privacyCenterFile).not.toContain('"#DCEEFF"');
     expect(privacyCenterFile).not.toContain('"#10253F"');

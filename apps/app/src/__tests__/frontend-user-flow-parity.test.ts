@@ -438,6 +438,9 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "src/screens/CustomerWithdrawMethodScreen.tsx",
       // Owns the back link + page frame for every Profile sub-page.
       "src/components/ProfileSubPageFrame.tsx",
+      // Draws each saved method and its default marker, since the card became a premium
+      // card of its own (founder call 2026-08-14). The landmark follows the feature.
+      "src/components/PayoutMethodCard.tsx",
     ],
     userFlow:
       "Customer reviews withdrawal methods, opens create/edit, and sees default method state.",
@@ -492,7 +495,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "referral",
     routeMarkers: ["CustomerReferralScreen"],
-    screenFiles: ["src/screens/CustomerReferralScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerReferralScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page; Referral joined the
+      // locked layout on 2026-08-14, so /profile is reached from there now.
+      "src/components/ProfileSubPageFrame.tsx",
+    ],
     userFlow:
       "Customer views referral reward, copies invite link, shares socially, and expands FAQs.",
   },
@@ -619,7 +627,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "privacyCenter",
     routeMarkers: ["CustomerPrivacyCenterScreen"],
-    screenFiles: ["src/screens/CustomerPrivacyCenterScreen.tsx"],
+    screenFiles: [
+      "src/screens/CustomerPrivacyCenterScreen.tsx",
+      // Owns the back link + page frame for every Profile sub-page.
+      "src/components/ProfileSubPageFrame.tsx",
+    ],
     userFlow:
       "Customer reviews privacy center, toggles consent purposes, and opens data-rights actions.",
   },
