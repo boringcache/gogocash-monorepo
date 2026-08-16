@@ -1,5 +1,22 @@
 import type { OfferSource } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+import { countriesToIso2Tokens } from 'src/utils/country';
+import { toMarket } from 'src/utils/market';
+
+/**
+ * Fallback launch market for a sync credential (M0.4, revised M2): reads the
+ * per-network env knob (`INVOLVE_MARKET`, `ACCESSTRADE_MARKET`,
+ * `OPTIMISE_MARKET`) and canonicalises through the market allowlist —
+ * unknown or absent values land on TH. Only consulted for rows whose feed
+ * carries no `countries` of its own (see seedInsertCountries below); the
+ * shared Involve credential returns every attached market's rows mixed, so
+ * the feed value is the primary signal.
+ */
+export function resolveConfiguredSyncMarket(
+  envValue: string | undefined | null,
+): string {
+  return toMarket(envValue);
+}
 
 /**
  * Fields a partner catalogue sync is allowed to refresh on an existing
@@ -91,6 +108,28 @@ export function fenceAffiliateSyncPatch(
 
 export type ManagedAffiliateSource = Exclude<OfferSource, 'manual'>;
 
+/**
+ * Insert-only country seed for a newly discovered campaign: the row's own
+ * feed `countries` wins (shared credentials serve mixed-market catalogs),
+ * falling back to the credential's configured market. Empty when neither is
+ * known — the row stays invisible to country filters until an admin tags it,
+ * never mis-tagged.
+ */
+function seedInsertCountries(
+  feedCountries: unknown,
+  market: string | undefined,
+): Record<string, unknown> {
+  const feed = trimmedString(feedCountries);
+  if (feed) {
+    const tokens = countriesToIso2Tokens(feed);
+    return tokens.length > 0
+      ? { countries: feed, countries_iso: tokens }
+      : { countries: feed };
+  }
+  const fallback = trimmedString(market)?.toUpperCase();
+  return fallback ? { countries: fallback, countries_iso: [fallback] } : {};
+}
+
 export type ManagedAffiliateSyncUpdate = {
   $set: Record<string, unknown>;
   $setOnInsert: Record<string, unknown>;
@@ -131,11 +170,28 @@ function commercialFields(
  * Builds the only update shape provider synchronizers may write. Identity and
  * partner review copy are insert-only; a resync is unable to overwrite a
  * Brand's authored identity or an admin's approval/disable decision.
+ *
+ * Country seeding (M0.4, revised M2 for the shared-credential reality): one
+ * Involve credential serves EVERY market — the account's catalog simply
+ * widens as VN/PH advertisers attach — so the credential's configured market
+ * cannot tag a mixed feed. Insert-only precedence:
+ *
+ *  1. the row's own `countries` feed value (the only per-offer market signal
+ *     a shared credential has), else
+ *  2. `market` — the credential-level fallback for rows without one.
+ *
+ * Seeding feed data on INSERT does not violate the `countries` fence above:
+ * the fence protects ADMIN-AUTHORED values from resync mutation, and a new
+ * campaign has none — it is born `pending_review` + `disabled`, so admin
+ * review remains the authoring gate before anything is customer-visible.
+ * `$set` still never carries `countries`; a resync can never rewrite an
+ * admin's later curation.
  */
 export function buildManagedAffiliateSyncUpdate(
   source: ManagedAffiliateSource,
   mapped: Record<string, unknown>,
   now = new Date(),
+  market?: string,
 ): ManagedAffiliateSyncUpdate | null {
   const offerId = finiteNumber(mapped.offer_id);
   const merchantId = finiteNumber(mapped.merchant_id) ?? offerId;
@@ -181,6 +237,7 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      ...seedInsertCountries(mapped.countries, market),
       ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
       ...(seededPreviewUrl ? { preview_url: seededPreviewUrl } : {}),
       ...(candidateName ? { partner_display_name: candidateName } : {}),

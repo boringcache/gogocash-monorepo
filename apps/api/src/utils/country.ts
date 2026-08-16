@@ -121,4 +121,48 @@ export function countryFilterRegex(
   return `(^|,)\\s*(${alternation})\\s*(,|$)`;
 }
 
+/**
+ * ISO-2 token list derived from a comma-separated `offer.countries` value
+ * (M2, SEA expansion): each list entry canonicalises through `toIso2Server`;
+ * the `International`/`Global` availability markers survive as uppercase
+ * tokens of their own. Deduplicated, order-preserving. This is the write-side
+ * companion of `countryFilterRegex` — dual-written into `offer.countries_iso`
+ * so the country filter can become an indexed `$in` once the backfill lands.
+ */
+export function countriesToIso2Tokens(
+  countries: string | null | undefined,
+): string[] {
+  const tokens: string[] = [];
+  for (const part of String(countries ?? '').split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const lowered = trimmed.toLowerCase();
+    const token =
+      lowered === 'international' || lowered === 'global'
+        ? trimmed.toUpperCase()
+        : toIso2Server(trimmed);
+    if (token && !tokens.includes(token)) tokens.push(token);
+  }
+  return tokens;
+}
+
+/**
+ * Whole-string `$regex` source matching a single-value country field (e.g.
+ * `involve_shops.country`, which stores the provider's full English name) by
+ * a user-supplied country in ANY known spelling: `^(vn|vietnam)$`. Returns
+ * `null` for blank input. Same expansion as `countryFilterRegex`, anchored to
+ * the whole value instead of a comma-list token — the customer app sends
+ * ISO-2 while provider rows store full names, the exact mismatch that broke
+ * offer browsing on 2026-07-10 and lived on unfixed in the Xtra explore.
+ */
+export function countryExactMatchRegex(
+  value: string | null | undefined,
+): string | null {
+  const tokens = countryMatchTokens(value);
+  if (tokens.length === 0) {
+    return null;
+  }
+  return `^(${tokens.map(escapeRegexToken).join('|')})$`;
+}
+
 export { LABEL_TO_ISO2 };

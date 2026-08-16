@@ -33,6 +33,7 @@ import {
   trackLoginFailed,
   trackSignupStarted,
 } from "@mobile/analytics/events";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import {
@@ -313,6 +314,9 @@ function createPhoneOtpAttemptSnapshot(
 
 export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const styles = useThemedStyles(createAuthScreenStyles);
+  // Launch market for NEW accounts: the region the user sees (picked or
+  // geo-detected), not the phone dial-code dropdown below.
+  const { region: marketRegion } = useRegion();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -642,7 +646,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
     let cancelled = false;
-    void fetchAuthProviderAvailability(env.apiUrl).then((matrix) => {
+    void fetchAuthProviderAvailability(env.apiUrl, fetch, marketRegion).then((matrix) => {
       // A resolved screen must not be mutated by a request from a previous one.
       if (cancelled || !matrix) {
         return;
@@ -1097,6 +1101,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             country: attempt.countryCode,
             idToken,
             intent: "register",
+            market: marketRegion,
             referralId: phoneReferralId,
           });
           if (phoneAgeAttested) {
@@ -1380,6 +1385,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           country: selectedCountry.code,
           idToken,
           intent: emailRegisterIntent ? "register" : "login",
+          market: marketRegion,
           referralId: emailReferralId,
         });
         if (emailRegisterIntent) {
@@ -1575,6 +1581,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               : {}),
             apiUrl: env.apiUrl,
             country: selectedCountry.code,
+            market: marketRegion,
             profile,
           });
           if (lineAgeAttested) {
@@ -1830,6 +1837,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           country: selectedCountry.code,
           idToken,
           intent: "register",
+          market: marketRegion,
           referralId: socialReferralId,
         });
         if (socialAgeAttested) {
@@ -1942,6 +1950,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               country: selectedCountry.code,
               idToken: pending.idToken,
               intent: "register",
+              market: marketRegion,
               referralId: resumeReferralId,
             });
             if (resumeAgeAttested) {

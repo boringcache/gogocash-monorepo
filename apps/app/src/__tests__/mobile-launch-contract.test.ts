@@ -409,6 +409,7 @@ describe("GoGoCash mobile launch contract", () => {
       "refresh_token",
       "wallet",
       "region",
+      "market",
       "mobile",
       "birthdate",
       "gender",

@@ -341,6 +341,7 @@ export class AuthService {
         id_twitter: data?.twitter ? data.twitter?.id : '',
         id_firebase: data.uid,
         country: toIso2Server(payload?.country),
+        market: payload?.market,
         // OMIT rather than write '' when Firebase supplies no phone_number.
         // `users` carries a UNIQUE index `mobile_1`, and '' is a real value to
         // it: the first account without a phone claims the empty string, then
@@ -460,6 +461,7 @@ export class AuthService {
       return await this.finalizeTelegramLogin({
         id: payload.id,
         username: payload.username,
+        market: payload.market,
         age_attested: payload.age_attested,
         terms_version: payload.terms_version,
         terms_content_sha256: payload.terms_content_sha256,
@@ -495,6 +497,7 @@ export class AuthService {
       terms_version?: string;
       terms_content_sha256?: string;
     } = {},
+    market?: string,
   ) {
     try {
       const telegramMiniAppBotToken = this.getTelegramMiniAppBotToken();
@@ -546,6 +549,7 @@ export class AuthService {
       return await this.finalizeTelegramLogin({
         id: tgUser.id,
         username: tgUser.username || '',
+        market,
         age_attested: ageAttested,
         ...termsEvidence,
       });
@@ -637,6 +641,7 @@ export class AuthService {
     email?: string;
     username?: string;
     country?: string;
+    market?: string;
     referral_id?: string;
     /** Thai majority attestation — required when minting a new account. */
     age_attested?: boolean;
@@ -739,6 +744,7 @@ export class AuthService {
           address: '',
           id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
           country: toIso2Server(userExist?.country || data?.country),
+          market: data?.market,
           provider: userExist?.provider || 'telegram',
           id_crossmint: userExist?.id_crossmint || '',
           age_attested_at: new Date(),
@@ -765,12 +771,15 @@ export class AuthService {
   }
 
   async verifyTelegramAuth(data: TelegramAuthDto): Promise<boolean> {
-    // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
+    // age_attested / market are GoGoCash sibling fields — never part of
+    // Telegram's HMAC. Any new sibling field MUST be stripped here or every
+    // widget login sending it fails verification.
     const {
       hash,
       age_attested: _ageAttested,
       terms_version: _termsVersion,
       terms_content_sha256: _termsContentSha256,
+      market: _market,
       ...payload
     } = data;
     const telegramLoginBotToken = this.getTelegramLoginBotToken();
@@ -1805,6 +1814,10 @@ export class AuthService {
     if (userRecord.email) session.email = String(userRecord.email);
     if (userRecord.username) session.username = String(userRecord.username);
     if (userRecord.country) session.region = String(userRecord.country);
+    // Launch market (see utils/market.ts). Pre-M0 accounts have no market
+    // field yet; surface nothing rather than a guessed value so the client
+    // can distinguish "server said TH" from "server predates markets".
+    if (userRecord.market) session.market = String(userRecord.market);
     if (userRecord.mobile) session.mobile = String(userRecord.mobile);
     const wallet = userRecord.wallet ?? userRecord.address;
     if (wallet) session.wallet = String(wallet);
@@ -2057,6 +2070,7 @@ export class AuthService {
           id_twitter: '',
           id_firebase: syntheticFirebaseId,
           country: '',
+          market: payload.market,
           provider: 'minipay',
           age_attested_at: new Date(),
           ...termsAcceptance,
@@ -2299,7 +2313,11 @@ export class AuthService {
         username: payload.username || 'LINE User',
         id_line: payload.id_line,
         id_firebase: `line_${payload.id_line}`,
-        country: payload.country || 'TH',
+        // Empty country is omitted by registration canonicalisation and the
+        // schema default ('TH') applies — same rule as every other provider,
+        // replacing the old LINE-only `|| 'TH'` special case.
+        country: payload.country ?? '',
+        market: payload.market,
         provider: 'line',
         address: '',
         id_crossmint: '',
@@ -2413,6 +2431,7 @@ export class AuthService {
       terms_version?: string;
       terms_content_sha256?: string;
     } = {},
+    market?: string,
   ): Promise<{ user: any; token: string; refresh_token: string }> {
     try {
       // Find existing user by email
@@ -2459,6 +2478,7 @@ export class AuthService {
             username: email.split('@')[0], // Use email prefix as username
             id_firebase: `email_${email}`, // Generate unique firebase ID
             country: '',
+            market,
             provider: 'email',
             address: '',
             id_crossmint: '',
