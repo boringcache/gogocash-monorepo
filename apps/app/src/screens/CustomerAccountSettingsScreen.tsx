@@ -1156,7 +1156,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     subscriptionButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 12,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
       opacity: 0.58,
@@ -1186,7 +1186,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     passwordButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: 12,
+      borderRadius: radii.chip,
       justifyContent: "center",
       minHeight: 44,
       paddingHorizontal: spacing.md,
