@@ -23,6 +23,7 @@ import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
 import { BiometricUnlockSection } from "@mobile/components/BiometricUnlockSection";
+import { SignOutEverywhereSection } from "@mobile/components/SignOutEverywhereSection";
 import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -140,6 +141,12 @@ export function CustomerAccountSettingsScreen() {
        * is about access rather than messaging.
        */}
       <BiometricUnlockSection />
+      {/*
+       * #1880 client half. Unlike the biometric toggle above there is no
+       * capability gate — the endpoint exists for every member on every
+       * platform, so the control is always offered.
+       */}
+      <SignOutEverywhereSection />
       <NotificationSection />
       <CommunitySection />
       <PdpaDataRightsSection />
