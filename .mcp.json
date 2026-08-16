@@ -10,6 +10,26 @@
         "GOGOCASH_MCP_ANALYTICS_ENABLED": "1",
         "POSTHOG_PROJECT_TOKEN": "${POSTHOG_PROJECT_TOKEN}"
       }
+    },
+    "mongodb-local": {
+      "command": "npx",
+      "args": ["-y", "mongodb-mcp-server@2.0.0", "--readOnly"],
+      "env": {
+        "MDB_MCP_CONNECTION_STRING": "mongodb://localhost:27017/gogocash"
+      }
+    },
+    "posthog": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote@0.1.38",
+        "https://mcp.posthog.com/mcp",
+        "--header",
+        "Authorization:${POSTHOG_AUTH_HEADER}"
+      ],
+      "env": {
+        "POSTHOG_AUTH_HEADER": "Bearer ${POSTHOG_PERSONAL_API_KEY}"
+      }
     }
   }
 }
