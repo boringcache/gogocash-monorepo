@@ -71,7 +71,11 @@ import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
+  HOME_MARKET,
+  HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MAX_APP_OPEN_POPUPS,
+  resolveMarketAvailability,
+  WITHDRAW_MARKETS,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
@@ -2026,6 +2030,10 @@ function handleMockGET(
     return ok({ data });
   }
 
+  if (path[0] === "admin" && path[1] === "market-availability") {
+    return ok(mockMarketAvailabilityView());
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3547,12 +3555,123 @@ async function handleMockPUT(
   return jsonErr(404, { message: `Mock endpoint not found: PUT /${joined}` });
 }
 
+const MOCK_MARKETS = WITHDRAW_MARKETS;
+
+/**
+ * Market availability rows (#1898), seeded to the state production actually had
+ * when this mock was written: TH/VN/PH open, VN and PH braked, LA never opened.
+ * Mutable so the panel's toggles behave like the real PATCH.
+ */
+const mockMarketAvailabilityRows: {
+  market: string;
+  launched?: boolean;
+  withdrawals_enabled?: boolean;
+  updated_at?: string;
+  updated_by?: string;
+}[] = [
+  {
+    market: "TH",
+    launched: true,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+  {
+    market: "VN",
+    launched: true,
+    withdrawals_enabled: false,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+  {
+    market: "PH",
+    launched: true,
+    withdrawals_enabled: false,
+    updated_at: "2026-08-16T15:03:00.000Z",
+    updated_by: "backfill:market-availability",
+  },
+];
+
+/**
+ * Calls the real resolver rather than mirroring it.
+ *
+ * An earlier version re-derived the defaults here with a comment saying it
+ * mirrored `resolveMarketAvailability`. That comment was the only thing keeping
+ * the two in sync — and this mock is the ONLY surface the panel can be reviewed
+ * on locally, so a resolver change would have left the preview demonstrating a
+ * launch/brake state the API would never produce, with every test green.
+ */
+function mockMarketAvailabilityView() {
+  const availability = resolveMarketAvailability(mockMarketAvailabilityRows);
+
+  // PH deliberately reports a MISSING fee rule: that is the real outstanding
+  // #1898 item, and it is what makes the readiness warning visible locally.
+  const readiness = [
+    { market: "TH", feeRule: "not-required" as const, legalVariants: 0 },
+    {
+      market: "VN",
+      feeRule: "ready" as const,
+      feeRuleCurrency: "USD",
+      legalVariants: 1,
+    },
+    { market: "PH", feeRule: "missing" as const, legalVariants: 0 },
+    { market: "LA", feeRule: "missing" as const, legalVariants: 0 },
+  ];
+
+  return {
+    availability,
+    recorded: mockMarketAvailabilityRows.map((row) => ({ ...row })),
+    readiness,
+  };
+}
+
 async function handleMockPATCH(
   path: string[],
   joined: string,
   body: unknown,
 ): Promise<MockApiResult> {
   const b = (body || {}) as Record<string, unknown>;
+
+  if (path[0] === "admin" && path[1] === "market-availability") {
+    const market = String(b.market ?? "").toUpperCase();
+    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, {
+        message: "market must be one of TH, VN, PH, LA",
+      });
+    }
+    const launched = typeof b.launched === "boolean" ? b.launched : undefined;
+    const withdrawalsEnabled =
+      typeof b.withdrawalsEnabled === "boolean"
+        ? b.withdrawalsEnabled
+        : undefined;
+    if (launched === undefined && withdrawalsEnabled === undefined) {
+      return jsonErr(400, {
+        message: "Name at least one of launched or withdrawalsEnabled.",
+      });
+    }
+    // The API's 409, using the contract's own message rather than a paraphrase —
+    // the earlier hand-written copy had already dropped its final sentence, so
+    // the preview showed different operator guidance than production.
+    if (market === HOME_MARKET && launched === false) {
+      return jsonErr(409, { message: HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE });
+    }
+    const index = mockMarketAvailabilityRows.findIndex(
+      (row) => row.market === market,
+    );
+    const existing = index >= 0 ? mockMarketAvailabilityRows[index] : undefined;
+    const next = {
+      market,
+      launched: launched ?? existing?.launched,
+      withdrawals_enabled: withdrawalsEnabled ?? existing?.withdrawals_enabled,
+      updated_at: new Date().toISOString(),
+      updated_by: "mock-operator",
+    };
+    if (index >= 0) {
+      mockMarketAvailabilityRows[index] = next;
+    } else {
+      mockMarketAvailabilityRows.push(next);
+    }
+    return ok(mockMarketAvailabilityView());
+  }
 
   if (path[0] === "admin" && path[1] === "update-conversion" && path[2]) {
     const conversionId = parseInt(path[2], 10);

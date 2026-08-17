@@ -2,6 +2,7 @@ import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
+  MarketAvailability,
 } from "@gogocash/contracts";
 import {
   LoginRequest,
@@ -62,6 +63,48 @@ import {
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 import { isValidRewardIdempotencyKey } from "@/lib/rewardGrantCommand";
+
+/** One market's recorded row, with the provenance the panel displays. */
+export type MarketAvailabilityRecord = {
+  market: string;
+  launched?: boolean;
+  withdrawals_enabled?: boolean;
+  updated_at?: string;
+  updated_by?: string;
+};
+
+/**
+ * Resolved state of every known market plus the rows actually recorded.
+ *
+ * `availability` is what the gate will enforce; `recorded` is only what an
+ * operator explicitly set, so the panel can distinguish a deliberate decision
+ * from an unrecorded default.
+ */
+/**
+ * Whether a market has the supporting config a launch needs.
+ *
+ * Advisory — the API reports it and never blocks on it.
+ */
+export type MarketReadiness = {
+  market: string;
+  /** `not-required` for the home market, whose fee comes from the global lane. */
+  feeRule: "ready" | "missing" | "not-required";
+  feeRuleCurrency?: string;
+  /** Zero means "using the shared base documents", not "missing". */
+  legalVariants: number;
+};
+
+export type MarketAvailabilityView = {
+  /**
+   * The contract's own type, not a widened `Record<string, …>`. Keying by
+   * `WithdrawMarket` is what lets the panel drop its `?? market` fallbacks —
+   * those could never fire against a correct server, so they were untestable
+   * branches the type deletes.
+   */
+  availability: MarketAvailability;
+  recorded: MarketAvailabilityRecord[];
+  readiness: MarketReadiness[];
+};
 
 export type CanonicalBrand = {
   _id: string;
@@ -1240,6 +1283,39 @@ class ApiClient {
     return this.request<{ message: string }>(`/admin/roles/${id}`, {
       method: "DELETE",
       headers,
+    });
+  }
+
+  // Market availability (#1898): which markets are open, and whether each one's
+  // payouts are running. These were environment variables until the source of
+  // truth moved into Mongo, which is why there is no older client method here.
+  async getMarketAvailability(token?: string): Promise<MarketAvailabilityView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<MarketAvailabilityView>("/admin/market-availability", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  /**
+   * Change one market. Both flags are optional so the brake can be pulled
+   * without restating the launch state; the API refuses a body naming neither.
+   */
+  async updateMarketAvailability(
+    input: {
+      market: string;
+      launched?: boolean;
+      withdrawalsEnabled?: boolean;
+    },
+    token?: string,
+  ): Promise<MarketAvailabilityView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<MarketAvailabilityView>("/admin/market-availability", {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify(input),
     });
   }
 
