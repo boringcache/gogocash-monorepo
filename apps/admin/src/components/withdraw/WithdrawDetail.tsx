@@ -13,7 +13,7 @@ import { useParams, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ResDataWithdrawsListByUser, ResMCBDetail } from "@/types/withdraw";
 import Divider from "@mui/material/Divider";
-import { pathImage } from "@/utils/helper";
+import { formatPhoneDisplay, pathImage } from "@/utils/helper";
 import ModalWithdraw from "./ModalWithdraw";
 import { Modal } from "@/components/ui/modal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -678,6 +678,29 @@ const WithdrawDetail = () => {
    */
   const isMyCashbackLinked = withdrawDetail?.user?.hasLinkedMyCashback === true;
 
+  /**
+   * The LINKED MyCashback account's own phone number.
+   *
+   * Unlike the legacy email — which sits on the GoGoCash record whether or not
+   * a link exists — there is no `phone_mcb` column, so the only MyCashback
+   * number available belongs to the linked account itself. It is therefore
+   * gated on `isMyCashbackLinked`: without a link there is no account whose
+   * number this would be, and on an UNCLAIMED MyCashback page the same query
+   * returns that account's own row, which must not be presented as a GoGoCash
+   * user's linked number.
+   *
+   * Labelled "(legacy record)" to match the email row: the founder's call is
+   * that both captions read as one note about legacy MyCashback data, and the
+   * Linked badge — not the caption — is what states whether a link exists. The
+   * gate below therefore no longer carries any labelling meaning; it remains
+   * only because the value is READ FROM the linked account, so there is nothing
+   * to show without one, and on an unclaimed MyCashback page it would merely
+   * repeat the number already listed above.
+   */
+  const linkedMyCashbackPhone = isMyCashbackLinked
+    ? (myCashbackUser?.phoneNumber?.trim() ?? "")
+    : "";
+
   const withdrawUserId =
     withdrawDetail?.user?._id ?? (typeof id === "string" ? id : "") ?? "";
 
@@ -1036,13 +1059,35 @@ const WithdrawDetail = () => {
                                   {i + 1}
                                 </span>
                                 <span className="min-w-0 font-mono break-all">
-                                  {m}
+                                  {formatPhoneDisplay(m)}
                                 </span>
+                                {/* Copies the RAW stored value: a formatted
+                                    number pasted into admin search matches
+                                    nothing, since search compares what is
+                                    stored. */}
                                 <CopyButton value={m} />
                               </li>
                             ))}
                           </ol>
                         )}
+                        {linkedMyCashbackPhone ? (
+                          <div className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-700">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                                MyCashback phone (legacy record)
+                              </p>
+                              <CheckPill title="An operator has explicitly linked a MyCashback account to this user">
+                                Linked
+                              </CheckPill>
+                            </div>
+                            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                              <span className="min-w-0 font-mono break-all">
+                                {formatPhoneDisplay(linkedMyCashbackPhone)}
+                              </span>
+                              <CopyButton value={linkedMyCashbackPhone} />
+                            </p>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
                   </div>

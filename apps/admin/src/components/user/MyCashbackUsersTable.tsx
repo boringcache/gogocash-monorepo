@@ -1,9 +1,18 @@
 "use client";
 
-import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
+import {
+  listMyCashbackUsers,
+  parseMyCashbackListBanFilter,
+  parseMyCashbackListSort,
+  parseMyCashbackListStatus,
+  type MyCashbackListBanFilter,
+  type MyCashbackListSort,
+  type MyCashbackListStatus,
+} from "@/lib/api/myCashbackUsersApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { devError } from "@/lib/devConsole";
 import type { MyCashbackResponse } from "@/types/user";
+import { formatPhoneDisplay } from "@/utils/helper";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -19,19 +28,22 @@ const PAGE_SIZE = 12;
 type ListQuery = {
   page: number;
   search: string;
-  sort: string;
-  status: string;
+  sort: MyCashbackListSort | "";
+  status: MyCashbackListStatus | "";
+  /** Ban state, filtered independently of `status`. */
+  banned: MyCashbackListBanFilter | "";
 };
 
 export default function MyCashbackUsersTable() {
   const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
-  const [{ page, search: searchQuery, sort, status }, setListQuery] =
+  const [{ page, search: searchQuery, sort, status, banned }, setListQuery] =
     useState<ListQuery>({
       page: 1,
       search: "",
       sort: "newest",
       status: "",
+      banned: "",
     });
 
   useEffect(() => {
@@ -48,7 +60,7 @@ export default function MyCashbackUsersTable() {
   }, [searchInput]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ["myCashbackUsers", page, searchQuery, sort, status],
+    queryKey: ["myCashbackUsers", page, searchQuery, sort, status, banned],
     queryFn: () =>
       listMyCashbackUsers({
         page,
@@ -56,6 +68,7 @@ export default function MyCashbackUsersTable() {
         search: searchQuery,
         sort,
         status,
+        banned,
       }),
   });
 
@@ -78,10 +91,28 @@ export default function MyCashbackUsersTable() {
     setListQuery((prev) => ({ ...prev, page: newPage }));
   };
   const handleSort = (value: string) => {
-    setListQuery((prev) => ({ ...prev, sort: value, page: 1 }));
+    setListQuery((prev) => ({
+      ...prev,
+      sort: parseMyCashbackListSort(value),
+      page: 1,
+    }));
   };
   const handleStatus = (value: string) => {
-    setListQuery((prev) => ({ ...prev, status: value, page: 1 }));
+    // `<select>` yields a bare string; narrow it here so an option value that
+    // is not in the API's allowed list cannot reach the request.
+    setListQuery((prev) => ({
+      ...prev,
+      status: parseMyCashbackListStatus(value),
+      page: 1,
+    }));
+  };
+
+  const handleBanned = (value: string) => {
+    setListQuery((prev) => ({
+      ...prev,
+      banned: parseMyCashbackListBanFilter(value),
+      page: 1,
+    }));
   };
 
   const primaryBalance = (u: MyCashbackResponse) => {
@@ -134,7 +165,18 @@ export default function MyCashbackUsersTable() {
             aria-label="Filter by status"
           >
             <option value="">All statuses</option>
-            <option value="active">Active</option>
+            <option value="linked">Linked</option>
+            <option value="unlinked">Unlinked</option>
+          </SortByDropdown>
+          {/* Ban state is a separate fact from link state, so it gets its own
+              control and the two compose with AND. */}
+          <SortByDropdown
+            value={banned}
+            onChange={(e) => handleBanned(e.target.value)}
+            aria-label="Filter by ban state"
+          >
+            <option value="">All accounts</option>
+            <option value="active">Not banned</option>
             <option value="banned">Banned</option>
           </SortByDropdown>
           <SearchBar
@@ -232,19 +274,29 @@ export default function MyCashbackUsersTable() {
                           {u.email}
                         </td>
                         <td className="px-6 py-4 font-mono text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
-                          {u.phoneNumber}
+                          {formatPhoneDisplay(u.phoneNumber)}
                         </td>
                         <td className="px-6 py-4 text-sm whitespace-nowrap text-gray-800 dark:text-gray-200">
                           {primaryBalance(u)}
                         </td>
                         <td className="px-6 py-4">
+                          {/* Banned takes the slot when present: it is rare,
+                              more urgent than link state, and this table is the
+                              only place it surfaces. Otherwise the chip reports
+                              whether a GoGoCash user explicitly links to this
+                              account — never inferred, and reporting a link is
+                              not creating one. */}
                           {u.banned ? (
                             <StatusTag className="bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">
                               Banned
                             </StatusTag>
-                          ) : (
+                          ) : u.hasLinkedGoGoCashUser ? (
                             <StatusTag className="bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
-                              Active
+                              Linked
+                            </StatusTag>
+                          ) : (
+                            <StatusTag className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                              Unlinked
                             </StatusTag>
                           )}
                         </td>

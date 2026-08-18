@@ -176,6 +176,8 @@ type AdminOfferUpdateData = {
   upsize_product_types?:
     ProductTypeDto[] | Array<Record<string, unknown>> | string;
   tracking_period_mode?: 'auto' | 'manual';
+  tracking_mode?: 'auto' | 'manual';
+  confirm_mode?: 'auto' | 'manual';
   tracking_days?: number;
   confirm_days?: number;
   flow_type?: 'three_step' | 'two_step';
@@ -1652,6 +1654,12 @@ export class AdminService {
             ? { all_product_types: updateData.all_product_types }
             : {}),
           ...upsizePersistPatch(updateData),
+          ...(updateData.tracking_mode !== undefined
+            ? { tracking_mode: updateData.tracking_mode }
+            : {}),
+          ...(updateData.confirm_mode !== undefined
+            ? { confirm_mode: updateData.confirm_mode }
+            : {}),
           ...(updateData.tracking_period_mode !== undefined
             ? { tracking_period_mode: updateData.tracking_period_mode }
             : {}),
@@ -1783,6 +1791,12 @@ export class AdminService {
           ? { all_product_types: updateData.all_product_types }
           : {}),
         ...upsizePersistPatch(updateData),
+        ...(updateData.tracking_mode !== undefined
+          ? { tracking_mode: updateData.tracking_mode }
+          : {}),
+        ...(updateData.confirm_mode !== undefined
+          ? { confirm_mode: updateData.confirm_mode }
+          : {}),
         ...(updateData.tracking_period_mode !== undefined
           ? { tracking_period_mode: updateData.tracking_period_mode }
           : {}),
@@ -2252,6 +2266,7 @@ export class AdminService {
       search?: string;
       sort?: string;
       status?: string;
+      banned?: string;
     } = {},
   ) {
     const page = Math.min(
@@ -2267,6 +2282,7 @@ export class AdminService {
       .trim()
       .slice(0, MYCASHBACK_USERS_MAX_SEARCH_LENGTH);
     const status = String(params.status ?? '').trim();
+    const bannedFilter = String(params.banned ?? '').trim();
     const rawSort = String(params.sort ?? 'newest').trim() || 'newest';
     const sortKey = (MYCASHBACK_USER_SORTS as readonly string[]).includes(
       rawSort,
@@ -2274,7 +2290,23 @@ export class AdminService {
       ? (rawSort as MyCashbackUserSort)
       : 'newest';
 
-    const query = this.buildMyCashbackUsersQuery(search, status);
+    // `linked`/`unlinked` filter against the GoGoCash side. Materialising every
+    // linked id is safe HERE and only here: links are explicit operator records,
+    // there are a few hundred of them, and the alternative ($lookup on `users`
+    // per row) cannot be indexed against an array field cheaply. The per-row
+    // flag below deliberately does NOT use this set — it queries only the ids on
+    // the current page, so it stays flat as the link count grows.
+    const linkedIds =
+      status === 'linked' || status === 'unlinked'
+        ? await this.allLinkedMyCashbackIds()
+        : undefined;
+
+    const query = this.buildMyCashbackUsersQuery(
+      search,
+      status,
+      linkedIds,
+      bannedFilter,
+    );
 
     // Balance sort sums every currency row (not FX-normalized). Primary-row
     // sort would under-rank multi-wallet users; aggregation is required.
@@ -2313,7 +2345,7 @@ export class AdminService {
 
       return {
         status: 'success',
-        data,
+        data: await this.withGoGoCashLinkStatus(data),
         pagination: {
           page,
           limit,
@@ -2349,7 +2381,7 @@ export class AdminService {
     // Match findAll / mock paginate: empty result sets report totalPages 0.
     return {
       status: 'success',
-      data,
+      data: await this.withGoGoCashLinkStatus(data),
       pagination: {
         page,
         limit,
@@ -2359,9 +2391,78 @@ export class AdminService {
     };
   }
 
+  /**
+   * Every MyCashback id that some GoGoCash user explicitly links to.
+   *
+   * `distinct` flattens the `mycashback_linked_ids` arrays, so this is exactly
+   * the set the money path settles against — the same authority as
+   * `resolveLinkedMyCashbackIds`, read from the other side. Used only to satisfy
+   * the linked/unlinked list filter.
+   */
+  private async allLinkedMyCashbackIds(): Promise<Types.ObjectId[]> {
+    const raw = await this.userModel.distinct('mycashback_linked_ids').exec();
+    const seen = new Set<string>();
+    const ids: Types.ObjectId[] = [];
+    for (const value of raw as unknown[]) {
+      if (value === null || value === undefined) continue;
+      const asString = String(value);
+      if (!Types.ObjectId.isValid(asString) || seen.has(asString)) continue;
+      seen.add(asString);
+      ids.push(new Types.ObjectId(asString));
+    }
+    return ids;
+  }
+
+  /**
+   * Stamp each listed MyCashback row with whether a GoGoCash user links to it.
+   *
+   * Scoped to the ids ON THIS PAGE, so the cost does not grow with the total
+   * number of links. Reporting an existing link is not creating one: account
+   * linking is product-disabled and nothing here writes.
+   */
+  private async withGoGoCashLinkStatus<T extends { _id?: unknown }>(
+    rows: T[],
+  ): Promise<(T & { hasLinkedGoGoCashUser: boolean })[]> {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return [];
+    }
+
+    const pageIds = rows
+      .map((row) => String(row?._id ?? ''))
+      .filter((id) => Types.ObjectId.isValid(id));
+    const pageSet = new Set(pageIds);
+
+    const linked = new Set<string>();
+    if (pageIds.length > 0) {
+      const owners = await this.userModel
+        .find({
+          mycashback_linked_ids: {
+            $in: pageIds.map((id) => new Types.ObjectId(id)),
+          },
+        })
+        .select('mycashback_linked_ids')
+        .lean()
+        .exec();
+      for (const owner of owners) {
+        for (const id of owner?.mycashback_linked_ids ?? []) {
+          const asString = String(id);
+          // A user may link several accounts; only stamp ones on this page.
+          if (pageSet.has(asString)) linked.add(asString);
+        }
+      }
+    }
+
+    return rows.map((row) => ({
+      ...row,
+      hasLinkedGoGoCashUser: linked.has(String(row?._id ?? '')),
+    }));
+  }
+
   private buildMyCashbackUsersQuery(
     search: string,
     status: string,
+    linkedIds?: Types.ObjectId[],
+    bannedFilter?: string,
   ): Record<string, unknown> {
     const query: Record<string, unknown> = {};
     if (search) {
@@ -2385,6 +2486,22 @@ export class AdminService {
       // Treat missing `banned` as active (legacy rows).
       query.banned = { $ne: true };
     } else if (status === 'banned') {
+      query.banned = true;
+    } else if (status === 'linked') {
+      // An undefined `linkedIds` here would silently match everything, so treat
+      // a missing set as "no links exist" rather than as "no filter".
+      query._id = { $in: linkedIds ?? [] };
+    } else if (status === 'unlinked') {
+      query._id = { $nin: linkedIds ?? [] };
+    }
+
+    // Independent of `status`, and applied AFTER it so an explicit ban filter
+    // wins over the legacy `status=active|banned` spelling of the same thing.
+    // Ban state and link state are separate facts and compose with AND.
+    if (bannedFilter === 'active') {
+      // Treat missing `banned` as active (legacy rows).
+      query.banned = { $ne: true };
+    } else if (bannedFilter === 'banned') {
       query.banned = true;
     }
     return query;

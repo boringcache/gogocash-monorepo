@@ -1449,7 +1449,7 @@ export default function CreateBrandForm() {
             </div>
             <div>
               <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Payment terms
+                Validation terms
               </dt>
               <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                 —
@@ -1457,7 +1457,7 @@ export default function CreateBrandForm() {
             </div>
             <div>
               <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-                Validation terms
+                Payment terms
               </dt>
               <dd className="mt-0.5 text-sm text-gray-900 dark:text-gray-100">
                 —
@@ -1755,7 +1755,8 @@ export default function CreateBrandForm() {
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Auto
               </span>{" "}
-              follows the affiliate partner&apos;s validation terms;{" "}
+              mirrors the affiliate partner&apos;s validation terms (Tracking) and
+              payment terms (Confirm);{" "}
               <span className="font-medium text-gray-700 dark:text-gray-300">
                 Manual
               </span>{" "}
@@ -1776,7 +1777,7 @@ export default function CreateBrandForm() {
               preview.source === "manual"
                 ? "Manual — set for this brand"
                 : preview.source === "partner"
-                  ? "Auto — from partner validation terms"
+                  ? "Auto — from partner validation and payment terms"
                   : "Auto — platform default (no partner terms on file)";
             return (
               <>
@@ -1866,7 +1867,8 @@ export default function CreateBrandForm() {
               }
             />
             <TrackingPeriodManualEditor
-              mode={trackingPeriodMode}
+              trackingMode={trackingPeriodMode}
+              confirmMode={trackingPeriodMode}
               flowType={flowType}
               trackingDays={trackingDays}
               confirmDays={confirmDays}
