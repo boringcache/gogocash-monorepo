@@ -1870,6 +1870,26 @@ function handleMockGET(
       filtered = filtered.filter(
         (w) => (w.status || "").toLowerCase() === statusFilter,
       );
+    } else {
+      // Mirror the API's `excludeStatus`: the withdraw screen's handled table is
+      // the full list minus the standalone Pending queue above it. Without this
+      // the mock repeats every pending row in both tables — and because mock is
+      // what the preview and local dev run on, the split looks broken there
+      // while the real API behaves correctly.
+      //
+      // In the `else` for the same reason the API puts it there: an exact status
+      // is the more specific request and wins.
+      const excluded = (searchParams.get("excludeStatus") ?? "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
+      if (excluded.length) {
+        // Matches Mongo's $nin: a row with no status at all is NOT excluded, so
+        // legacy rows stay visible instead of vanishing from both tables.
+        filtered = filtered.filter(
+          (w) => !excluded.includes((w.status || "").toLowerCase()),
+        );
+      }
     }
     const methodFilter = searchParams.get("method")?.trim() ?? "";
     if (methodFilter) {
@@ -3634,6 +3654,63 @@ async function handleMockPATCH(
 ): Promise<MockApiResult> {
   const b = (body || {}) as Record<string, unknown>;
 
+  /**
+   * Approve / reject a withdrawal — the action behind the Check Request modal.
+   *
+   * Mirrors the REAL API's refusals rather than just accepting anything, because
+   * mock is what the preview and local dev run on: a mock that says yes to a
+   * reasonless rejection would make the server-side rule look optional right up
+   * until it fired in staging.
+   */
+  if (path[0] === "admin" && path[1] === "update-request-withdraw") {
+    const id = String(b.id ?? "").trim();
+    const status = String(b.status ?? "")
+      .trim()
+      .toLowerCase();
+    const row = mockWithdraws.find((w) => w._id === id) as
+      | (Record<string, unknown> & { method?: string; status?: string })
+      | undefined;
+
+    if (!row) {
+      return jsonErr(404, { message: "Withdrawal request not found." });
+    }
+    if (!["approved", "rejected", "pending"].includes(status)) {
+      return jsonErr(400, { message: "The status you provided is not valid." });
+    }
+    if (row.method !== "bank_transfer") {
+      return jsonErr(409, {
+        message:
+          "This endpoint can update bank-transfer withdrawals only. Use the dedicated settlement action for other payout methods.",
+      });
+    }
+
+    if (status === "rejected") {
+      const reason = String(b.rejection_reason ?? "").trim();
+      // Same wording as the API so the toast an operator sees while testing is
+      // the toast they would see in production.
+      if (!reason) {
+        return jsonErr(400, {
+          message: "A reason is required when rejecting a withdrawal request.",
+        });
+      }
+      if (reason.length > 500) {
+        return jsonErr(400, {
+          message: "The rejection reason you provided is not valid.",
+        });
+      }
+      row.rejection_reason = reason;
+    }
+
+    row.status = status;
+    // The client sends the slip as `file`; PATCH has already turned an uploaded
+    // File into a stored path string.
+    if (typeof b.file === "string" && b.file) {
+      row.slip_file = b.file;
+    }
+    row.updatedAt = new Date().toISOString();
+    return ok(row);
+  }
+
   if (path[0] === "admin" && path[1] === "market-availability") {
     const market = String(b.market ?? "").toUpperCase();
     if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
@@ -4411,6 +4488,13 @@ function requiredWritePermission(
   // this the fail-closed `admin` rule below would demand "adminUsers:manage",
   // over-restricting a route the API itself gates at `support`.
   if (p0 === "admin" && p1 === "notifications") return "withdraw:manage";
+
+  // Approving/rejecting a payout is a withdrawal action, not admin-user
+  // management. Without this the fail-closed `admin` rule below demands
+  // "adminUsers:manage", so an operator who may settle withdrawals but not
+  // manage admins would be refused here and nowhere else.
+  if (p0 === "admin" && p1 === "update-request-withdraw")
+    return "withdraw:approve";
 
   if (p0 === "withdraw") return "withdraw:manage";
 
