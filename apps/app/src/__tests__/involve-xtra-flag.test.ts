@@ -74,4 +74,26 @@ describe("involve-xtra flag wiring (source-pinned; stays dark until creds)", () 
     expect(s).toContain("isInvolveXtraShopsEnabled");
     expect(s).toContain("mapExploreShopsToDirectoryStores");
   });
+
+  // #1874 leftover — Explore is dark, but GoLink paste and `?xtra=1` still
+  // called registerXtraClick. Both must read the same flag.
+  it("the shop detail route gates ?xtra=1 behind the flag", () => {
+    const s = readMobileFile("app/shop/[id].tsx");
+    expect(s).toContain("isInvolveXtraShopsEnabled");
+    expect(s).toContain('normalizeRouteParam(xtra) === "1"');
+  });
+
+  it("Shop Detail Shop Now also gates registerXtraClick behind the flag", () => {
+    const s = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+    expect(s).toContain("isInvolveXtraShopsEnabled");
+    expect(s).toContain("liveXtra");
+    expect(s).toContain("registerXtraClick");
+  });
+
+  it("GoLink resolution and click-out gate Xtra lookup and registerXtraClick behind the flag", () => {
+    const s = readMobileFile("src/features/useGoLinkResolution.ts");
+    expect(s).toContain("isInvolveXtraShopsEnabled");
+    expect(s).toContain("isLiveXtraOffer");
+    expect(s).toContain("registerXtraClick");
+  });
 });
