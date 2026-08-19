@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Image, StyleSheet, View } from "react-native";
 
 import cashbackShortcutArt from "../../assets/shortcut-card-cashback.png";
+import inviteFriendsShortcutArt from "../../assets/shortcut-card-invite-friends.png";
 import missingOrdersShortcutArt from "../../assets/shortcut-card-track-order.png";
 import termsShortcutArt from "../../assets/shortcut-card-terms.png";
 import withdrawShortcutArt from "../../assets/shortcut-card-withdraw.png";
@@ -43,6 +44,7 @@ const SHORTCUT_CARD_ROUTES = {
   terms: "/terms-of-service",
   withdraw: "/withdraw",
   missingOrders: "/missing-orders",
+  inviteFriends: "/referral",
 } as const;
 
 const SHORTCUT_CARD_ART = {
@@ -51,6 +53,7 @@ const SHORTCUT_CARD_ART = {
   withdraw: withdrawShortcutArt,
   /* The asset is named for the picture (a tracked parcel), the card for the job. */
   missingOrders: missingOrdersShortcutArt,
+  inviteFriends: inviteFriendsShortcutArt,
 } as const;
 
 export type ShortcutCardId = "support" | keyof typeof SHORTCUT_CARD_ART;
@@ -99,7 +102,8 @@ export function ShortcutCardGroup({
                 setOpenGuideUrl(learnCenterGuideLinks.shopping);
                 return;
               }
-              router.push(SHORTCUT_CARD_ROUTES[id]);
+              const route = SHORTCUT_CARD_ROUTES[id];
+              if (route) router.push(route);
             }}
             title={tc(card.title)}
           />
