@@ -1374,7 +1374,7 @@ describe('AdminController', () => {
       ).toEqual(['conversion:manage']);
     });
 
-    it('updateRequestWithdraw > given a file and dto > then it forwards the authenticated actor', () => {
+    it('updateRequestWithdraw > given a file and dto > then it forwards the authenticated actor', async () => {
       const file = { originalname: 'slip.png' } as Express.Multer.File;
       const dto = { status: 'approved', id: 'w-1' };
       const req = {
@@ -1384,11 +1384,12 @@ describe('AdminController', () => {
           username: 'Approver',
         },
       } as unknown as Request;
-      controller.updateRequestWithdraw(file, dto as never, req);
+      await controller.updateRequestWithdraw(file, dto as never, req);
       expect(adminService.updateRequestWithdraw).toHaveBeenCalledWith(
         dto,
         file,
         { id: 'admin-7', label: 'Approver' },
+        HQ_ACCESS,
       );
     });
 

@@ -596,6 +596,7 @@ export class AdminService {
     updateRequestWithdrawDto: UpdateRequestWithdrawDto,
     file: Express.Multer.File,
     actor: AdminActor,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const withdrawId = requireObjectId(
       updateRequestWithdrawDto.id,
@@ -676,6 +677,14 @@ export class AdminService {
         if (!existing) {
           throw new NotFoundException('Withdrawal request not found.');
         }
+        const owner = existing.user_id
+          ? await this.userModel
+              .findById(existing.user_id)
+              .session(session)
+              .lean()
+              .exec()
+          : null;
+        assertInScope(marketCodesOf(owner ?? {}), access.countrySet);
 
         if (existing.method !== 'bank_transfer') {
           throw new ConflictException(
