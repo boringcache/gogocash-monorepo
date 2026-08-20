@@ -4,13 +4,16 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Post,
   Put,
+  Req,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -20,7 +23,13 @@ import {
 } from '@nestjs/swagger';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { RequirePermission } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
+import {
+  HQ_ACCESS,
+  assertCanMutateGlobal,
+} from 'src/admin/scope/admin-geo-scope';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AggregatePolicyCommandDto } from './dto/aggregate-policy.dto';
@@ -48,7 +57,15 @@ export class PolicyController {
     private readonly policy: PolicyService,
     private readonly aggregatePolicy: PolicyAggregateService,
     private readonly categoryIntegrity: CategoryIntegrityService,
+    @Optional() private readonly adminScope?: AdminScopeService,
   ) {}
+
+  private async requireGlobalWrite(req?: Request): Promise<void> {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    assertCanMutateGlobal(access);
+  }
 
   @Get('category/:id')
   @UseGuards(RateLimitGuard)
@@ -91,6 +108,7 @@ export class PolicyController {
     CategoryIntegrityReadinessGuard,
   )
   @Roles('support')
+  @RequirePermission('brands:manage')
   @UseInterceptors(
     FileInterceptor('default_banner', {
       limits: { fileSize: 10 * 1024 * 1024 },
@@ -102,25 +120,29 @@ export class PolicyController {
     summary:
       'Admin — atomically create/update category metadata and its localized policy.',
   })
-  aggregate(
+  async aggregate(
     @Body() dto: AggregatePolicyCommandDto,
     @UploadedFile() defaultBanner?: Express.Multer.File,
+    @Req() req?: Request,
   ) {
     if (defaultBanner && !defaultBanner.mimetype?.startsWith('image/')) {
       throw new BadRequestException('Default banner must be an image file');
     }
+    await this.requireGlobalWrite(req);
     return this.aggregatePolicy.execute(dto, defaultBanner);
   }
 
   @Put()
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('support')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Admin — upsert (create or replace) a category policy.',
   })
-  upsert(@Body() dto: UpsertPolicyDto) {
+  async upsert(@Body() dto: UpsertPolicyDto, @Req() req?: Request) {
+    await this.requireGlobalWrite(req);
     return this.categoryIntegrity.withNormalWrite({
       legacy: () => this.policy.upsert(dto),
       enforced: () =>
@@ -136,25 +158,34 @@ export class PolicyController {
   // Approver+: hard-deletes every locale's policy content with no revision
   // history (#377), matching the offer-delete tier.
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Admin — delete policy content/media while keeping the category.',
   })
-  deleteContent(
+  async deleteContent(
     @Param('id') id: string,
     @Body() dto: CategoryLifecycleCommandDto,
+    @Req() req?: Request,
   ) {
+    await this.requireGlobalWrite(req);
     return this.categoryIntegrity.deleteContent(id, dto);
   }
 
   @Post('category/:id/retire')
   @UseGuards(AuthAdminGuard, RolesGuard, CategoryIntegrityReadinessGuard)
   @Roles('support')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Admin — retire an unused policy category.' })
-  retire(@Param('id') id: string, @Body() dto: CategoryLifecycleCommandDto) {
+  async retire(
+    @Param('id') id: string,
+    @Body() dto: CategoryLifecycleCommandDto,
+    @Req() req?: Request,
+  ) {
+    await this.requireGlobalWrite(req);
     return this.categoryIntegrity.retire(id, dto);
   }
 
@@ -166,7 +197,12 @@ export class PolicyController {
   @ApiOperation({
     summary: 'Superadmin — purge a retired category after retention.',
   })
-  purge(@Param('id') id: string, @Body() dto: CategoryLifecycleCommandDto) {
+  async purge(
+    @Param('id') id: string,
+    @Body() dto: CategoryLifecycleCommandDto,
+    @Req() req?: Request,
+  ) {
+    await this.requireGlobalWrite(req);
     return this.categoryIntegrity.purge(id, dto);
   }
 
@@ -175,13 +211,15 @@ export class PolicyController {
   // Same content deletion as delete-content, so the tier moves in lockstep
   // (#377).
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({
     summary:
       'Admin compatibility — delete policy content while keeping the category.',
   })
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Req() req?: Request) {
+    await this.requireGlobalWrite(req);
     return this.categoryIntegrity.withNormalWrite({
       legacy: () => this.policy.remove(id),
       enforced: async () => {

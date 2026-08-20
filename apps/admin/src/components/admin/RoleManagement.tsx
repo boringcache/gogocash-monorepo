@@ -40,7 +40,7 @@ export default function RoleManagement() {
     can("adminUsers:manage") && !isRoleMutationEnabled();
   const qc = useQueryClient();
 
-  const { data, isLoading } = useRolesQuery();
+  const { data, isLoading, isError } = useRolesQuery();
   const roles = data?.data ?? [];
 
   const permissionGroups = useMemo(() => permissionsGroupedByCategory(), []);
@@ -159,6 +159,10 @@ export default function RoleManagement() {
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Define what each role can see and do. Assign roles in Admin Users.
           </p>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Market scope (HQ, region, or country) is assigned per user in Admin
+            Users, not on the role.
+          </p>
         </div>
         {mutationUnavailable && (
           <p className="max-w-xs shrink-0 text-xs leading-snug text-gray-500 dark:text-gray-400">
@@ -185,6 +189,10 @@ export default function RoleManagement() {
         {isLoading ? (
           <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
             Loading roles…
+          </p>
+        ) : isError ? (
+          <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            Could not load roles from the API. Refresh and try again.
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

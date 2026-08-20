@@ -25,6 +25,14 @@ import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
+import {
+  HQ_ACCESS,
+  assertInScope,
+  clampRequestedMarket,
+  marketCodesOf,
+  mergeMarketScope,
+  type AdminGeoAccess,
+} from 'src/admin/scope/admin-geo-scope';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
@@ -199,8 +207,22 @@ export class UserService {
      * drops the clause entirely, so the unfiltered query is unchanged.
      */
     market?: string,
+    access: AdminGeoAccess = HQ_ACCESS,
   ) {
     const skip = (page - 1) * limit;
+    const clamped = clampRequestedMarket(market, access.countrySet);
+    if (clamped.kind === 'empty') {
+      return {
+        data: [],
+        pagination: {
+          page,
+          limit,
+          total: 0,
+          totalPages: 0,
+        },
+      };
+    }
+    const requestedMarket = clamped.kind === 'value' ? clamped.value : market;
     const trimmedSearch = search?.trim() ?? '';
     const escapedSearch = escapeRegexLiteral(trimmedSearch);
 
@@ -220,14 +242,15 @@ export class UserService {
 
     // Composes as an implicit AND with the free-text search above: market pins
     // the bucket, search narrows within it.
-    const marketFilter = parseMarketListFilter(market);
+    const marketFilter = parseMarketListFilter(requestedMarket);
     if (marketFilter) {
       query.market = marketListFilterMatch(marketFilter);
     }
+    const scopedQuery = mergeMarketScope(query, access.countrySet);
 
     const [data, total] = await Promise.all([
-      this.userModel.find(query).skip(skip).limit(limit).exec(),
-      this.userModel.countDocuments(query).exec(),
+      this.userModel.find(scopedQuery).skip(skip).limit(limit).exec(),
+      this.userModel.countDocuments(scopedQuery).exec(),
     ]);
 
     const totalPages = Math.ceil(total / limit);
@@ -678,7 +701,10 @@ export class UserService {
     );
   }
 
-  async getBalanceMyCashback(userId: string) {
+  async getBalanceMyCashback(
+    userId: string,
+    access: AdminGeoAccess = HQ_ACCESS,
+  ) {
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(userId),
     });
@@ -686,6 +712,7 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
+    assertInScope(marketCodesOf(user), access.countrySet);
     // The old "no email AND no mobile => no match" guard is gone with the
     // heuristic it protected (#810). It existed because a phone-OTP customer has
     // no email and the email lookup then built `$regex: undefined`, which

@@ -16,6 +16,7 @@ import {
   UploadedFiles,
   ValidationPipe,
   Res,
+  Optional,
 } from '@nestjs/common';
 import { coerceOptionalDayCount } from 'src/offer/tracking-period.util';
 import { Request, Response } from 'express';
@@ -47,6 +48,13 @@ import {
 } from './dto/update-admin.dto';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
+import { AdminScopeService } from './scope/admin-scope.service';
+import { HQ_ACCESS } from './scope/admin-geo-scope';
+import { AdminRoleService } from './roles/admin-role.service';
+import {
+  permissionsForAdminRole,
+  presentBuiltInAdminRoles,
+} from './roles/built-in-admin-roles';
 import { ClosedBetaInviteService } from './closed-beta-invite.service';
 import {
   AcceptInviteDto,
@@ -69,6 +77,7 @@ import {
 import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
+import { RequirePermission } from './permissions.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
 import { ReleaseQuarantinedConversionDto } from './dto/release-quarantined-conversion.dto';
 import { AddConversionAdminDto } from './dto/add-conversion.dto';
@@ -224,93 +233,6 @@ function buildSpecificPageBannerUpdateDto(
   };
 }
 
-type AdminRoleDef = {
-  id: string;
-  label: string;
-  description: string;
-  system: boolean;
-  permissions: string[];
-};
-
-// Keep in lockstep with apps/admin `RESOURCES` — the admin panel prefers
-// GET /admin/roles over its static matrix. Omitting a resource here strips that
-// surface for every built-in role (e.g. missing `catalog` → /catalog/shops 403).
-const ADMIN_ROLE_PERMISSIONS = [
-  'dashboard',
-  'activity',
-  'users',
-  'adminUsers',
-  'brands',
-  'withdraw',
-  'fee',
-  'conversion',
-  'banner',
-  'catalog',
-  'inventory',
-  'orders',
-  'payments',
-  'coupon',
-  'quest',
-] as const;
-
-const allViewPermissions = ADMIN_ROLE_PERMISSIONS.map(
-  (resource) => `${resource}:view`,
-);
-const allManagePermissions = ADMIN_ROLE_PERMISSIONS.map(
-  (resource) => `${resource}:manage`,
-);
-
-const builtInAdminRoles: AdminRoleDef[] = [
-  {
-    id: 'super_admin',
-    label: 'Super Admin',
-    description: 'Full access, including managing admin users and roles.',
-    system: true,
-    permissions: [
-      ...allViewPermissions,
-      ...allManagePermissions,
-      'withdraw:approve',
-      'payments:refund',
-    ],
-  },
-  {
-    id: 'admin',
-    label: 'Admin',
-    description: 'Full operational access; cannot manage admin users.',
-    system: true,
-    permissions: [
-      ...allViewPermissions,
-      ...allManagePermissions.filter(
-        (permission) => permission !== 'adminUsers:manage',
-      ),
-      'withdraw:approve',
-      'payments:refund',
-    ],
-  },
-  {
-    id: 'editor',
-    label: 'Editor',
-    description:
-      'Manage content (brands, banners, coupons, quests, conversions); read the rest.',
-    system: true,
-    permissions: [
-      ...allViewPermissions,
-      'brands:manage',
-      'banner:manage',
-      'coupon:manage',
-      'quest:manage',
-      'conversion:manage',
-    ],
-  },
-  {
-    id: 'viewer',
-    label: 'Viewer',
-    description: 'Read-only access to everything.',
-    system: true,
-    permissions: allViewPermissions,
-  },
-];
-
 // Admin auth is enforced at the CLASS level so every route fails closed by
 // default; genuinely public routes opt out explicitly with @Public(). This is
 // the structural fix for routes that were silently exposed by a missing guard.
@@ -323,7 +245,24 @@ export class AdminController {
     private readonly adminInviteService: AdminInviteService,
     private readonly closedBetaInviteService: ClosedBetaInviteService,
     private readonly adminSessions: AdminSessionService,
+    private readonly adminScope: AdminScopeService,
+    @Optional() private readonly adminRoles?: AdminRoleService,
   ) {}
+
+  private async withPermissions<T>(value: T): Promise<T> {
+    if (!value || typeof value !== 'object') return value;
+    const record = value as { role?: unknown; permissions?: unknown };
+    if (Array.isArray(record.permissions)) return value;
+    const permissions = this.adminRoles
+      ? await this.adminRoles.permissionsForRole(
+          typeof record.role === 'string' ? record.role : undefined,
+        )
+      : permissionsForAdminRole(
+          typeof record.role === 'string' ? record.role : undefined,
+        );
+    record.permissions = permissions;
+    return value;
+  }
 
   /**
    * ADDITIVE ONLY. The response body is unchanged — same long-lived `token` the
@@ -366,7 +305,7 @@ export class AdminController {
     });
     response.cookie(cookie.name, cookie.value, cookie.options);
 
-    return result;
+    return this.withPermissions(result);
   }
 
   // ─── Admin invite + password reset (Resend-backed) ───
@@ -376,19 +315,24 @@ export class AdminController {
   // req.user.role is populated; it normalises UI/API role vocabularies.
   @UseGuards(RateLimitGuard, AuthAdminGuard, RolesGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
-  @Roles('superadmin')
+  @Roles('approver')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: InviteAdminUserDto })
   @Post('invite')
-  invite(
+  async invite(
     @Body(adminAuthValidation) body: InviteAdminUserDto,
     @Req() req: Request,
   ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
     return this.adminInviteService.invite(
       body.email,
       body.role,
       requireAdminActor(req),
+      body.scope,
+      access,
     );
   }
 
@@ -437,9 +381,20 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('profile')
-  getProfile(@Req() req: Request) {
-    const user = req['user'] as any;
-    return this.userAdminService.findById(user?.sub);
+  async getProfile(@Req() req: Request) {
+    const user = req['user'] as { sub?: string };
+    const profile = await this.userAdminService.findById(user?.sub);
+    const presented = await this.adminScope.presentUser(profile);
+    return this.withPermissions(presented);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('viewer')
+  @Get('regions')
+  listAdminRegions() {
+    return this.adminScope.listRegions();
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -447,13 +402,11 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('roles')
-  getRoles() {
-    return {
-      data: builtInAdminRoles.map((role) => ({
-        ...role,
-        permissions: [...role.permissions],
-      })),
-    };
+  async getRoles() {
+    const data = this.adminRoles
+      ? await this.adminRoles.list()
+      : presentBuiltInAdminRoles();
+    return { data };
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -461,13 +414,18 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('created-conversions')
-  getCreatedConversions(
+  async getCreatedConversions(
     @Query('limit') limit?: number,
     @Query('page') page?: number,
+    @Req() req?: Request,
   ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
     return this.adminService.getCreatedConversions(
       Number(limit) || 10,
       Number(page) || 1,
+      access,
     );
   }
 
@@ -476,8 +434,11 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('top-brands')
-  getTopBrands() {
-    return this.adminService.getTopBrands();
+  async getTopBrands(@Query('market') market?: string, @Req() req?: Request) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.getTopBrands(market, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -486,9 +447,22 @@ export class AdminController {
   // Homepage merchandising config (writes the banner config doc) — a mutation,
   // so it must not be reachable by a read-only viewer.
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put('top-brands')
-  saveTopBrands(@Body() body: SaveTopBrandsDto) {
-    return this.adminService.saveTopBrands(body);
+  async saveTopBrands(
+    @Body() body: SaveTopBrandsDto,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.saveTopBrands(
+      body,
+      market,
+      access,
+      req ? requireAdminActor(req) : undefined,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -496,8 +470,14 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('landing-rails')
-  getLandingRails() {
-    return this.adminService.getLandingRails();
+  async getLandingRails(
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.getLandingRails(market, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -506,9 +486,22 @@ export class AdminController {
   // Homepage curated rails — a mutation, so it must not be reachable by a
   // read-only viewer (mirrors the Top brands write gate).
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Put('landing-rails')
-  saveLandingRails(@Body() body: SaveLandingRailsDto) {
-    return this.adminService.saveLandingRails(body);
+  async saveLandingRails(
+    @Body() body: SaveLandingRailsDto,
+    @Query('market') market?: string,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.saveLandingRails(
+      body,
+      market,
+      access,
+      req ? requireAdminActor(req) : undefined,
+    );
   }
 
   // Creating an admin account is a superadmin action (parallels the gated
@@ -552,7 +545,7 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
   @Get('withdraw-all')
-  withdrawAll(
+  async withdrawAll(
     @Query('limit') limit?: number,
     @Query('page') page?: number,
     @Query('search') search?: string,
@@ -568,8 +561,11 @@ export class AdminController {
     // queue above it already owns. Unbound here it is silently dropped and that
     // table repeats the pending rows.
     @Query('excludeStatus') excludeStatus?: string,
+    @Req() req?: Request,
   ) {
-    // return this.adminService.findAll(page, limit, search);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
     return this.adminService.getWithdrawAll(
       page,
       limit,
@@ -578,6 +574,7 @@ export class AdminController {
       method,
       market,
       excludeStatus,
+      access,
     );
   }
 
@@ -586,7 +583,7 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('viewer')
   @Get('conversion-all')
-  getConversionAll(
+  async getConversionAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('search') search?: string,
@@ -594,7 +591,11 @@ export class AdminController {
     @Query('key') key?: string,
     /** #1890 — optional launch-market scope; see `withdrawAll`. */
     @Query('market') market?: string,
+    @Req() req?: Request,
   ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
     return this.adminService.getConversionAll(
       // NaN-guard: Number(undefined) is NaN, which defeats the service's
       // default params and reaches the aggregation as { $skip: NaN } (Mongo
@@ -605,6 +606,7 @@ export class AdminController {
       key,
       status,
       market,
+      access,
     );
   }
 
@@ -615,8 +617,14 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('getConversionInWithdraw')
-  getConversionInWithdraw(@Body() body: GetConversionInWithdrawDto) {
-    return this.adminService.getConversionInWithdraw(body.data);
+  async getConversionInWithdraw(
+    @Body() body: GetConversionInWithdrawDto,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.getConversionInWithdraw(body.data, access);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -641,12 +649,17 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('superadmin')
+  @RequirePermission('fee:manage')
   @Patch('update-fee-rate/:id')
-  updateFeeRate(
+  async updateFeeRate(
     @Param('id') id: string,
     @Body() updateAdminDto: UpdateFeeRateDto,
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateFeeRate(updateAdminDto, id);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateFeeRate(updateAdminDto, id, access);
   }
   // @Get(':id')
   // findOne(@Param('id') id: string) {
@@ -657,6 +670,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Roles('approver')
+  @RequirePermission('withdraw:manage')
   @Patch('update-request-withdraw')
   updateRequestWithdraw(
     @UploadedFile() file: Express.Multer.File,
@@ -728,7 +742,7 @@ export class AdminController {
   // offer content — raised from approver to superadmin per the Phase-2 review.
   @Roles('superadmin')
   @Patch('update-offer/:id')
-  updateOffer(
+  async updateOffer(
     @Param('id') id: string,
     @Body() updateAdminDto: UpdateOfferAdminDto,
     @UploadedFiles()
@@ -739,8 +753,9 @@ export class AdminController {
       banner?: Express.Multer.File[];
       logo_circle?: Express.Multer.File[];
     },
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateOffer(id, {
+    const updateData = {
       logo_desktop: files?.logo_desktop ? files?.logo_desktop?.[0] : null,
       logo_mobile: files?.logo_mobile ? files?.logo_mobile?.[0] : null,
       banner: files?.banner ? files?.banner?.[0] : null,
@@ -834,7 +849,11 @@ export class AdminController {
       ),
       custom_terms: coerceOptionalText(updateAdminDto.custom_terms),
       note_to_user: coerceOptionalText(updateAdminDto.note_to_user),
-    });
+    };
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.updateOffer(id, updateData, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -842,15 +861,19 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: ApproveOfferDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post('offer/:id/approve')
-  approveOffer(
+  async approveOffer(
     @Param('id') id: string,
     @Body() _body: ApproveOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
     const adminId = user?.sub ?? 'unknown';
-    return this.adminService.approveOffer(id, adminId);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.approveOffer(id, adminId, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -858,15 +881,19 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: RejectOfferDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post('offer/:id/reject')
-  rejectOffer(
+  async rejectOffer(
     @Param('id') id: string,
     @Body() body: RejectOfferDto,
     @Req() req: Request,
   ) {
     const user = req['user'] as { sub?: string } | undefined;
     const adminId = user?.sub ?? 'unknown';
-    return this.adminService.rejectOffer(id, adminId, body.reason);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.rejectOffer(id, adminId, body.reason, access);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -874,15 +901,23 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: CreateCategoryDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post('create-category')
-  createCategory(@Body() body: CreateCategoryDto) {
+  async createCategory(@Body() body: CreateCategoryDto, @Req() req?: Request) {
     // fetcherPost's tuple quirk sends `{ data: { name } }`; accept flat too.
     const rawName = body?.data?.name ?? body?.name;
     const name = typeof rawName === 'string' ? rawName.trim() : '';
     if (!name) {
       throw new BadRequestException('name is required');
     }
-    return this.adminService.createCategory(name);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req)
+      : HQ_ACCESS;
+    return this.adminService.createCategory(
+      name,
+      req ? requireAdminActor(req) : undefined,
+      access,
+    );
   }
 
   @UseInterceptors(
@@ -896,6 +931,7 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateCategoryBodyDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Patch('update-category/:id')
   updateCategory(
     @Param('id') id: string,
@@ -974,15 +1010,22 @@ export class AdminController {
   @ApiBearerAuth() // This directly applies Bearer authentication
   @ApiBody({ type: UpdateBannerHomeBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-home')
   updateBannerHome(
     @UploadedFiles()
     files: BannerUploadFiles,
     @Body() body: UpdateBannerHomeBodyDto,
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateBannerHome(
-      buildBannerUpdateDto(files, body),
-    );
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) =>
+        this.adminService.updateBannerHome(
+          buildBannerUpdateDto(files, body),
+          access,
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1006,16 +1049,23 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateSpecificPageBannerBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-specific-page/:target')
   updateSpecificPageBanner(
     @Param('target') target: string,
     @UploadedFiles() files: SpecificPageBannerUploadFiles,
     @Body() body: UpdateSpecificPageBannerBodyDto,
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateSpecificPageBanner(
-      target,
-      buildSpecificPageBannerUpdateDto(files, body),
-    );
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) =>
+        this.adminService.updateSpecificPageBanner(
+          target,
+          buildSpecificPageBannerUpdateDto(files, body),
+          access,
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1041,14 +1091,21 @@ export class AdminController {
   @ApiBearerAuth()
   @ApiBody({ type: UpdateBannerHomeBodyDto })
   @Roles('support')
+  @RequirePermission('banner:manage')
   @Post('banner-all-brand-page')
   updateAllBrandBanner(
     @UploadedFiles() files: BannerUploadFiles,
     @Body() body: UpdateBannerHomeBodyDto,
+    @Req() req?: Request,
   ) {
-    return this.adminService.updateAllBrandBanner(
-      buildBannerUpdateDto(files, body),
-    );
+    return this.adminScope
+      .resolveFromRequest(req ?? {})
+      .then((access) =>
+        this.adminService.updateAllBrandBanner(
+          buildBannerUpdateDto(files, body),
+          access,
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -1076,6 +1133,7 @@ export class AdminController {
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Roles('approver')
+  @RequirePermission('conversion:manage')
   @Patch('update-conversion/:id')
   updateConversionDataByConversionId(@Param('id') id: string) {
     // console.log('Updating conversion data for ID:', id);
@@ -1109,13 +1167,17 @@ export class AdminController {
    * rejected row into a payable state.
    */
   @Roles('approver')
+  @RequirePermission('conversion:manage')
   @Post('release-quarantined-conversion')
   async releaseQuarantinedConversion(
     @Body() body: ReleaseQuarantinedConversionDto,
     @Req() request: Request,
   ) {
     const actor = requireAdminActor(request);
-    return this.adminService.releaseQuarantinedConversion(body, actor);
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(request)
+      : HQ_ACCESS;
+    return this.adminService.releaseQuarantinedConversion(body, actor, access);
   }
 
   /**

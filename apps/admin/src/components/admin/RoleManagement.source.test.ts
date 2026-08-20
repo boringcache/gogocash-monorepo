@@ -32,4 +32,15 @@ describe("RoleManagement — permission descriptions UX", () => {
     expect(source).toContain("Manage = create or edit");
     expect(source).toContain("Approve / Refund = money moves");
   });
+
+  it("notes that market scope is assigned per user, not on the role", () => {
+    expect(source).toContain("Market scope");
+    expect(source).toContain("per user");
+    expect(source).toContain("not on the role");
+  });
+
+  it("surfaces a GET /admin/roles failure instead of an empty catalog", () => {
+    expect(source).toContain("isError");
+    expect(source).toContain("Could not load roles from the API");
+  });
 });

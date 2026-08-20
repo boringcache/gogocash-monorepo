@@ -24,6 +24,7 @@ import { ListBrandsDto } from './dto/list-brands.dto';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
+import { RequirePermission } from '../admin/permissions.decorator';
 import {
   CreateAffiliateIntegrationDto,
   UpdateAffiliateIntegrationDto,
@@ -34,6 +35,7 @@ import {
   StageAffiliateProductImportDto,
 } from './dto/affiliate-product-import.dto';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 
 type AdminRequest = Request & {
   user?: { sub?: string; email?: string; username?: string };
@@ -60,7 +62,10 @@ const BRAND_MEDIA_INTERCEPTOR = FileFieldsInterceptor(
 @ApiTags('Brand')
 @Controller('brand')
 export class BrandController {
-  constructor(private readonly brandService: BrandService) {}
+  constructor(
+    private readonly brandService: BrandService,
+    private readonly adminScope: AdminScopeService,
+  ) {}
 
   /**
    * Customer-facing variant resolver.
@@ -86,8 +91,10 @@ export class BrandController {
   @ApiSecurity('access-token')
   @Roles('viewer')
   @Get()
-  list(@Query() query: ListBrandsDto) {
-    return this.brandService.list(query);
+  list(@Query() query: ListBrandsDto, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.list(query, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -107,8 +114,10 @@ export class BrandController {
   @ApiSecurity('access-token')
   @Roles('viewer')
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.brandService.findOne(id);
+  findOne(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.findOne(id, access));
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -116,6 +125,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: CreateBrandDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post()
   @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
   create(
@@ -126,8 +136,18 @@ export class BrandController {
       logo_circle?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     } = {},
+    @Req() req: AdminRequest,
   ) {
-    return this.brandService.createWithMedia(dto, files);
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.createWithMedia(
+          dto,
+          files,
+          access,
+          mutationActor(req),
+        ),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -135,15 +155,25 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: UpdateBrandDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateBrandDto) {
-    return this.brandService.update(id, dto);
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateBrandDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.update(id, dto, access, mutationActor(req)),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post(':id/media')
   @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
   updateMedia(
@@ -155,8 +185,13 @@ export class BrandController {
       logo_circle?: Express.Multer.File[];
       banner?: Express.Multer.File[];
     } = {},
+    @Req() req: AdminRequest,
   ) {
-    return this.brandService.updateMedia(id, files, idempotencyKey);
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.updateMedia(id, files, idempotencyKey, access),
+      );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -241,6 +276,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: StageAffiliateProductImportDto })
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Post(':id/product-imports')
   stageProductImport(
     @Param('id') id: string,
@@ -254,6 +290,7 @@ export class BrandController {
   @ApiSecurity('access-token')
   @ApiBody({ type: ReviewAffiliateProductImportDto })
   @Roles('approver')
+  @RequirePermission('brands:manage')
   @Post(':id/product-imports/:importId/review')
   reviewProductImport(
     @Param('id') id: string,
@@ -273,8 +310,13 @@ export class BrandController {
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Roles('support')
+  @RequirePermission('brands:manage')
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.brandService.softDelete(id);
+  remove(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.brandService.softDelete(id, access, mutationActor(req)),
+      );
   }
 }

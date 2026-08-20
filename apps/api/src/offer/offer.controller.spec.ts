@@ -6,9 +6,12 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { PERMISSIONS_KEY } from 'src/admin/permissions.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { OfferController } from './offer.controller';
 import { OfferService } from './offer.service';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { AdminScopeService } from 'src/admin/scope/admin-scope.service';
 import {
   GetMissingOrderDto,
   GetMyOfferDto,
@@ -95,6 +98,12 @@ function makeAuthRequest(sub: string, query: Record<string, unknown> = {}) {
   };
 }
 
+function createAdminScopeStub(): AdminScopeService {
+  return {
+    resolveFromRequest: jest.fn().mockResolvedValue(HQ_ACCESS),
+  } as unknown as AdminScopeService;
+}
+
 describe('OfferController', () => {
   let controller: OfferController;
   let service: OfferServiceMock;
@@ -104,7 +113,10 @@ describe('OfferController', () => {
     // Guards/interceptors are metadata-only and never run on a hand-built
     // instance, so we avoid pulling JwtService/Reflector/Firebase into the test.
     service = createOfferServiceMock();
-    controller = new OfferController(service as unknown as OfferService);
+    controller = new OfferController(
+      service as unknown as OfferService,
+      createAdminScopeStub(),
+    );
   });
 
   it('should be defined', () => {
@@ -170,11 +182,24 @@ describe('OfferController', () => {
       const logo = { originalname: 'logo.png' } as Express.Multer.File;
 
       await expect(
-        controller.createOffer(body, { logo_desktop: [logo] }),
+        controller.createOffer(body, { logo_desktop: [logo] }, makeRequest({})),
       ).resolves.toEqual({ _id: 'offer-new' });
-      expect(service.createAdminOffer).toHaveBeenCalledWith(body, {
-        logo_desktop: [logo],
-      });
+      expect(service.createAdminOffer).toHaveBeenCalledWith(
+        body,
+        {
+          logo_desktop: [logo],
+        },
+        HQ_ACCESS,
+      );
+    });
+
+    it('createOffer > requires brands:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.createOffer,
+        ),
+      ).toEqual(['brands:manage']);
     });
   });
 
@@ -185,7 +210,7 @@ describe('OfferController', () => {
       await controller.getCoupon(makeRequest(), 3, 25, 'nike');
 
       expect(service.getCoupon).toHaveBeenCalledTimes(1);
-      expect(service.getCoupon).toHaveBeenCalledWith(3, 25, 'nike');
+      expect(service.getCoupon).toHaveBeenCalledWith(3, 25, 'nike', HQ_ACCESS);
     });
   });
 
@@ -212,7 +237,16 @@ describe('OfferController', () => {
       await controller.updateCoupon(makeRequest(), body);
 
       expect(service.updateCoupon).toHaveBeenCalledTimes(1);
-      expect(service.updateCoupon).toHaveBeenCalledWith(body);
+      expect(service.updateCoupon).toHaveBeenCalledWith(body, HQ_ACCESS);
+    });
+
+    it('updateCoupon > requires coupon:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.updateCoupon,
+        ),
+      ).toEqual(['coupon:manage']);
     });
   });
 
@@ -225,6 +259,9 @@ describe('OfferController', () => {
         expect.arrayContaining([AuthAdminGuard, RolesGuard]),
       );
       expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['approver']);
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, method)).toEqual([
+        'coupon:manage',
+      ]);
 
       await expect(
         controller.archiveCoupon(
@@ -237,10 +274,14 @@ describe('OfferController', () => {
           'coupon-1',
         ),
       ).resolves.toEqual({ archived: true });
-      expect(service.archiveCoupon).toHaveBeenCalledWith('coupon-1', {
-        adminEmail: 'approver@gogocash.co',
-        adminId: 'admin-42',
-      });
+      expect(service.archiveCoupon).toHaveBeenCalledWith(
+        'coupon-1',
+        {
+          adminEmail: 'approver@gogocash.co',
+          adminId: 'admin-42',
+        },
+        HQ_ACCESS,
+      );
     });
 
     it('fails closed when the authenticated token lacks an operator id', async () => {
@@ -382,13 +423,15 @@ describe('OfferController', () => {
     // Admin listing must forward admin=true AND the curation filters in the
     // 7th positional slot — this is the boundary that lets admins see
     // pending_review / rejected / per-source offers.
-    it('findAllAdmin > given empty query > then forwards defaults, admin=true, and empty (undefined) curation filters', () => {
-      controller.findAllAdmin(makeRequest({}));
+    it('findAllAdmin > given empty query > then forwards defaults, admin=true, and empty (undefined) curation filters', async () => {
+      await controller.findAllAdmin(makeRequest({}));
 
       expect(service.findAll).toHaveBeenCalledTimes(1);
       expect(service.findAll).toHaveBeenCalledWith(1, 10, '', '', '', true, {
         status: undefined,
         source: undefined,
+        market: undefined,
+        countrySet: 'all',
       });
     });
 
@@ -397,17 +440,19 @@ describe('OfferController', () => {
     // for 300 (QuestTable) and 200 (pending review). If someone "tidies" the
     // clamp down into the service, this fails instead of the console silently
     // truncating to 100 rows.
-    it('findAllAdmin > given the admin console limit of 300 > then forwards it UNCAPPED', () => {
-      controller.findAllAdmin(makeRequest({ limit: '300' }));
+    it('findAllAdmin > given the admin console limit of 300 > then forwards it UNCAPPED', async () => {
+      await controller.findAllAdmin(makeRequest({ limit: '300' }));
 
       expect(service.findAll).toHaveBeenCalledWith(1, 300, '', '', '', true, {
         status: undefined,
         source: undefined,
+        market: undefined,
+        countrySet: 'all',
       });
     });
 
-    it('findAllAdmin > given status and source filters > then forwards them inside the curation-filter object', () => {
-      controller.findAllAdmin(
+    it('findAllAdmin > given status and source filters > then forwards them inside the curation-filter object', async () => {
+      await controller.findAllAdmin(
         makeRequest({
           page: '2',
           limit: '20',
@@ -429,6 +474,8 @@ describe('OfferController', () => {
         {
           status: 'pending_review',
           source: 'involve',
+          market: undefined,
+          countrySet: 'all',
         },
       );
     });
@@ -444,11 +491,24 @@ describe('OfferController', () => {
 
   describe('findOneAdmin', () => {
     it('findOneAdmin > given an id path param > then forwards it to the full admin detail read', async () => {
-      await expect(controller.findOneAdmin('offer-7')).resolves.toEqual({
+      await expect(
+        controller.findOneAdmin('offer-7', makeRequest({})),
+      ).resolves.toEqual({
         _id: 'offer-1',
         merchant_domains: ['merchant.example'],
       });
-      expect(service.findOneAdmin).toHaveBeenCalledWith('offer-7');
+      expect(service.findOneAdmin).toHaveBeenCalledWith('offer-7', HQ_ACCESS);
+    });
+  });
+
+  describe('removeOffer', () => {
+    it('removeOffer > requires brands:manage in addition to approver rank', () => {
+      expect(
+        Reflect.getMetadata(
+          PERMISSIONS_KEY,
+          OfferController.prototype.removeOffer,
+        ),
+      ).toEqual(['brands:manage']);
     });
   });
 

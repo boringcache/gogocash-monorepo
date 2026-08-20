@@ -16,6 +16,7 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
+import { RequirePermission } from '../admin/permissions.decorator';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { RateLimit } from '../auth/rate-limit.decorator';
@@ -23,6 +24,7 @@ import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard'
 import { TermsAccess } from '../legal-documents/terms-access.decorator';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
+import { AdminScopeService } from '../admin/scope/admin-scope.service';
 import { CommerceService } from './commerce.service';
 import {
   CreateCatalogBannerDto,
@@ -92,6 +94,7 @@ export class AdminCatalogController {
   constructor(
     private readonly catalogService: CatalogService,
     private readonly mediaService: CatalogMediaService,
+    private readonly adminScope: AdminScopeService,
   ) {}
 
   @Get('banners')
@@ -101,6 +104,7 @@ export class AdminCatalogController {
 
   @Post('banners')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createBanner(
     @Body() dto: CreateCatalogBannerDto,
     @Req() req: { user?: RequestUser },
@@ -110,6 +114,7 @@ export class AdminCatalogController {
 
   @Put('banners/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateBanner(
     @Param('id') id: string,
     @Body() dto: UpdateCatalogBannerDto,
@@ -120,62 +125,99 @@ export class AdminCatalogController {
 
   @Delete('banners/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   archiveBanner(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
     return this.catalogService.archiveBanner(id, requestActor(req));
   }
 
   @Get('brands')
-  listBrands(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminBrands(query);
+  listBrands(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminBrands(query, access));
   }
 
   @Get('shops')
-  listShops(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminShops(query);
+  listShops(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminShops(query, access));
   }
 
   @Put('shops/:brandId')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateShop(
     @Param('brandId') brandId: string,
     @Body() dto: UpdateShopDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.updateShop(brandId, dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.updateShop(brandId, dto, requestActor(req), access),
+      );
   }
 
   @Get('products')
-  listProducts(@Query() query: ListCatalogDto) {
-    return this.catalogService.listAdminProducts(query);
+  listProducts(
+    @Query() query: ListCatalogDto,
+    @Req() req: { user?: RequestUser },
+  ) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.catalogService.listAdminProducts(query, access));
   }
 
   @Post('products')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createProduct(
     @Body() dto: CreateCatalogProductDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.createProduct(dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.createProduct(dto, requestActor(req), access),
+      );
   }
 
   @Put('products/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   updateProduct(
     @Param('id') id: string,
     @Body() dto: UpdateCatalogProductDto,
     @Req() req: { user?: RequestUser },
   ) {
-    return this.catalogService.updateProduct(id, dto, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.updateProduct(id, dto, requestActor(req), access),
+      );
   }
 
   @Delete('products/:id')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   archiveProduct(@Param('id') id: string, @Req() req: { user?: RequestUser }) {
-    return this.catalogService.archiveProduct(id, requestActor(req));
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) =>
+        this.catalogService.archiveProduct(id, requestActor(req), access),
+      );
   }
 
   @Post('media/uploads')
   @Roles('approver')
+  @RequirePermission('catalog:manage')
   createMediaUpload(@Body() dto: CreateMediaUploadDto) {
     return this.mediaService.createSignedUpload(dto);
   }
@@ -259,6 +301,7 @@ export class AdminCommerceController {
 
   @Put('orders/:id/status')
   @Roles('approver')
+  @RequirePermission('orders:manage')
   updateOrderStatus(
     @Param('id') id: string,
     @Body() dto: UpdateOrderStatusDto,
