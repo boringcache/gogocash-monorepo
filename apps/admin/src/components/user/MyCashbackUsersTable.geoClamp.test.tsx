@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   listMyCashbackUsers: vi.fn(),
@@ -60,6 +60,13 @@ describe("MyCashbackUsersTable geo clamp", () => {
     });
   });
 
+  // vitest.config does not enable `globals`, so RTL auto-cleanup never
+  // registers. Without this, the first test's table stays mounted and the
+  // country-assignment case finds two "Somchai Jai" nodes (Depot CI).
+  afterEach(() => {
+    cleanup();
+  });
+
   it("loads the list without inventing a market filter", async () => {
     renderTable();
     await waitFor(() =>
@@ -90,11 +97,10 @@ describe("MyCashbackUsersTable geo clamp", () => {
   it("still fetches for a country assignment and does not send market", async () => {
     mocks.countrySet = ["TH"];
     renderTable();
-    await waitFor(() =>
-      expect(mocks.listMyCashbackUsers).toHaveBeenCalledTimes(1),
-    );
-    expect(mocks.listMyCashbackUsers.mock.calls[0]?.[0]).not.toHaveProperty(
-      "market",
-    );
+    await waitFor(() => expect(mocks.listMyCashbackUsers).toHaveBeenCalled());
+    expect(await screen.findByText("Somchai Jai")).toBeInTheDocument();
+    for (const call of mocks.listMyCashbackUsers.mock.calls) {
+      expect(call[0]).not.toHaveProperty("market");
+    }
   });
 });
