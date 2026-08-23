@@ -65,9 +65,13 @@ describe("markets cockpit routes", () => {
 
   it("exposes Create country on the markets index", () => {
     expect(countryWorkspace).toBeTruthy();
-    expect(
-      readFileSync(new URL("./CreateCountryForm.tsx", import.meta.url), "utf8"),
-    ).toContain("createCountry");
+    const createCountryForm = readFileSync(
+      new URL("./CreateCountryForm.tsx", import.meta.url),
+      "utf8",
+    );
+    expect(createCountryForm).toContain("createCountry");
+    expect(createCountryForm).toContain("COUNTRY_LOCALE_PACKS");
+    expect(createCountryForm).toContain("identity until a catalog lands");
     expect(
       readFileSync(new URL("./MarketsIndex.tsx", import.meta.url), "utf8"),
     ).toContain("CreateCountryForm");

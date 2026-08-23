@@ -3,6 +3,7 @@ import { MODULE_METADATA } from '@nestjs/common/constants';
 import { AppModule } from 'src/app.module';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
+import { CountriesModule } from 'src/countries/countries.module';
 
 import { AppOpenPopupAdminController } from './app-open-popup-admin.controller';
 import { AppOpenPopupController } from './app-open-popup.controller';
@@ -31,6 +32,12 @@ describe('AppOpenPopupModule', () => {
     expect(providers).toEqual(
       expect.arrayContaining([AppOpenPopupService, AuthAdminGuard, RolesGuard]),
     );
+  });
+
+  it('imports CountriesModule so public getActive can read country.timezone', () => {
+    const imports =
+      Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppOpenPopupModule) ?? [];
+    expect(imports).toEqual(expect.arrayContaining([CountriesModule]));
   });
 
   it('is registered on the root AppModule', () => {

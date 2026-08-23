@@ -21,7 +21,7 @@ export class AppOpenPopupController {
   @Get()
   @ApiOperation({
     summary:
-      'Popups to show on app open right now (active window evaluated in Asia/Bangkok), ordered.',
+      'Popups to show on app open right now (active window evaluated in the country timezone), ordered.',
   })
   @ApiOkResponse({
     schema: {

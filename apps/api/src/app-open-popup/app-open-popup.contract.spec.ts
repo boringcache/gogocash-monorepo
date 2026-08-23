@@ -3,10 +3,12 @@ import {
   APP_OPEN_POPUP_TIMEZONE,
   MAX_APP_OPEN_POPUPS,
   bangkokCalendarDay,
+  calendarDayIn,
   getAppOpenPopupUiStatus,
   hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
   isAppOpenPopupCustomerVisible,
+  popupUtcOffsetMinutes,
   selectActiveAppOpenPopups,
   type AppOpenPopup,
 } from './app-open-popup.contract';
@@ -37,6 +39,29 @@ describe('app-open-popup contract constants', () => {
     expect(MAX_APP_OPEN_POPUPS).toBe(3);
     expect([...APP_OPEN_POPUP_DURATIONS]).toEqual(['3', '5', 'until_close']);
     expect(APP_OPEN_POPUP_TIMEZONE).toBe('Asia/Bangkok');
+  });
+});
+
+describe('calendarDayIn', () => {
+  it('TIMEZONE BOUNDARY: 16:00Z is still the 26th in Bangkok and already the 27th in Manila', () => {
+    // 2026-07-26T16:00Z = 23:00 Bangkok (UTC+7) = 00:00 Manila (UTC+8).
+    expect(calendarDayIn(BKK_2026_07_26_2300, 'Asia/Bangkok')).toBe(
+      '2026-07-26',
+    );
+    expect(calendarDayIn(BKK_2026_07_26_2300, 'Asia/Manila')).toBe(
+      '2026-07-27',
+    );
+    expect(calendarDayIn(BKK_2026_07_26_2300, 'Asia/Ho_Chi_Minh')).toBe(
+      '2026-07-26',
+    );
+  });
+
+  it('unknown IANA names fail closed to Bangkok rather than throwing', () => {
+    expect(calendarDayIn(BKK_2026_07_26_2300, 'Mars/Phobos')).toBe(
+      calendarDayIn(BKK_2026_07_26_2300, 'Asia/Bangkok'),
+    );
+    expect(popupUtcOffsetMinutes('Asia/Manila')).toBe(480);
+    expect(popupUtcOffsetMinutes('not-a-zone')).toBe(420);
   });
 });
 
@@ -111,6 +136,21 @@ describe('isAppOpenPopupActive', () => {
         popup({ startDate: '2026-07-27' }),
         BKK_2026_07_27_0000,
       ),
+    ).toBe(true);
+  });
+
+  it('TIMEZONE BOUNDARY: a PH popup ending the 26th is already ended at 16:00Z', () => {
+    // Manila is one hour ahead of Bangkok. The same instant that is still
+    // the 26th in Bangkok is midnight on the 27th in Manila.
+    const ending = popup({ endForever: false, endDate: '2026-07-26' });
+    expect(
+      isAppOpenPopupActive(ending, BKK_2026_07_26_2300, 'Asia/Bangkok'),
+    ).toBe(true);
+    expect(
+      isAppOpenPopupActive(ending, BKK_2026_07_26_2300, 'Asia/Manila'),
+    ).toBe(false);
+    expect(
+      isAppOpenPopupActive(ending, BKK_2026_07_26_2300, 'Asia/Ho_Chi_Minh'),
     ).toBe(true);
   });
 

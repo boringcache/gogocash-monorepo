@@ -13,7 +13,11 @@
  * shape as `quest-active-filter.ts`.
  */
 
-/** Asia/Bangkok is UTC+7 year-round — Thailand observes no DST. */
+/**
+ * Asia/Bangkok is UTC+7 year-round — Thailand observes no DST.
+ * Country OS Phase 4 evaluates popup windows in country.timezone; Quest day
+ * buckets stay Bangkok until a dedicated Quest TZ design.
+ */
 const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -51,14 +51,14 @@ export class AppOpenPopupItem {
   })
   duration: string;
 
-  /** Inclusive first Asia/Bangkok day, `YYYY-MM-DD`. '' = no fixed start. */
+  /** Inclusive first calendar day in the country timezone, `YYYY-MM-DD`. '' = no fixed start. */
   @Prop({ default: '' })
   start_date: string;
 
   @Prop({ default: true })
   end_forever: boolean;
 
-  /** Inclusive last Asia/Bangkok day, `YYYY-MM-DD`. '' when end_forever. */
+  /** Inclusive last calendar day in the country timezone. '' when end_forever. */
   @Prop({ default: '' })
   end_date: string;
 

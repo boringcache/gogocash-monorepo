@@ -6,6 +6,7 @@ import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { CountriesModule } from 'src/countries/countries.module';
 import { MediaModule } from 'src/media/media.module';
 
 import { AppOpenPopupAdminController } from './app-open-popup-admin.controller';
@@ -22,6 +23,7 @@ import {
     // so popup artwork travels the exact same path as banner artwork.
     AdminRoleModule,
     AdminScopeModule,
+    CountriesModule,
     MediaModule,
     MongooseModule.forFeature([
       { name: AppOpenPopupSet.name, schema: AppOpenPopupSetSchema },

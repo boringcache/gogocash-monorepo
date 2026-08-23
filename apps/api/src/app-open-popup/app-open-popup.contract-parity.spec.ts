@@ -36,6 +36,8 @@ describe('app-open-popup contract parity', () => {
     expect(typeof contracts.getAppOpenPopupUiStatus).toBe('function');
     expect(typeof contracts.selectActiveAppOpenPopups).toBe('function');
     expect(typeof contracts.bangkokCalendarDay).toBe('function');
+    expect(typeof contracts.calendarDayIn).toBe('function');
+    expect(typeof contracts.popupUtcOffsetMinutes).toBe('function');
     expect(contracts.MAX_APP_OPEN_POPUPS).toBe(apiContract.MAX_APP_OPEN_POPUPS);
     expect([...contracts.APP_OPEN_POPUP_DURATIONS]).toEqual([
       ...apiContract.APP_OPEN_POPUP_DURATIONS,
@@ -63,6 +65,27 @@ describe('app-open-popup contract parity', () => {
     }
   });
 
+  it('agrees on calendarDayIn and the SEA offset table', () => {
+    const now = new Date('2026-07-26T16:00:00.000Z');
+    for (const timezone of [
+      'Asia/Bangkok',
+      'Asia/Manila',
+      'Asia/Ho_Chi_Minh',
+      'Asia/Singapore',
+      'not-a-zone',
+    ]) {
+      expect(contracts.calendarDayIn(now, timezone)).toBe(
+        apiContract.calendarDayIn(now, timezone),
+      );
+      expect(contracts.popupUtcOffsetMinutes(timezone)).toBe(
+        apiContract.popupUtcOffsetMinutes(timezone),
+      );
+    }
+    expect(contracts.POPUP_TIMEZONE_UTC_OFFSET_MINUTES).toEqual(
+      apiContract.POPUP_TIMEZONE_UTC_OFFSET_MINUTES,
+    );
+  });
+
   it('agrees on activeness for every window shape', () => {
     const cases: Partial<AnyPopup>[] = [
       {},
@@ -85,6 +108,9 @@ describe('app-open-popup contract parity', () => {
         expect(contracts.isAppOpenPopupActive(subject, now)).toBe(
           apiContract.isAppOpenPopupActive(subject, now),
         );
+        expect(
+          contracts.isAppOpenPopupActive(subject, now, 'Asia/Manila'),
+        ).toBe(apiContract.isAppOpenPopupActive(subject, now, 'Asia/Manila'));
       }
     }
   });

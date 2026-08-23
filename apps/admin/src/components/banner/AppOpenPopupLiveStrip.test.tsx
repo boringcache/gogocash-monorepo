@@ -6,8 +6,16 @@ import type { AppOpenPopup } from "@gogocash/contracts";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import AppOpenPopupLiveStrip from "./AppOpenPopupLiveStrip";
 
+const mocks = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+}));
+
 vi.mock("@/lib/appOpenPopupApi", () => ({
   fetchAdminAppOpenPopups: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => mocks.searchParams,
 }));
 
 const fetchMock = vi.mocked(fetchAdminAppOpenPopups);
@@ -31,6 +39,7 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockResolvedValue([]);
+  mocks.searchParams = new URLSearchParams();
 });
 
 afterEach(cleanup);
@@ -66,5 +75,21 @@ describe("AppOpenPopupLiveStrip", () => {
     expect(
       screen.getByText(/1 customer-visible · 0 needs image/i),
     ).toBeInTheDocument();
+    expect(screen.getByText(/Asia\/Bangkok \(UTC\+7\)/)).toBeInTheDocument();
+  });
+
+  it("given ?market=PH > then loads the PH set and labels Asia/Manila", async () => {
+    mocks.searchParams = new URLSearchParams("market=PH");
+    fetchMock.mockResolvedValue([
+      popup({
+        imageDesktop: "https://cdn.gogocash.co/a.webp",
+        imageMobile: "https://cdn.gogocash.co/b.webp",
+      }),
+    ]);
+
+    render(<AppOpenPopupLiveStrip />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("PH"));
+    expect(screen.getByText(/Asia\/Manila \(UTC\+8\)/)).toBeInTheDocument();
   });
 });

@@ -58,12 +58,12 @@ describe('AdminCountriesController contract', () => {
     expect(errors.map((error) => error.property)).toContain('payout_rails');
   });
 
-  it('rejects a locale this binary does not ship', async () => {
+  it('rejects a locale this binary does not know', async () => {
     const dto = plainToInstance(CreateCountryDto, {
       iso2: 'ID',
       name: 'Indonesia',
       timezone: 'Asia/Jakarta',
-      locale_ids: ['id'],
+      locale_ids: ['zh'],
       payout_rails: ['crypto'],
       fee_lane: 'USD',
     });
@@ -72,6 +72,20 @@ describe('AdminCountriesController contract', () => {
       forbidNonWhitelisted: true,
     });
     expect(errors.map((error) => error.property)).toContain('locale_ids');
+  });
+
+  it('accepts an identity pack this binary knows but has not catalogued', async () => {
+    const dto = plainToInstance(CreateCountryDto, {
+      iso2: 'ID',
+      name: 'Indonesia',
+      timezone: 'Asia/Jakarta',
+      locale_ids: ['id'],
+      payout_rails: ['crypto'],
+      fee_lane: 'USD',
+    });
+    await expect(
+      validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).resolves.toEqual([]);
   });
 
   it('accepts a well-formed create', async () => {

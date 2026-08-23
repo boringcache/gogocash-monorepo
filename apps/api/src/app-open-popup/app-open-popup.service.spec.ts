@@ -1,7 +1,9 @@
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
+import { COMPILED_COUNTRIES } from '@gogocash/contracts';
 
 import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
+import { CountriesService } from 'src/countries/countries.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
 
@@ -49,6 +51,7 @@ describe('AppOpenPopupService', () => {
   const findOne = jest.fn();
   const findOneAndUpdate = jest.fn();
   const upload = jest.fn();
+  const listCountries = jest.fn();
 
   function stubRead(doc: unknown) {
     findOne.mockReturnValue({ lean: () => ({ exec: async () => doc }) });
@@ -64,6 +67,8 @@ describe('AppOpenPopupService', () => {
     findOne.mockReset();
     findOneAndUpdate.mockReset();
     upload.mockReset();
+    listCountries.mockReset();
+    listCountries.mockResolvedValue({ countries: [...COMPILED_COUNTRIES] });
   });
 
   async function buildService() {
@@ -75,6 +80,7 @@ describe('AppOpenPopupService', () => {
           useValue: { findOne, findOneAndUpdate },
         },
         { provide: StoredMediaService, useValue: { upload } },
+        { provide: CountriesService, useValue: { list: listCountries } },
       ],
     }).compile();
     return moduleRef.get(AppOpenPopupService);
@@ -328,6 +334,91 @@ describe('AppOpenPopupService', () => {
       await expect(
         service.getActive(BKK_2026_07_26_2300, 'SG'),
       ).resolves.toEqual({ popups: [] });
+    });
+
+    it('getActive > given country PH at 16:00Z with endDate 2026-07-26 > then empty (Manila already the 27th)', async () => {
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'PH'
+              ? {
+                  popups: [
+                    storedItem({
+                      popup_id: 'ends-26',
+                      end_forever: false,
+                      end_date: '2026-07-26',
+                    }),
+                  ],
+                }
+              : null,
+        }),
+      }));
+      const service = await buildService();
+      await expect(
+        service.getActive(BKK_2026_07_26_2300, 'PH'),
+      ).resolves.toEqual({ popups: [] });
+    });
+
+    it('getActive > given countries.list throws > then still filters with the compiled timezone', async () => {
+      listCountries.mockRejectedValue(new Error('mongo down'));
+      stubRead({
+        popups: [
+          storedItem({
+            popup_id: 'ends-26',
+            end_forever: false,
+            end_date: '2026-07-26',
+          }),
+        ],
+      });
+      const service = await buildService();
+      const result = await service.getActive(BKK_2026_07_26_2300);
+      expect(result.popups.map((popup) => popup.id)).toEqual(['ends-26']);
+    });
+
+    it('getActive > given countries.list throws for PH > then still uses compiled Manila', async () => {
+      listCountries.mockRejectedValue(new Error('mongo down'));
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'PH'
+              ? {
+                  popups: [
+                    storedItem({
+                      popup_id: 'ends-26',
+                      end_forever: false,
+                      end_date: '2026-07-26',
+                    }),
+                  ],
+                }
+              : null,
+        }),
+      }));
+      const service = await buildService();
+      await expect(
+        service.getActive(BKK_2026_07_26_2300, 'PH'),
+      ).resolves.toEqual({ popups: [] });
+    });
+
+    it('getActive > given country VN at the same instant > then still includes ends-today', async () => {
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'VN'
+              ? {
+                  popups: [
+                    storedItem({
+                      popup_id: 'ends-26',
+                      end_forever: false,
+                      end_date: '2026-07-26',
+                    }),
+                  ],
+                }
+              : null,
+        }),
+      }));
+      const service = await buildService();
+      const result = await service.getActive(BKK_2026_07_26_2300, 'VN');
+      expect(result.popups.map((popup) => popup.id)).toEqual(['ends-26']);
     });
   });
 

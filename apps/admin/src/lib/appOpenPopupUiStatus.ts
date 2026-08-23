@@ -4,7 +4,10 @@
  */
 
 import {
+  APP_OPEN_POPUP_TIMEZONE,
+  countryTimezone,
   getAppOpenPopupUiStatus,
+  popupUtcOffsetMinutes,
   type AppOpenPopup,
   type AppOpenPopupUiStatus,
 } from "@gogocash/contracts";
@@ -20,6 +23,16 @@ const BADGE_CLASSES: Record<AppOpenPopupUiStatus, string> = {
   Disabled: `${STATUS_BADGE_BASE} bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200`,
 };
 
+export function popupTimezoneForAdminMarket(market?: string): string {
+  return countryTimezone(market);
+}
+
+export function popupTimezoneLabel(timezone: string): string {
+  const hours = popupUtcOffsetMinutes(timezone) / 60;
+  const sign = hours >= 0 ? "+" : "";
+  return `${timezone} (UTC${sign}${hours})`;
+}
+
 export function appOpenPopupUiStatusBadgeClass(
   status: AppOpenPopupUiStatus,
 ): string {
@@ -29,18 +42,20 @@ export function appOpenPopupUiStatusBadgeClass(
 export function resolveAppOpenPopupUiStatus(
   popup: AppOpenPopup,
   now: Date = new Date(),
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
 ): { status: AppOpenPopupUiStatus; badgeClass: string } {
-  const status = getAppOpenPopupUiStatus(popup, now);
+  const status = getAppOpenPopupUiStatus(popup, now, timezone);
   return { status, badgeClass: appOpenPopupUiStatusBadgeClass(status) };
 }
 
 export function summarizeAppOpenPopupStatuses(
   popups: readonly AppOpenPopup[],
   now: Date = new Date(),
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
 ): { active: number; needsImage: number; scheduled: number } {
   return popups.reduce(
     (summary, popup) => {
-      const status = getAppOpenPopupUiStatus(popup, now);
+      const status = getAppOpenPopupUiStatus(popup, now, timezone);
       if (status === "Active") summary.active += 1;
       if (status === "Needs image") summary.needsImage += 1;
       if (status === "Scheduled") summary.scheduled += 1;

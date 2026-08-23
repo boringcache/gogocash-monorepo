@@ -2,9 +2,9 @@
  * API RUNTIME MIRROR of packages/contracts/src/app-open-popup.ts.
  *
  * The canonical definition — including the full rationale for evaluating the
- * active window in Asia/Bangkok rather than UTC — lives in the contracts
- * package. The API's SWC build cannot load that source-consumed package at
- * runtime (same constraint that forced the duplicate in
+ * active window in the country's timezone rather than UTC — lives in the
+ * contracts package. The API's SWC build cannot load that source-consumed
+ * package at runtime (same constraint that forced the duplicate in
  * apps/api/src/withdraw/conversion-user-id.util.ts), so the logic lives twice.
  *
  * Drift is fenced by app-open-popup.contract-parity.spec.ts, which imports both
@@ -19,11 +19,35 @@ export const APP_OPEN_POPUP_DURATIONS = ['3', '5', 'until_close'] as const;
 
 export type AppOpenPopupDuration = (typeof APP_OPEN_POPUP_DURATIONS)[number];
 
-/** The single timezone the active window is evaluated in. */
+/** Fallback timezone when the country is TH, untagged, or unknown. */
 export const APP_OPEN_POPUP_TIMEZONE = 'Asia/Bangkok';
 
 /** Asia/Bangkok is a fixed UTC+07:00 — no DST, ever. */
 export const APP_OPEN_POPUP_UTC_OFFSET_MINUTES = 420;
+
+/**
+ * Fixed UTC offsets for IANA names this programme uses. None of these zones
+ * observe DST. Unknown names fail closed to Bangkok rather than throwing.
+ */
+export const POPUP_TIMEZONE_UTC_OFFSET_MINUTES: Readonly<
+  Record<string, number>
+> = {
+  'Asia/Bangkok': 420,
+  'Asia/Ho_Chi_Minh': 420,
+  'Asia/Vientiane': 420,
+  'Asia/Jakarta': 420,
+  'Asia/Manila': 480,
+  'Asia/Singapore': 480,
+  'Asia/Kuala_Lumpur': 480,
+};
+
+export function popupUtcOffsetMinutes(timezone: string | undefined): number {
+  if (!timezone) return APP_OPEN_POPUP_UTC_OFFSET_MINUTES;
+  return (
+    POPUP_TIMEZONE_UTC_OFFSET_MINUTES[timezone] ??
+    APP_OPEN_POPUP_UTC_OFFSET_MINUTES
+  );
+}
 
 export interface AppOpenPopup {
   id: string;
@@ -55,19 +79,28 @@ function pad2(value: number): string {
 }
 
 /**
- * The `YYYY-MM-DD` calendar day `now` falls on in Asia/Bangkok.
+ * The `YYYY-MM-DD` calendar day `now` falls on in `timezone`.
  *
  * Shifts the instant by the fixed offset and then reads UTC parts, so the
  * host's own timezone never enters the calculation — a Railway container on
  * UTC and a dev laptop on ICT return the same day for the same instant.
+ * Unknown IANA names use Asia/Bangkok rather than throwing.
  */
-export function bangkokCalendarDay(now: Date): string {
+export function calendarDayIn(
+  now: Date,
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
+): string {
   const shifted = new Date(
-    now.getTime() + APP_OPEN_POPUP_UTC_OFFSET_MINUTES * MS_PER_MINUTE,
+    now.getTime() + popupUtcOffsetMinutes(timezone) * MS_PER_MINUTE,
   );
   return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(
     shifted.getUTCDate(),
   )}`;
+}
+
+/** Asia/Bangkok calendar day. Kept so TH/untagged callers stay explicit. */
+export function bangkokCalendarDay(now: Date): string {
+  return calendarDayIn(now, APP_OPEN_POPUP_TIMEZONE);
 }
 
 function calendarDayOrNull(value: string): string | null {
@@ -82,10 +115,14 @@ function calendarDayOrNull(value: string): string | null {
  * Fails CLOSED: a malformed date, or `endForever: false` with no `endDate`,
  * makes the popup inactive rather than permanently visible.
  */
-export function isAppOpenPopupActive(popup: AppOpenPopup, now: Date): boolean {
+export function isAppOpenPopupActive(
+  popup: AppOpenPopup,
+  now: Date,
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
+): boolean {
   if (!popup.enabled) return false;
 
-  const today = bangkokCalendarDay(now);
+  const today = calendarDayIn(now, timezone);
 
   const rawStart = popup.startDate.trim();
   if (rawStart !== '') {
@@ -119,8 +156,11 @@ export function hasAppOpenPopupArtwork(
 export function isAppOpenPopupCustomerVisible(
   popup: AppOpenPopup,
   now: Date,
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
 ): boolean {
-  return isAppOpenPopupActive(popup, now) && hasAppOpenPopupArtwork(popup);
+  return (
+    isAppOpenPopupActive(popup, now, timezone) && hasAppOpenPopupArtwork(popup)
+  );
 }
 
 /** Admin badge vocabulary — aligned with banner slot statuses. */
@@ -141,11 +181,12 @@ export type AppOpenPopupUiStatus = (typeof APP_OPEN_POPUP_UI_STATUSES)[number];
 export function getAppOpenPopupUiStatus(
   popup: AppOpenPopup,
   now: Date,
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
 ): AppOpenPopupUiStatus {
   if (!popup.enabled) return 'Disabled';
   if (!hasAppOpenPopupArtwork(popup)) return 'Needs image';
 
-  const today = bangkokCalendarDay(now);
+  const today = calendarDayIn(now, timezone);
   const start = calendarDayOrNull(popup.startDate.trim());
   if (start !== null && today < start) return 'Scheduled';
 
@@ -164,10 +205,11 @@ export function getAppOpenPopupUiStatus(
 export function selectActiveAppOpenPopups(
   popups: readonly AppOpenPopup[],
   now: Date,
+  timezone: string = APP_OPEN_POPUP_TIMEZONE,
 ): AppOpenPopup[] {
   // `filter` already returns a fresh array, so the sort never mutates the input.
   return popups
-    .filter((popup) => isAppOpenPopupCustomerVisible(popup, now))
+    .filter((popup) => isAppOpenPopupCustomerVisible(popup, now, timezone))
     .sort((a, b) => a.order - b.order)
     .slice(0, MAX_APP_OPEN_POPUPS);
 }
