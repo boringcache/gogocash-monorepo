@@ -26,6 +26,14 @@ const chromePanel = readFileSync(
   new URL("./AppMenuPanel.tsx", import.meta.url),
   "utf8",
 );
+const homeLayoutPanel = readFileSync(
+  new URL("./HomeLayoutPanel.tsx", import.meta.url),
+  "utf8",
+);
+const countryWorkspace = readFileSync(
+  new URL("./MarketCountryWorkspace.tsx", import.meta.url),
+  "utf8",
+);
 const authMatrix = readFileSync(
   new URL(
     "../auth-provider-config/AuthProviderAvailabilityMatrix.tsx",
@@ -53,6 +61,14 @@ describe("markets cockpit routes", () => {
   it("scopes chrome save to the selected market on one PATCH", () => {
     expect(chromePanel).toContain("market: selected");
     expect(chromePanel).toContain("updateAppChrome");
+  });
+
+  it("composes home layout on the country page, not as occupancy-only", () => {
+    expect(countryWorkspace).toContain("HomeLayoutPanel");
+    expect(countryWorkspace).toContain("<HomeLayoutPanel market={market} />");
+    expect(homeLayoutPanel).toContain("saveHomeLayout");
+    expect(homeLayoutPanel).toContain("market, modules: draft");
+    expect(homeLayoutPanel).not.toContain("made_up_rail");
   });
 
   it("country social-login save never omits market", () => {

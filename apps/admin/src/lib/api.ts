@@ -5,9 +5,11 @@ import type {
   AppChromeMatrix,
   BottomNav4Destination,
   GolinkFeatureState,
+  HomeLayoutModule,
   MarketAvailability,
   MobileNavDensity,
   QuestFeatureState,
+  WithdrawMarket,
 } from "@gogocash/contracts";
 import type { AdminGeoScope, AdminRegionRecord } from "@/lib/rbac/geoScope";
 import {
@@ -112,6 +114,14 @@ export type AppChromeRecord = {
 export type AppChromeView = {
   chrome: AppChromeMatrix;
   recorded: AppChromeRecord[];
+};
+
+export type HomeLayoutView = {
+  market: string | null;
+  modules: HomeLayoutModule[];
+  source: "compiled" | "recorded";
+  updated_at?: string;
+  updated_by?: string;
 };
 
 export type MarketAvailabilityView = {
@@ -1384,6 +1394,31 @@ class ApiClient {
     if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<AppChromeView>("/admin/app-chrome", {
       method: "PATCH",
+      headers,
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getHomeLayout(market: string, token?: string): Promise<HomeLayoutView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<HomeLayoutView>(
+      `/admin/home-layout?market=${encodeURIComponent(market)}`,
+      {
+        method: "GET",
+        headers,
+      },
+    );
+  }
+
+  async saveHomeLayout(
+    input: { market: WithdrawMarket; modules: HomeLayoutModule[] },
+    token?: string,
+  ): Promise<HomeLayoutView> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<HomeLayoutView>("/admin/home-layout", {
+      method: "PUT",
       headers,
       body: JSON.stringify(input),
     });

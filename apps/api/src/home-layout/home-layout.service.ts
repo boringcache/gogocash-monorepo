@@ -1,0 +1,151 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import {
+  HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE,
+  isCompleteHomeLayout,
+  resolveHomeLayout,
+  type HomeLayoutModule,
+  type HomeLayoutModuleLike,
+} from '@gogocash/contracts';
+
+import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { ReplaceHomeLayoutDto } from './dto/replace-home-layout.dto';
+import {
+  HomeLayoutEntry,
+  type HomeLayoutDocument,
+} from './schemas/home-layout.schema';
+
+export type HomeLayoutView = {
+  market: string | null;
+  modules: HomeLayoutModule[];
+  source: 'compiled' | 'recorded';
+  updated_at?: Date;
+  updated_by?: string;
+};
+
+type StoredLayout = {
+  market?: unknown;
+  modules?: unknown;
+  updated_at?: unknown;
+  updated_by?: unknown;
+};
+
+@Injectable()
+export class HomeLayoutService {
+  constructor(
+    @InjectModel(HomeLayoutEntry.name)
+    private readonly entryModel: Model<HomeLayoutDocument>,
+    private readonly activity: AdminActivityService,
+  ) {}
+
+  /**
+   * The layout a signed-out device reads. Deliberately does NOT catch: a
+   * Mongo failure here means the state is unknown, and the client already
+   * fail-closes to the compiled Thailand order. Swallowing would turn a
+   * database blip into a fabricated "hide everything" that looks
+   * authoritative.
+   *
+   * An unrecognised `?market=` resolves to the compiled default, never to
+   * the home market's overlay.
+   */
+  async getPublicLayout(market?: string): Promise<HomeLayoutView> {
+    const code = knownQueryMarket(market);
+    if (!code) {
+      return {
+        market: null,
+        modules: resolveHomeLayout([]),
+        source: 'compiled',
+      };
+    }
+    return this.readMarket(code);
+  }
+
+  async getAdminLayout(market?: string): Promise<HomeLayoutView> {
+    const code = knownQueryMarket(market);
+    if (!code) {
+      throw new BadRequestException(
+        'Name a market. An unscoped read would hide which country this layout belongs to.',
+      );
+    }
+    return this.readMarket(code);
+  }
+
+  /**
+   * Replace-set. The posted array IS the new layout; missing catalog
+   * members are refused rather than silently filled, so a half-save cannot
+   * drop a module the operator did not mean to hide.
+   */
+  async replace(
+    dto: ReplaceHomeLayoutDto,
+    actor: AdminActor,
+  ): Promise<HomeLayoutView> {
+    if (!isCompleteHomeLayout(dto.modules)) {
+      throw new BadRequestException(HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE);
+    }
+
+    const modules = dto.modules.map((row) => ({
+      id: row.id,
+      state: row.state,
+    }));
+    const updatedAt = new Date();
+
+    await this.entryModel.updateOne(
+      { market: dto.market },
+      {
+        $set: {
+          market: dto.market,
+          modules,
+          updated_at: updatedAt,
+          updated_by: actor.id,
+        },
+      },
+      { upsert: true },
+    );
+
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'home_layout.updated',
+      entity_type: 'market_home_layout',
+      entity_id: dto.market,
+      summary: `${dto.market} home layout is now ${modules
+        .map((row) => `${row.id}:${row.state}`)
+        .join(', ')}`,
+      metadata: {
+        market: dto.market,
+        modules,
+      },
+    });
+
+    return this.readMarket(dto.market);
+  }
+
+  private async readMarket(market: string): Promise<HomeLayoutView> {
+    const doc = (await this.entryModel
+      .findOne({ market })
+      .lean()
+      .exec()) as StoredLayout | null;
+    const stored = Array.isArray(doc?.modules)
+      ? (doc.modules as HomeLayoutModuleLike[])
+      : [];
+    const recorded = stored.length > 0;
+    return {
+      market,
+      modules: resolveHomeLayout(stored),
+      source: recorded ? 'recorded' : 'compiled',
+      updated_at: doc?.updated_at instanceof Date ? doc.updated_at : undefined,
+      updated_by:
+        typeof doc?.updated_by === 'string' ? doc.updated_by : undefined,
+    };
+  }
+}
+
+function knownQueryMarket(market: string | undefined): string | null {
+  if (typeof market !== 'string') return null;
+  const code = market.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : null;
+}

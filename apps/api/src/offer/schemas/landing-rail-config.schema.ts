@@ -19,15 +19,17 @@ export type LandingRailConfigDocument = HydratedDocument<LandingRailConfig>;
  */
 @Schema({ timestamps: true, collection: 'landingrailconfigs' })
 export class LandingRailConfig {
-  /** Stable slug identity the admin panel and customer app curate by. */
-  @Prop({ required: true, unique: true, index: true })
+  /**
+   * Stable slug identity the admin panel and customer app curate by.
+   * Uniqueness is compound with `market` (`uniq_railid_market`) so VN can
+   * own its own `trending` without colliding with HQ.
+   */
+  @Prop({ required: true })
   railId: string;
 
   /**
    * Launch market this rail belongs to (M0.5, SEA expansion). Reads ladder
-   * exact market → 'TH' → legacy pre-market rails (field absent). NOTE:
-   * `railId` stays globally unique for now — per-market rails reusing a slug
-   * arrive with the M2 admin market selector, which widens the unique key.
+   * exact market → 'TH' → legacy pre-market rails (field absent).
    */
   @Prop({ type: String, required: false, default: 'TH' })
   market?: string;
@@ -71,3 +73,8 @@ export class LandingRailConfig {
 
 export const LandingRailConfigSchema =
   SchemaFactory.createForClass(LandingRailConfig);
+
+LandingRailConfigSchema.index(
+  { railId: 1, market: 1 },
+  { unique: true, name: 'uniq_railid_market' },
+);

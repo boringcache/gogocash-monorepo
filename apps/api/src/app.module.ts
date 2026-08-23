@@ -31,6 +31,7 @@ import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { PartnerModule } from './partner/partner.module';
 import { LegalDocumentModule } from './legal-documents/legal-document.module';
 import { AppChromeModule } from './app-chrome/app-chrome.module';
+import { HomeLayoutModule } from './home-layout/home-layout.module';
 import { MarketAvailabilityModule } from './market-availability/market-availability.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
@@ -62,6 +63,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     AuthProviderAvailabilityModule,
     MarketAvailabilityModule,
     AppChromeModule,
+    HomeLayoutModule,
     AdminModule,
     UserModule,
     OfferModule,

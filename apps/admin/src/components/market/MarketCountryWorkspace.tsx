@@ -2,6 +2,7 @@
 
 import AuthProviderAvailabilityMatrix from "@/components/auth-provider-config/AuthProviderAvailabilityMatrix";
 import AppMenuPanel from "@/components/market/AppMenuPanel";
+import HomeLayoutPanel from "@/components/market/HomeLayoutPanel";
 import MarketAvailabilityPanel from "@/components/market/MarketAvailabilityPanel";
 import MarketCmsOccupancy from "@/components/market/MarketCmsOccupancy";
 import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
@@ -33,6 +34,13 @@ export default function MarketCountryWorkspace({
           App menu
         </h2>
         <AppMenuPanel lockedMarket={market} />
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+          Home layout
+        </h2>
+        <HomeLayoutPanel market={market} />
       </section>
 
       <section className="space-y-4">

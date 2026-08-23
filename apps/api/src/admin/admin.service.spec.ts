@@ -4824,6 +4824,36 @@ describe('AdminService', () => {
       expect(result.success).toBe(true);
     });
 
+    it('saveLandingRails > given a named market > then scopes replace-set by market so HQ rails survive', async () => {
+      await service.saveLandingRails(
+        {
+          rails: [
+            {
+              railId: 'trending',
+              title: 'VN Trending',
+              brandsDesktop: [{ offerId: 'offer-1', cashback: '' }],
+            },
+          ],
+        },
+        'VN',
+      );
+
+      expect(landingRailConfigModel.deleteMany).toHaveBeenCalledWith({
+        market: 'VN',
+        railId: { $nin: ['trending'] },
+      });
+      expect(landingRailConfigModel.updateOne).toHaveBeenCalledWith(
+        { railId: 'trending', market: 'VN' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            railId: 'trending',
+            market: 'VN',
+          }),
+        }),
+        { upsert: true },
+      );
+    });
+
     it('saveLandingRails > given a disabled offer > then rejects the save', async () => {
       offerModel.find.mockReturnValue(
         makeQuery([{ _id: 'offer-x', disabled: true, status: 'approved' }]),

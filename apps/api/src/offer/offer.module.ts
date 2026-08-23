@@ -32,6 +32,7 @@ import {
   LandingRailConfig,
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
+import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CacheModule } from '@nestjs/cache-manager';
@@ -125,6 +126,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
   // (which shares the InvolveModule singleton), so no duplicate is needed.
   providers: [
     OfferService,
+    LandingRailMarketIndexReporter,
     CouponInsightsService,
     AuthAdminGuard,
     RolesGuard,

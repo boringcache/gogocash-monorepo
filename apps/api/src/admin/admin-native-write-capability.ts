@@ -59,6 +59,13 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    */
   APP_CHROME_WRITE: 'market.app_chrome',
   /**
+   * PUT /admin/home-layout — decides which closed homepage modules a
+   * released binary draws per market, and in which order. Declared so
+   * native sessions stay refused until a separate review; do not add this
+   * to ADMIN_NATIVE_WRITE_APPROVALS.
+   */
+  HOME_LAYOUT_WRITE: 'market.home_layout',
+  /**
    * POST /admin/tracking-liveness/* — hop probe, unique relink, unhide, and
    * catalog jobs. Declared so native sessions stay refused until a separate
    * review; do not add this to ADMIN_NATIVE_WRITE_APPROVALS.
