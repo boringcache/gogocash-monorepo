@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  COMPILED_COUNTRIES,
   HOME_MARKET,
   resolveAppChromeMatrix,
   resolveMarketAvailability,
@@ -13,12 +14,15 @@ import { MARKET_LABEL } from "@/lib/marketFilter";
 
 const getMarketAvailability = vi.fn();
 const getAppChrome = vi.fn();
+const listCountries = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   default: {
     getMarketAvailability: (...args: unknown[]) =>
       getMarketAvailability(...args),
     getAppChrome: (...args: unknown[]) => getAppChrome(...args),
+    listCountries: (...args: unknown[]) => listCountries(...args),
+    createCountry: vi.fn(),
   },
 }));
 
@@ -35,6 +39,8 @@ afterEach(() => {
 beforeEach(() => {
   getMarketAvailability.mockReset();
   getAppChrome.mockReset();
+  listCountries.mockReset();
+  listCountries.mockResolvedValue({ countries: [...COMPILED_COUNTRIES] });
   getMarketAvailability.mockResolvedValue({
     availability: resolveMarketAvailability([]),
     recorded: [],
@@ -51,7 +57,7 @@ beforeEach(() => {
 });
 
 describe("MarketsIndex", () => {
-  it("lists compile-time markets in declaration order with TH home-locked", async () => {
+  it("lists registry countries in API order with TH home-locked", async () => {
     render(<MarketsIndex />);
 
     const thailand = await screen.findByRole("link", { name: /Thailand/ });

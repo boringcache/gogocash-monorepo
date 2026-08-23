@@ -63,6 +63,19 @@ describe("markets cockpit routes", () => {
     expect(chromePanel).toContain("updateAppChrome");
   });
 
+  it("exposes Create country on the markets index", () => {
+    expect(countryWorkspace).toBeTruthy();
+    expect(
+      readFileSync(new URL("./CreateCountryForm.tsx", import.meta.url), "utf8"),
+    ).toContain("createCountry");
+    expect(
+      readFileSync(new URL("./MarketsIndex.tsx", import.meta.url), "utf8"),
+    ).toContain("CreateCountryForm");
+    expect(
+      readFileSync(new URL("./MarketsIndex.tsx", import.meta.url), "utf8"),
+    ).not.toContain("GCash");
+  });
+
   it("composes home layout on the country page, not as occupancy-only", () => {
     expect(countryWorkspace).toContain("HomeLayoutPanel");
     expect(countryWorkspace).toContain("<HomeLayoutPanel market={market} />");

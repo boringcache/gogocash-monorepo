@@ -1,0 +1,155 @@
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+
+import {
+  COMPILED_COUNTRIES,
+  COUNTRY_ALREADY_EXISTS_MESSAGE,
+  isCountryFeeLane,
+  isCountryLocaleId,
+  isCountryPayoutRail,
+  parseIso2,
+  type CountryRecord,
+} from '@gogocash/contracts';
+
+import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CreateCountryDto } from './dto/create-country.dto';
+import { CountryEntry, type CountryDocument } from './schemas/country.schema';
+
+export const COUNTRY_SEED_ACTOR = 'seed:countries';
+
+export type CountryView = CountryRecord & {
+  updated_at?: Date;
+  updated_by?: string;
+};
+
+@Injectable()
+export class CountriesService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(CountriesService.name);
+
+  constructor(
+    @InjectModel(CountryEntry.name)
+    private readonly entryModel: Model<CountryDocument>,
+    private readonly activity: AdminActivityService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    void this.seedCompiledCountries();
+  }
+
+  /**
+   * Insert the four launch markets when those iso2 rows are still absent.
+   * `$setOnInsert` so an operator rename of Vietnam is not undone on boot.
+   */
+  async seedCompiledCountries(): Promise<void> {
+    try {
+      const updatedAt = new Date();
+      for (const country of COMPILED_COUNTRIES) {
+        await this.entryModel.updateOne(
+          { iso2: country.iso2 },
+          {
+            $setOnInsert: {
+              ...country,
+              updated_at: updatedAt,
+              updated_by: COUNTRY_SEED_ACTOR,
+            },
+          },
+          { upsert: true },
+        );
+      }
+      this.logger.log('countries_seed_ready');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`countries_seed_skipped: ${message}`);
+    }
+  }
+
+  async list(): Promise<{ countries: CountryView[] }> {
+    const rows = (await this.entryModel
+      .find()
+      .sort({ iso2: 1 })
+      .lean()
+      .exec()) as Array<
+      CountryRecord & { updated_at?: Date; updated_by?: string }
+    >;
+    if (rows.length === 0) {
+      return {
+        countries: COMPILED_COUNTRIES.map((country) => ({ ...country })),
+      };
+    }
+    return {
+      countries: rows.map((row) => ({
+        iso2: String(row.iso2),
+        name: String(row.name),
+        timezone: String(row.timezone),
+        locale_ids: Array.isArray(row.locale_ids)
+          ? row.locale_ids.filter(isCountryLocaleId)
+          : [],
+        payout_rails: Array.isArray(row.payout_rails)
+          ? row.payout_rails.filter(isCountryPayoutRail)
+          : [],
+        fee_lane: isCountryFeeLane(row.fee_lane) ? row.fee_lane : 'USD',
+        updated_at: row.updated_at instanceof Date ? row.updated_at : undefined,
+        updated_by:
+          typeof row.updated_by === 'string' ? row.updated_by : undefined,
+      })),
+    };
+  }
+
+  async create(
+    dto: CreateCountryDto,
+    actor: AdminActor,
+  ): Promise<{ countries: CountryView[] }> {
+    const iso2 = parseIso2(dto.iso2);
+    if (!iso2) {
+      throw new ConflictException('iso2 must be a two-letter country code.');
+    }
+    const existing = await this.entryModel.findOne({ iso2 }).lean().exec();
+    if (existing) {
+      throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
+    }
+
+    const updatedAt = new Date();
+    try {
+      await this.entryModel.create({
+        iso2,
+        name: dto.name.trim(),
+        timezone: dto.timezone.trim(),
+        locale_ids: dto.locale_ids,
+        payout_rails: dto.payout_rails,
+        fee_lane: dto.fee_lane,
+        updated_at: updatedAt,
+        updated_by: actor.id,
+      });
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 11000
+      ) {
+        throw new ConflictException(COUNTRY_ALREADY_EXISTS_MESSAGE);
+      }
+      throw error;
+    }
+
+    await this.activity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'country.created',
+      entity_type: 'countries',
+      entity_id: iso2,
+      summary: `Created country ${iso2} (${dto.name.trim()})`,
+      metadata: { iso2, fee_lane: dto.fee_lane },
+    });
+
+    return this.list();
+  }
+}
