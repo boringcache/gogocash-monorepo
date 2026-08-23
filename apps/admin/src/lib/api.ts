@@ -89,7 +89,8 @@ export type MarketAvailabilityRecord = {
 /**
  * Whether a market has the supporting config a launch needs.
  *
- * Advisory — the API reports it and never blocks on it.
+ * Launch stays advisory. Unpause is enforced: PATCH withdrawalsEnabled true
+ * 409s when feeRule is missing.
  */
 export type MarketReadiness = {
   market: string;

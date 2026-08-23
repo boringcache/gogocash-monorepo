@@ -309,7 +309,9 @@ export default function MarketAvailabilityPanel() {
                       }
                       ariaLabel={`${market} withdrawals`}
                       checked={state.withdrawalsEnabled}
-                      disabled={busy}
+                      disabled={
+                        busy || (feeMissing && !state.withdrawalsEnabled)
+                      }
                       onChange={(next) => onWithdrawalToggle(market, next)}
                     />
                     {!state.launched && state.withdrawalsEnabled ? (
@@ -330,10 +332,11 @@ export default function MarketAvailabilityPanel() {
                     ) : (
                       <span className="text-gray-400">—</span>
                     )}
-                    {feeMissing && state.launched ? (
+                    {feeMissing ? (
                       <div className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        Open with no withdrawal fee rule. Author one in Fee
-                        Structure before releasing this market&apos;s brake.
+                        {state.launched
+                          ? "Open with no withdrawal fee rule. Author one in Fee Structure before releasing this market's brake."
+                          : "No USD withdraw fee rule. Author one in Fee Structure to resume withdrawals."}
                       </div>
                     ) : null}
                   </td>

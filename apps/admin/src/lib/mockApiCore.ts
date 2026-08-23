@@ -75,6 +75,7 @@ import {
   APP_OPEN_POPUP_DURATIONS,
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
+  MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
   resolveAppChromeMatrix,
   resolveMarketAvailability,
@@ -3864,6 +3865,16 @@ async function handleMockPATCH(
     // the preview showed different operator guidance than production.
     if (market === HOME_MARKET && launched === false) {
       return jsonErr(409, { message: HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE });
+    }
+    if (withdrawalsEnabled === true) {
+      const feeRule = mockMarketAvailabilityView().readiness.find(
+        (row) => row.market === market,
+      )?.feeRule;
+      if (feeRule === "missing") {
+        return jsonErr(409, {
+          message: MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
+        });
+      }
     }
     const index = mockMarketAvailabilityRows.findIndex(
       (row) => row.market === market,

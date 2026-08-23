@@ -1,5 +1,6 @@
 import {
   HOME_MARKET,
+  MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   isMarketWithdrawalEnabled,
   resolveMarketAvailability,
 } from '@gogocash/contracts';
@@ -134,6 +135,17 @@ describe('isMarketWithdrawalEnabled', () => {
     // unknown market borrow Thailand's open brake.
     expect(isMarketWithdrawalEnabled(resolveMarketAvailability([]), 'SG')).toBe(
       false,
+    );
+  });
+});
+
+describe('MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE', () => {
+  it('names Fee Structure so the 409 copy cannot drift from the panel', () => {
+    expect(MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE).toMatch(
+      /withdraw_regions fee rule on the USD lane/,
+    );
+    expect(MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE).toMatch(
+      /Fee Structure/,
     );
   });
 });

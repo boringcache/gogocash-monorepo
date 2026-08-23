@@ -62,6 +62,7 @@ export type {
 export {
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
+  MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   isMarketLaunched,
   isMarketWithdrawalEnabled,
   launchedMarketsFrom,
