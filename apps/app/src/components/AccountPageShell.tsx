@@ -61,6 +61,7 @@ import {
 } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
+import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import {
   getAccountShellFrameMetrics,
   getDesktopShellOffset,
@@ -397,10 +398,11 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   const pathname = normalizePathname(usePathname() ?? "/");
   const [profileSubOpen, setProfileSubOpen] = useState(() => shouldAutoExpandProfileSubNav(pathname));
   const profileMenuItems = useLegalProfileMenuItems();
+  const chrome = useSessionAppChrome();
 
   return (
     <View style={styles.desktopRail}>
-      {filterHiddenProfileMenuItems(profileMenuItems).map((item) => {
+      {filterHiddenProfileMenuItems(profileMenuItems, chrome.features).map((item) => {
         const isExternal = "external" in item && item.external === true;
         const active = isProfileMenuItemActive(item, pathname);
         const label = tc(item.label);
@@ -429,7 +431,7 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
               </MotionPressable>
               {profileSubOpen ? (
                 <View style={styles.railSubNav}>
-                  {filterHiddenProfileMenuItems(profileHubSubNavItems).map((sub) => {
+                  {filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features).map((sub) => {
                     const subActive = isProfileSubNavItemActive(pathname, sub.href);
                     return (
                       <Link asChild href={sub.href as never} key={sub.href}>

@@ -20,17 +20,17 @@ Collection: `market_app_chrome`, one row per `(market, slot)`.
 
 ## Two layers
 
-| Layer | Slots | Meaning |
-| --- | --- | --- |
-| Features | `feature.golink` (`hidden` / `coming_soon` / `live`), `feature.quest` (`hidden` / `live`) | Is the product available. |
-| Placement | `bottom_nav_4` (`quest` / `favorites` / `hidden`) | Which closed destination owns the 4th mobile tab. |
-| Density | `mobile.density` (`5` / `3`) | Country default for how many phone tabs to draw. |
+| Layer     | Slots                                                                                                                                                                                                   | Meaning                                                                                                  |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Features  | `feature.golink` (`hidden` / `coming_soon` / `live`); `feature.quest`, `feature.gogopass`, `feature.gototrack`, `feature.referral`, `feature.credit_score`, `feature.missing_order` (`hidden` / `live`) | Is the product available in this country. A store `EXPO_PUBLIC_*` kill switch still hides it everywhere. |
+| Placement | `bottom_nav_4` (`quest` / `favorites` / `hidden`)                                                                                                                                                       | Which closed destination owns the 4th mobile tab.                                                        |
+| Density   | `mobile.density` (`5` / `3`)                                                                                                                                                                            | Country default for how many phone tabs to draw.                                                         |
 
 5 tabs = Home · GoGoLink · Wallet · 4th tab · Profile. 3 tabs = Home · Wallet · Profile. Wallet stays mint-centre. Members can override 3 vs 5 on this device in Account Settings → Navigation bar; the override cannot show a product the country turned off.
 
 Derived: desktop Quest pill and Profile → GoGoQuest History follow **GoGoQuest on**, not the 4th tab. Favorite Brands always stays in Profile.
 
-Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere.
+Rails: cannot put Quest on the 4th tab while GoGoQuest is off (409). Home, Wallet, Profile never move. No 6th tab. `EXPO_PUBLIC_ENABLE_GOLINK=0` still hides GoGoLink everywhere. The same ceiling applies to GoGoPass, GoGoTrack, referral reward, credit score, and missing-order evidence — admin On cannot override a binary hide.
 
 ## PH example
 
@@ -38,4 +38,4 @@ GoGoLink live, GoGoQuest on, 4th tab Quest, density 5 → mobile `Home · GoGoLi
 
 ## Defaults
 
-Empty collection = Thailand: both features on, 4th tab Quest, 5 tabs. VN/PH seed only the 4th tab to Favorites; Quest stays on until an operator turns it off.
+Empty collection = Thailand: features on (including the Phase 1 catalog), 4th tab Quest, 5 tabs. VN/PH seed only the 4th tab to Favorites; Quest stays on until an operator turns it off.

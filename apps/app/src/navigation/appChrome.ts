@@ -1,9 +1,11 @@
 import {
   isBottomNav4Destination,
   isGolinkFeatureState,
+  isHiddenLiveFeatureState,
   isQuestFeatureState,
   parseMobileNavDensity,
   resolveAppChrome,
+  type HiddenLiveFeatureState,
   type ResolvedAppChrome,
 } from "@gogocash/contracts";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -55,7 +57,15 @@ export function parsePublicAppChrome(
   const body = payload as {
     market?: unknown;
     bottom_nav_4?: unknown;
-    features?: { golink?: unknown; quest?: unknown };
+    features?: {
+      golink?: unknown;
+      quest?: unknown;
+      gogopass?: unknown;
+      gototrack?: unknown;
+      referral?: unknown;
+      credit_score?: unknown;
+      missing_order?: unknown;
+    };
     mobile?: { density?: unknown };
   };
   const market =
@@ -68,6 +78,11 @@ export function parsePublicAppChrome(
       | "bottom_nav_4"
       | "feature.golink"
       | "feature.quest"
+      | "feature.gogopass"
+      | "feature.gototrack"
+      | "feature.referral"
+      | "feature.credit_score"
+      | "feature.missing_order"
       | "mobile.density";
     destination: string;
   }[] = [];
@@ -91,6 +106,19 @@ export function parsePublicAppChrome(
       slot: "feature.quest",
       destination: body.features.quest,
     });
+  }
+  const liveFeatures = [
+    ["gogopass", "feature.gogopass"],
+    ["gototrack", "feature.gototrack"],
+    ["referral", "feature.referral"],
+    ["credit_score", "feature.credit_score"],
+    ["missing_order", "feature.missing_order"],
+  ] as const;
+  for (const [key, slot] of liveFeatures) {
+    const value = body.features?.[key];
+    if (isHiddenLiveFeatureState(value)) {
+      rows.push({ market, slot, destination: value });
+    }
   }
   const density = parseMobileNavDensity(body.mobile?.density);
   if (density !== undefined) {
@@ -120,6 +148,18 @@ export function resolveMarketGoLinkMode(
   if (chrome.features.golink === "hidden") return "hidden";
   if (chrome.features.golink === "coming_soon") return "comingSoon";
   return "enabled";
+}
+
+/**
+ * Env hide is the store kill switch. Admin `live` cannot turn a hidden
+ * binary on. Admin `hidden` can still turn an enabled binary off for one
+ * market.
+ */
+export function resolveMarketLiveFeature(
+  chromeState: HiddenLiveFeatureState,
+  envEnabled: boolean,
+): boolean {
+  return envEnabled && chromeState === "live";
 }
 
 export async function fetchAppChrome(
@@ -168,7 +208,9 @@ export function resetAppChromeCacheForTests(): void {
  * Quest default; a successful GET then replaces it. A failed GET never
  * empties the bar.
  */
-export function useAppChrome(market: string | null | undefined): ResolvedAppChrome {
+export function useAppChrome(
+  market: string | null | undefined,
+): ResolvedAppChrome {
   const key = chromeCacheKey(market);
   const [chrome, setChrome] = useState<ResolvedAppChrome>(() =>
     chromeBeforeFetch(key),
@@ -188,15 +230,19 @@ export function useAppChrome(market: string | null | undefined): ResolvedAppChro
   return chrome;
 }
 
-export function useMarketGoLinkMode(): ChromeGoLinkMode {
+export function useSessionAppChrome(): ResolvedAppChrome {
   const session = useMobileSessionSnapshot();
   const { region } = useRegion();
-  const chrome = useAppChrome(
+  return useAppChrome(
     resolveBottomNavMarket(
       typeof session?.market === "string" ? session.market : undefined,
       region,
     ),
   );
+}
+
+export function useMarketGoLinkMode(): ChromeGoLinkMode {
+  const chrome = useSessionAppChrome();
   return resolveMarketGoLinkMode(
     chrome,
     process.env.EXPO_PUBLIC_ENABLE_GOLINK === "0",

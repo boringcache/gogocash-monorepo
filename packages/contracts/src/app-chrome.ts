@@ -9,24 +9,27 @@
  * - Density (`mobile.density`) — country default of 5 tabs or compact 3.
  *
  * Home, Wallet, and Profile never move. Admin cannot invent a href. A 6th
- * tab is not a slot. GoGoPass / GoGoTrack stay env-gated outside this file.
- * Members may override density on their device; the override cannot surface
- * a product the country has turned off.
+ * tab is not a slot. GoGoPass / GoGoTrack / referral reward / credit score /
+ * missing-order evidence are chrome cells whose binary `EXPO_PUBLIC_*`
+ * ceiling still wins. Members may override density on their device; the
+ * override cannot surface a product the country has turned off.
  *
  * An empty collection is today's Thailand app: GoGoLink live, GoGoQuest on,
  * 4th tab Quest, desktop Quest pill on. VN/PH seed only the 4th tab to
  * Favorites; their Quest feature stays on until an operator turns it off.
  */
 
-import {
-  WITHDRAW_MARKETS,
-  type WithdrawMarket,
-} from "./market-withdraw.ts";
+import { WITHDRAW_MARKETS, type WithdrawMarket } from "./market-withdraw.ts";
 
 export const APP_CHROME_SLOTS = [
   "bottom_nav_4",
   "feature.golink",
   "feature.quest",
+  "feature.gogopass",
+  "feature.gototrack",
+  "feature.referral",
+  "feature.credit_score",
+  "feature.missing_order",
   "mobile.density",
 ] as const;
 export type AppChromeSlot = (typeof APP_CHROME_SLOTS)[number];
@@ -38,15 +41,15 @@ export const BOTTOM_NAV_4_DESTINATIONS = [
 ] as const;
 export type BottomNav4Destination = (typeof BOTTOM_NAV_4_DESTINATIONS)[number];
 
-export const GOLINK_FEATURE_STATES = [
-  "hidden",
-  "coming_soon",
-  "live",
-] as const;
+export const GOLINK_FEATURE_STATES = ["hidden", "coming_soon", "live"] as const;
 export type GolinkFeatureState = (typeof GOLINK_FEATURE_STATES)[number];
 
 export const QUEST_FEATURE_STATES = ["hidden", "live"] as const;
 export type QuestFeatureState = (typeof QUEST_FEATURE_STATES)[number];
+
+/** Closed On/Off overlay used by every feature except GoGoLink. */
+export const HIDDEN_LIVE_FEATURE_STATES = ["hidden", "live"] as const;
+export type HiddenLiveFeatureState = (typeof HIDDEN_LIVE_FEATURE_STATES)[number];
 
 /**
  * How many mobile tabs the country default draws.
@@ -64,6 +67,7 @@ export type UserMobileNavDensity = MobileNavDensity | "country";
 export const COMPILED_DEFAULT_BOTTOM_NAV_4: BottomNav4Destination = "quest";
 export const COMPILED_DEFAULT_GOLINK: GolinkFeatureState = "live";
 export const COMPILED_DEFAULT_QUEST: QuestFeatureState = "live";
+export const COMPILED_DEFAULT_HIDDEN_LIVE: HiddenLiveFeatureState = "live";
 export const COMPILED_DEFAULT_MOBILE_DENSITY: MobileNavDensity = 5;
 
 export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
@@ -72,6 +76,11 @@ export const QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE =
 export type AppChromeFeatures = {
   golink: GolinkFeatureState;
   quest: QuestFeatureState;
+  gogopass: HiddenLiveFeatureState;
+  gototrack: HiddenLiveFeatureState;
+  referral: HiddenLiveFeatureState;
+  credit_score: HiddenLiveFeatureState;
+  missing_order: HiddenLiveFeatureState;
 };
 
 export type ResolvedAppChrome = {
@@ -88,6 +97,11 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
   features: {
     golink: COMPILED_DEFAULT_GOLINK,
     quest: COMPILED_DEFAULT_QUEST,
+    gogopass: COMPILED_DEFAULT_HIDDEN_LIVE,
+    gototrack: COMPILED_DEFAULT_HIDDEN_LIVE,
+    referral: COMPILED_DEFAULT_HIDDEN_LIVE,
+    credit_score: COMPILED_DEFAULT_HIDDEN_LIVE,
+    missing_order: COMPILED_DEFAULT_HIDDEN_LIVE,
   },
   desktop: { quest_pill: true },
   profile_quest_history: true,
@@ -148,6 +162,15 @@ export function isQuestFeatureState(
   );
 }
 
+export function isHiddenLiveFeatureState(
+  value: unknown,
+): value is HiddenLiveFeatureState {
+  return (
+    typeof value === "string" &&
+    (HIDDEN_LIVE_FEATURE_STATES as readonly string[]).includes(value)
+  );
+}
+
 export function parseMobileNavDensity(
   value: unknown,
 ): MobileNavDensity | undefined {
@@ -191,13 +214,20 @@ export function isKnownChromeDestination(
   if (slot === "bottom_nav_4") return isBottomNav4Destination(destination);
   if (slot === "feature.golink") return isGolinkFeatureState(destination);
   if (slot === "feature.quest") return isQuestFeatureState(destination);
+  if (
+    slot === "feature.gogopass" ||
+    slot === "feature.gototrack" ||
+    slot === "feature.referral" ||
+    slot === "feature.credit_score" ||
+    slot === "feature.missing_order"
+  ) {
+    return isHiddenLiveFeatureState(destination);
+  }
   if (slot === "mobile.density") return isMobileNavDensity(destination);
   return false;
 }
 
-export function profileQuestHistoryVisible(
-  quest: QuestFeatureState,
-): boolean {
+export function profileQuestHistoryVisible(quest: QuestFeatureState): boolean {
   return quest === "live";
 }
 
@@ -246,20 +276,30 @@ function lastDestination(
   return found ? recorded : undefined;
 }
 
+function recordedHiddenLive(
+  rows: readonly AppChromeRowLike[],
+  market: WithdrawMarket,
+  slot: AppChromeSlot,
+): HiddenLiveFeatureState {
+  const recorded = lastDestination(rows, market, slot);
+  return isHiddenLiveFeatureState(recorded)
+    ? recorded
+    : COMPILED_DEFAULT_HIDDEN_LIVE;
+}
+
 function finishChrome(
   bottom_nav_4: BottomNav4Destination,
-  golink: GolinkFeatureState,
-  quest: QuestFeatureState,
+  features: AppChromeFeatures,
   density: MobileNavDensity,
 ): ResolvedAppChrome {
-  const tab = violatesQuestTabRequiresQuestFeature(bottom_nav_4, quest)
+  const tab = violatesQuestTabRequiresQuestFeature(bottom_nav_4, features.quest)
     ? "hidden"
     : bottom_nav_4;
   return {
     bottom_nav_4: tab,
-    features: { golink, quest },
-    desktop: { quest_pill: desktopQuestPillVisible(quest) },
-    profile_quest_history: profileQuestHistoryVisible(quest),
+    features,
+    desktop: { quest_pill: desktopQuestPillVisible(features.quest) },
+    profile_quest_history: profileQuestHistoryVisible(features.quest),
     mobile: { density },
   };
 }
@@ -301,7 +341,19 @@ export function resolveAppChrome(
   const recordedDensity = lastDestination(rows, code, "mobile.density");
   const density = resolveMobileNavDensity(recordedDensity);
 
-  return finishChrome(bottom_nav_4, golink, quest, density);
+  return finishChrome(
+    bottom_nav_4,
+    {
+      golink,
+      quest,
+      gogopass: recordedHiddenLive(rows, code, "feature.gogopass"),
+      gototrack: recordedHiddenLive(rows, code, "feature.gototrack"),
+      referral: recordedHiddenLive(rows, code, "feature.referral"),
+      credit_score: recordedHiddenLive(rows, code, "feature.credit_score"),
+      missing_order: recordedHiddenLive(rows, code, "feature.missing_order"),
+    },
+    density,
+  );
 }
 
 export function resolveAppChromeMatrix(

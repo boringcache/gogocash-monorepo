@@ -9,6 +9,7 @@ import {
   WITHDRAW_MARKETS,
   type BottomNav4Destination,
   type GolinkFeatureState,
+  type HiddenLiveFeatureState,
   type MobileNavDensity,
   type QuestFeatureState,
   type ResolvedAppChrome,
@@ -26,6 +27,11 @@ import { MARKET_LABEL } from "@/lib/marketFilter";
 type Draft = {
   golink: GolinkFeatureState;
   quest: QuestFeatureState;
+  gogopass: HiddenLiveFeatureState;
+  gototrack: HiddenLiveFeatureState;
+  referral: HiddenLiveFeatureState;
+  credit_score: HiddenLiveFeatureState;
+  missing_order: HiddenLiveFeatureState;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
 };
@@ -34,9 +40,65 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
   return {
     golink: chrome.features.golink,
     quest: chrome.features.quest,
+    gogopass: chrome.features.gogopass,
+    gototrack: chrome.features.gototrack,
+    referral: chrome.features.referral,
+    credit_score: chrome.features.credit_score,
+    missing_order: chrome.features.missing_order,
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
   };
+}
+
+function HiddenLiveRadios({
+  name,
+  legend,
+  value,
+  onChange,
+}: {
+  name: string;
+  legend: string;
+  value: HiddenLiveFeatureState;
+  onChange: (next: HiddenLiveFeatureState) => void;
+}) {
+  return (
+    <fieldset className="mb-4">
+      <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
+        {legend}
+      </legend>
+      <div
+        role="radiogroup"
+        aria-label={legend}
+        className="flex flex-wrap gap-2"
+      >
+        {(
+          [
+            ["hidden", "Off"],
+            ["live", "On"],
+          ] as const
+        ).map(([next, label]) => (
+          <label
+            key={next}
+            className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${
+              value === next
+                ? "border-brand-400 bg-brand-50/60 dark:border-brand-500/40 dark:bg-brand-500/10"
+                : "border-gray-200 dark:border-gray-800"
+            }`}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={next}
+              checked={value === next}
+              className="mr-2"
+              onChange={() => onChange(next)}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
 }
 
 function provenance(view: AppChromeView, market: WithdrawMarket): string {
@@ -198,6 +260,11 @@ export default function AppMenuPanel({
     (draft.bottom_nav_4 !== saved.bottom_nav_4 ||
       draft.golink !== saved.features.golink ||
       draft.quest !== saved.features.quest ||
+      draft.gogopass !== saved.features.gogopass ||
+      draft.gototrack !== saved.features.gototrack ||
+      draft.referral !== saved.features.referral ||
+      draft.credit_score !== saved.features.credit_score ||
+      draft.missing_order !== saved.features.missing_order ||
       draft.density !== saved.mobile.density);
   const questTabLocked = draft.quest === "hidden";
 
@@ -224,7 +291,15 @@ export default function AppMenuPanel({
       const next = await apiClient.updateAppChrome({
         market: selected,
         bottom_nav_4: nextTab,
-        features: { golink: draft.golink, quest: draft.quest },
+        features: {
+          golink: draft.golink,
+          quest: draft.quest,
+          gogopass: draft.gogopass,
+          gototrack: draft.gototrack,
+          referral: draft.referral,
+          credit_score: draft.credit_score,
+          missing_order: draft.missing_order,
+        },
         mobile_density: draft.density,
       });
       setView(next);
@@ -407,9 +482,50 @@ export default function AppMenuPanel({
             ))}
           </div>
         </fieldset>
+        <HiddenLiveRadios
+          name="gogopass"
+          legend="GoGoPass"
+          value={draft.gogopass}
+          onChange={(gogopass) =>
+            setDraft((current) => ({ ...current, gogopass }))
+          }
+        />
+        <HiddenLiveRadios
+          name="gototrack"
+          legend="GoGoTrack"
+          value={draft.gototrack}
+          onChange={(gototrack) =>
+            setDraft((current) => ({ ...current, gototrack }))
+          }
+        />
+        <HiddenLiveRadios
+          name="referral"
+          legend="Referral reward"
+          value={draft.referral}
+          onChange={(referral) =>
+            setDraft((current) => ({ ...current, referral }))
+          }
+        />
+        <HiddenLiveRadios
+          name="credit_score"
+          legend="Credit score"
+          value={draft.credit_score}
+          onChange={(credit_score) =>
+            setDraft((current) => ({ ...current, credit_score }))
+          }
+        />
+        <HiddenLiveRadios
+          name="missing_order"
+          legend="Missing-order evidence"
+          value={draft.missing_order}
+          onChange={(missing_order) =>
+            setDraft((current) => ({ ...current, missing_order }))
+          }
+        />
         <p className="mb-6 text-xs text-gray-500 dark:text-gray-400">
-          Favorites always stays in Profile. GoGoPass is locked until the live
-          Quest campaign ends.
+          Favorites always stays in Profile. A store kill switch still hides a
+          product in every country even if this page says On. Admin On cannot
+          invent a binary the current build does not ship.
         </p>
 
         <h3 className="mb-3 text-sm font-medium text-gray-800 dark:text-gray-200">

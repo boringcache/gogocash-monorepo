@@ -62,7 +62,15 @@ describe('AppChromeService', () => {
     await expect(service.getPublicChrome('VN')).resolves.toEqual({
       market: 'VN',
       bottom_nav_4: 'favorites',
-      features: { golink: 'live', quest: 'live' },
+      features: {
+        golink: 'live',
+        quest: 'live',
+        gogopass: 'live',
+        gototrack: 'live',
+        referral: 'live',
+        credit_score: 'live',
+        missing_order: 'live',
+      },
       desktop: { quest_pill: true },
       profile_quest_history: true,
       mobile: { density: 5 },
@@ -77,7 +85,15 @@ describe('AppChromeService', () => {
     await expect(service.getPublicChrome('VN')).resolves.toMatchObject({
       market: 'VN',
       bottom_nav_4: 'favorites',
-      features: { golink: 'live', quest: 'live' },
+      features: {
+        golink: 'live',
+        quest: 'live',
+        gogopass: 'live',
+        gototrack: 'live',
+        referral: 'live',
+        credit_score: 'live',
+        missing_order: 'live',
+      },
       profile_quest_history: true,
     });
     await expect(service.getPublicChrome('TH')).resolves.toEqual({
@@ -196,6 +212,40 @@ describe('AppChromeService', () => {
     );
     expect(view.chrome.PH.features.golink).toBe('live');
     expect(view.chrome.PH.bottom_nav_4).toBe('favorites');
+  });
+
+  it('applyPatch > given a GoGoPass overlay > then writes that cell only', async () => {
+    storedEntries([]);
+    entryModel.updateOne.mockImplementation(async () => {
+      storedEntries([
+        {
+          market: 'VN',
+          slot: 'feature.gogopass',
+          destination: 'hidden',
+          updated_at: new Date(),
+          updated_by: ACTOR.id,
+        },
+      ]);
+      return {};
+    });
+
+    const view = await service.applyPatch(
+      { market: 'VN', features: { gogopass: 'hidden' } },
+      ACTOR,
+    );
+
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'VN', slot: 'feature.gogopass' },
+      {
+        $set: expect.objectContaining({
+          slot: 'feature.gogopass',
+          destination: 'hidden',
+        }),
+      },
+      { upsert: true },
+    );
+    expect(view.chrome.VN.features.gogopass).toBe('hidden');
+    expect(view.chrome.TH.features.gogopass).toBe('live');
   });
 
   it('applyPatch > given compact density > then writes that cell only', async () => {

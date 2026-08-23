@@ -33,6 +33,7 @@ import { mapUserProfileToWalletSummary } from "@mobile/api/profileMapper";
 import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
+import { useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
@@ -57,6 +58,7 @@ export function CustomerProfileScreen() {
   const tc = useCopy();
   const profileMenuItems = useLegalProfileMenuItems();
   const session = useMobileSessionSnapshot();
+  const chrome = useSessionAppChrome();
   const { amount: profileWalletAmount } = useProfileWalletAmount();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
@@ -148,7 +150,7 @@ export function CustomerProfileScreen() {
           />
           {profileSubNavOpen ? (
             <View style={styles.profileSubNavGroup}>
-              {filterHiddenProfileMenuItems(profileHubSubNavItems).map((item) => (
+              {filterHiddenProfileMenuItems(profileHubSubNavItems, chrome.features).map((item) => (
                 <Link asChild href={item.href as never} key={item.href}>
                   <MotionPressable pressScale={0.98} style={styles.profileSubNavRow}>
                     <Text style={styles.profileSubNavText}>{tc(item.label)}</Text>
@@ -158,7 +160,7 @@ export function CustomerProfileScreen() {
             </View>
           ) : null}
           <View style={styles.profileNavGroup}>
-            {filterHiddenProfileMenuItems(profileMenuItems)
+            {filterHiddenProfileMenuItems(profileMenuItems, chrome.features)
               .filter((item) => item.label !== "Profile")
               .map((item) =>
                 item.label === "Invite your Friends" ? (

@@ -15,9 +15,19 @@ import {
 
 const TH_DEFAULT = COMPILED_DEFAULT_APP_CHROME;
 
+const LIVE_FEATURES = {
+  golink: 'live' as const,
+  quest: 'live' as const,
+  gogopass: 'live' as const,
+  gototrack: 'live' as const,
+  referral: 'live' as const,
+  credit_score: 'live' as const,
+  missing_order: 'live' as const,
+};
+
 const VN_SEEDED = {
   bottom_nav_4: 'favorites' as const,
-  features: { golink: 'live' as const, quest: 'live' as const },
+  features: LIVE_FEATURES,
   desktop: { quest_pill: true },
   profile_quest_history: true,
   mobile: { density: 5 as const },
@@ -157,6 +167,25 @@ describe('resolveAppChrome', () => {
         'VN',
       ).bottom_nav_4,
     ).toBe('favorites');
+  });
+
+  it('applies a recorded GoGoPass overlay without changing the 4th tab', () => {
+    const chrome = resolveAppChrome(
+      [{ market: 'VN', slot: 'feature.gogopass', destination: 'hidden' }],
+      'VN',
+    );
+    expect(chrome.features.gogopass).toBe('hidden');
+    expect(chrome.features.quest).toBe('live');
+    expect(chrome.bottom_nav_4).toBe('favorites');
+  });
+
+  it('drops an unknown live-feature destination rather than hiding the product', () => {
+    expect(
+      resolveAppChrome(
+        [{ market: 'TH', slot: 'feature.gototrack', destination: 'beta' }],
+        'TH',
+      ).features.gototrack,
+    ).toBe('live');
   });
 });
 

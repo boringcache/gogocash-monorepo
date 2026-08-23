@@ -150,6 +150,18 @@ describe("filterHiddenProfileMenuItems", () => {
       profileHubMenuItems.length,
     );
   });
+
+  it("chrome hidden drops GoGoPass even when the env flag is on", () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    const hrefs = filterHiddenProfileMenuItems(profileHubMenuItems, {
+      gogopass: "hidden",
+      gototrack: "live",
+      credit_score: "live",
+      missing_order: "live",
+    }).map((item) => item.href);
+    expect(hrefs).not.toContain("/membership");
+    expect(hrefs).toContain("/gototrack");
+  });
 });
 
 describe("filterHiddenBottomNavItems (GoLink)", () => {

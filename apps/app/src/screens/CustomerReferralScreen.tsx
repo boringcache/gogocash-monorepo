@@ -48,6 +48,7 @@ import {
 } from "@mobile/design/webDesignParity";
 import { getMobileEnv } from "@mobile/config/env";
 import { isReferralRewardEnabled } from "@mobile/config/featureFlags";
+import { resolveMarketLiveFeature, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { referralFaqItems } from "@mobile/design/referralFaqVisibility";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -70,7 +71,11 @@ function resolveReferralSocialIconColor(link: SocialLink, colors: ThemeColors): 
 
 export function CustomerReferralScreen() {
   const tc = useCopy();
-  const rewardEnabled = isReferralRewardEnabled();
+  const chrome = useSessionAppChrome();
+  const rewardEnabled = resolveMarketLiveFeature(
+    chrome.features.referral,
+    isReferralRewardEnabled(),
+  );
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
@@ -210,7 +215,11 @@ function ReferralEarnCard({
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  const rewardEnabled = isReferralRewardEnabled();
+  const chrome = useSessionAppChrome();
+  const rewardEnabled = resolveMarketLiveFeature(
+    chrome.features.referral,
+    isReferralRewardEnabled(),
+  );
   const [copied, setCopied] = useState(false);
   const handleCopy = () => {
     onCopyLink();

@@ -246,6 +246,36 @@ function patchedCells(dto: UpdateAppChromeDto): PatchedCell[] {
   if (dto.features?.quest) {
     cells.push({ slot: 'feature.quest', destination: dto.features.quest });
   }
+  if (dto.features?.gogopass) {
+    cells.push({
+      slot: 'feature.gogopass',
+      destination: dto.features.gogopass,
+    });
+  }
+  if (dto.features?.gototrack) {
+    cells.push({
+      slot: 'feature.gototrack',
+      destination: dto.features.gototrack,
+    });
+  }
+  if (dto.features?.referral) {
+    cells.push({
+      slot: 'feature.referral',
+      destination: dto.features.referral,
+    });
+  }
+  if (dto.features?.credit_score) {
+    cells.push({
+      slot: 'feature.credit_score',
+      destination: dto.features.credit_score,
+    });
+  }
+  if (dto.features?.missing_order) {
+    cells.push({
+      slot: 'feature.missing_order',
+      destination: dto.features.missing_order,
+    });
+  }
   if (dto.mobile_density === 3 || dto.mobile_density === 5) {
     cells.push({
       slot: 'mobile.density',
@@ -266,6 +296,16 @@ function previousValue(
       return previous.features.golink;
     case 'feature.quest':
       return previous.features.quest;
+    case 'feature.gogopass':
+      return previous.features.gogopass;
+    case 'feature.gototrack':
+      return previous.features.gototrack;
+    case 'feature.referral':
+      return previous.features.referral;
+    case 'feature.credit_score':
+      return previous.features.credit_score;
+    case 'feature.missing_order':
+      return previous.features.missing_order;
     case 'mobile.density':
       return String(previous.mobile.density);
   }
@@ -283,6 +323,16 @@ function chromeAuditSummary(
       return `${market} GoGoLink is now ${destination}`;
     case 'feature.quest':
       return `${market} GoGoQuest is now ${destination}`;
+    case 'feature.gogopass':
+      return `${market} GoGoPass is now ${destination}`;
+    case 'feature.gototrack':
+      return `${market} GoGoTrack is now ${destination}`;
+    case 'feature.referral':
+      return `${market} referral reward is now ${destination}`;
+    case 'feature.credit_score':
+      return `${market} credit score is now ${destination}`;
+    case 'feature.missing_order':
+      return `${market} missing-order evidence is now ${destination}`;
     case 'mobile.density':
       return `${market} nav density is now ${destination}`;
   }

@@ -95,13 +95,13 @@ describe("GoGoPass hidden surfaces (wiring)", () => {
     // All three consumers of the merged profile menu must share the ONE filter so a
     // surface can't be missed when the flag flips.
     expect(readMobileFile("src/components/CustomerProfileMenu.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileMenuItems)",
+      "filterHiddenProfileMenuItems",
     );
     expect(readMobileFile("src/screens/CustomerProfileScreen.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileMenuItems)",
+      "filterHiddenProfileMenuItems",
     );
     expect(readMobileFile("src/components/AccountPageShell.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileMenuItems)",
+      "filterHiddenProfileMenuItems",
     );
   });
 

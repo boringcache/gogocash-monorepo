@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -64,7 +70,12 @@ describe("AppMenuPanel", () => {
     ).toBeTruthy();
     expect(screen.getByRole("radio", { name: /^Quest/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /^Live/ })).toBeChecked();
-    expect(screen.getByRole("radio", { name: /^On/ })).toBeChecked();
+    expect(
+      within(screen.getByRole("radiogroup", { name: "GoGoQuest" })).getByRole(
+        "radio",
+        { name: /^On/ },
+      ),
+    ).toBeChecked();
     expect(
       screen.getByRole("checkbox", { name: /GoGoQuest History/ }),
     ).toBeChecked();
@@ -96,7 +107,15 @@ describe("AppMenuPanel", () => {
       expect(updateAppChrome).toHaveBeenCalledWith({
         market: "TH",
         bottom_nav_4: "favorites",
-        features: { golink: "live", quest: "live" },
+        features: {
+          golink: "live",
+          quest: "live",
+          gogopass: "live",
+          gototrack: "live",
+          referral: "live",
+          credit_score: "live",
+          missing_order: "live",
+        },
         mobile_density: 5,
       });
     });
@@ -118,9 +137,38 @@ describe("AppMenuPanel", () => {
       expect(updateAppChrome).toHaveBeenCalledWith({
         market: "VN",
         bottom_nav_4: "hidden",
-        features: { golink: "live", quest: "live" },
+        features: {
+          golink: "live",
+          quest: "live",
+          gogopass: "live",
+          gototrack: "live",
+          referral: "live",
+          credit_score: "live",
+          missing_order: "live",
+        },
         mobile_density: 5,
       });
+    });
+  });
+
+  it("Save writes a GoGoPass overlay for one market", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      within(screen.getByRole("radiogroup", { name: "GoGoPass" })).getByRole(
+        "radio",
+        { name: /^Off/ },
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          features: expect.objectContaining({ gogopass: "hidden" }),
+        }),
+      );
     });
   });
 
@@ -134,7 +182,15 @@ describe("AppMenuPanel", () => {
       expect(updateAppChrome).toHaveBeenCalledWith({
         market: "TH",
         bottom_nav_4: "quest",
-        features: { golink: "live", quest: "live" },
+        features: {
+          golink: "live",
+          quest: "live",
+          gogopass: "live",
+          gototrack: "live",
+          referral: "live",
+          credit_score: "live",
+          missing_order: "live",
+        },
         mobile_density: 3,
       });
     });

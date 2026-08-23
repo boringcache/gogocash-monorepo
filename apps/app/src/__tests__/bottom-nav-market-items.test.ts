@@ -18,19 +18,16 @@ import {
 import { profileHubMenuItems } from "@mobile/design/webDesignParity";
 
 const FAVORITES_CHROME: ResolvedAppChrome = {
+  ...COMPILED_DEFAULT_APP_CHROME,
   bottom_nav_4: "favorites",
-  features: { golink: "live", quest: "live" },
-  desktop: { quest_pill: true },
-  profile_quest_history: true,
-  mobile: { density: 5 },
 };
 
 const HIDDEN_CHROME: ResolvedAppChrome = {
+  ...COMPILED_DEFAULT_APP_CHROME,
   bottom_nav_4: "hidden",
-  features: { golink: "live", quest: "hidden" },
+  features: { ...COMPILED_DEFAULT_APP_CHROME.features, quest: "hidden" },
   desktop: { quest_pill: false },
   profile_quest_history: false,
-  mobile: { density: 5 },
 };
 
 const COMPACT_CHROME: ResolvedAppChrome = {
@@ -117,7 +114,11 @@ describe("resolveMobileBottomNavItems", () => {
       COMPACT_CHROME,
     );
 
-    expect(items.map((item) => item.href)).toEqual(["/", "/wallet", "/profile"]);
+    expect(items.map((item) => item.href)).toEqual([
+      "/",
+      "/wallet",
+      "/profile",
+    ]);
     expect(items.find((item) => item.href === "/wallet")).toMatchObject({
       emphasized: true,
     });
@@ -140,10 +141,9 @@ describe("resolveMobileBottomNavItems", () => {
 describe("filterChromeProfileMenuItems", () => {
   it("hides GoGoQuest History when GoGoQuest is off, even if the tab is Favorites", () => {
     expect(
-      filterChromeProfileMenuItems(
-        profileHubMenuItems,
-        FAVORITES_CHROME,
-      ).some((item) => item.href === "/quest/history"),
+      filterChromeProfileMenuItems(profileHubMenuItems, FAVORITES_CHROME).some(
+        (item) => item.href === "/quest/history",
+      ),
     ).toBe(true);
     expect(
       filterChromeProfileMenuItems(profileHubMenuItems, HIDDEN_CHROME).some(
@@ -161,7 +161,10 @@ describe("Favorites tab copy", () => {
 });
 
 describe("app chrome wiring", () => {
-  const mobileRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  const mobileRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../..",
+  );
   const read = (rel: string) =>
     fs.readFileSync(path.join(mobileRoot, rel), "utf8");
 
@@ -178,7 +181,9 @@ describe("app chrome wiring", () => {
 
   it("favorites screen > given the 4th tab is Favorites > then it lights Favorites instead of Profile", () => {
     const screen = read("src/screens/CustomerFavoriteBrandsScreen.tsx");
-    expect(screen).toContain('activeRouteId={favoritesOwnsBottomNavTab ? "favorite" : "profile"}');
+    expect(screen).toContain(
+      'activeRouteId={favoritesOwnsBottomNavTab ? "favorite" : "profile"}',
+    );
     expect(screen).toContain("isFavoritesBottomNav");
   });
 

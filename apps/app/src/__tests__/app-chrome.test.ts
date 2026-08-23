@@ -5,6 +5,7 @@ import {
   fetchAppChrome,
   parsePublicAppChrome,
   resetAppChromeCacheForTests,
+  resolveMarketLiveFeature,
 } from "@mobile/navigation/appChrome";
 
 const API = "https://api-staging.gogocash.co";
@@ -31,7 +32,15 @@ describe("parsePublicAppChrome", () => {
       }),
     ).toEqual({
       bottom_nav_4: "favorites",
-      features: { golink: "live", quest: "live" },
+      features: {
+        golink: "live",
+        quest: "live",
+        gogopass: "live",
+        gototrack: "live",
+        referral: "live",
+        credit_score: "live",
+        missing_order: "live",
+      },
       desktop: { quest_pill: true },
       profile_quest_history: true,
       mobile: { density: 5 },
@@ -52,9 +61,7 @@ describe("parsePublicAppChrome", () => {
   });
 
   it("drops an unknown destination rather than coercing it", () => {
-    expect(
-      parsePublicAppChrome({ bottom_nav_4: "gogopass" }),
-    ).toBeUndefined();
+    expect(parsePublicAppChrome({ bottom_nav_4: "gogopass" })).toBeUndefined();
   });
 
   it.each([null, undefined, 42, "chrome", true])(
@@ -63,6 +70,20 @@ describe("parsePublicAppChrome", () => {
       expect(parsePublicAppChrome(payload)).toBeUndefined();
     },
   );
+});
+
+describe("resolveMarketLiveFeature", () => {
+  it("env hide wins over admin live", () => {
+    expect(resolveMarketLiveFeature("live", false)).toBe(false);
+  });
+
+  it("admin hidden wins over env enable", () => {
+    expect(resolveMarketLiveFeature("hidden", true)).toBe(false);
+  });
+
+  it("admin live plus env enable is on", () => {
+    expect(resolveMarketLiveFeature("live", true)).toBe(true);
+  });
 });
 
 describe("fetchAppChrome", () => {
@@ -84,9 +105,7 @@ describe("fetchAppChrome", () => {
   });
 
   it("keeps last-good on a failed refresh rather than emptying the bar", async () => {
-    const good = vi.fn(async () =>
-      okResponse({ bottom_nav_4: "favorites" }),
-    );
+    const good = vi.fn(async () => okResponse({ bottom_nav_4: "favorites" }));
     await fetchAppChrome(API, good as unknown as typeof fetch, "PH");
 
     const failing = vi.fn(async () => {

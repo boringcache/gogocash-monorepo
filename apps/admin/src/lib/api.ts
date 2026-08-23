@@ -1367,7 +1367,15 @@ class ApiClient {
     input: {
       market: string;
       bottom_nav_4?: BottomNav4Destination;
-      features?: { golink?: GolinkFeatureState; quest?: QuestFeatureState };
+      features?: {
+        golink?: GolinkFeatureState;
+        quest?: QuestFeatureState;
+        gogopass?: "hidden" | "live";
+        gototrack?: "hidden" | "live";
+        referral?: "hidden" | "live";
+        credit_score?: "hidden" | "live";
+        missing_order?: "hidden" | "live";
+      };
       mobile_density?: MobileNavDensity;
     },
     token?: string,
