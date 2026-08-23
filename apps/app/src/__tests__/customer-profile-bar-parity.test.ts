@@ -160,7 +160,7 @@ describe("Expo profile dropdown menu navigation", () => {
 
   it("menu > given the list + hero + logout > then reuses the shared web-parity sources", () => {
     expect(menu).toContain("useLegalProfileMenuItems");
-    expect(menu).toContain("filterHiddenProfileMenuItems(profileMenuItems)");
+    expect(menu).toContain("filterHiddenProfileMenuItems");
     expect(menu).toContain("AccountWalletHeroCard");
     expect(menu).toContain("useMobileLogout");
   });

@@ -9,6 +9,7 @@
 // process.env read (the same pattern src/config/env.ts uses) is available to
 // components at render time — no expo-constants extra plumbing needed.
 
+import type { AppChromeFeatures } from "@gogocash/contracts";
 import { Platform } from "react-native";
 
 import {
@@ -35,7 +36,9 @@ export function isGoGoPassEnabled(): boolean {
  * Step-by-Step section and the "Earn ฿20 for every friend who joins" pill. Inviting itself
  * still works; it is the reward that cannot be honoured yet.
  */
-export function resolveReferralRewardEnabled(value: string | undefined): boolean {
+export function resolveReferralRewardEnabled(
+  value: string | undefined,
+): boolean {
   return resolveFeatureEnabled(value);
 }
 
@@ -231,24 +234,45 @@ export function isBiometricUnlockEnabled(): boolean {
 // Which profile menu hrefs are hidden by which flag. Shared by ALL
 // profileHubMenuItems consumers (profile hub, desktop rail, account popover) so
 // no menu surface can be missed when a flag flips.
+type ProfileChromeGate = keyof Pick<
+  AppChromeFeatures,
+  "gogopass" | "gototrack" | "credit_score" | "missing_order"
+>;
+
 const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
   href: string;
   enabled: () => boolean;
+  chrome?: ProfileChromeGate;
 }> = [
-  { href: "/membership", enabled: isGoGoPassEnabled },
-  { href: "/gototrack", enabled: isGoGoTrackEnabled },
+  { href: "/membership", enabled: isGoGoPassEnabled, chrome: "gogopass" },
+  { href: "/gototrack", enabled: isGoGoTrackEnabled, chrome: "gototrack" },
   // "My Rating Score" lives in profileHubSubNavItems (the Profile accordion),
   // not the top-level menu — filterHiddenProfileMenuItems is generic over
   // { href } so the same gate list covers both arrays.
-  { href: "/credit-score", enabled: isCreditScoreEnabled },
+  {
+    href: "/credit-score",
+    enabled: isCreditScoreEnabled,
+    chrome: "credit_score",
+  },
+  {
+    href: "/missing-orders",
+    enabled: () => true,
+    chrome: "missing_order",
+  },
 ];
 
 export function filterHiddenProfileMenuItems<
   T extends { readonly href: string },
->(items: readonly T[]): readonly T[] {
+>(
+  items: readonly T[],
+  chrome?: Pick<AppChromeFeatures, ProfileChromeGate>,
+): readonly T[] {
   return items.filter((item) => {
     const gate = PROFILE_MENU_FEATURE_GATES.find((g) => g.href === item.href);
-    return gate ? gate.enabled() : true;
+    if (!gate) return true;
+    if (!gate.enabled()) return false;
+    if (gate.chrome && chrome?.[gate.chrome] === "hidden") return false;
+    return true;
   });
 }
 

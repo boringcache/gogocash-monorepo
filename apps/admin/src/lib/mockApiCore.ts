@@ -3934,6 +3934,22 @@ async function handleMockPATCH(
       }
       cells.push({ slot: "feature.quest", destination });
     }
+    for (const key of [
+      "gogopass",
+      "gototrack",
+      "referral",
+      "credit_score",
+      "missing_order",
+    ] as const) {
+      if (features[key] === undefined) continue;
+      const destination = String(features[key]);
+      if (!["hidden", "live"].includes(destination)) {
+        return jsonErr(400, {
+          message: `features.${key} must be hidden or live`,
+        });
+      }
+      cells.push({ slot: `feature.${key}`, destination });
+    }
     if (b.mobile_density !== undefined) {
       const destination = String(b.mobile_density);
       if (!["3", "5"].includes(destination)) {

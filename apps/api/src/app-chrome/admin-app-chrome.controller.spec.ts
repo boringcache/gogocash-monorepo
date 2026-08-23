@@ -156,6 +156,31 @@ describe('AdminAppChromeController contract', () => {
     ).resolves.toEqual([]);
   });
 
+  it('accepts a GoGoPass overlay', async () => {
+    const dto = plainToInstance(UpdateAppChromeDto, {
+      market: 'VN',
+      features: { gogopass: 'hidden' },
+    });
+
+    await expect(
+      validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).resolves.toEqual([]);
+  });
+
+  it('rejects an unknown GoGoPass state', async () => {
+    const dto = plainToInstance(UpdateAppChromeDto, {
+      market: 'VN',
+      features: { gogopass: 'coming_soon' },
+    });
+
+    const errors = await validate(dto, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    });
+
+    expect(errors.length).toBeGreaterThan(0);
+  });
+
   it('rejects an unknown GoGoLink state', async () => {
     const dto = plainToInstance(UpdateAppChromeDto, {
       market: 'PH',

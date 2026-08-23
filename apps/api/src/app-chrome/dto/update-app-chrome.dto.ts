@@ -12,11 +12,13 @@ import {
 import {
   BOTTOM_NAV_4_DESTINATIONS,
   GOLINK_FEATURE_STATES,
+  HIDDEN_LIVE_FEATURE_STATES,
   MOBILE_NAV_DENSITIES,
   QUEST_FEATURE_STATES,
   WITHDRAW_MARKETS,
   type BottomNav4Destination,
   type GolinkFeatureState,
+  type HiddenLiveFeatureState,
   type MobileNavDensity,
   type QuestFeatureState,
   type WithdrawMarket,
@@ -38,6 +40,36 @@ export class AppChromeFeaturesDto {
   @IsString()
   @IsIn(QUEST_FEATURE_STATES as unknown as readonly string[])
   quest?: QuestFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  gogopass?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  gototrack?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  referral?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  credit_score?: HiddenLiveFeatureState;
+
+  @ApiPropertyOptional({ enum: HIDDEN_LIVE_FEATURE_STATES })
+  @IsOptional()
+  @IsString()
+  @IsIn(HIDDEN_LIVE_FEATURE_STATES as unknown as readonly string[])
+  missing_order?: HiddenLiveFeatureState;
 }
 
 /**

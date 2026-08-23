@@ -33,15 +33,12 @@ describe("desktop profile rail parity", () => {
     // drops the /membership row when EXPO_PUBLIC_ENABLE_GOGOPASS="0" — see
     // gogopass-flag.test.ts), so the full-menu pin targets the filtered map.
     expect(shell).toContain("useLegalProfileMenuItems");
-    expect(shell).toContain(
-      "filterHiddenProfileMenuItems(profileMenuItems).map",
-    );
+    expect(shell).toContain("filterHiddenProfileMenuItems(profileMenuItems");
     expect(shell).not.toContain("profileMenuItems.slice(0, 9)");
     // Profile-accordion sub-nav also flows through the shared filter so the
     // "My Rating Score" (/credit-score) row drops when CREDIT_SCORE="0".
-    expect(shell).toContain(
-      "filterHiddenProfileMenuItems(profileHubSubNavItems).map",
-    );
+    expect(shell).toContain("profileHubSubNavItems");
+    expect(shell).toContain("filterHiddenProfileMenuItems");
     expect(shell).not.toContain("profileHubGoGoTrackSubNavItems");
     expect(shell).toContain("shouldAutoExpandProfileSubNav");
     expect(shell).not.toContain("shouldAutoExpandGoGoTrackSubNav");
