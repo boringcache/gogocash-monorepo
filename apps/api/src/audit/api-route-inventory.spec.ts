@@ -241,13 +241,20 @@ describe('API route inventory', () => {
     // sits at the value-minting tier rather than an edit tier. The PATCH also
     // declares market.app_chrome, which names it a candidate for the native
     // admin app and opens nothing while approvals stay empty.
+    // +2 controllers / +2 paths / +1 public / +2 role_gated 2026-08-23: Home
+    // layout. GET /home-layout is public by necessity — the homepage reads it
+    // BEFORE anyone can sign in. Empty collection means compiled Thailand
+    // home order. GET /admin/home-layout at @Roles('viewer') and PUT at
+    // @Roles('superadmin'). The PUT also declares market.home_layout, which
+    // names it a candidate for the native admin app and opens nothing while
+    // approvals stay empty.
     expect(inventory.counts).toEqual({
-      total: 435,
-      controllers: 62,
-      paths: 378,
-      public: 68,
+      total: 438,
+      controllers: 64,
+      paths: 380,
+      public: 69,
       authenticated: 96,
-      role_gated: 264,
+      role_gated: 266,
       partner_scoped: 1,
       internal: 6,
     });
@@ -422,6 +429,18 @@ describe('API route inventory', () => {
       roles: ['viewer'],
     });
     expect(findRoute(inventory, 'PATCH', '/admin/app-chrome')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'GET', '/home-layout')).toMatchObject({
+      classification: 'public',
+      roles: [],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/home-layout')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'PUT', '/admin/home-layout')).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
     });

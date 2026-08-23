@@ -64,6 +64,25 @@ export type {
   UserMobileNavDensity,
 } from "./app-chrome.ts";
 export {
+  COMPILED_DEFAULT_HOME_LAYOUT,
+  HOME_LAYOUT_MODULE_IDS,
+  HOME_LAYOUT_MODULE_LABELS,
+  HOME_LAYOUT_MODULE_STATES,
+  HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE,
+  HOME_LAYOUT_UNKNOWN_MODULE_MESSAGE,
+  isCompleteHomeLayout,
+  isHomeLayoutModuleId,
+  isHomeLayoutModuleState,
+  liveHomeLayoutModuleIds,
+  resolveHomeLayout,
+} from "./home-layout.ts";
+export type {
+  HomeLayoutModule,
+  HomeLayoutModuleId,
+  HomeLayoutModuleLike,
+  HomeLayoutModuleState,
+} from "./home-layout.ts";
+export {
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,

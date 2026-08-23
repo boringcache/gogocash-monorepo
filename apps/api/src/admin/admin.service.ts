@@ -3573,7 +3573,7 @@ export class AdminService {
     const keepRailIds = rails.map((rail) => rail.railId);
     // Remove rails the admin dropped from the list (replace-set semantics).
     // Country / explicit-market writes must not delete HQ rails that share
-    // a railId — the unique key is still global this pass.
+    // a railId — identity is `{ railId, market }`.
     await this.landingRailConfigModel
       .deleteMany(
         resolved.kind === 'legacy'
@@ -3615,7 +3615,7 @@ export class AdminService {
           error.code === 11000
         ) {
           throw new BadRequestException(
-            'A landing rail with this id already exists in another market.',
+            'A landing rail with this id already exists in this market.',
           );
         }
         throw error;

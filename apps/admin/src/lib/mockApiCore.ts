@@ -77,12 +77,15 @@ import {
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
+  isCompleteHomeLayout,
   resolveAppChromeMatrix,
+  resolveHomeLayout,
   resolveMarketAvailability,
   WITHDRAW_MARKETS,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
+  type HomeLayoutModule,
 } from "@gogocash/contracts";
 
 export type MockApiInput = {
@@ -2090,6 +2093,17 @@ function handleMockGET(
     return ok(mockAppChromeView());
   }
 
+  if (path[0] === "admin" && path[1] === "home-layout") {
+    const market = String(searchParams.get("market") ?? "").toUpperCase();
+    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, {
+        message:
+          "Name a market. An unscoped read would hide which country this layout belongs to.",
+      });
+    }
+    return ok(mockHomeLayoutView(market));
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: GET /${joined}` });
 }
 
@@ -3677,6 +3691,28 @@ async function handleMockPUT(
     return ok({ success: true, message: "Policy saved", categoryId });
   }
 
+  if (joined === "admin/home-layout") {
+    const market = String(b.market ?? "").toUpperCase();
+    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, {
+        message: "market must be one of TH, VN, PH, LA",
+      });
+    }
+    const modules = Array.isArray(b.modules) ? b.modules : [];
+    if (!isCompleteHomeLayout(modules)) {
+      return jsonErr(400, {
+        message:
+          "Home layout must name every catalog module once. Admin can hide a module, not delete it from the catalog.",
+      });
+    }
+    mockHomeLayoutByMarket[market] = {
+      modules: modules.map((row) => ({ id: row.id, state: row.state })),
+      updated_at: new Date().toISOString(),
+      updated_by: "mock-operator",
+    };
+    return ok(mockHomeLayoutView(market));
+  }
+
   return jsonErr(404, { message: `Mock endpoint not found: PUT /${joined}` });
 }
 
@@ -3752,6 +3788,26 @@ function mockAppChromeView() {
   return {
     chrome: resolveAppChromeMatrix(mockAppChromeRows),
     recorded: mockAppChromeRows.map((row) => ({ ...row })),
+  };
+}
+
+const mockHomeLayoutByMarket: Record<
+  string,
+  {
+    modules: HomeLayoutModule[];
+    updated_at: string;
+    updated_by: string;
+  }
+> = {};
+
+function mockHomeLayoutView(market: string) {
+  const recorded = mockHomeLayoutByMarket[market];
+  return {
+    market,
+    modules: resolveHomeLayout(recorded?.modules),
+    source: recorded ? ("recorded" as const) : ("compiled" as const),
+    updated_at: recorded?.updated_at,
+    updated_by: recorded?.updated_by,
   };
 }
 

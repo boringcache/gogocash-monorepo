@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useObserve } from "expo-observe";
 import {
@@ -19,6 +19,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { liveHomeLayoutModuleIds } from "@gogocash/contracts";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { useToast } from "@mobile/hooks/useToast";
 
@@ -81,6 +82,7 @@ import {
   resolveBottomNavReselectAction,
 } from "@mobile/components/bottomNavScrollCollapse";
 import { useMarketGoLinkMode } from "@mobile/navigation/appChrome";
+import { useSessionHomeComposer } from "@mobile/screens/home/homeComposer";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
@@ -157,6 +159,8 @@ export function CustomerHomeScreen() {
   const [searchQuery, setSearchQuery] = useState("");
   // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
   const goLinkMode = useMarketGoLinkMode();
+  const homeComposer = useSessionHomeComposer();
+  const liveHomeModules = liveHomeLayoutModuleIds(homeComposer);
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
@@ -406,27 +410,74 @@ export function CustomerHomeScreen() {
     return () => clearTimeout(timer);
   }, [homeSectionParam, scrollToTopBrands]);
 
+  const heroBanners = webHomeSectionOrder.includes("banner") ? (
+    <HomeHeroBanners homeLayout={homeLayout} />
+  ) : null;
+  const desktopGoLinkBanner =
+    homeLayout.isDesktop && goLinkMode !== "hidden" ? (
+      <DesktopGoLinkBanner
+        comingSoon={goLinkMode === "comingSoon"}
+        onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
+        onResultHref={setDesktopGoLinkResultHref}
+      />
+    ) : null;
+  // #497 — the explore bar belongs between the banners and Top Brands on
+  // mobile/tablet. Desktop reaches the same destinations from the header nav
+  // (CustomerDesktopHeader), so rendering it here too would duplicate them.
+  const browseShortcuts = !homeLayout.isDesktop ? (
+    <View style={styles.mobileTabletExploreBar}>
+      <BrowseShortcuts />
+    </View>
+  ) : null;
+  const topBrands = webHomeSectionOrder.includes("extra") ? (
+    <View collapsable={false} ref={topBrandsAnchorRef}>
+      <TopBrandSection
+        brandCatalogData={brandCatalogResource.data}
+        homeLayout={homeLayout}
+      />
+    </View>
+  ) : null;
+  const categories = (
+    <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
+  );
+  const landingRails = promoSections
+    .filter((section) => section.cards.length > 0)
+    .map((section) => (
+      <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
+    ));
+  const catalogReady = brandCatalogResource.status === "ready";
+  const chromeSandwich = (
+    <>
+      {desktopGoLinkBanner}
+      {browseShortcuts}
+    </>
+  );
   const homeSections = (
     <>
-      {webHomeSectionOrder.includes("banner") ? (
-        <HomeHeroBanners homeLayout={homeLayout} />
-      ) : null}
-      {homeLayout.isDesktop && goLinkMode !== "hidden" ? (
-        <DesktopGoLinkBanner
-          comingSoon={goLinkMode === "comingSoon"}
-          onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
-          onResultHref={setDesktopGoLinkResultHref}
-        />
-      ) : null}
-      {/* #497 — the explore bar belongs between the banners and Top Brands on
-          mobile/tablet. Desktop reaches the same destinations from the header nav
-          (CustomerDesktopHeader), so rendering it here too would duplicate them. */}
-      {!homeLayout.isDesktop ? (
-        <View style={styles.mobileTabletExploreBar}>
-          <BrowseShortcuts />
-        </View>
-      ) : null}
-      {brandCatalogResource.status !== "ready" ? (
+      {liveHomeModules.includes("hero_banners") ? null : chromeSandwich}
+      {liveHomeModules.map((moduleId) => {
+        if (moduleId === "hero_banners") {
+          return (
+            <Fragment key={moduleId}>
+              {heroBanners}
+              {chromeSandwich}
+            </Fragment>
+          );
+        }
+        if (!catalogReady) return null;
+        if (moduleId === "top_brands") {
+          return <Fragment key={moduleId}>{topBrands}</Fragment>;
+        }
+        if (moduleId === "categories") {
+          return <Fragment key={moduleId}>{categories}</Fragment>;
+        }
+        if (moduleId === "landing_rails") {
+          return <Fragment key={moduleId}>{landingRails}</Fragment>;
+        }
+        // quest_promo: no home widget in this binary.
+        return null;
+      })}
+      {catalogReady ? null : (
         <CustomerAccountResourceState
           embedded
           emptyBody={tc("No partner brands are available right now.")}
@@ -434,23 +485,6 @@ export function CustomerHomeScreen() {
           resource={brandCatalogResource}
           resourceLabel="catalog"
         />
-      ) : (
-        <>
-          {webHomeSectionOrder.includes("extra") ? (
-            <View collapsable={false} ref={topBrandsAnchorRef}>
-              <TopBrandSection
-                brandCatalogData={brandCatalogResource.data}
-                homeLayout={homeLayout}
-              />
-            </View>
-          ) : null}
-          <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
-          {promoSections
-            .filter((section) => section.cards.length > 0)
-            .map((section) => (
-              <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
-            ))}
-        </>
       )}
     </>
   );
