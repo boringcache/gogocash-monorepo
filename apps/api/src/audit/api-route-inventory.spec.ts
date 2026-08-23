@@ -252,11 +252,13 @@ describe('API route inventory', () => {
     // GET /admin/countries viewer; POST /admin/countries superadmin. Create
     // country inserts identity only — launch/brake stay on market_availability.
     // Native market.country_create is declared and unapproved.
+    // +1 controller / +1 path / +1 public 2026-08-23: GET /countries so
+    // clients can address a registered market without folding TW/SG to TH.
     expect(inventory.counts).toEqual({
-      total: 440,
-      controllers: 65,
-      paths: 381,
-      public: 69,
+      total: 441,
+      controllers: 66,
+      paths: 382,
+      public: 70,
       authenticated: 96,
       role_gated: 268,
       partner_scoped: 1,
@@ -455,6 +457,10 @@ describe('API route inventory', () => {
     expect(findRoute(inventory, 'POST', '/admin/countries')).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'GET', '/countries')).toMatchObject({
+      classification: 'public',
+      roles: [],
     });
     expect(
       findRoute(inventory, 'POST', '/customer-billing/gogopass/permit/start'),

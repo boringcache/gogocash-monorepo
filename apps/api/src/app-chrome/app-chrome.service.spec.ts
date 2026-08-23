@@ -8,6 +8,7 @@ import {
 import { ConflictException } from '@nestjs/common';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import { APP_CHROME_SEED_ACTOR, AppChromeService } from './app-chrome.service';
 import { AppChromeEntry } from './schemas/app-chrome.schema';
 
@@ -20,6 +21,10 @@ describe('AppChromeService', () => {
     updateOne: jest.Mock;
   };
   let activity: { append: jest.Mock };
+  let countries: {
+    list: jest.Mock;
+    assertRegistered: jest.Mock;
+  };
 
   const storedEntries = (rows: unknown[]) => {
     entryModel.find.mockReturnValue({
@@ -36,6 +41,17 @@ describe('AppChromeService', () => {
     };
     storedEntries([]);
     activity = { append: jest.fn().mockResolvedValue(undefined) };
+    countries = {
+      list: jest.fn().mockResolvedValue({
+        countries: [
+          { iso2: 'TH' },
+          { iso2: 'VN' },
+          { iso2: 'PH' },
+          { iso2: 'LA' },
+        ],
+      }),
+      assertRegistered: jest.fn(async (iso2: string) => iso2),
+    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -45,6 +61,10 @@ describe('AppChromeService', () => {
           useValue: entryModel,
         },
         { provide: AdminActivityService, useValue: activity },
+        {
+          provide: CountriesService,
+          useValue: countries,
+        },
       ],
     }).compile();
 
@@ -318,5 +338,23 @@ describe('AppChromeService', () => {
       },
       { upsert: true },
     );
+  });
+
+  it('getView > given a registered ID > then the matrix includes compiled-default chrome for it', async () => {
+    countries.list.mockResolvedValue({
+      countries: [
+        { iso2: 'TH' },
+        { iso2: 'VN' },
+        { iso2: 'PH' },
+        { iso2: 'LA' },
+        { iso2: 'ID' },
+      ],
+    });
+    storedEntries([]);
+
+    const view = await service.getView();
+    expect(view.chrome.ID.bottom_nav_4).toBe('quest');
+    expect(view.chrome.ID.features.quest).toBe('live');
+    expect(view.chrome.VN.bottom_nav_4).toBe('favorites');
   });
 });

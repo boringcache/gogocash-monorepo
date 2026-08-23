@@ -34,11 +34,14 @@ describe('toMarket', () => {
     expect(toMarket('Thailand')).toBe('TH');
   });
 
-  it('falls back to DEFAULT_MARKET for unlaunched regions', () => {
-    // Regions the client region picker offers but we have not launched.
-    for (const region of ['SG', 'MY', 'ID', 'JP', 'TW', 'CN', 'SEA']) {
-      expect(toMarket(region)).toBe(DEFAULT_MARKET);
+  it('keeps a valid ISO-2 even when that country is not yet launched', () => {
+    for (const region of ['SG', 'MY', 'ID', 'JP', 'TW', 'CN']) {
+      expect(toMarket(region)).toBe(region);
     }
+  });
+
+  it('falls back to DEFAULT_MARKET for malformed or pseudo-regions', () => {
+    expect(toMarket('SEA')).toBe(DEFAULT_MARKET);
   });
 
   it('falls back to DEFAULT_MARKET for absent or malformed input', () => {
@@ -81,8 +84,14 @@ describe('parseMarketListFilter', () => {
     }
   });
 
-  it('ignores an unlaunched or unknown market instead of folding it to TH', () => {
-    for (const region of ['SG', 'MY', 'ID', 'SEA', 'not-a-place', 'XX']) {
+  it('accepts any ISO-2 without folding it to TH', () => {
+    expect(parseMarketListFilter('SG')).toBe('SG');
+    expect(parseMarketListFilter('ID')).toBe('ID');
+    expect(parseMarketListFilter('XX')).toBe('XX');
+  });
+
+  it('ignores a non-ISO-2 filter instead of folding it to TH', () => {
+    for (const region of ['SEA', 'not-a-place']) {
       expect(parseMarketListFilter(region)).toBeUndefined();
     }
   });

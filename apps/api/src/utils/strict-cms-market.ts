@@ -1,5 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
-import { parseMarketListFilter, type Market } from './market';
+import { COMPILED_COUNTRY_CODES, parseIso2 } from '@gogocash/contracts';
+import { type Market } from './market';
+
+function parseCompiledMarket(value: unknown): Market | undefined {
+  const code = parseIso2(value);
+  if (!code || !COMPILED_COUNTRY_CODES.includes(code)) return undefined;
+  return code;
+}
 
 /**
  * Public CMS country query (home banners, app-open popups).
@@ -23,7 +30,7 @@ export function parsePublicCountryQuery(
   if (country === undefined || country.trim() === '') {
     return { kind: 'th' };
   }
-  const code = parseMarketListFilter(country);
+  const code = parseCompiledMarket(country);
   if (!code) return { kind: 'empty' };
   if (code === 'TH') return { kind: 'th' };
   return { kind: 'market', code };
@@ -32,8 +39,8 @@ export function parsePublicCountryQuery(
 /**
  * Admin `?market=` for banner/popup writes and GETs.
  *
- * Uses `parseMarketListFilter` / `WITHDRAW_MARKETS`. Do not reuse auth
- * `requireWriteMarketCode` — that helper accepts any ISO-2 (`TW`, `SG`).
+ * Compiled-four only, so TW/SG/SEA keep today's Thai artwork. Do not reuse
+ * auth `requireWriteMarketCode` — that helper accepts any ISO-2.
  */
 export function parseAdminCmsMarketQuery(
   market: string | undefined,
@@ -41,7 +48,7 @@ export function parseAdminCmsMarketQuery(
   if (market === undefined || market.trim() === '') {
     return { kind: 'th' };
   }
-  const code = parseMarketListFilter(market);
+  const code = parseCompiledMarket(market);
   if (!code) return { kind: 'invalid' };
   if (code === 'TH') return { kind: 'th' };
   return { kind: 'market', code };

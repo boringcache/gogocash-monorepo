@@ -5,7 +5,9 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
+import { AdminScopeModule } from '../admin/scope/admin-scope.module';
 import { AdminCountriesController } from './admin-countries.controller';
+import { CountriesController } from './countries.controller';
 import { CountriesService } from './countries.service';
 import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
 
@@ -16,8 +18,9 @@ import { CountryEntry, CountryEntrySchema } from './schemas/country.schema';
       { name: CountryEntry.name, schema: CountryEntrySchema },
     ]),
     AdminActivityModule,
+    AdminScopeModule,
   ],
-  controllers: [AdminCountriesController],
+  controllers: [AdminCountriesController, CountriesController],
   providers: [CountriesService, AuthAdminGuard, RolesGuard],
   exports: [CountriesService],
 })

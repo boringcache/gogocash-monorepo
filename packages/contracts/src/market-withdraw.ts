@@ -18,64 +18,79 @@
  * the login matrix.
  */
 
-/** Markets the product is built to launch in. Mirrors `apps/api/src/utils/market.ts`. */
-export const WITHDRAW_MARKETS = ['TH', 'VN', 'PH', 'LA'] as const;
-export type WithdrawMarket = (typeof WITHDRAW_MARKETS)[number];
+import {
+  COMPILED_COUNTRIES,
+  COMPILED_COUNTRY_CODES,
+  countryByIso2,
+  parseIso2,
+  type CountryPayoutRail,
+  type CountryRecord,
+} from "./country-registry.ts";
 
 /**
- * The launch market. An absent or unrecognised market resolves here, which
- * keeps every pre-market account on the historical Thai lanes.
+ * Compiled seed codes (TH/VN/PH/LA). Not a closed union — Create country
+ * appends runtime rows. Prefer `COMPILED_COUNTRY_CODES` at new call sites.
  */
-export const DEFAULT_WITHDRAW_MARKET: WithdrawMarket = 'TH';
-
-export type PayoutRail = 'bank' | 'promptpay' | 'crypto';
+export const WITHDRAW_MARKETS = COMPILED_COUNTRY_CODES;
+export type WithdrawMarket = string;
 
 /**
- * Founder-locked launch payout per market.
+ * The launch market. Absent or malformed market values resolve here so
+ * pre-market accounts stay on Thai lanes. A valid unknown ISO-2 is NOT
+ * folded here — read paths fail closed instead.
+ */
+export const DEFAULT_WITHDRAW_MARKET: WithdrawMarket = "TH";
+
+export type PayoutRail = CountryPayoutRail;
+
+/**
+ * Canonicalise a market code for WRITE placement of pre-market rows.
  *
- * Thailand keeps both fiat rails plus crypto (crypto is additionally gated to
- * the MiniPay runtime on the client — this contract states what the MARKET
- * permits, not what the current platform surfaces). Every new market is
- * stablecoin-only: the Thai bank and PromptPay rails settle from a Thai
- * operator account and cannot pay a VN/PH/LA member.
+ * A valid ISO-2 is kept (never folded to TH). Absent or malformed input
+ * becomes the home market so legacy accounts without `market` stay on
+ * Thai lanes. Read paths must use `parseIso2` / `isMarketLaunched` instead.
  */
-const MARKET_PAYOUT_RAILS: Readonly<
-  Record<WithdrawMarket, readonly PayoutRail[]>
-> = {
-  TH: ['bank', 'promptpay', 'crypto'],
-  VN: ['crypto'],
-  PH: ['crypto'],
-  LA: ['crypto'],
-};
-
-/** Canonicalise any market-ish input; unknown input falls back to the default market. */
 export function toWithdrawMarket(value: unknown): WithdrawMarket {
-  if (typeof value !== 'string') return DEFAULT_WITHDRAW_MARKET;
-  const upper = value.trim().toUpperCase();
-  return (WITHDRAW_MARKETS as readonly string[]).includes(upper)
-    ? (upper as WithdrawMarket)
-    : DEFAULT_WITHDRAW_MARKET;
+  const iso2 = parseIso2(value);
+  return iso2 ?? DEFAULT_WITHDRAW_MARKET;
 }
 
-/** Payout rails a market may use, in the order they should be offered. */
+/**
+ * Payout rails a market may use.
+ *
+ * Absent/malformed market → compiled Thailand rails (legacy accounts).
+ * A recognised ISO-2 not in the country list → no rails (fail-closed).
+ * Never inherit Thailand's bank/PromptPay because the code was unknown.
+ */
 export function allowedPayoutRailsForMarket(
   market: unknown,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
 ): readonly PayoutRail[] {
-  return MARKET_PAYOUT_RAILS[toWithdrawMarket(market)];
+  const iso2 = parseIso2(market);
+  if (!iso2) {
+    return (
+      countryByIso2(DEFAULT_WITHDRAW_MARKET, countries)?.payout_rails ?? []
+    );
+  }
+  return countryByIso2(iso2, countries)?.payout_rails ?? [];
 }
 
 /** True when a market may settle over the given rail. */
 export function isPayoutRailAllowedForMarket(
   market: unknown,
   rail: PayoutRail,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
 ): boolean {
-  return allowedPayoutRailsForMarket(market).includes(rail);
+  return allowedPayoutRailsForMarket(market, countries).includes(rail);
 }
 
 /** True when a market has no fiat rail at all, so stablecoin is its only payout. */
-export function isStablecoinOnlyMarket(market: unknown): boolean {
-  const rails = allowedPayoutRailsForMarket(market);
-  return !rails.includes('bank') && !rails.includes('promptpay');
+export function isStablecoinOnlyMarket(
+  market: unknown,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+): boolean {
+  const rails = allowedPayoutRailsForMarket(market, countries);
+  return !rails.includes("bank") && !rails.includes("promptpay");
 }
 
 export type WithdrawFeeRegionRuleLike = {
@@ -99,13 +114,13 @@ export type WithdrawFeeRateLike = {
 export type ResolvedWithdrawFee = {
   baseFee: number;
   minWithdraw: number;
-  currency: 'THB' | 'USD';
+  currency: "THB" | "USD";
   /** Which lane produced the numbers — surfaced for tests and admin debugging. */
-  source: 'region' | 'global' | 'scalar';
+  source: "region" | "global" | "scalar";
 };
 
 function asNonNegativeNumber(value: unknown, fallback = 0): number {
-  const n = typeof value === 'number' ? value : Number(value);
+  const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n) || n < 0) return fallback;
   return n;
 }
@@ -132,35 +147,35 @@ export function resolveWithdrawFeeRule(
   currency: string,
   market?: string,
 ): ResolvedWithdrawFee {
-  const usesThbLane = currency.toUpperCase() === 'THB';
-  const feeCurrency: 'THB' | 'USD' = usesThbLane ? 'THB' : 'USD';
+  const usesThbLane = currency.toUpperCase() === "THB";
+  const feeCurrency: "THB" | "USD" = usesThbLane ? "THB" : "USD";
 
   const marketCode = market?.trim().toUpperCase();
   if (marketCode && marketCode !== DEFAULT_WITHDRAW_MARKET) {
     const rule = (feeRate.withdraw_regions ?? []).find(
       (candidate) =>
-        String(candidate.countryCode ?? '').toUpperCase() === marketCode &&
-        String(candidate.currency ?? '').toUpperCase() === feeCurrency,
+        String(candidate.countryCode ?? "").toUpperCase() === marketCode &&
+        String(candidate.currency ?? "").toUpperCase() === feeCurrency,
     );
     if (
       rule &&
-      typeof rule.feeWithdraw === 'number' &&
-      typeof rule.minimumWithdraw === 'number'
+      typeof rule.feeWithdraw === "number" &&
+      typeof rule.minimumWithdraw === "number"
     ) {
       return {
         baseFee: asNonNegativeNumber(rule.feeWithdraw),
         minWithdraw: asNonNegativeNumber(rule.minimumWithdraw),
         currency: feeCurrency,
-        source: 'region',
+        source: "region",
       };
     }
   }
 
   const globalCurrency = (
-    feeRate.global_withdraw_currency || 'THB'
+    feeRate.global_withdraw_currency || "THB"
   ).toUpperCase();
   const useGlobal =
-    typeof feeRate.global_withdraw_fee === 'number' &&
+    typeof feeRate.global_withdraw_fee === "number" &&
     globalCurrency === feeCurrency;
 
   const scalarFee = usesThbLane
@@ -178,7 +193,7 @@ export function resolveWithdrawFeeRule(
         asNonNegativeNumber(scalarMin),
       ),
       currency: feeCurrency,
-      source: 'global',
+      source: "global",
     };
   }
 
@@ -186,6 +201,6 @@ export function resolveWithdrawFeeRule(
     baseFee: asNonNegativeNumber(scalarFee),
     minWithdraw: asNonNegativeNumber(scalarMin),
     currency: feeCurrency,
-    source: 'scalar',
+    source: "scalar",
   };
 }

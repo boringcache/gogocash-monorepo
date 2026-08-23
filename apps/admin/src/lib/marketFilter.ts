@@ -12,7 +12,12 @@
  *    still say "unknown" — the table should not assert a market the record
  *    never carried.
  */
-import { WITHDRAW_MARKETS } from "@gogocash/contracts";
+import {
+  COMPILED_COUNTRIES,
+  countryLabel,
+  parseIso2,
+  WITHDRAW_MARKETS,
+} from "@gogocash/contracts";
 
 /**
  * The launch-market vocabulary, taken from `@gogocash/contracts` rather than
@@ -32,14 +37,33 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
  */
 export const MARKET_FILTERS = WITHDRAW_MARKETS;
 
-export type MarketFilter = (typeof MARKET_FILTERS)[number];
+export type MarketFilter = string;
 
-export const MARKET_LABEL: Record<MarketFilter, string> = {
-  TH: "Thailand",
-  VN: "Vietnam",
-  PH: "Philippines",
-  LA: "Laos",
-};
+export const MARKET_LABEL: Record<string, string> = Object.fromEntries(
+  COMPILED_COUNTRIES.map((country) => [country.iso2, country.name]),
+);
+
+/** Compiled name, else the ISO-2 itself. Never fold an unknown code to TH. */
+export function marketDisplayName(iso2: string): string {
+  return MARKET_LABEL[iso2] ?? countryLabel(iso2);
+}
+
+/**
+ * Compiled seed first, then any extra ISO-2 the registry added, so a
+ * created country appears after TH/VN/PH/LA rather than wherever Object.keys
+ * happened to iterate.
+ */
+export function orderedMarketCodes(codes: Iterable<string>): string[] {
+  const set = new Set(codes);
+  const ordered: string[] = [];
+  for (const code of MARKET_FILTERS) {
+    if (set.has(code)) ordered.push(code);
+  }
+  for (const code of set) {
+    if (!ordered.includes(code)) ordered.push(code);
+  }
+  return ordered;
+}
 
 /** Options for the shared market <select>. Empty value means "no filter". */
 export const MARKET_FILTER_OPTIONS = [
@@ -53,10 +77,7 @@ export const MARKET_FILTER_OPTIONS = [
 export function parseMarketFilter(
   value: string | null | undefined,
 ): MarketFilter | undefined {
-  const normalized = value?.trim().toUpperCase();
-  return MARKET_FILTERS.includes(normalized as MarketFilter)
-    ? (normalized as MarketFilter)
-    : undefined;
+  return parseIso2(value);
 }
 
 /**

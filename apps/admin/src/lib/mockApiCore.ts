@@ -2101,7 +2101,7 @@ function handleMockGET(
 
   if (path[0] === "admin" && path[1] === "home-layout") {
     const market = String(searchParams.get("market") ?? "").toUpperCase();
-    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+    if (!mockCountries.some((row) => row.iso2 === market)) {
       return jsonErr(400, {
         message:
           "Name a market. An unscoped read would hide which country this layout belongs to.",
@@ -3729,9 +3729,9 @@ async function handleMockPUT(
 
   if (joined === "admin/home-layout") {
     const market = String(b.market ?? "").toUpperCase();
-    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+    if (!mockCountries.some((row) => row.iso2 === market)) {
       return jsonErr(400, {
-        message: "market must be one of TH, VN, PH, LA",
+        message: `Unknown country ${market}. Create it in Markets first.`,
       });
     }
     const modules = Array.isArray(b.modules) ? b.modules : [];
@@ -3751,8 +3751,6 @@ async function handleMockPUT(
 
   return jsonErr(404, { message: `Mock endpoint not found: PUT /${joined}` });
 }
-
-const MOCK_MARKETS = WITHDRAW_MARKETS;
 
 /**
  * Market availability rows (#1898), seeded to the state production actually had
@@ -3820,9 +3818,13 @@ const mockAppChromeRows: {
   },
 ];
 
+function mockCountryCodes(): string[] {
+  return mockCountries.map((row) => row.iso2);
+}
+
 function mockAppChromeView() {
   return {
-    chrome: resolveAppChromeMatrix(mockAppChromeRows),
+    chrome: resolveAppChromeMatrix(mockAppChromeRows, mockCountryCodes()),
     recorded: mockAppChromeRows.map((row) => ({ ...row })),
   };
 }
@@ -3852,21 +3854,35 @@ function mockHomeLayoutView(market: string) {
 }
 
 function mockMarketAvailabilityView() {
-  const availability = resolveMarketAvailability(mockMarketAvailabilityRows);
+  const availability = resolveMarketAvailability(
+    mockMarketAvailabilityRows,
+    mockCountryCodes(),
+  );
 
   // PH deliberately reports a MISSING fee rule: that is the real outstanding
   // #1898 item, and it is what makes the readiness warning visible locally.
-  const readiness = [
-    { market: "TH", feeRule: "not-required" as const, legalVariants: 0 },
-    {
-      market: "VN",
-      feeRule: "ready" as const,
-      feeRuleCurrency: "USD",
-      legalVariants: 1,
-    },
-    { market: "PH", feeRule: "missing" as const, legalVariants: 0 },
-    { market: "LA", feeRule: "missing" as const, legalVariants: 0 },
-  ];
+  const readiness = mockCountries.map((country) => {
+    if (country.iso2 === "TH") {
+      return {
+        market: "TH",
+        feeRule: "not-required" as const,
+        legalVariants: 0,
+      };
+    }
+    if (country.iso2 === "VN") {
+      return {
+        market: "VN",
+        feeRule: "ready" as const,
+        feeRuleCurrency: "USD",
+        legalVariants: 1,
+      };
+    }
+    return {
+      market: country.iso2,
+      feeRule: "missing" as const,
+      legalVariants: 0,
+    };
+  });
 
   return {
     availability,
@@ -3941,9 +3957,9 @@ async function handleMockPATCH(
 
   if (path[0] === "admin" && path[1] === "market-availability") {
     const market = String(b.market ?? "").toUpperCase();
-    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+    if (!mockCountries.some((row) => row.iso2 === market)) {
       return jsonErr(400, {
-        message: "market must be one of TH, VN, PH, LA",
+        message: `Unknown country ${market}. Create it in Markets first.`,
       });
     }
     const launched = typeof b.launched === "boolean" ? b.launched : undefined;
@@ -3993,9 +4009,9 @@ async function handleMockPATCH(
 
   if (path[0] === "admin" && path[1] === "app-chrome") {
     const market = String(b.market ?? "").toUpperCase();
-    if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
+    if (!mockCountries.some((row) => row.iso2 === market)) {
       return jsonErr(400, {
-        message: "market must be one of TH, VN, PH, LA",
+        message: `Unknown country ${market}. Create it in Markets first.`,
       });
     }
     const features =
@@ -4061,10 +4077,7 @@ async function handleMockPATCH(
           "Name at least one of bottom_nav_4, features, or mobile_density.",
       });
     }
-    const resolved =
-      resolveAppChromeMatrix(mockAppChromeRows)[
-        market as (typeof MOCK_MARKETS)[number]
-      ];
+    const resolved = resolveAppChromeMatrix(mockAppChromeRows)[market];
     const nextTab =
       cells.find((cell) => cell.slot === "bottom_nav_4")?.destination ??
       resolved.bottom_nav_4;

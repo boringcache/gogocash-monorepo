@@ -68,6 +68,25 @@ export const COMPILED_COUNTRIES: readonly CountryRecord[] = [
   },
 ];
 
+/** Compiled seed ISO-2 codes, in seed order. Runtime lists come from the registry. */
+export const COMPILED_COUNTRY_CODES: readonly string[] = COMPILED_COUNTRIES.map(
+  (country) => country.iso2,
+);
+
+export function countryByIso2(
+  iso2: string,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+): CountryRecord | undefined {
+  return countries.find((country) => country.iso2 === iso2);
+}
+
+export function countryLabel(
+  iso2: string,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+): string {
+  return countryByIso2(iso2, countries)?.name ?? iso2;
+}
+
 export const COUNTRY_ALREADY_EXISTS_MESSAGE =
   "A country with this ISO-2 already exists.";
 

@@ -21,7 +21,7 @@ export type MarketAvailabilityEntryDocument =
 @Schema({ timestamps: false, collection: 'market_availability' })
 export class MarketAvailabilityEntry {
   /**
-   * Uppercase ISO-2, one of the contract's WITHDRAW_MARKETS.
+   * Uppercase ISO-2. Writes require a registered country.
    *
    * No `index: true` here on purpose: the unique index below has the SAME key
    * pattern, so declaring both builds two indexes for one field. Mongoose does

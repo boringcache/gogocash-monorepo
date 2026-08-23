@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
 import { FeeRate } from '../withdraw/schemas/feeRate.schema';
 import { MarketAvailabilityService } from './market-availability.service';
@@ -52,6 +53,20 @@ describe('MarketAvailabilityService.applyPatch', () => {
           useValue: { find: legalFind },
         },
         { provide: AdminActivityService, useValue: { append } },
+        {
+          provide: CountriesService,
+          useValue: {
+            list: jest.fn().mockResolvedValue({
+              countries: [
+                { iso2: 'TH', fee_lane: 'THB' },
+                { iso2: 'VN', fee_lane: 'USD' },
+                { iso2: 'PH', fee_lane: 'USD' },
+                { iso2: 'LA', fee_lane: 'USD' },
+              ],
+            }),
+            assertRegistered: jest.fn(async (iso2: string) => iso2),
+          },
+        },
       ],
     }).compile();
     return moduleRef.get(MarketAvailabilityService);

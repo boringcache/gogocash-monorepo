@@ -1,4 +1,4 @@
-import { WITHDRAW_MARKETS } from "@gogocash/contracts";
+import { COMPILED_COUNTRY_CODES } from "@gogocash/contracts";
 import type { CustomerAccountResourceId } from "@mobile/account/customerAccountResourceIds";
 import { isPublicAdminConfiguredResource } from "@mobile/account/customerAccountResourceIds";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
@@ -60,7 +60,7 @@ export function appendWithdrawMarketCountryQueryParam(
     return path;
   }
   const country = resolveApiCountryParam(regionCode);
-  if (!country || !(WITHDRAW_MARKETS as readonly string[]).includes(country)) {
+  if (!country || !COMPILED_COUNTRY_CODES.includes(country)) {
     return path;
   }
   const separator = path.includes("?") ? "&" : "?";

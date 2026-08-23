@@ -1,18 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsIn,
   IsString,
+  Matches,
   ValidateNested,
 } from 'class-validator';
 
 import {
   HOME_LAYOUT_MODULE_IDS,
   HOME_LAYOUT_MODULE_STATES,
-  WITHDRAW_MARKETS,
   type HomeLayoutModuleId,
   type HomeLayoutModuleState,
   type WithdrawMarket,
@@ -36,9 +36,12 @@ export class HomeLayoutModuleDto {
  * closed catalog; the service still refuses duplicates / missing ids.
  */
 export class ReplaceHomeLayoutDto {
-  @ApiProperty({ enum: WITHDRAW_MARKETS })
+  @ApiProperty({ example: 'VN' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
-  @IsIn(WITHDRAW_MARKETS as unknown as readonly string[])
+  @Matches(/^[A-Z]{2}$/)
   market!: WithdrawMarket;
 
   @ApiProperty({ type: [HomeLayoutModuleDto] })

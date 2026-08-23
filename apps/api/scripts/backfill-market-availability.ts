@@ -50,6 +50,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 
 import {
+  COMPILED_COUNTRY_CODES,
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
   WITHDRAW_MARKETS,
@@ -102,20 +103,25 @@ const LAUNCHED_MARKETS_ENV_KEY = 'LAUNCHED_MARKETS';
  *   there, so configuration could never switch it off.
  * - Unset means "only the home market is open" — the correct posture for a
  *   market that has not launched.
- * - Strict parse via `parseMarketListFilter`, never `toMarket`: folding an
- *   unrecognised region to TH would make the allowlist claim a market that does
- *   not exist.
+ * - Strict parse, never `toMarket`: folding an unrecognised region to TH
+ *   would make the allowlist claim a market that does not exist. The live
+ *   list filter now accepts any ISO-2; this seed parser still only honours
+ *   the compiled four, which is what production env actually launched.
  */
 export function launchedMarkets(
   env: NodeJS.ProcessEnv = process.env,
 ): readonly Market[] {
   const raw = env[LAUNCHED_MARKETS_ENV_KEY];
+  const compiled = new Set<string>(COMPILED_COUNTRY_CODES);
   const declared =
     typeof raw === 'string'
       ? raw
           .split(',')
           .map((entry) => parseMarketListFilter(entry))
-          .filter((market): market is Market => market !== undefined)
+          .filter(
+            (market): market is Market =>
+              market !== undefined && compiled.has(market),
+          )
       : [];
 
   return [

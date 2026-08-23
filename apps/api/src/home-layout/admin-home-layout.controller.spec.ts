@@ -65,9 +65,9 @@ describe('AdminHomeLayoutController contract', () => {
     expect(errors.length).toBeGreaterThan(0);
   });
 
-  it('rejects a market this build does not know', async () => {
+  it('rejects a market that is not ISO-2', async () => {
     const dto = plainToInstance(ReplaceHomeLayoutDto, {
-      market: 'SG',
+      market: 'SGP',
       modules: [...COMPILED_DEFAULT_HOME_LAYOUT],
     });
 

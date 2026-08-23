@@ -1,6 +1,7 @@
-import { IsBoolean, IsIn, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
 
-import { WITHDRAW_MARKETS, type WithdrawMarket } from '@gogocash/contracts';
+import { type WithdrawMarket } from '@gogocash/contracts';
 
 /**
  * One market's edit. Deliberately a single market per request, not a matrix:
@@ -12,8 +13,11 @@ import { WITHDRAW_MARKETS, type WithdrawMarket } from '@gogocash/contracts';
  * empty edit would write an audit row claiming a change that did not happen.
  */
 export class UpdateMarketAvailabilityDto {
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
-  @IsIn(WITHDRAW_MARKETS as unknown as readonly string[])
+  @Matches(/^[A-Z]{2}$/)
   market: WithdrawMarket;
 
   /** Open or close the market to account placement. */

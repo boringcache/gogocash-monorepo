@@ -68,14 +68,30 @@ describe('resolveMarketAvailability', () => {
     expect(HOME_MARKET).toBe('TH');
   });
 
-  it('drops rows naming a market this build does not know', () => {
-    // Can only come from a newer writer or a hand-edited document. Passing an
-    // unknown key through would hand callers a market they cannot resolve.
+  it('includes extra markets passed in, unlaunched by default', () => {
+    const availability = resolveMarketAvailability(
+      [],
+      ['TH', 'VN', 'PH', 'LA', 'ID'],
+    );
+    expect(availability.ID.launched).toBe(false);
+    expect(availability.ID.withdrawalsEnabled).toBe(true);
+    expect(availability.TH.launched).toBe(true);
+    expect(availability.ID).not.toBe(availability.TH);
+  });
+
+  it('keeps ISO-2 rows from the registry and drops malformed keys', () => {
     const availability = resolveMarketAvailability([
       { market: 'SG', launched: true },
       { market: 'not-a-market', launched: true },
     ]);
-    expect(Object.keys(availability).sort()).toEqual(['LA', 'PH', 'TH', 'VN']);
+    expect(Object.keys(availability).sort()).toEqual([
+      'LA',
+      'PH',
+      'SG',
+      'TH',
+      'VN',
+    ]);
+    expect(availability.SG.launched).toBe(true);
   });
 
   it('ignores non-boolean opinions rather than coercing them', () => {
@@ -130,9 +146,7 @@ describe('isMarketWithdrawalEnabled', () => {
   });
 
   it('refuses an unrecognised market rather than falling back to the home market', () => {
-    // `toWithdrawMarket` folds unknown input to TH, which is right for placing
-    // an account and wrong for authorising a payout — folding here would let an
-    // unknown market borrow Thailand's open brake.
+    // Unknown ISO-2 is fail-closed (not launched), never folded to TH.
     expect(isMarketWithdrawalEnabled(resolveMarketAvailability([]), 'SG')).toBe(
       false,
     );

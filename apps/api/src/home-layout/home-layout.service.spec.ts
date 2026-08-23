@@ -8,6 +8,7 @@ import {
 } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import { HomeLayoutService } from './home-layout.service';
 import { HomeLayoutEntry } from './schemas/home-layout.schema';
 
@@ -53,6 +54,20 @@ describe('HomeLayoutService', () => {
           useValue: entryModel,
         },
         { provide: AdminActivityService, useValue: activity },
+        {
+          provide: CountriesService,
+          useValue: {
+            list: jest.fn().mockResolvedValue({
+              countries: [
+                { iso2: 'TH' },
+                { iso2: 'VN' },
+                { iso2: 'PH' },
+                { iso2: 'LA' },
+              ],
+            }),
+            assertRegistered: jest.fn(async (iso2: string) => iso2),
+          },
+        },
       ],
     }).compile();
 

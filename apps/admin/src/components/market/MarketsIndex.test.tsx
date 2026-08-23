@@ -71,4 +71,25 @@ describe("MarketsIndex", () => {
       WITHDRAW_MARKETS.map((market) => `/markets/${market}`),
     );
   });
+
+  it("lists a created country from the registry, not only the compiled four", async () => {
+    listCountries.mockResolvedValue({
+      countries: [
+        ...COMPILED_COUNTRIES,
+        {
+          iso2: "ID",
+          name: "Indonesia",
+          timezone: "Asia/Jakarta",
+          locale_ids: ["en"],
+          payout_rails: ["crypto"],
+          fee_lane: "USD",
+        },
+      ],
+    });
+
+    render(<MarketsIndex />);
+
+    const indonesia = await screen.findByRole("link", { name: /Indonesia/ });
+    expect(indonesia).toHaveAttribute("href", "/markets/ID");
+  });
 });

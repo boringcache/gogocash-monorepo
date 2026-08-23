@@ -69,6 +69,7 @@ import {
   MembershipSchema,
 } from 'src/admin/membership/schemas/membership.schema';
 import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-configuration.module';
+import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
@@ -82,6 +83,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // out of environment variables so operators can pull a market's brake from
     // the admin panel without a redeploy.
     MarketAvailabilityModule,
+    CountriesModule,
     PointModule,
     InvolveModule,
     OptimiseModule,

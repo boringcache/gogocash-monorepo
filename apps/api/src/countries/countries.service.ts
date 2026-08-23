@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -19,6 +20,8 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { SEA_ADMIN_REGION } from '../admin/scope/admin-geo-scope';
+import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { CreateCountryDto } from './dto/create-country.dto';
 import { CountryEntry, type CountryDocument } from './schemas/country.schema';
 
@@ -36,8 +39,24 @@ export class CountriesService implements OnApplicationBootstrap {
   constructor(
     @InjectModel(CountryEntry.name)
     private readonly entryModel: Model<CountryDocument>,
+    @InjectModel(AdminRegion.name)
+    private readonly regionModel: Model<AdminRegion>,
     private readonly activity: AdminActivityService,
   ) {}
+
+  async assertRegistered(iso2: string): Promise<string> {
+    const code = parseIso2(iso2);
+    if (!code) {
+      throw new BadRequestException('iso2 must be a two-letter country code.');
+    }
+    const { countries } = await this.list();
+    if (!countries.some((country) => country.iso2 === code)) {
+      throw new BadRequestException(
+        `Unknown country ${code}. Create it in Markets first.`,
+      );
+    }
+    return code;
+  }
 
   onApplicationBootstrap(): void {
     void this.seedCompiledCountries();
@@ -138,6 +157,13 @@ export class CountriesService implements OnApplicationBootstrap {
       }
       throw error;
     }
+
+    await this.regionModel
+      .updateOne(
+        { slug: SEA_ADMIN_REGION.slug },
+        { $addToSet: { countryCodes: iso2 } },
+      )
+      .exec();
 
     await this.activity.append({
       actor_type: 'admin',

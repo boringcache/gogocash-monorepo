@@ -19,6 +19,7 @@
  * Favorites; their Quest feature stays on until an operator turns it off.
  */
 
+import { parseIso2 } from "./country-registry.ts";
 import { WITHDRAW_MARKETS, type WithdrawMarket } from "./market-withdraw.ts";
 
 export const APP_CHROME_SLOTS = [
@@ -49,7 +50,8 @@ export type QuestFeatureState = (typeof QUEST_FEATURE_STATES)[number];
 
 /** Closed On/Off overlay used by every feature except GoGoLink. */
 export const HIDDEN_LIVE_FEATURE_STATES = ["hidden", "live"] as const;
-export type HiddenLiveFeatureState = (typeof HIDDEN_LIVE_FEATURE_STATES)[number];
+export type HiddenLiveFeatureState =
+  (typeof HIDDEN_LIVE_FEATURE_STATES)[number];
 
 /**
  * How many mobile tabs the country default draws.
@@ -126,7 +128,7 @@ export type AppChromeRowLike = {
   destination?: unknown;
 };
 
-export type AppChromeMatrix = Record<WithdrawMarket, ResolvedAppChrome>;
+export type AppChromeMatrix = Record<string, ResolvedAppChrome>;
 
 export function isAppChromeSlot(value: unknown): value is AppChromeSlot {
   return (
@@ -248,12 +250,8 @@ export function violatesQuestTabRequiresQuestFeature(
   return bottomNav4 === "quest" && quest === "hidden";
 }
 
-function knownMarket(value: unknown): WithdrawMarket | undefined {
-  if (typeof value !== "string") return undefined;
-  const code = value.trim().toUpperCase();
-  return (WITHDRAW_MARKETS as readonly string[]).includes(code)
-    ? (code as WithdrawMarket)
-    : undefined;
+function knownMarket(value: unknown): string | undefined {
+  return parseIso2(value);
 }
 
 function rowMarket(row: AppChromeRowLike): WithdrawMarket | undefined {
@@ -358,9 +356,15 @@ export function resolveAppChrome(
 
 export function resolveAppChromeMatrix(
   rows: readonly AppChromeRowLike[],
+  markets: readonly string[] = WITHDRAW_MARKETS,
 ): AppChromeMatrix {
   const matrix = {} as AppChromeMatrix;
-  for (const market of WITHDRAW_MARKETS) {
+  const codes = new Set<string>(markets);
+  for (const row of rows) {
+    const market = knownMarket(row.market);
+    if (market) codes.add(market);
+  }
+  for (const market of codes) {
     matrix[market] = resolveAppChrome(rows, market);
   }
   return matrix;
