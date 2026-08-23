@@ -167,8 +167,8 @@ describe("ConversionTable market filter", () => {
     );
   });
 
-  it("given an unlaunched ?market=SG > then it is stripped from the URL", async () => {
-    mocks.searchParams = new URLSearchParams("market=SG&search=670041412");
+  it("given an unparseable ?market=SEA > then it is stripped from the URL", async () => {
+    mocks.searchParams = new URLSearchParams("market=SEA&search=670041412");
     render(<ConversionTable />);
 
     await waitFor(() => {
@@ -178,6 +178,14 @@ describe("ConversionTable market filter", () => {
       );
     });
     expect(marketSelect()).toHaveValue("");
+  });
+
+  it("given ?market=SG > then it is kept, not stripped and not folded to TH", async () => {
+    mocks.searchParams = new URLSearchParams("market=SG&search=670041412");
+    render(<ConversionTable />);
+
+    await waitFor(() => expect(mocks.getConversion).toHaveBeenCalled());
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   it("renders the row's market in the Market column", async () => {

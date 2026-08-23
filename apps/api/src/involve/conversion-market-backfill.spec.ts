@@ -77,11 +77,10 @@ describe('conversions.market backfill', () => {
       expect(conversionRowMarket(42)).toBeUndefined();
     });
 
-    it('folds an unlaunched region to the home market, as registration does', () => {
-      // `toMarket` is the write-side canonicaliser: an account can only ever
-      // hold a supported market, so an 'SG' value is corrupt data, and the
-      // account itself is already being served the TH experience.
-      expect(conversionRowMarket('SG')).toBe('TH');
+    it('keeps a valid ISO-2 rather than folding it to TH', () => {
+      // Create country can register SG. Copying the account market onto the
+      // conversion must not rewrite it to Thailand.
+      expect(conversionRowMarket('SG')).toBe('SG');
     });
   });
 });
