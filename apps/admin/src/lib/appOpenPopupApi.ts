@@ -33,10 +33,19 @@ function readPopupSet(data: unknown): AppOpenPopup[] {
   return Array.isArray(popups) ? popups : [];
 }
 
+function adminPopupsPath(market?: string): string {
+  if (!market || market === "TH") {
+    return ADMIN_APP_OPEN_POPUPS_PATH;
+  }
+  return `${ADMIN_APP_OPEN_POPUPS_PATH}?market=${encodeURIComponent(market)}`;
+}
+
 /** The WHOLE admin set — including disabled and expired popups. */
-export async function fetchAdminAppOpenPopups(): Promise<AppOpenPopup[]> {
+export async function fetchAdminAppOpenPopups(
+  market?: string,
+): Promise<AppOpenPopup[]> {
   const res = await client.get<AppOpenPopupSetResponse>(
-    ADMIN_APP_OPEN_POPUPS_PATH,
+    adminPopupsPath(market),
   );
   return readPopupSet(res.data);
 }
@@ -44,9 +53,10 @@ export async function fetchAdminAppOpenPopups(): Promise<AppOpenPopup[]> {
 /** Replace-set save. Send `[]` to clear. Returns the server-confirmed set. */
 export async function saveAdminAppOpenPopups(
   popups: AppOpenPopupInput[],
+  market?: string,
 ): Promise<AppOpenPopup[]> {
   const res = await client.put<AppOpenPopupSetResponse>(
-    ADMIN_APP_OPEN_POPUPS_PATH,
+    adminPopupsPath(market),
     { popups },
   );
   return readPopupSet(res.data);

@@ -28,6 +28,11 @@ import {
   APP_OPEN_POPUP_SET_KEY,
   AppOpenPopupSet,
 } from './schemas/app-open-popup.schema';
+import {
+  parsePublicCountryQuery,
+  requireAdminCmsMarket,
+  type AdminCmsMarket,
+} from 'src/utils/strict-cms-market';
 
 /** The persisted row shape. Mirrors AppOpenPopupItem, but plain (post-`.lean()`). */
 type StoredPopupRow = {
@@ -106,13 +111,9 @@ export class AppOpenPopupService {
     private readonly storedMedia: StoredMediaService,
   ) {}
 
-  private async readSet(): Promise<AppOpenPopup[]> {
-    const doc = await this.setModel
-      .findOne({ key: APP_OPEN_POPUP_SET_KEY })
-      .lean()
-      .exec();
-    const rows = Array.isArray((doc as { popups?: unknown } | null)?.popups)
-      ? ((doc as { popups: StoredPopupRow[] }).popups ?? [])
+  private rowsFromDoc(doc: { popups?: unknown } | null): AppOpenPopup[] {
+    const rows = Array.isArray(doc?.popups)
+      ? (doc.popups as StoredPopupRow[])
       : [];
     // Deliberately NOT capped at MAX_APP_OPEN_POPUPS here. Writes are capped at
     // the DTO boundary, so an over-filled document can only come from a manual
@@ -122,30 +123,103 @@ export class AppOpenPopupService {
     return rows.map(toContract).sort((a, b) => a.order - b.order);
   }
 
+  private async readThSet(): Promise<AppOpenPopup[]> {
+    const namedTh = await this.setModel.findOne({ market: 'TH' }).lean().exec();
+    if (namedTh) {
+      return this.rowsFromDoc(namedTh as { popups?: unknown });
+    }
+    const legacy = await this.setModel
+      .findOne({ key: APP_OPEN_POPUP_SET_KEY })
+      .lean()
+      .exec();
+    return this.rowsFromDoc(legacy as { popups?: unknown } | null);
+  }
+
+  private async readSetForPublic(
+    country?: string,
+  ): Promise<AppOpenPopup[] | null> {
+    const parsed = parsePublicCountryQuery(country);
+    if (parsed.kind === 'empty') {
+      return [];
+    }
+    if (parsed.kind === 'market') {
+      const doc = await this.setModel
+        .findOne({ market: parsed.code })
+        .lean()
+        .exec();
+      return this.rowsFromDoc(doc as { popups?: unknown } | null);
+    }
+    return this.readThSet();
+  }
+
+  private async readSetForAdmin(market?: string): Promise<AppOpenPopup[]> {
+    const parsed = requireAdminCmsMarket(market);
+    if (parsed.kind === 'market') {
+      const doc = await this.setModel
+        .findOne({ market: parsed.code })
+        .lean()
+        .exec();
+      return this.rowsFromDoc(doc as { popups?: unknown } | null);
+    }
+    return this.readThSet();
+  }
+
   /** Admin view: the whole set, including disabled and expired entries. */
-  async getAll(): Promise<AppOpenPopupSetResponse> {
-    return { popups: await this.readSet() };
+  async getAll(market?: string): Promise<AppOpenPopupSetResponse> {
+    return { popups: await this.readSetForAdmin(market) };
   }
 
   /** Replace-set. The posted array IS the new list; anything absent is gone. */
   async replaceAll(
     dto: ReplaceAppOpenPopupsDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
   ): Promise<AppOpenPopupSetResponse> {
     assertCanMutateGlobal(access);
+    const parsed: AdminCmsMarket = requireAdminCmsMarket(market);
     const popups = dto.popups.slice(0, MAX_APP_OPEN_POPUPS).map(toStored);
-    const doc = await this.setModel
+
+    const doc =
+      parsed.kind === 'market'
+        ? await this.setModel
+            .findOneAndUpdate(
+              { key: parsed.code, market: parsed.code },
+              { $set: { key: parsed.code, market: parsed.code, popups } },
+              { upsert: true, returnDocument: 'after' },
+            )
+            .lean()
+            .exec()
+        : await this.replaceThSet(popups);
+
+    return {
+      popups: this.rowsFromDoc(doc as { popups?: unknown } | null),
+    };
+  }
+
+  private async replaceThSet(popups: ReturnType<typeof toStored>[]) {
+    const namedTh = await this.setModel.findOne({ market: 'TH' }).lean().exec();
+    if (namedTh) {
+      return this.setModel
+        .findOneAndUpdate(
+          { _id: (namedTh as { _id: unknown })._id },
+          { $set: { popups } },
+          { returnDocument: 'after' },
+        )
+        .lean()
+        .exec();
+    }
+    return this.setModel
       .findOneAndUpdate(
         { key: APP_OPEN_POPUP_SET_KEY },
         { $set: { popups } },
-        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+        {
+          upsert: true,
+          returnDocument: 'after',
+          setDefaultsOnInsert: true,
+        },
       )
       .lean()
       .exec();
-    const rows = Array.isArray((doc as { popups?: unknown } | null)?.popups)
-      ? ((doc as { popups: StoredPopupRow[] }).popups ?? [])
-      : [];
-    return { popups: rows.map(toContract).sort((a, b) => a.order - b.order) };
   }
 
   /**
@@ -153,9 +227,12 @@ export class AppOpenPopupService {
    *
    * `now` is injectable so the boundary is testable without faking the clock.
    */
-  async getActive(now: Date = new Date()): Promise<AppOpenPopupSetResponse> {
-    const popups = await this.readSet();
-    return { popups: selectActiveAppOpenPopups(popups, now) };
+  async getActive(
+    now: Date = new Date(),
+    country?: string,
+  ): Promise<AppOpenPopupSetResponse> {
+    const popups = await this.readSetForPublic(country);
+    return { popups: selectActiveAppOpenPopups(popups ?? [], now) };
   }
 
   /**

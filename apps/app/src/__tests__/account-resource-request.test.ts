@@ -51,6 +51,54 @@ describe("resolveCustomerAccountResourceRequest", () => {
     });
   });
 
+  it("homeBanner + TH > then appends country=TH", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "TH",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home?country=TH",
+    });
+  });
+
+  it("homeBanner + VN > then appends country=VN", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "VN",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home?country=VN",
+    });
+  });
+
+  it("homeBanner + TW > then omits country so Taiwan keeps the Thai public read", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "TW",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home",
+    });
+  });
+
+  it("homeBanner + SEA > then omits country", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "SEA",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home",
+    });
+  });
+
   it("merchantCoupons > then requests public coupons for the encoded merchant id", () => {
     expect(
       resolveCustomerAccountResourceRequest({

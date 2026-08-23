@@ -41,6 +41,24 @@ describe("fetchActiveAppOpenPopups", () => {
     expect(popups).toEqual([POPUP]);
   });
 
+  it("given region VN > then appends country=VN", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
+    await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, "VN");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE_URL}/app-open-popups?country=VN`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("given region TW > then omits country", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
+    await fetchActiveAppOpenPopups(BASE_URL, fetchImpl as unknown as typeof fetch, "TW");
+    expect(fetchImpl).toHaveBeenCalledWith(
+      `${BASE_URL}/app-open-popups`,
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
   it("given no popups configured > then returns an empty list", async () => {
     const fetchImpl = vi.fn(async () => jsonResponse({ popups: [] }));
 

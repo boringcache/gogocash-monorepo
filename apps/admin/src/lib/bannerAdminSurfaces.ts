@@ -87,6 +87,21 @@ export const SPECIFIC_PAGE_BANNER_TARGETS = {
   }),
 } as const satisfies Record<SpecificPageBannerTargetId, BannerAdminSurface>;
 
+export function homeBannerAdminSurface(market: string): BannerAdminSurface {
+  const home = BANNER_ADMIN_SURFACES.home;
+  const qs =
+    market && market !== "TH" ? `?market=${encodeURIComponent(market)}` : "";
+  return {
+    ...home,
+    queryKey: ["getBannerHome", market || "TH"],
+    fetchPath: `/admin/banner-home${qs}`,
+    editHref:
+      market && market !== "TH"
+        ? `/banner?market=${encodeURIComponent(market)}`
+        : "/banner",
+  };
+}
+
 export function specificPageBannerTargetFromParam(
   value: string | null | undefined,
 ): SpecificPageBannerTargetId {
@@ -109,7 +124,7 @@ export const BANNER_ADMIN_SURFACES: Record<
     id: "home",
     kind: "home",
     label: "Home Page",
-    queryKey: ["getBannerHome"],
+    queryKey: ["getBannerHome", "TH"],
     fetchPath: "/admin/banner-home",
     editHref: "/banner",
     listTitle: "Home Page Banner",

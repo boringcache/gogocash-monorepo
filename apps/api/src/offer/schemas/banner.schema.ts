@@ -122,6 +122,21 @@ export class Banner {
 
   @Prop({ required: false })
   end_date_5: string;
+
+  /**
+   * Launch market this home-banner document belongs to.
+   *
+   * Absent / null = legacy Thailand-only artwork. Do not default `'TH'`:
+   * a Mongoose default would stamp TH onto every insert and collapse
+   * "untagged = TH" with "authored TH", and would stamp TH onto a VN
+   * write that forgot `?market=`.
+   */
+  @Prop({ type: String, required: false })
+  market?: string;
 }
 
 export const BannerSchema = SchemaFactory.createForClass(Banner);
+BannerSchema.index(
+  { market: 1 },
+  { unique: true, sparse: true, name: 'uniq_banner_home_market' },
+);

@@ -1,4 +1,4 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 import { AppOpenPopupService } from './app-open-popup.service';
@@ -45,7 +45,9 @@ export class AppOpenPopupController {
       },
     },
   })
-  listActive(): Promise<AppOpenPopupSetResponse> {
-    return this.service.getActive();
+  listActive(
+    @Query('country') country?: string,
+  ): Promise<AppOpenPopupSetResponse> {
+    return this.service.getActive(undefined, country);
   }
 }

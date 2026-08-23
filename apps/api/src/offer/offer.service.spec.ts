@@ -3477,24 +3477,29 @@ describe('OfferService', () => {
   });
 
   describe('getBannerHome', () => {
+    const thBanner = {
+      image_1: 'banner-1',
+      link_1: 'https://a.com',
+      enabled_1: true,
+      start_date_1: '2026-06-01',
+      end_date_1: '2026-06-30',
+      start_date: '2025-01-01',
+      end_date: '2025-12-31',
+      start_date_2: '2026-07-01',
+      end_date_2: '2026-07-31',
+    };
+
     it('getBannerHome > given a banner doc > then it returns a lean object with per-slot schedule fields', async () => {
-      bannerModel.findOne.mockReturnValue(
-        makeQuery({
-          image_1: 'banner-1',
-          link_1: 'https://a.com',
-          enabled_1: true,
-          start_date_1: '2026-06-01',
-          end_date_1: '2026-06-30',
-          start_date: '2025-01-01',
-          end_date: '2025-12-31',
-          start_date_2: '2026-07-01',
-          end_date_2: '2026-07-31',
-        }),
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'TH' ? null : thBanner),
       );
 
       const result = await service.getBannerHome();
 
-      expect(bannerModel.findOne).toHaveBeenCalledTimes(1);
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'TH' });
+      expect(bannerModel.findOne).toHaveBeenCalledWith({
+        market: { $exists: false },
+      });
       expect(result).toEqual(
         expect.objectContaining({
           image_1: 'banner-1',
@@ -3508,6 +3513,24 @@ describe('OfferService', () => {
           end_date_2: '2026-07-31',
         }),
       );
+    });
+
+    it('getBannerHome > given country VN and no VN doc > then returns null not the TH banner', async () => {
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'VN' ? null : thBanner),
+      );
+
+      await expect(service.getBannerHome('VN')).resolves.toBeNull();
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'VN' });
+      expect(bannerModel.findOne).not.toHaveBeenCalledWith({
+        market: { $exists: false },
+      });
+    });
+
+    it('getBannerHome > given country SG > then returns null', async () => {
+      bannerModel.findOne.mockReturnValue(makeQuery(thBanner));
+      await expect(service.getBannerHome('SG')).resolves.toBeNull();
+      expect(bannerModel.findOne).not.toHaveBeenCalled();
     });
   });
 

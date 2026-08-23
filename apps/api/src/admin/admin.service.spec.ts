@@ -4082,6 +4082,26 @@ describe('AdminService', () => {
   });
 
   describe('updateBannerHome', () => {
+    it('updateBannerHome > given market TW > then 400 and writes nothing', () => {
+      expect(() =>
+        service.updateBannerHome(
+          {
+            link_1: '/slot-1',
+            link_2: '',
+            link_3: '',
+            link_4: '',
+            link_5: '',
+          } as never,
+          {
+            scope: { kind: 'hq' },
+            countrySet: 'all',
+          },
+          'TW',
+        ),
+      ).toThrow(/market must be one of TH, VN, PH, LA/);
+      expect(bannerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('blocks a country team from changing worldwide home banners', () => {
       expect(() =>
         service.updateBannerHome(
@@ -4144,7 +4164,7 @@ describe('AdminService', () => {
       expect(update.$set.image_1).toBeUndefined();
       expect(storedMediaService.deleteStored).not.toHaveBeenCalled();
       expect(bannerModel.findOneAndUpdate).toHaveBeenCalledWith(
-        {},
+        { market: { $exists: false } },
         expect.any(Object),
         { upsert: true, returnDocument: 'after' },
       );

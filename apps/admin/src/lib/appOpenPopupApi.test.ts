@@ -62,6 +62,11 @@ describe("fetchAdminAppOpenPopups > given the admin set endpoint > then returns 
     const result = await fetchAdminAppOpenPopups();
 
     expect(getMock).toHaveBeenCalledWith(ADMIN_APP_OPEN_POPUPS_PATH);
+    getMock.mockResolvedValue({ data: { popups: [] } });
+    await fetchAdminAppOpenPopups("VN");
+    expect(getMock).toHaveBeenCalledWith(
+      `${ADMIN_APP_OPEN_POPUPS_PATH}?market=VN`,
+    );
     expect(ADMIN_APP_OPEN_POPUPS_PATH).toBe("/admin/app-open-popups");
     expect(result).toEqual([popup()]);
   });

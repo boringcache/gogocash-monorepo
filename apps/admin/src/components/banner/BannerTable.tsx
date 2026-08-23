@@ -4,11 +4,17 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
 import { useState, useEffect, useRef, useCallback } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import client, { fetcher } from "@/lib/axios/client";
 import { useQuery } from "@tanstack/react-query";
 import FormUpdate from "./FormUpdate";
-import { BANNER_ADMIN_SURFACES } from "@/lib/bannerAdminSurfaces";
+import {
+  BANNER_ADMIN_SURFACES,
+  homeBannerAdminSurface,
+} from "@/lib/bannerAdminSurfaces";
+import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
+import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   getBannerSlotRowFields,
   getBannerTableStatusCell,
@@ -41,7 +47,13 @@ type BannerTableProps = {
 
 export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
   const cardList = useAdminCardList();
-  const cfg = BANNER_ADMIN_SURFACES[surfaceId];
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const homeMarket = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const cfg =
+    surfaceId === "home"
+      ? homeBannerAdminSurface(homeMarket)
+      : BANNER_ADMIN_SURFACES[surfaceId];
   const { can, canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
   const canManageBanners = can("banner:manage") && mayMutateGlobal;
@@ -253,6 +265,15 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
             {cfg.tableTitle}
           </h3>
+          {surfaceId === "home" ? (
+            <div className="mt-3">
+              <CmsMarketScopeBar
+                pathname={pathname ?? "/banner"}
+                search={searchParams.toString()}
+                market={homeMarket}
+              />
+            </div>
+          ) : null}
           {cfg.tableSubtitle ? (
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {cfg.tableSubtitle}

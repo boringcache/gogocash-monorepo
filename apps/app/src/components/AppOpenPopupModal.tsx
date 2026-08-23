@@ -20,6 +20,7 @@ import {
   resolveAppOpenPopupImageUri,
 } from "@mobile/features/appOpenPopup/appOpenPopupMedia";
 import { consumeAppOpenPopupSlot } from "@mobile/features/appOpenPopup/appOpenPopupSession";
+import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -45,14 +46,17 @@ const ENTRANCE_SCALE_FROM = 0.96;
  *
  * Self-managing — mount it and it decides whether to show anything. Rules:
  *
- * 1. **At most once per session.** The first mount claims the session slot
- *    (`consumeAppOpenPopupSlot`); a later mount — a desktop/mobile branch swap
- *    on the home screen, a re-navigation back to home — renders nothing and
- *    issues no second request.
+ * 1. **At most once per session.** After the stored region resolves, the first
+ *    mount claims the session slot (`consumeAppOpenPopupSlot`); a later mount
+ *    — a desktop/mobile branch swap on the home screen, a re-navigation back
+ *    to home — renders nothing and issues no second request.
  * 2. **It fails silent.** `fetchActiveAppOpenPopups` already resolves `[]` on
  *    every failure; the extra `.catch` here covers a rejection that is not the
  *    network (a mocked/patched module, a future refactor). Nothing about the
  *    home screen may depend on this component succeeding.
+ * 3. **Region before consume.** Await `readStoredRegion()` so VN does not
+ *    fetch the Thai singleton and then burn the session slot. Unknown region
+ *    omits `?country=` (Thai public read).
  *
  * Popups render one at a time in the server's `order`. `duration` "3"/"5"
  * auto-advances after that many seconds; "until_close" waits. The close control
@@ -67,17 +71,35 @@ export function AppOpenPopupModal() {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (!consumeAppOpenPopupSlot()) {
-      return undefined;
-    }
     let active = true;
-    void Promise.resolve(fetchActiveAppOpenPopups(getMobileEnv().apiUrl))
-      .catch(() => [] as AppOpenPopup[])
-      .then((resolved) => {
+    void (async () => {
+      let region: string | null = null;
+      try {
+        region = await readStoredRegion();
+      } catch {
+        region = null;
+      }
+      if (!active) {
+        return;
+      }
+      if (!consumeAppOpenPopupSlot()) {
+        return;
+      }
+      try {
+        const resolved = await fetchActiveAppOpenPopups(
+          getMobileEnv().apiUrl,
+          fetch,
+          region,
+        );
         if (active) {
           setPopups(resolved);
         }
-      });
+      } catch {
+        if (active) {
+          setPopups([]);
+        }
+      }
+    })();
     return () => {
       active = false;
     };
@@ -162,8 +184,12 @@ export function AppOpenPopupModal() {
         style={[
           styles.card,
           {
-            aspectRatio: isDesktop ? CARD_ASPECT_RATIO_DESKTOP : CARD_ASPECT_RATIO_MOBILE,
-            maxWidth: isDesktop ? CARD_MAX_WIDTH_DESKTOP : CARD_MAX_WIDTH_MOBILE,
+            aspectRatio: isDesktop
+              ? CARD_ASPECT_RATIO_DESKTOP
+              : CARD_ASPECT_RATIO_MOBILE,
+            maxWidth: isDesktop
+              ? CARD_MAX_WIDTH_DESKTOP
+              : CARD_MAX_WIDTH_MOBILE,
             opacity: entrance,
             transform: [
               {

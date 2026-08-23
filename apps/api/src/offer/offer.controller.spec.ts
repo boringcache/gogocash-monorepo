@@ -137,7 +137,12 @@ describe('OfferController', () => {
       await expect(controller.getBannerHome()).resolves.toEqual({
         banner: 'home',
       });
-      expect(service.getBannerHome).toHaveBeenCalledTimes(1);
+      expect(service.getBannerHome).toHaveBeenCalledWith(undefined);
+    });
+
+    it('getBannerHome > given country VN > then forwards the query', async () => {
+      await controller.getBannerHome('VN');
+      expect(service.getBannerHome).toHaveBeenCalledWith('VN');
     });
   });
 

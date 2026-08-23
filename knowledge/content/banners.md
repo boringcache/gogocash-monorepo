@@ -13,12 +13,22 @@ timestamp: 2026-07-27T00:00:00Z
 Home banners live in the Mongo **`banners`** collection, including the `link_*`
 fields. They survive a restore from a database dump.
 
+Home hero banners are **strictly market-keyed**. Public `GET /offer/banner-home?country=`
+and admin `GET/POST /admin/banner-home?market=` use `WITHDRAW_MARKETS` only.
+Untagged legacy rows are Thailand. Empty Vietnam is empty — it does **not**
+inherit Thai artwork (unlike top-brands). The customer app appends `country`
+only for TH/VN/PH/LA; TW/SG/SEA omit the query and keep today's Thai public
+read. Specific-page banners stay global.
+
 ## Modal popups — server-backed replace-set
 
-Admin **Modal popups** are stored via `PUT /admin/app-open-popups` in Mongo
-collection **`app_open_popup_sets`** (key `default`). The public feed is
-`GET /app-open-popups` and returns only **customer-visible** rows: enabled, in
-the Asia/Bangkok schedule window, and with at least one artwork URL.
+Admin **Modal popups** are stored via `PUT /admin/app-open-popups?market=` in
+Mongo collection **`app_open_popup_sets`**. The Thai singleton stays
+`key: 'default'`. Named markets use `{ key, market }` equal to the ISO-2 (no
+`setDefaultsOnInsert` on those upserts). The public feed is
+`GET /app-open-popups?country=` and returns only **customer-visible** rows:
+enabled, in the Asia/Bangkok schedule window, and with at least one artwork URL.
+Same strict match as home banners: empty VN is `{ popups: [] }`.
 
 There is **no revision history** — each Save replaces the whole set (max 3).
 Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`

@@ -24,6 +24,10 @@ vi.mock("@/hooks/usePermissions", () => ({
     canMutateGlobal: true,
   }),
 }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/banner",
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 import BannerTable from "./BannerTable";
 

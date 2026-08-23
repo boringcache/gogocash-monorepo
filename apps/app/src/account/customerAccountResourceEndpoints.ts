@@ -1,3 +1,4 @@
+import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 import type { CustomerAccountResourceId } from "@mobile/account/customerAccountResourceIds";
 import { isPublicAdminConfiguredResource } from "@mobile/account/customerAccountResourceIds";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
@@ -42,6 +43,26 @@ function appendCountryQueryParam(path: string, regionCode: RegionCode): string {
     return path;
   }
 
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}country=${encodeURIComponent(country)}`;
+}
+
+/**
+ * Home banners / app-open popups only. Omit the query unless the region is a
+ * launched withdraw market so TW/SG/SEA keep today's Thai public read and VN
+ * never inherits TH via `toMarket`.
+ */
+export function appendWithdrawMarketCountryQueryParam(
+  path: string,
+  regionCode: string | null | undefined,
+): string {
+  if (!regionCode) {
+    return path;
+  }
+  const country = resolveApiCountryParam(regionCode);
+  if (!country || !(WITHDRAW_MARKETS as readonly string[]).includes(country)) {
+    return path;
+  }
   const separator = path.includes("?") ? "&" : "?";
   return `${path}${separator}country=${encodeURIComponent(country)}`;
 }
@@ -95,7 +116,10 @@ export function resolveCustomerAccountResourceEndpoint({
   }
 
   if (resourceId === "homeBanner") {
-    return "/offer/banner-home";
+    return appendWithdrawMarketCountryQueryParam(
+      "/offer/banner-home",
+      regionCode,
+    );
   }
 
   const specificPageBannerTarget =

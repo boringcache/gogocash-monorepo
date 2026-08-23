@@ -74,9 +74,21 @@ export class AppOpenPopupSet {
   @Prop({ required: true, unique: true, default: APP_OPEN_POPUP_SET_KEY })
   key: string;
 
+  /**
+   * Launch market this popup set belongs to. Absent = legacy TH singleton
+   * (`key: 'default'`). Named-market docs use `key === market` (e.g. VN).
+   * Do not default `'TH'`.
+   */
+  @Prop({ type: String, required: false })
+  market?: string;
+
   @Prop({ type: [AppOpenPopupItemSchema], default: [] })
   popups: AppOpenPopupItem[];
 }
 
 export const AppOpenPopupSetSchema =
   SchemaFactory.createForClass(AppOpenPopupSet);
+AppOpenPopupSetSchema.index(
+  { market: 1 },
+  { unique: true, sparse: true, name: 'uniq_app_open_popup_set_market' },
+);
