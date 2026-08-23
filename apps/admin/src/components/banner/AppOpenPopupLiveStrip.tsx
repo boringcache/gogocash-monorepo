@@ -7,22 +7,26 @@ import React, {
   useState,
 } from "react";
 
+import { useSearchParams } from "next/navigation";
+
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import {
+  popupTimezoneForAdminMarket,
+  popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
   summarizeAppOpenPopupStatuses,
 } from "@/lib/appOpenPopupUiStatus";
 import { devApiError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import {
-  APP_OPEN_POPUP_TIMEZONE,
-  type AppOpenPopup,
-} from "@gogocash/contracts";
+import { parseMarketFilter } from "@/lib/marketFilter";
+import { type AppOpenPopup } from "@gogocash/contracts";
 
-function publicAppOpenPopupsFeedUrl(): string {
+function publicAppOpenPopupsFeedUrl(market: string): string {
   const base = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
-  return base ? `${base}/app-open-popups` : "/app-open-popups";
+  const path = base ? `${base}/app-open-popups` : "/app-open-popups";
+  if (!market || market === "TH") return path;
+  return `${path}?country=${encodeURIComponent(market)}`;
 }
 
 function scheduleSummary(popup: AppOpenPopup): string {
@@ -41,6 +45,9 @@ function thumbnailUrl(popup: AppOpenPopup): string {
  * Compact “what customers see right now” strip for the Modal popups edit page.
  */
 export default function AppOpenPopupLiveStrip() {
+  const searchParams = useSearchParams();
+  const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const timezone = popupTimezoneForAdminMarket(market);
   const [popups, setPopups] = useState<AppOpenPopup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +56,7 @@ export default function AppOpenPopupLiveStrip() {
     setLoading(true);
     setError(null);
     try {
-      setPopups(await fetchAdminAppOpenPopups()); // TH default; page selector is on the form
+      setPopups(await fetchAdminAppOpenPopups(market));
     } catch (err: unknown) {
       devApiError("App-open popup live strip load failed:", err, "Load failed");
       setPopups([]);
@@ -62,7 +69,7 @@ export default function AppOpenPopupLiveStrip() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [market]);
 
   useEffect(() => {
     startTransition(() => {
@@ -71,8 +78,8 @@ export default function AppOpenPopupLiveStrip() {
   }, [load]);
 
   const now = new Date();
-  const summary = summarizeAppOpenPopupStatuses(popups, now);
-  const publicFeedUrl = publicAppOpenPopupsFeedUrl();
+  const summary = summarizeAppOpenPopupStatuses(popups, now, timezone);
+  const publicFeedUrl = publicAppOpenPopupsFeedUrl(market);
 
   return (
     <section
@@ -88,8 +95,9 @@ export default function AppOpenPopupLiveStrip() {
             Live right now
           </h3>
           <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-            Customer-visible = enabled + in schedule ({APP_OPEN_POPUP_TIMEZONE})
-            + at least one image. Empty artwork never shows in the app.
+            Customer-visible = enabled + in schedule (
+            {popupTimezoneLabel(timezone)}) + at least one image. Empty artwork
+            never shows in the app.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -135,6 +143,7 @@ export default function AppOpenPopupLiveStrip() {
             const { status, badgeClass } = resolveAppOpenPopupUiStatus(
               popup,
               now,
+              timezone,
             );
             const thumb = thumbnailUrl(popup);
             return (

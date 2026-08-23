@@ -7,19 +7,21 @@ import React, {
   useEffect,
   useState,
 } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
+import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import {
+  popupTimezoneForAdminMarket,
+  popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
   summarizeAppOpenPopupStatuses,
 } from "@/lib/appOpenPopupUiStatus";
 import { devApiError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import {
-  APP_OPEN_POPUP_TIMEZONE,
-  type AppOpenPopup,
-} from "@gogocash/contracts";
+import { parseMarketFilter } from "@/lib/marketFilter";
+import { type AppOpenPopup } from "@gogocash/contracts";
 
 /**
  * Read-only status view of the app-open modal popup set, straight from
@@ -43,6 +45,10 @@ function thumbnailUrl(popup: AppOpenPopup): string {
 }
 
 export default function AppOpenPopupStatusTable() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const timezone = popupTimezoneForAdminMarket(market);
   const [popups, setPopups] = useState<AppOpenPopup[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +57,7 @@ export default function AppOpenPopupStatusTable() {
     setLoading(true);
     setError(null);
     try {
-      setPopups(await fetchAdminAppOpenPopups());
+      setPopups(await fetchAdminAppOpenPopups(market));
     } catch (err: unknown) {
       devApiError("App-open popup status load failed:", err, "Load failed");
       setPopups([]);
@@ -64,7 +70,7 @@ export default function AppOpenPopupStatusTable() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [market]);
 
   useEffect(() => {
     startTransition(() => {
@@ -92,15 +98,20 @@ export default function AppOpenPopupStatusTable() {
   }
 
   const now = new Date();
-  const summary = summarizeAppOpenPopupStatuses(popups, now);
+  const summary = summarizeAppOpenPopupStatuses(popups, now, timezone);
 
   return (
     <div className="space-y-3">
+      <CmsMarketScopeBar
+        pathname={pathname ?? "/banner/popup-history"}
+        search={searchParams.toString()}
+        market={market}
+      />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-gray-600 dark:text-gray-400">
           {loading
             ? "Loading…"
-            : `${popups.length} popup${popups.length === 1 ? "" : "s"} configured · ${summary.active} customer-visible · ${summary.needsImage} needs image · ${summary.scheduled} scheduled — ${APP_OPEN_POPUP_TIMEZONE}`}
+            : `${popups.length} popup${popups.length === 1 ? "" : "s"} configured · ${summary.active} customer-visible · ${summary.needsImage} needs image · ${summary.scheduled} scheduled — ${popupTimezoneLabel(timezone)}`}
         </p>
         <button
           type="button"
@@ -151,6 +162,7 @@ export default function AppOpenPopupStatusTable() {
                 const { status, badgeClass } = resolveAppOpenPopupUiStatus(
                   popup,
                   now,
+                  timezone,
                 );
                 const thumb = thumbnailUrl(popup);
                 return (

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AppOpenPopup } from "@gogocash/contracts";
 
 import {
+  popupTimezoneForAdminMarket,
+  popupTimezoneLabel,
   resolveAppOpenPopupUiStatus,
   summarizeAppOpenPopupStatuses,
 } from "./appOpenPopupUiStatus";
@@ -35,6 +37,25 @@ describe("resolveAppOpenPopupUiStatus", () => {
 
   it("given artwork in window > then Active", () => {
     expect(resolveAppOpenPopupUiStatus(popup(), NOW).status).toBe("Active");
+  });
+
+  it("given endDate 2026-07-26 at 16:00Z in Manila > then Ended; Bangkok still Active", () => {
+    const ending = popup({ endForever: false, endDate: "2026-07-26" });
+    expect(resolveAppOpenPopupUiStatus(ending, NOW, "Asia/Manila").status).toBe(
+      "Ended",
+    );
+    expect(
+      resolveAppOpenPopupUiStatus(ending, NOW, "Asia/Bangkok").status,
+    ).toBe("Active");
+  });
+});
+
+describe("popupTimezoneForAdminMarket", () => {
+  it("given PH > then Asia/Manila; unknown ISO-2 fails closed to Bangkok", () => {
+    expect(popupTimezoneForAdminMarket("PH")).toBe("Asia/Manila");
+    expect(popupTimezoneForAdminMarket("VN")).toBe("Asia/Ho_Chi_Minh");
+    expect(popupTimezoneForAdminMarket("ZZ")).toBe("Asia/Bangkok");
+    expect(popupTimezoneLabel("Asia/Manila")).toBe("Asia/Manila (UTC+8)");
   });
 });
 

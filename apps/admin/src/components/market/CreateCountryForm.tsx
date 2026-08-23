@@ -5,8 +5,9 @@ import toast from "react-hot-toast";
 
 import {
   COUNTRY_FEE_LANES,
-  COUNTRY_LOCALE_IDS,
+  COUNTRY_LOCALE_PACKS,
   COUNTRY_PAYOUT_RAILS,
+  SHIPPED_LOCALE_IDS,
   type CountryFeeLane,
   type CountryLocaleId,
   type CountryPayoutRail,
@@ -82,7 +83,9 @@ export default function CreateCountryForm({
       </h2>
       <p className="text-sm text-gray-500 dark:text-gray-400">
         Identity only. Does not compile a binary, add GCash/MoMo, or ship a
-        locale pack. Launch stays on Placement (unknown = not launched).
+        catalog. Launch stays on Placement (unknown = not launched). Popup
+        windows use a fixed-offset table for SEA zones; unknown IANA names
+        evaluate as Asia/Bangkok.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">
@@ -115,17 +118,23 @@ export default function CreateCountryForm({
         </label>
       </div>
       <fieldset>
-        <legend className="mb-2 text-sm">Locales this binary ships</legend>
+        <legend className="mb-2 text-sm">Locale packs</legend>
+        <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+          Language picker stays {SHIPPED_LOCALE_IDS.join(", ")}. Unshipped packs
+          are identity until a catalog lands.
+        </p>
         <div className="flex flex-wrap gap-2">
-          {COUNTRY_LOCALE_IDS.map((id) => (
-            <label key={id} className="text-sm">
+          {COUNTRY_LOCALE_PACKS.map((pack) => (
+            <label key={pack.id} className="text-sm">
               <input
                 type="checkbox"
                 className="mr-1"
-                checked={localeIds.includes(id)}
-                onChange={() => toggleLocale(id)}
+                checked={localeIds.includes(pack.id)}
+                onChange={() => toggleLocale(pack.id)}
               />
-              {id}
+              {pack.shipped
+                ? `${pack.label} (${pack.id})`
+                : `${pack.label} (${pack.id}, identity)`}
             </label>
           ))}
         </div>

@@ -64,6 +64,15 @@ describe('CountriesService', () => {
     service = moduleRef.get(CountriesService);
   });
 
+  it('compiled seed > given PH and LA > then identity locale packs fil and lo are attached', () => {
+    expect(
+      COMPILED_COUNTRIES.find((country) => country.iso2 === 'PH')?.locale_ids,
+    ).toEqual(['en', 'fil']);
+    expect(
+      COMPILED_COUNTRIES.find((country) => country.iso2 === 'LA')?.locale_ids,
+    ).toEqual(['en', 'lo']);
+  });
+
   it('list > given an empty collection > then answers with the compiled four launch markets', async () => {
     await expect(service.list()).resolves.toEqual({
       countries: [...COMPILED_COUNTRIES],

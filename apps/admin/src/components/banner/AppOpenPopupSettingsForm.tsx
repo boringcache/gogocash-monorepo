@@ -20,13 +20,18 @@ import {
   saveAdminAppOpenPopups,
   uploadAppOpenPopupMedia,
 } from "@/lib/appOpenPopupApi";
-import { resolveAppOpenPopupUiStatus } from "@/lib/appOpenPopupUiStatus";
+import {
+  popupTimezoneForAdminMarket,
+  popupTimezoneLabel,
+  resolveAppOpenPopupUiStatus,
+} from "@/lib/appOpenPopupUiStatus";
 import { usePermissions } from "@/hooks/usePermissions";
 import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   APP_OPEN_POPUP_DURATIONS,
   MAX_APP_OPEN_POPUPS,
+  calendarDayIn,
   hasAppOpenPopupArtwork,
   type AppOpenPopup,
   type AppOpenPopupDuration,
@@ -156,8 +161,8 @@ function snapshot(items: AppOpenPopupFormItem[]) {
   return items.map(toInput);
 }
 
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+function todayIsoDate(timezone: string): string {
+  return calendarDayIn(new Date(), timezone);
 }
 
 type Props = {
@@ -178,6 +183,7 @@ export default function AppOpenPopupSettingsForm({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const timezone = popupTimezoneForAdminMarket(market);
   const [items, setItems] = useState<AppOpenPopupFormItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -340,6 +346,8 @@ export default function AppOpenPopupSettingsForm({
     [items, initialSnapshot],
   );
 
+  const now = new Date();
+
   if (loadError) {
     return (
       <div className={className}>
@@ -376,6 +384,7 @@ export default function AppOpenPopupSettingsForm({
           top to bottom. Images upload as soon as you pick them; the
           configuration is stored on the server and reaches the customer app on
           the next cold start. An empty or disabled set means nothing shows.
+          Schedule days are calendar days in {popupTimezoneLabel(timezone)}.
         </p>
         {!mayMutateGlobal ? (
           <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
@@ -401,6 +410,8 @@ export default function AppOpenPopupSettingsForm({
         {items.map((item, index) => {
           const draftStatus = resolveAppOpenPopupUiStatus(
             formItemAsPopup(item, index + 1),
+            now,
+            timezone,
           );
           return (
             <div
@@ -545,7 +556,7 @@ export default function AppOpenPopupSettingsForm({
                       className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     />
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                      Optional. First Bangkok day this popup may show
+                      Optional. First {timezone} day this popup may show
                       (inclusive). Leave empty for no fixed start.
                     </p>
                   </div>
@@ -565,7 +576,7 @@ export default function AppOpenPopupSettingsForm({
                               ? ""
                               : item.endDate ||
                                 item.startDate ||
-                                todayIsoDate(),
+                                todayIsoDate(timezone),
                           });
                         }}
                         className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
@@ -585,7 +596,7 @@ export default function AppOpenPopupSettingsForm({
                           className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                         />
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                          Last Bangkok day this popup may show (inclusive).
+                          Last {timezone} day this popup may show (inclusive).
                         </p>
                       </>
                     )}

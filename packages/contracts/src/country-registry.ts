@@ -12,9 +12,27 @@
 export const COUNTRY_FEE_LANES = ["USD", "THB"] as const;
 export type CountryFeeLane = (typeof COUNTRY_FEE_LANES)[number];
 
-/** Locales this binary actually ships. Phase 4 adds packs as data. */
-export const COUNTRY_LOCALE_IDS = ["en", "th", "vi"] as const;
-export type CountryLocaleId = (typeof COUNTRY_LOCALE_IDS)[number];
+/**
+ * Locale packs as data. `en`/`th`/`vi` have catalogs in this binary.
+ * `fil`/`lo`/`id`/`ms` are identity packs: Create country may attach them,
+ * the language picker only offers a pack once its catalog ships.
+ */
+export const COUNTRY_LOCALE_PACKS = [
+  { id: "en", label: "English", shipped: true },
+  { id: "th", label: "ไทย", shipped: true },
+  { id: "vi", label: "Tiếng Việt", shipped: true },
+  { id: "fil", label: "Filipino", shipped: false },
+  { id: "lo", label: "ລາວ", shipped: false },
+  { id: "id", label: "Bahasa Indonesia", shipped: false },
+  { id: "ms", label: "Bahasa Melayu", shipped: false },
+] as const;
+
+export const COUNTRY_LOCALE_IDS = COUNTRY_LOCALE_PACKS.map((pack) => pack.id);
+export type CountryLocaleId = (typeof COUNTRY_LOCALE_PACKS)[number]["id"];
+
+export const SHIPPED_LOCALE_IDS = COUNTRY_LOCALE_PACKS.filter(
+  (pack) => pack.shipped,
+).map((pack) => pack.id);
 
 export const COUNTRY_PAYOUT_RAILS = ["bank", "promptpay", "crypto"] as const;
 export type CountryPayoutRail = (typeof COUNTRY_PAYOUT_RAILS)[number];
@@ -54,7 +72,7 @@ export const COMPILED_COUNTRIES: readonly CountryRecord[] = [
     iso2: "PH",
     name: "Philippines",
     timezone: "Asia/Manila",
-    locale_ids: ["en"],
+    locale_ids: ["en", "fil"],
     payout_rails: ["crypto"],
     fee_lane: "USD",
   },
@@ -62,7 +80,7 @@ export const COMPILED_COUNTRIES: readonly CountryRecord[] = [
     iso2: "LA",
     name: "Laos",
     timezone: "Asia/Vientiane",
-    locale_ids: ["en"],
+    locale_ids: ["en", "lo"],
     payout_rails: ["crypto"],
     fee_lane: "USD",
   },
@@ -80,6 +98,18 @@ export function countryByIso2(
   return countries.find((country) => country.iso2 === iso2);
 }
 
+/**
+ * IANA timezone for a market. Unknown or missing iso2 fail closed to
+ * Asia/Bangkok — the same fallback popup windows use. Does not change Quest TZ.
+ */
+export function countryTimezone(
+  iso2: string | undefined,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+): string {
+  if (!iso2) return "Asia/Bangkok";
+  return countryByIso2(iso2, countries)?.timezone ?? "Asia/Bangkok";
+}
+
 export function countryLabel(
   iso2: string,
   countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
@@ -91,7 +121,7 @@ export const COUNTRY_ALREADY_EXISTS_MESSAGE =
   "A country with this ISO-2 already exists.";
 
 export const COUNTRY_UNKNOWN_LOCALE_MESSAGE =
-  "locale_ids must be locales this binary ships (en, th, vi). Create country does not ship a pack.";
+  "locale_ids must be locale packs this binary knows (en, th, vi, fil, lo, id, ms). Unshipped packs are identity until a catalog lands.";
 
 export const COUNTRY_UNKNOWN_PAYOUT_RAIL_MESSAGE =
   "payout_rails must be bank, promptpay, or crypto. GCash/MoMo wait on the local-fiat payout trigger.";

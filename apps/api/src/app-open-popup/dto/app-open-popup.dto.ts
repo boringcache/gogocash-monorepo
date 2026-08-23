@@ -87,7 +87,8 @@ export class AppOpenPopupItemDto {
   duration!: AppOpenPopupDuration;
 
   @ApiProperty({
-    description: 'Inclusive first Asia/Bangkok day. "" = no fixed start.',
+    description:
+      'Inclusive first calendar day in the country timezone. "" = no fixed start.',
     example: '2026-04-13',
   })
   @IsString()
@@ -99,7 +100,8 @@ export class AppOpenPopupItemDto {
   endForever!: boolean;
 
   @ApiProperty({
-    description: 'Inclusive last Asia/Bangkok day. Required when !endForever.',
+    description:
+      'Inclusive last calendar day in the country timezone. Required when !endForever.',
     example: '2026-04-15',
   })
   @IsString()

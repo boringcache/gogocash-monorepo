@@ -13,6 +13,7 @@ import { StoredMediaService } from 'src/media/stored-media.service';
 
 import {
   APP_OPEN_POPUP_DURATIONS,
+  APP_OPEN_POPUP_TIMEZONE,
   MAX_APP_OPEN_POPUPS,
   selectActiveAppOpenPopups,
   type AppOpenPopup,
@@ -20,6 +21,8 @@ import {
   type AppOpenPopupMediaUploadResponse,
   type AppOpenPopupSetResponse,
 } from './app-open-popup.contract';
+import { countryByIso2, countryTimezone } from '@gogocash/contracts';
+import { CountriesService } from 'src/countries/countries.service';
 import type {
   AppOpenPopupItemDto,
   ReplaceAppOpenPopupsDto,
@@ -109,6 +112,7 @@ export class AppOpenPopupService {
     @InjectModel(AppOpenPopupSet.name)
     private readonly setModel: Model<AppOpenPopupSet>,
     private readonly storedMedia: StoredMediaService,
+    private readonly countries: CountriesService,
   ) {}
 
   private rowsFromDoc(doc: { popups?: unknown } | null): AppOpenPopup[] {
@@ -223,7 +227,8 @@ export class AppOpenPopupService {
   }
 
   /**
-   * Public view: only popups inside their Asia/Bangkok active window.
+   * Public view: only popups inside the country's timezone window.
+   * TH / omitted query stay Asia/Bangkok. Quest TZ is not this function.
    *
    * `now` is injectable so the boundary is testable without faking the clock.
    */
@@ -232,7 +237,22 @@ export class AppOpenPopupService {
     country?: string,
   ): Promise<AppOpenPopupSetResponse> {
     const popups = await this.readSetForPublic(country);
-    return { popups: selectActiveAppOpenPopups(popups ?? [], now) };
+    const timezone = await this.timezoneForPublicCountry(country);
+    return { popups: selectActiveAppOpenPopups(popups ?? [], now, timezone) };
+  }
+
+  private async timezoneForPublicCountry(country?: string): Promise<string> {
+    const parsed = parsePublicCountryQuery(country);
+    if (parsed.kind === 'empty') return APP_OPEN_POPUP_TIMEZONE;
+    const iso2 = parsed.kind === 'market' ? parsed.code : 'TH';
+    try {
+      const { countries } = await this.countries.list();
+      return countryByIso2(iso2, countries)?.timezone ?? countryTimezone(iso2);
+    } catch {
+      // Popup feed must not 500 if the registry is unreachable. Compiled
+      // timezone is the same as a successful list() on a stock seed.
+      return countryTimezone(iso2);
+    }
   }
 
   /**

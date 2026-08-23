@@ -10,6 +10,11 @@ vi.mock("@/lib/appOpenPopupApi", () => ({
   fetchAdminAppOpenPopups: vi.fn(),
 }));
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/banner/popup-history",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 const fetchMock = vi.mocked(fetchAdminAppOpenPopups);
 
 function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
