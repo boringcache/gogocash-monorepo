@@ -102,6 +102,28 @@ describe("AppMenuPanel", () => {
     });
   });
 
+  it("locked to one market hides the country list and saves that ISO", async () => {
+    render(<AppMenuPanel lockedMarket="VN" />);
+
+    expect(
+      await screen.findByRole("heading", { name: /Vietnam/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Philippines/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Thailand/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("radio", { name: /^Hide/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith({
+        market: "VN",
+        bottom_nav_4: "hidden",
+        features: { golink: "live", quest: "live" },
+        mobile_density: 5,
+      });
+    });
+  });
+
   it("Save writes a compact 3-tab country default", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });

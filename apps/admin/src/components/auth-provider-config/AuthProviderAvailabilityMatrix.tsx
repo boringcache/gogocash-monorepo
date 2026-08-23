@@ -22,17 +22,11 @@ import Button from "@/components/ui/button/Button";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
+  authProviderAvailabilityQueryKey,
   getAuthProviderAvailability,
   patchAuthProviderAvailability,
 } from "@/lib/api/adminModulesApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
-// Local, not exported: nothing outside this component invalidates the cache, and
-// an exported key that no one imports is dead surface knip correctly flags.
-const AUTH_PROVIDER_AVAILABILITY_QUERY_KEY = [
-  "admin",
-  "auth-provider-availability",
-] as const;
 
 const PLATFORM_LABEL: Record<AuthPlatform, string> = {
   ios: "iOS",
@@ -63,18 +57,23 @@ const cellKey = (platform: AuthPlatform, provider: AuthProviderId): CellKey =>
  * unconfigured as "off" would tell the operator something false about what
  * members currently see.
  */
-export default function AuthProviderAvailabilityMatrix() {
+export default function AuthProviderAvailabilityMatrix({
+  market,
+}: {
+  market?: string;
+} = {}) {
   const queryClient = useQueryClient();
   const { apiRole, ready } = usePermissions();
   // The API requires `superadmin`; anything lower gets a 403. Showing a matrix of
   // switches that all fail on save would be worse than showing none.
   const canEdit = apiRole === "superadmin";
+  const queryKey = authProviderAvailabilityQueryKey(market);
 
   const [pending, setPending] = useState<Map<CellKey, boolean>>(new Map());
 
   const availabilityQuery = useQuery({
-    queryKey: AUTH_PROVIDER_AVAILABILITY_QUERY_KEY,
-    queryFn: getAuthProviderAvailability,
+    queryKey,
+    queryFn: () => getAuthProviderAvailability(market),
   });
 
   const stored: AuthProviderAvailability = availabilityQuery.data ?? {};
@@ -112,18 +111,22 @@ export default function AuthProviderAvailabilityMatrix() {
   }, [effective]);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      patchAuthProviderAvailability(
-        [...pending].map(([key, enabled]) => {
-          const [platform, provider] = key.split(":") as [
-            AuthPlatform,
-            AuthProviderId,
-          ];
-          return { platform, provider, enabled };
-        }),
-      ),
+    mutationFn: () => {
+      const changes = [...pending].map(([key, enabled]) => {
+        const [platform, provider] = key.split(":") as [
+          AuthPlatform,
+          AuthProviderId,
+        ];
+        return { platform, provider, enabled };
+      });
+      // Country page must never omit `market`: GET ?market= is resolved
+      // overlay; PATCH without it rewrites the base matrix.
+      return market
+        ? patchAuthProviderAvailability(changes, market)
+        : patchAuthProviderAvailability(changes);
+    },
     onSuccess: (matrix) => {
-      queryClient.setQueryData(AUTH_PROVIDER_AVAILABILITY_QUERY_KEY, matrix);
+      queryClient.setQueryData(queryKey, matrix);
       setPending(new Map());
       toast.success("Social login availability saved");
     },
@@ -176,6 +179,9 @@ export default function AuthProviderAvailabilityMatrix() {
         Turning a provider off hides it on that platform. Turning it on only
         allows it — a platform still shows a provider solely when the shipped
         build supports it, so this can never surface a button that fails.
+        {market
+          ? ` This overlay is for ${market} only. Saving writes that market; the base matrix stays on Social Login.`
+          : null}
       </p>
 
       {!canEdit ? (

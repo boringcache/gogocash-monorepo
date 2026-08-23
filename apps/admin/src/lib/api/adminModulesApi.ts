@@ -695,10 +695,23 @@ export async function deleteDiscoverItem(
  * false — an omission means "no opinion recorded", and every client falls back to
  * its own compiled default. The UI must therefore render three states, not two:
  * on, off, and never configured.
+ *
+ * Query key `"base"` is the omit-market document (`/auth-providers`). A country
+ * page must use the ISO so a VN fetch cannot paint the base screen.
  */
-export async function getAuthProviderAvailability() {
+export function authProviderAvailabilityQueryKey(market?: string) {
+  return ["admin", "auth-provider-availability", market ?? "base"] as const;
+}
+
+function authProviderAvailabilityPath(market?: string): string {
+  const query = qp({ market });
+  const suffix = query.toString() ? `?${query}` : "";
+  return `/admin/auth-provider-availability${suffix}`;
+}
+
+export async function getAuthProviderAvailability(market?: string) {
   const { data } = await client.get<AuthProviderAvailability>(
-    "/admin/auth-provider-availability",
+    authProviderAvailabilityPath(market),
   );
   return data ?? {};
 }
@@ -719,6 +732,7 @@ export async function patchAuthProviderAvailability(
     provider: AuthProviderId;
     enabled: boolean;
   }>,
+  market?: string,
 ) {
   // The wire shape is the API's UpdateAuthProviderAvailabilityDto: a
   // platform-keyed matrix, validated with forbidNonWhitelisted — any other
@@ -733,7 +747,7 @@ export async function patchAuthProviderAvailability(
   }
 
   const { data } = await client.patch<AuthProviderAvailability>(
-    "/admin/auth-provider-availability",
+    authProviderAvailabilityPath(market),
     body,
   );
   return data ?? {};

@@ -269,14 +269,8 @@ export const navItems: NavItem[] = [
       // same reasoning as the /auth-providers entry above. Closing a market
       // stops account placement and releasing a brake opens payout intake.
       {
-        name: "Availability",
-        path: "/market-availability",
-        pro: false,
-        permission: "adminUsers:manage",
-      },
-      {
-        name: "App menu",
-        path: "/app-menu",
+        name: "Markets",
+        path: "/markets",
         pro: false,
         permission: "adminUsers:manage",
       },

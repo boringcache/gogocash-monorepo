@@ -19,6 +19,6 @@ an admin change "works" locally and changes nothing for real users.
 - [mock-mode](./mock-mode.md) — when admin is talking to nobody
 - [fee-structure](./fee-structure.md) — FeeRate system %, Max cap fallback, withdraw mins
 - [form-conventions](./form-conventions.md) — time pickers, error surfacing, section saves
-- [navigation](./navigation.md) — what stays one click from the sidebar
-- [app-menu](./app-menu.md) — per-country features, 4th tab, and 3/5 phone-bar default
+- [navigation](./navigation.md) — what stays one click from the sidebar; Markets cockpit is `/markets`
+- [app-menu](./app-menu.md) — per-country features, 4th tab, and 3/5 phone-bar default (edited from **Markets** → country page)
 - [uploads](./uploads.md) — multipart and the axios content-type trap

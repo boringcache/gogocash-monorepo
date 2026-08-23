@@ -104,6 +104,11 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   // reuse as Social Login: `adminUsers:manage` is exclusive to super_admin.
   { prefix: "/market-availability", permission: "adminUsers:manage" },
   { prefix: "/app-menu", permission: "adminUsers:manage" },
+  // Cockpit at /markets and /markets/VN. Missing this prefix is ungated
+  // (permissionForRoute returns null → proxy lets every signed-in role in).
+  // `/markets` does not swallow `/market-availability` (no `/markets/` prefix
+  // match). Keep the two old prefixes in v1 so the redirect pages stay gated.
+  { prefix: "/markets", permission: "adminUsers:manage" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },

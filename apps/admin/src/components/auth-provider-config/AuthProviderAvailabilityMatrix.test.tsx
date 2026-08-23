@@ -10,6 +10,8 @@ const roleState = vi.hoisted(() => ({ apiRole: "superadmin" as string }));
 const apiMocks = vi.hoisted(() => ({
   getAuthProviderAvailability: vi.fn(),
   patchAuthProviderAvailability: vi.fn(),
+  authProviderAvailabilityQueryKey: (market?: string) =>
+    ["admin", "auth-provider-availability", market ?? "base"] as const,
 }));
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 
@@ -26,13 +28,15 @@ vi.mock("@/hooks/usePermissions", () => ({
 }));
 vi.mock("react-hot-toast", () => ({ default: toastMocks }));
 
-function renderMatrix() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderMatrix(market?: string, queryClient?: QueryClient) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   return render(
-    <QueryClientProvider client={queryClient}>
-      <AuthProviderAvailabilityMatrix />
+    <QueryClientProvider client={client}>
+      <AuthProviderAvailabilityMatrix market={market} />
     </QueryClientProvider>,
   );
 }
@@ -165,6 +169,45 @@ describe("AuthProviderAvailabilityMatrix", () => {
 
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toMatch(/Guideline 4\.8/),
+    );
+  });
+
+  it("country overlay save PATCHes with market and never omits it", async () => {
+    apiMocks.getAuthProviderAvailability.mockResolvedValue({
+      web: { google: true },
+    });
+    renderMatrix("VN");
+
+    const googleOnWeb = await screen.findByLabelText("Google on Website");
+    await userEvent.click(googleOnWeb);
+    await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+
+    await waitFor(() =>
+      expect(apiMocks.patchAuthProviderAvailability).toHaveBeenCalledWith(
+        [{ platform: "web", provider: "google", enabled: false }],
+        "VN",
+      ),
+    );
+    expect(apiMocks.getAuthProviderAvailability).toHaveBeenCalledWith("VN");
+    expect(apiMocks.patchAuthProviderAvailability.mock.calls[0]).toHaveLength(
+      2,
+    );
+  });
+
+  it("keeps the base fetch distinct from a VN overlay so /auth-providers is not painted", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    renderMatrix("VN", queryClient);
+    await waitFor(() =>
+      expect(apiMocks.getAuthProviderAvailability).toHaveBeenCalledWith("VN"),
+    );
+
+    renderMatrix(undefined, queryClient);
+    await waitFor(() =>
+      expect(apiMocks.getAuthProviderAvailability).toHaveBeenCalledWith(
+        undefined,
+      ),
     );
   });
 
