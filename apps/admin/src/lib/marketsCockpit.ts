@@ -12,8 +12,8 @@ import { type MarketFilter } from "@/lib/marketFilter";
 
 /**
  * Unknown ISO-2 is kept, never folded to TH. A two-letter code that is
- * not yet in the registry still reaches the country page, which fail-closes
- * chrome/layout writes this binary does not compile.
+ * not yet in the registry still reaches the country page. Writes fail
+ * closed until Create country registers it.
  */
 export function parseMarketCockpitIso2(
   iso2: string | string[] | undefined,

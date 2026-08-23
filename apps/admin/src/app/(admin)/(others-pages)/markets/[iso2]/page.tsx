@@ -4,7 +4,7 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import MarketCountryWorkspace from "@/components/market/MarketCountryWorkspace";
-import { MARKET_LABEL, parseMarketFilter } from "@/lib/marketFilter";
+import { marketDisplayName } from "@/lib/marketFilter";
 import { parseMarketCockpitIso2 } from "@/lib/marketsCockpit";
 import {
   awaitPageDynamicProps,
@@ -29,8 +29,7 @@ export default async function MarketCountryPage(props: DefaultAppPageProps) {
   if (!iso2) {
     redirect("/markets");
   }
-  const market = parseMarketFilter(iso2);
-  const title = market ? MARKET_LABEL[market] : iso2;
+  const title = marketDisplayName(iso2);
 
   return (
     <div>
@@ -43,16 +42,7 @@ export default async function MarketCountryPage(props: DefaultAppPageProps) {
         ]}
       />
       <div className="space-y-6">
-        {market ? (
-          <MarketCountryWorkspace market={market} />
-        ) : (
-          <p className="text-sm text-gray-500 dark:text-gray-400">
-            {iso2} is registered. This binary&apos;s chrome, home layout, and
-            payout unions still compile TH/VN/PH/LA. Launch stays closed until
-            Placement is unpaused with a fee rule. GCash/MoMo are not created
-            here.
-          </p>
-        )}
+        <MarketCountryWorkspace market={iso2} />
       </div>
     </div>
   );

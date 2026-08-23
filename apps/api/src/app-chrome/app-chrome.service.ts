@@ -23,6 +23,7 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import { UpdateAppChromeDto } from './dto/update-app-chrome.dto';
 import {
   AppChromeEntry,
@@ -65,6 +66,7 @@ export class AppChromeService implements OnApplicationBootstrap {
     @InjectModel(AppChromeEntry.name)
     private readonly entryModel: Model<AppChromeEntryDocument>,
     private readonly activity: AdminActivityService,
+    private readonly countries: CountriesService,
   ) {}
 
   /**
@@ -132,8 +134,12 @@ export class AppChromeService implements OnApplicationBootstrap {
   /** Resolved chrome plus recorded rows — the admin panel's view. */
   async getView(): Promise<AppChromeView> {
     const rows = await this.readRows();
+    const { countries } = await this.countries.list();
     return {
-      chrome: resolveAppChromeMatrix(rows),
+      chrome: resolveAppChromeMatrix(
+        rows,
+        countries.map((country) => country.iso2),
+      ),
       recorded: rows.flatMap((row) => {
         if (
           typeof row.market !== 'string' ||
@@ -167,6 +173,7 @@ export class AppChromeService implements OnApplicationBootstrap {
     dto: UpdateAppChromeDto,
     actor: AdminActor,
   ): Promise<AppChromeView> {
+    await this.countries.assertRegistered(dto.market);
     const cells = patchedCells(dto);
     if (cells.length === 0) {
       throw new BadRequestException(

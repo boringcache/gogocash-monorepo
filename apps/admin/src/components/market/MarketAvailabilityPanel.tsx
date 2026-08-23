@@ -4,11 +4,7 @@ import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import React, { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 
-import {
-  HOME_MARKET,
-  WITHDRAW_MARKETS,
-  type WithdrawMarket,
-} from "@gogocash/contracts";
+import { HOME_MARKET, type WithdrawMarket } from "@gogocash/contracts";
 
 import NoData from "@/components/common/NoData";
 import Switch from "@/components/form/switch/Switch";
@@ -21,7 +17,7 @@ import apiClient, {
 import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { MARKET_LABEL } from "@/lib/marketFilter";
+import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
 
 /** One row per readiness state, so a new state is a type error, not a fallthrough. */
 export const FEE_RULE_CELL: Record<
@@ -138,7 +134,7 @@ export default function MarketAvailabilityPanel({
     (market: WithdrawMarket, next: boolean) => {
       if (!next) {
         const ok = window.confirm(
-          `Close ${MARKET_LABEL[market]} to new accounts?\n\n` +
+          `Close ${marketDisplayName(market)} to new accounts?\n\n` +
             `Accounts declaring this market will be placed in ${HOME_MARKET} instead. ` +
             `Existing accounts keep their placement — closing a market does not move anyone.`,
         );
@@ -154,7 +150,7 @@ export default function MarketAvailabilityPanel({
       if (next) {
         // Releasing a brake is the dangerous direction: it opens payout intake.
         const ok = window.confirm(
-          `Resume withdrawals for ${MARKET_LABEL[market]}?\n\n` +
+          `Resume withdrawals for ${marketDisplayName(market)}?\n\n` +
             `This opens payout intake for that market. Confirm the market has a fee rule ` +
             `and that its end-to-end withdrawal has been proven first.`,
         );
@@ -233,9 +229,10 @@ export default function MarketAvailabilityPanel({
             </tr>
           </thead>
           <tbody>
-            {/* Iterating the contract, not the response keys: row order is then
-                ours rather than whatever order Mongo happened to return. */}
-            {(focusMarket ? [focusMarket] : WITHDRAW_MARKETS).map((market) => {
+            {(focusMarket
+              ? [focusMarket]
+              : orderedMarketCodes(Object.keys(view.availability))
+            ).map((market) => {
               const state = view.availability[market];
               const record = recordFor(view, market);
               const readiness = readinessFor(view, market);
@@ -252,8 +249,8 @@ export default function MarketAvailabilityPanel({
                 >
                   <td className="px-6 py-5">
                     <div className="font-medium text-gray-800 dark:text-white/90">
-                      {countryCodeToFlagEmoji(market)} {MARKET_LABEL[market]} (
-                      {market})
+                      {countryCodeToFlagEmoji(market)}{" "}
+                      {marketDisplayName(market)} ({market})
                       {isHome ? (
                         <span className="ml-2 rounded bg-gray-100 px-2 py-0.5 text-xs font-normal text-gray-600 dark:bg-white/10 dark:text-gray-300">
                           home

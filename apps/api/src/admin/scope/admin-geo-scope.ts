@@ -1,5 +1,10 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 
+import {
+  COMPILED_COUNTRIES,
+  COMPILED_COUNTRY_CODES,
+} from '@gogocash/contracts';
+
 import { countriesToIso2Tokens, toIso2Server } from 'src/utils/country';
 import { parseMarketListFilter } from 'src/utils/market';
 
@@ -23,7 +28,7 @@ export const HQ_SCOPE: AdminGeoScope = { kind: 'hq' };
 export const SEA_ADMIN_REGION: AdminRegionRecord = {
   slug: 'sea',
   label: 'Southeast Asia',
-  countryCodes: ['TH', 'VN', 'PH', 'LA'],
+  countryCodes: [...COMPILED_COUNTRY_CODES],
 };
 
 export type AdminCountrySet = 'all' | readonly string[];
@@ -41,12 +46,9 @@ export const HQ_ACCESS: AdminGeoAccess = {
 export const ADMIN_GEO_OUT_OF_SCOPE =
   'This record is outside your assigned markets.';
 
-const LAUNCH_COUNTRY_LABEL: Record<string, string> = {
-  TH: 'Thailand',
-  VN: 'Vietnam',
-  PH: 'Philippines',
-  LA: 'Laos',
-};
+const LAUNCH_COUNTRY_LABEL: Record<string, string> = Object.fromEntries(
+  COMPILED_COUNTRIES.map((country) => [country.iso2, country.name]),
+);
 
 function isAdminGeoScopeKind(value: unknown): value is AdminGeoScopeKind {
   return (

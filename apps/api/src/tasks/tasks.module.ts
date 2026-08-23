@@ -33,6 +33,7 @@ import {
 } from 'src/point/schemas/referral-payout.schema';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { Withdraw } from 'src/withdraw/entities/withdraw.entity';
@@ -109,6 +110,10 @@ import { RevenueCatConfigurationModule } from 'src/customer-billing/revenuecat-c
     // from environment variables. `api-route-inventory.spec.ts` boots the real
     // AppModule and caught this omission before a deploy could.
     MarketAvailabilityModule,
+    // WithdrawService reads registry rails so Create country can open crypto
+    // for a new ISO-2. Optional on the constructor for hand-built unit tests;
+    // production must inject it or new-country payouts fail closed.
+    CountriesModule,
     // TasksController is guarded by AuthAdminGuard, which injects JwtService.
     // Without this registration Nest cannot resolve the guard's dependency and
     // the whole app fails to boot (UnknownDependenciesException). Mirrors the

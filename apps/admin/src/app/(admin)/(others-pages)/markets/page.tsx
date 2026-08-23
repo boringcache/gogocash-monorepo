@@ -21,9 +21,9 @@ export default async function MarketsPage(props: DefaultAppPageProps) {
       />
       <div className="space-y-6">
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Launch, payout brakes, and the customer menu for every country this
-          binary already ships. Open a row to edit that country. This does not
-          create a new country.
+          Launch, payout brakes, and the customer menu for every country in the
+          registry. Create country inserts identity only. It does not compile a
+          new binary, add GCash/MoMo, or ship a locale pack.
         </p>
         <MarketsIndex />
       </div>

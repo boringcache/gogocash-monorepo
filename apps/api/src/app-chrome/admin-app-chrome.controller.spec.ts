@@ -60,9 +60,9 @@ describe('AdminAppChromeController contract', () => {
     expect(errors.map((error) => error.property)).toContain('bottom_nav_4');
   });
 
-  it('rejects a market this build does not know', async () => {
+  it('rejects a market that is not ISO-2', async () => {
     const dto = plainToInstance(UpdateAppChromeDto, {
-      market: 'SG',
+      market: 'SGP',
       bottom_nav_4: 'favorites',
     });
 

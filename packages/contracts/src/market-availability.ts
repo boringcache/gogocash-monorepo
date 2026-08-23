@@ -30,6 +30,7 @@
  *   every account that cannot be placed in its declared market falls back here.
  */
 
+import { parseIso2 } from "./country-registry.ts";
 import {
   DEFAULT_WITHDRAW_MARKET,
   WITHDRAW_MARKETS,
@@ -65,10 +66,7 @@ export type MarketAvailabilityState = {
   withdrawalsEnabled: boolean;
 };
 
-export type MarketAvailability = Record<
-  WithdrawMarket,
-  MarketAvailabilityState
->;
+export type MarketAvailability = Record<string, MarketAvailabilityState>;
 
 /**
  * A market code this build knows, or undefined.
@@ -77,12 +75,8 @@ export type MarketAvailability = Record<
  * market. Folding is right when placing an account (it must land somewhere) and
  * wrong here: an unknown market must not inherit Thailand's open brake.
  */
-function knownMarket(value: unknown): WithdrawMarket | undefined {
-  if (typeof value !== "string") return undefined;
-  const code = value.trim().toUpperCase();
-  return (WITHDRAW_MARKETS as readonly string[]).includes(code)
-    ? (code as WithdrawMarket)
-    : undefined;
+function knownMarket(value: unknown): string | undefined {
+  return parseIso2(value);
 }
 
 /**
@@ -96,9 +90,15 @@ function knownMarket(value: unknown): WithdrawMarket | undefined {
  */
 export function resolveMarketAvailability(
   rows: readonly MarketAvailabilityRowLike[],
+  markets: readonly string[] = WITHDRAW_MARKETS,
 ): MarketAvailability {
   const availability = {} as MarketAvailability;
-  for (const market of WITHDRAW_MARKETS) {
+  const codes = new Set<string>(markets);
+  for (const row of rows) {
+    const market = knownMarket(row.market);
+    if (market) codes.add(market);
+  }
+  for (const market of codes) {
     availability[market] = {
       launched: market === HOME_MARKET,
       withdrawalsEnabled: true,
@@ -108,7 +108,10 @@ export function resolveMarketAvailability(
   for (const row of rows) {
     const market = knownMarket(row.market);
     if (!market) continue;
-    const current = availability[market];
+    const current = availability[market] ?? {
+      launched: market === HOME_MARKET,
+      withdrawalsEnabled: true,
+    };
     availability[market] = {
       launched:
         typeof row.launched === "boolean" ? row.launched : current.launched,
@@ -134,7 +137,7 @@ export function isMarketLaunched(
   market: unknown,
 ): boolean {
   const code = knownMarket(market);
-  return code ? availability[code].launched === true : false;
+  return code ? availability[code]?.launched === true : false;
 }
 
 /**
@@ -150,6 +153,7 @@ export function isMarketWithdrawalEnabled(
   const code = knownMarket(market);
   if (!code) return false;
   const state = availability[code];
+  if (!state) return false;
   return state.launched === true && state.withdrawalsEnabled === true;
 }
 
@@ -157,5 +161,7 @@ export function isMarketWithdrawalEnabled(
 export function launchedMarketsFrom(
   availability: MarketAvailability,
 ): readonly WithdrawMarket[] {
-  return WITHDRAW_MARKETS.filter((market) => availability[market].launched);
+  return Object.keys(availability).filter(
+    (market) => availability[market]?.launched,
+  );
 }

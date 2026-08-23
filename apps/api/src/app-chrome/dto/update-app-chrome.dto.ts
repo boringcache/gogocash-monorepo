@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -15,7 +16,6 @@ import {
   HIDDEN_LIVE_FEATURE_STATES,
   MOBILE_NAV_DENSITIES,
   QUEST_FEATURE_STATES,
-  WITHDRAW_MARKETS,
   type BottomNav4Destination,
   type GolinkFeatureState,
   type HiddenLiveFeatureState,
@@ -79,9 +79,12 @@ export class AppChromeFeaturesDto {
  * empty edit.
  */
 export class UpdateAppChromeDto {
-  @ApiProperty({ enum: WITHDRAW_MARKETS })
+  @ApiProperty({ example: 'VN' })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
   @IsString()
-  @IsIn(WITHDRAW_MARKETS as unknown as readonly string[])
+  @Matches(/^[A-Z]{2}$/)
   market: WithdrawMarket;
 
   @ApiPropertyOptional({ enum: BOTTOM_NAV_4_DESTINATIONS })

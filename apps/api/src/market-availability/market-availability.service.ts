@@ -14,12 +14,12 @@ import {
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
   resolveWithdrawFeeRule,
-  WITHDRAW_MARKETS,
   type WithdrawFeeRateLike,
 } from '@gogocash/contracts';
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import {
   LegalDocument,
   type LegalDocumentDocument,
@@ -85,10 +85,9 @@ type StoredRow = MarketAvailabilityRowLike & {
 /**
  * The ledger currency every non-home market settles in.
  *
- * Every market except the home one is stablecoin-only (`MARKET_PAYOUT_RAILS` in
- * the withdraw contract), so USD is the fee lane their withdrawals resolve
- * against. Readiness has to ask about the same lane the resolver will use, or it
- * would report a rule that cannot apply.
+ * Every market except the home one settles USD unless the country record
+ * names a THB fee lane. Readiness has to ask about the same lane the
+ * resolver will use, or it would report a rule that cannot apply.
  */
 const NON_HOME_FEE_LANE_CURRENCY = 'USD';
 
@@ -102,6 +101,7 @@ export class MarketAvailabilityService {
     @InjectModel(LegalDocument.name)
     private readonly legalDocumentModel: Model<LegalDocumentDocument>,
     private readonly activity: AdminActivityService,
+    private readonly countries: CountriesService,
   ) {}
 
   /**
@@ -114,7 +114,11 @@ export class MarketAvailabilityService {
    * unbraked payout window.
    */
   async getAvailability(): Promise<MarketAvailability> {
-    return resolveMarketAvailability(await this.readRows());
+    const { countries } = await this.countries.list();
+    return resolveMarketAvailability(
+      await this.readRows(),
+      countries.map((country) => country.iso2),
+    );
   }
 
   /** Resolved state, the recorded rows, and readiness — the admin panel's view. */
@@ -123,8 +127,12 @@ export class MarketAvailabilityService {
       this.readRows(),
       this.readReadiness(),
     ]);
+    const { countries } = await this.countries.list();
     return {
-      availability: resolveMarketAvailability(rows),
+      availability: resolveMarketAvailability(
+        rows,
+        countries.map((country) => country.iso2),
+      ),
       recorded: rows.map((row) => ({
         market: String(row.market ?? ''),
         launched: typeof row.launched === 'boolean' ? row.launched : undefined,
@@ -158,6 +166,8 @@ export class MarketAvailabilityService {
         'Name at least one of launched or withdrawalsEnabled. An empty edit would record an audit row for a change that did not happen.',
       );
     }
+
+    await this.countries.assertRegistered(dto.market);
 
     if (dto.market === HOME_MARKET && dto.launched === false) {
       throw new ConflictException(HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE);
@@ -277,7 +287,9 @@ export class MarketAvailabilityService {
 
     const feeRateLike = (feeRate ?? {}) as WithdrawFeeRateLike;
 
-    return WITHDRAW_MARKETS.map((market) => {
+    const { countries } = await this.countries.list();
+    return countries.map((country) => {
+      const market = country.iso2;
       const legalVariants = marketDocs.filter(
         (doc) => String(doc.market ?? '').toUpperCase() === market,
       ).length;
@@ -288,7 +300,7 @@ export class MarketAvailabilityService {
 
       const resolved = resolveWithdrawFeeRule(
         feeRateLike,
-        NON_HOME_FEE_LANE_CURRENCY,
+        country.fee_lane || NON_HOME_FEE_LANE_CURRENCY,
         market,
       );
       const applied = resolved.source === 'region';

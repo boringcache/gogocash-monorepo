@@ -50,6 +50,8 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
+import { COMPILED_COUNTRIES } from '@gogocash/contracts';
+import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
   assertWithdrawalRequestsEnabled,
@@ -412,7 +414,20 @@ export class WithdrawService {
     // path. A boot failure is the loud, correct alternative.
     private readonly marketAvailability: MarketAvailabilityService,
     @Optional() private readonly analytics?: AnalyticsService,
+    @Optional() private readonly countries?: CountriesService,
   ) {}
+
+  /**
+   * Runtime payout rails. Missing CountriesService (unit tests that
+   * construct this class by hand) falls back to the compiled seed.
+   * Production always injects the registry so Create country can open
+   * crypto for a new ISO-2 without a binary bump.
+   */
+  private async payoutRailCountries() {
+    return this.countries
+      ? (await this.countries.list()).countries
+      : COMPILED_COUNTRIES;
+  }
 
   /**
    * PDPA-safe withdraw funnel emit. Always called AFTER the durable write that
@@ -4685,6 +4700,7 @@ export class WithdrawService {
     assertPayoutRailAllowedForMarket(
       (user as { market?: string }).market,
       'bank',
+      await this.payoutRailCountries(),
     );
     // New clients persist a command key. Older installed clients are reconciled
     // by effect inside the same per-user serialized transaction for a bounded
@@ -5217,6 +5233,7 @@ export class WithdrawService {
     assertPayoutRailAllowedForMarket(
       (user as { market?: string }).market,
       'bank',
+      await this.payoutRailCountries(),
     );
     const ownerId = new Types.ObjectId(user._id);
     const checkDup = await this.withdrawMethodModel.findOne({

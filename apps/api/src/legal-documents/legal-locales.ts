@@ -1,4 +1,4 @@
-import { SUPPORTED_MARKETS, type Market } from 'src/utils/market';
+import type { Market } from 'src/utils/market';
 import type { LegalDocumentType } from './legal-document.contract';
 
 /**
@@ -41,7 +41,7 @@ const THAI: LegalLocale = {
   },
 };
 
-const LEGAL_LOCALES: Record<Market, LegalLocale> = {
+const LEGAL_LOCALES: Record<string, LegalLocale> = {
   TH: THAI,
   VN: {
     language: 'Vietnamese',
@@ -84,7 +84,9 @@ const BASE_LEGAL_LOCALE = THAI;
  * variant that quietly claims its own singleton slot.
  */
 export const LEGAL_MARKET_VARIANT_SLUG_PATTERN = new RegExp(
-  `-(${SUPPORTED_MARKETS.map((market) => market.toLowerCase()).join('|')})$`,
+  `-(${Object.keys(LEGAL_LOCALES)
+    .map((market) => market.toLowerCase())
+    .join('|')})$`,
 );
 
 /** Launch market a `<slug>-<market>` variant serves; undefined for the base. */

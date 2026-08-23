@@ -158,8 +158,8 @@ describe("WithdrawTable market filter", () => {
 
   // The reviewer finding: an unparseable market was parsed away but left in
   // the address bar, so an unfiltered table sat under a URL claiming `SG`.
-  it("given an unlaunched ?market=SG > then it is stripped from the URL", async () => {
-    mocks.searchParams = new URLSearchParams("market=SG&status=pending");
+  it("given an unparseable ?market=SEA > then it is stripped from the URL", async () => {
+    mocks.searchParams = new URLSearchParams("market=SEA&status=pending");
     render(<WithdrawTable />);
 
     await waitFor(() => {
@@ -168,6 +168,14 @@ describe("WithdrawTable market filter", () => {
       });
     });
     expect(marketSelect()).toHaveValue("");
+  });
+
+  it("given ?market=SG > then it is kept, not stripped and not folded to TH", async () => {
+    mocks.searchParams = new URLSearchParams("market=SG&status=pending");
+    render(<WithdrawTable />);
+
+    await waitFor(() => expect(mocks.getWithdraws).toHaveBeenCalled());
+    expect(mocks.replace).not.toHaveBeenCalled();
   });
 
   // The standalone Market column was folded into "Method" — a whole column for

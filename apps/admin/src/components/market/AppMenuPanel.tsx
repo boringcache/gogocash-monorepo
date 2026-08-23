@@ -22,7 +22,7 @@ import apiClient, { type AppChromeView } from "@/lib/api";
 import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { MARKET_LABEL } from "@/lib/marketFilter";
+import { marketDisplayName, orderedMarketCodes } from "@/lib/marketFilter";
 
 type Draft = {
   golink: GolinkFeatureState;
@@ -215,7 +215,9 @@ export default function AppMenuPanel({
   if (view !== draftKey.view || selected !== draftKey.market) {
     setDraftKey({ market: selected, view });
     if (view) {
-      setDraft(chromeToDraft(view.chrome[selected]));
+      setDraft(
+        chromeToDraft(view.chrome[selected] ?? COMPILED_DEFAULT_APP_CHROME),
+      );
     }
   }
 
@@ -268,17 +270,18 @@ export default function AppMenuPanel({
       draft.density !== saved.mobile.density);
   const questTabLocked = draft.quest === "hidden";
 
-  const countryButtons = useMemo(
-    () =>
-      WITHDRAW_MARKETS.map((market) => ({
-        market,
-        label: MARKET_LABEL[market],
-        flag: countryCodeToFlagEmoji(market),
-        destination: view?.chrome[market].bottom_nav_4 ?? "quest",
-        density: view?.chrome[market].mobile.density ?? 5,
-      })),
-    [view],
-  );
+  const countryButtons = useMemo(() => {
+    const codes = view
+      ? orderedMarketCodes(Object.keys(view.chrome))
+      : [...WITHDRAW_MARKETS];
+    return codes.map((market) => ({
+      market,
+      label: marketDisplayName(market),
+      flag: countryCodeToFlagEmoji(market),
+      destination: view?.chrome[market]?.bottom_nav_4 ?? "quest",
+      density: view?.chrome[market]?.mobile.density ?? 5,
+    }));
+  }, [view]);
 
   const save = useCallback(async () => {
     if (!dirty || !saved) return;
@@ -303,7 +306,7 @@ export default function AppMenuPanel({
         mobile_density: draft.density,
       });
       setView(next);
-      toast.success(`${MARKET_LABEL[selected]} menu updated`);
+      toast.success(`${marketDisplayName(selected)} menu updated`);
     } catch (error) {
       devError("app chrome save failed", error);
       toast.error(getApiErrorMessage(error));
@@ -387,7 +390,7 @@ export default function AppMenuPanel({
 
       <section className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-          {countryCodeToFlagEmoji(selected)} {MARKET_LABEL[selected]}
+          {countryCodeToFlagEmoji(selected)} {marketDisplayName(selected)}
         </h2>
         <p className="mt-1 mb-6 text-sm text-gray-500 dark:text-gray-400">
           Country default for the phone bar. Members can still pick 3 or 5 tabs

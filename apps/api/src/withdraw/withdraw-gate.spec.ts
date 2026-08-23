@@ -4,6 +4,8 @@ import {
 } from '@nestjs/common';
 
 import {
+  COMPILED_COUNTRIES,
+  type CountryRecord,
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
 } from '@gogocash/contracts';
@@ -129,8 +131,34 @@ describe('per-market payout rail policy (#1906)', () => {
     }
   });
 
-  it('an unrecognised market resolves to the default market rather than locking the member out', () => {
-    expect(() => assertPayoutRailAllowedForMarket('ZZ', 'bank')).not.toThrow();
+  it('an unrecognised ISO-2 is fail-closed rather than inheriting Thai bank rails', () => {
+    expect(() => assertPayoutRailAllowedForMarket('ZZ', 'bank')).toThrow(
+      BadRequestException,
+    );
+    expect(() => assertPayoutRailAllowedForMarket('ZZ', 'crypto')).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('honours registry rails for a created country', () => {
+    const indonesia: CountryRecord = {
+      iso2: 'ID',
+      name: 'Indonesia',
+      timezone: 'Asia/Jakarta',
+      locale_ids: ['en'],
+      payout_rails: ['crypto'],
+      fee_lane: 'USD',
+    };
+    const countries = [...COMPILED_COUNTRIES, indonesia];
+    expect(() =>
+      assertPayoutRailAllowedForMarket('ID', 'crypto', countries),
+    ).not.toThrow();
+    expect(() =>
+      assertPayoutRailAllowedForMarket('ID', 'bank', countries),
+    ).toThrow(BadRequestException);
+    expect(() => assertPayoutRailAllowedForMarket('ID', 'crypto')).toThrow(
+      BadRequestException,
+    );
   });
 });
 

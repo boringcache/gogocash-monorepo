@@ -12,6 +12,7 @@ import {
 
 import type { AdminActor } from '../admin/activity/admin-activity.actor';
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { CountriesService } from '../countries/countries.service';
 import { ReplaceHomeLayoutDto } from './dto/replace-home-layout.dto';
 import {
   HomeLayoutEntry,
@@ -39,6 +40,7 @@ export class HomeLayoutService {
     @InjectModel(HomeLayoutEntry.name)
     private readonly entryModel: Model<HomeLayoutDocument>,
     private readonly activity: AdminActivityService,
+    private readonly countries: CountriesService,
   ) {}
 
   /**
@@ -82,6 +84,7 @@ export class HomeLayoutService {
     dto: ReplaceHomeLayoutDto,
     actor: AdminActor,
   ): Promise<HomeLayoutView> {
+    await this.countries.assertRegistered(dto.market);
     if (!isCompleteHomeLayout(dto.modules)) {
       throw new BadRequestException(HOME_LAYOUT_MUST_NAME_EVERY_MODULE_MESSAGE);
     }

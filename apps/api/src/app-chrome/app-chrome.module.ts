@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { AdminActivityModule } from '../admin/activity/admin-activity.module';
+import { CountriesModule } from '../countries/countries.module';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { AdminAppChromeController } from './admin-app-chrome.controller';
@@ -27,6 +28,7 @@ import {
       { name: AppChromeEntry.name, schema: AppChromeEntrySchema },
     ]),
     AdminActivityModule,
+    CountriesModule,
   ],
   controllers: [AdminAppChromeController, AppChromeController],
   providers: [AppChromeService, AuthAdminGuard, RolesGuard],

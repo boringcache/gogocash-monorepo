@@ -4,11 +4,13 @@ import {
 } from '@nestjs/common';
 
 import {
+  COMPILED_COUNTRIES,
   isMarketWithdrawalEnabled,
+  type CountryRecord,
   type MarketAvailability,
   type PayoutRail,
   isPayoutRailAllowedForMarket,
-  toWithdrawMarket,
+  parseIso2,
 } from '@gogocash/contracts';
 
 const PRODUCTION_CLOSED_MODE = 'true';
@@ -140,20 +142,22 @@ export function assertWithdrawalRequestsEnabledForMarket(
  * presentation only — installed older binaries still POST bank transfers, and
  * this is what actually stops them.
  *
- * An absent or unrecognised market resolves to the default market, which keeps
- * every pre-market Thai account on the rails it has always used.
+ * An absent or malformed market resolves to the default (Thai) rails, which
+ * keeps every pre-market Thai account on the rails it has always used. A
+ * valid unknown ISO-2 is fail-closed: no rails, never Thailand's bank.
+ * Pass the runtime registry so Create country can actually open crypto
+ * (or any compiled rail) for a new ISO-2.
  */
 export function assertPayoutRailAllowedForMarket(
   market: string | undefined | null,
   rail: PayoutRail,
+  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
 ): void {
-  if (isPayoutRailAllowedForMarket(market ?? undefined, rail)) {
+  if (isPayoutRailAllowedForMarket(market ?? undefined, rail, countries)) {
     return;
   }
   throw new BadRequestException(
-    `This payout method is not available in your market (${toWithdrawMarket(
-      market ?? undefined,
-    )}). Withdraw to a stablecoin wallet address instead.`,
+    `This payout method is not available in your market (${parseIso2(market) ?? 'unknown'}). Withdraw to a stablecoin wallet address instead.`,
   );
 }
 

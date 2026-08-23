@@ -831,8 +831,20 @@ describe('OfferService', () => {
         },
       );
 
-      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
-        'findAll > given unsupported admin market %p > then the filter is ignored, not folded to TH',
+      it.each(['SG', 'MY'])(
+        'findAll > given admin ISO-2 %p > then it filters that market, not TH',
+        async (market) => {
+          await service.findAll(1, 10, '', '', undefined, true, { market });
+
+          expect(marketClause().countries_iso.$in).toEqual(
+            expect.arrayContaining([market, 'INTERNATIONAL', 'GLOBAL']),
+          );
+          expect(marketClause().countries_iso.$in).not.toContain('TH');
+        },
+      );
+
+      it.each(['SEA', 'not-a-place'])(
+        'findAll > given non-ISO-2 admin market %p > then the filter is ignored, not folded to TH',
         async (market) => {
           await service.findAll(1, 10, '', '', undefined, true, { market });
 

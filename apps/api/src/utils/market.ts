@@ -1,4 +1,9 @@
-import { isMarketLaunched, type MarketAvailability } from '@gogocash/contracts';
+import {
+  COMPILED_COUNTRY_CODES,
+  isMarketLaunched,
+  parseIso2,
+  type MarketAvailability,
+} from '@gogocash/contracts';
 
 import { toIso2Server } from './country';
 
@@ -15,23 +20,19 @@ import { toIso2Server } from './country';
  * - the client display region — a browse filter the user may flip freely
  *   (e.g. a traveller browsing another market's offers).
  *
- * Storage contract: one of SUPPORTED_MARKETS, uppercase, set at
- * registration. Unknown or absent input canonicalises to DEFAULT_MARKET —
- * registration must never fail because a client sent a region we have not
- * launched (e.g. 'SG', 'SEA' pseudo-region, or an old app version sending
- * nothing); those users get the TH experience until their market opens.
+ * Storage contract: uppercase ISO-2, set at registration. A valid ISO-2 is
+ * kept (never folded to TH). Absent or malformed input canonicalises to
+ * DEFAULT_MARKET so registration never fails. Unlaunched codes still land
+ * on DEFAULT_MARKET via `toLaunchedMarket`.
  */
-export const SUPPORTED_MARKETS = ['TH', 'VN', 'PH', 'LA'] as const;
+export const SUPPORTED_MARKETS = COMPILED_COUNTRY_CODES;
 
-export type Market = (typeof SUPPORTED_MARKETS)[number];
+export type Market = string;
 
 export const DEFAULT_MARKET: Market = 'TH';
 
 export function isSupportedMarket(value: unknown): value is Market {
-  return (
-    typeof value === 'string' &&
-    (SUPPORTED_MARKETS as readonly string[]).includes(value)
-  );
+  return typeof value === 'string' && parseIso2(value) === value;
 }
 
 /**
@@ -45,7 +46,7 @@ export function isSupportedMarket(value: unknown): value is Market {
 export function toMarket(value: unknown): Market {
   if (typeof value !== 'string') return DEFAULT_MARKET;
   const iso2 = toIso2Server(value);
-  return isSupportedMarket(iso2) ? iso2 : DEFAULT_MARKET;
+  return parseIso2(iso2) ?? DEFAULT_MARKET;
 }
 
 /**
@@ -99,9 +100,7 @@ export function toLaunchedMarket(
  * names stay a write-side affordance.
  */
 export function parseMarketListFilter(value: unknown): Market | undefined {
-  if (typeof value !== 'string') return undefined;
-  const code = value.trim().toUpperCase();
-  return isSupportedMarket(code) ? code : undefined;
+  return parseIso2(value);
 }
 
 /**

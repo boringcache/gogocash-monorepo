@@ -20,7 +20,7 @@ export type AppChromeEntryDocument = HydratedDocument<AppChromeEntry>;
 @Schema({ timestamps: false, collection: 'market_app_chrome' })
 export class AppChromeEntry {
   /**
-   * Uppercase ISO-2, one of the contract's WITHDRAW_MARKETS.
+   * Uppercase ISO-2. Writes require a registered country.
    *
    * No `index: true` here: the unique compound index below has the same
    * leading key, and declaring both would build two indexes for one field.

@@ -7,6 +7,7 @@ import {
 } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { AdminRegion } from '../admin/scope/admin-region.schema';
 import { COUNTRY_SEED_ACTOR, CountriesService } from './countries.service';
 import { CountryEntry } from './schemas/country.schema';
 
@@ -50,6 +51,12 @@ describe('CountriesService', () => {
       providers: [
         CountriesService,
         { provide: getModelToken(CountryEntry.name), useValue: entryModel },
+        {
+          provide: getModelToken(AdminRegion.name),
+          useValue: {
+            updateOne: jest.fn().mockReturnValue({ exec: jest.fn() }),
+          },
+        },
         { provide: AdminActivityService, useValue: activity },
       ],
     }).compile();
@@ -151,6 +158,18 @@ describe('CountriesService', () => {
       ),
     ).rejects.toThrow(COUNTRY_ALREADY_EXISTS_MESSAGE);
     expect(entryModel.create).not.toHaveBeenCalled();
+  });
+
+  it('assertRegistered > given a registered ISO-2 > then returns the canonical code', async () => {
+    stored([...COMPILED_COUNTRIES]);
+    await expect(service.assertRegistered('vn')).resolves.toBe('VN');
+  });
+
+  it('assertRegistered > given an unknown ISO-2 > then 400 and does not fold to TH', async () => {
+    stored([...COMPILED_COUNTRIES]);
+    await expect(service.assertRegistered('ID')).rejects.toThrow(
+      'Unknown country ID. Create it in Markets first.',
+    );
   });
 
   it('seedCompiledCountries > given empty rows > then setOnInsert each compiled country', async () => {

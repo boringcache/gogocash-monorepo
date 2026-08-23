@@ -484,10 +484,17 @@ describe('UserService', () => {
         },
       );
 
-      // A market we have not launched must not silently answer with the Thai
-      // list, and must not answer with nothing either.
-      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
-        'findAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+      it.each(['SG', 'MY'])(
+        'findAll > given ISO-2 %p > then it filters that market, not TH',
+        async (market) => {
+          await service.findAll(1, 10, undefined, market);
+
+          expect(find).toHaveBeenCalledWith({ market });
+        },
+      );
+
+      it.each(['SEA', 'not-a-place'])(
+        'findAll > given non-ISO-2 %p > then the filter is ignored, not folded to TH',
         async (market) => {
           await service.findAll(1, 10, undefined, market);
 

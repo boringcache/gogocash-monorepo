@@ -6,7 +6,7 @@ import HomeLayoutPanel from "@/components/market/HomeLayoutPanel";
 import MarketAvailabilityPanel from "@/components/market/MarketAvailabilityPanel";
 import MarketCmsOccupancy from "@/components/market/MarketCmsOccupancy";
 import { countryCodeToFlagEmoji } from "@/data/feeCountrySelectOptions";
-import { MARKET_LABEL, type MarketFilter } from "@/lib/marketFilter";
+import { marketDisplayName, type MarketFilter } from "@/lib/marketFilter";
 
 export default function MarketCountryWorkspace({
   market,
@@ -16,7 +16,7 @@ export default function MarketCountryWorkspace({
   return (
     <div className="space-y-10">
       <p className="text-sm text-gray-500 dark:text-gray-400">
-        {countryCodeToFlagEmoji(market)} {MARKET_LABEL[market]} ({market}).
+        {countryCodeToFlagEmoji(market)} {marketDisplayName(market)} ({market}).
         Placement and payouts stay separate from the customer menu. CMS editors
         live on their own pages so a save here cannot overwrite another
         country&apos;s artwork.

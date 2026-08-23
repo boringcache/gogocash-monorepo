@@ -827,10 +827,29 @@ describe('AdminService', () => {
         },
       );
 
-      // An unlaunched market must not silently return the Thai payout queue,
-      // and must not return an empty queue that reads as "nothing to pay".
-      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
-        'getWithdrawAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+      it.each(['SG', 'MY'])(
+        'getWithdrawAll > given ISO-2 %p > then it filters that market, not TH',
+        async (market) => {
+          arrangeEmptyList();
+
+          await service.getWithdrawAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
+
+          expect(withdrawModel.find).toHaveBeenCalledWith({
+            parent_withdraw_id: null,
+            market,
+          });
+        },
+      );
+
+      it.each(['SEA', 'not-a-place'])(
+        'getWithdrawAll > given non-ISO-2 %p > then the filter is ignored, not folded to TH',
         async (market) => {
           arrangeEmptyList();
 
@@ -2204,8 +2223,26 @@ describe('AdminService', () => {
         },
       );
 
-      it.each(['SG', 'MY', 'SEA', 'not-a-place'])(
-        'getConversionAll > given unsupported market %p > then the filter is ignored, not folded to TH',
+      it.each(['SG', 'MY'])(
+        'getConversionAll > given ISO-2 %p > then it filters that market, not TH',
+        async (market) => {
+          arrangeEmptyLedger();
+
+          await service.getConversionAll(
+            1,
+            10,
+            undefined,
+            undefined,
+            undefined,
+            market,
+          );
+
+          expect(firstMatchStage()).toEqual({ market });
+        },
+      );
+
+      it.each(['SEA', 'not-a-place'])(
+        'getConversionAll > given non-ISO-2 %p > then the filter is ignored, not folded to TH',
         async (market) => {
           arrangeEmptyLedger();
 
