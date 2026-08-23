@@ -17,9 +17,9 @@ API: `getFeeRate` / update fee-rate on the admin controller.
 Platform share of affiliate `payout`, as a percent.
 
 | `system` | User keeps | GoGoCash |
-| --- | --- | --- |
-| `30` | 70% | 30% |
-| `0` | 100% | 0% |
+| -------- | ---------- | -------- |
+| `30`     | 70%        | 30%      |
+| `0`      | 100%       | 0%       |
 
 This is the knob for the founder’s “70/30 from real payout” split. It applies
 on **every** non-quest conversion net (see
@@ -38,7 +38,9 @@ display — #955). Enforcement vs fee-only grandfathering is in
 
 Region withdraw rules (`withdraw_regions`), referral bonus percent, and
 withdraw min/fee fields are also on `FeeRate` — edit them here; do not hardcode
-in the customer app.
+in the customer app. Admin → Markets → Availability will not resume withdrawals
+for a non-home market until a USD `withdraw_regions` row exists for that
+country. Pausing and opening the market still work without one.
 
 ## Related
 

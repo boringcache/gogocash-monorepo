@@ -44,6 +44,9 @@ export const HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE =
   `its declared market falls back to it, so closing it would strand registration itself. ` +
   `To stop its payouts, pause withdrawals for ${HOME_MARKET} instead.`;
 
+export const MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE =
+  "Cannot resume withdrawals: this market has no withdraw_regions fee rule on the USD lane. Author one in Fee Structure first.";
+
 /** A recorded row, typed loosely because it arrives from Mongo. */
 export type MarketAvailabilityRowLike = {
   market?: unknown;

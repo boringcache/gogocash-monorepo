@@ -9,6 +9,7 @@ import { Model } from 'mongoose';
 import {
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
+  MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   type MarketAvailability,
   type MarketAvailabilityRowLike,
   resolveMarketAvailability,
@@ -45,10 +46,9 @@ export type MarketAvailabilityRecord = {
 /**
  * Whether a market has the supporting configuration a launch needs.
  *
- * Advisory, never enforced: this reports, it does not block. The point is that
- * an operator releasing a brake can see whether the market can actually be paid
- * out before they do it — PH was opened with no fee rule at all, and nothing in
- * the product said so.
+ * Launch stays advisory (opening a market without a fee still warns). Unpause
+ * is enforced: `applyPatch` 409s when `withdrawalsEnabled === true` and
+ * `feeRule === 'missing'`.
  */
 export type MarketReadiness = {
   market: string;
@@ -161,6 +161,17 @@ export class MarketAvailabilityService {
 
     if (dto.market === HOME_MARKET && dto.launched === false) {
       throw new ConflictException(HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE);
+    }
+
+    if (dto.withdrawalsEnabled === true) {
+      const readiness = (await this.readReadiness()).find(
+        (row) => row.market === dto.market,
+      );
+      if (readiness?.feeRule === 'missing') {
+        throw new ConflictException(
+          MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
+        );
+      }
     }
 
     // Read BEFORE the write so the audit row can name what it changed from.

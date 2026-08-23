@@ -1,0 +1,124 @@
+import { ConflictException } from '@nestjs/common';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+
+import { MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE } from '@gogocash/contracts';
+
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { LegalDocument } from '../legal-documents/schemas/legal-document.schema';
+import { FeeRate } from '../withdraw/schemas/feeRate.schema';
+import { MarketAvailabilityService } from './market-availability.service';
+import { MarketAvailabilityEntry } from './schemas/market-availability.schema';
+
+const ACTOR = { id: 'admin-1', label: 'ops' };
+
+function leanExec(result: unknown) {
+  return { lean: () => ({ exec: async () => result }) };
+}
+
+describe('MarketAvailabilityService.applyPatch', () => {
+  const find = jest.fn();
+  const updateOne = jest.fn();
+  const feeFindOne = jest.fn();
+  const legalFind = jest.fn();
+  const append = jest.fn();
+
+  beforeEach(() => {
+    find.mockReset();
+    updateOne.mockReset();
+    feeFindOne.mockReset();
+    legalFind.mockReset();
+    append.mockReset();
+    find.mockReturnValue(leanExec([]));
+    updateOne.mockResolvedValue({ acknowledged: true });
+    legalFind.mockReturnValue(leanExec([]));
+    append.mockResolvedValue(undefined);
+  });
+
+  async function buildService() {
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        MarketAvailabilityService,
+        {
+          provide: getModelToken(MarketAvailabilityEntry.name),
+          useValue: { find, updateOne },
+        },
+        {
+          provide: getModelToken(FeeRate.name),
+          useValue: { findOne: feeFindOne },
+        },
+        {
+          provide: getModelToken(LegalDocument.name),
+          useValue: { find: legalFind },
+        },
+        { provide: AdminActivityService, useValue: { append } },
+      ],
+    }).compile();
+    return moduleRef.get(MarketAvailabilityService);
+  }
+
+  it('applyPatch > given VN unpause and no USD region rule > then 409 and does not write', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    const service = await buildService();
+
+    await expect(
+      service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR),
+    ).rejects.toThrow(MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE);
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('applyPatch > given VN unpause and a USD region rule > then writes', async () => {
+    feeFindOne.mockReturnValue(
+      leanExec({
+        withdraw_regions: [
+          {
+            countryCode: 'VN',
+            currency: 'USD',
+            feeWithdraw: 1,
+            minimumWithdraw: 5,
+          },
+        ],
+      }),
+    );
+    const service = await buildService();
+
+    await service.applyPatch({ market: 'VN', withdrawalsEnabled: true }, ACTOR);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it('applyPatch > given TH unpause > then writes (fee rule not-required)', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    const service = await buildService();
+
+    await service.applyPatch({ market: 'TH', withdrawalsEnabled: true }, ACTOR);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('applyPatch > given VN pause and no fee rule > then writes', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    const service = await buildService();
+
+    await service.applyPatch(
+      { market: 'VN', withdrawalsEnabled: false },
+      ACTOR,
+    );
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('applyPatch > given VN launch and no fee rule > then writes (launch stays advisory)', async () => {
+    feeFindOne.mockReturnValue(leanExec({}));
+    const service = await buildService();
+
+    await service.applyPatch({ market: 'VN', launched: true }, ACTOR);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+});
