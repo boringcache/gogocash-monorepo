@@ -13,8 +13,8 @@ describe("parseMarketCockpitIso2", () => {
     expect(parseMarketCockpitIso2("VN")).toBe("VN");
     expect(parseMarketCockpitIso2("vn")).toBe("VN");
     expect(parseMarketCockpitIso2(["PH"])).toBe("PH");
-    expect(parseMarketCockpitIso2("SG")).toBeUndefined();
-    expect(parseMarketCockpitIso2("TW")).toBeUndefined();
+    expect(parseMarketCockpitIso2("SG")).toBe("SG");
+    expect(parseMarketCockpitIso2("TW")).toBe("TW");
     expect(parseMarketCockpitIso2("thailand")).toBeUndefined();
     expect(parseMarketCockpitIso2("")).toBeUndefined();
     expect(parseMarketCockpitIso2(undefined)).toBeUndefined();

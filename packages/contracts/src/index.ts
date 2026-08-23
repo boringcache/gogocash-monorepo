@@ -83,6 +83,26 @@ export type {
   HomeLayoutModuleState,
 } from "./home-layout.ts";
 export {
+  COMPILED_COUNTRIES,
+  COUNTRY_ALREADY_EXISTS_MESSAGE,
+  COUNTRY_FEE_LANES,
+  COUNTRY_LOCALE_IDS,
+  COUNTRY_PAYOUT_RAILS,
+  COUNTRY_UNKNOWN_LOCALE_MESSAGE,
+  COUNTRY_UNKNOWN_PAYOUT_RAIL_MESSAGE,
+  isCountryFeeLane,
+  isCountryLocaleId,
+  isCountryPayoutRail,
+  isIso2,
+  parseIso2,
+} from "./country-registry.ts";
+export type {
+  CountryFeeLane,
+  CountryLocaleId,
+  CountryPayoutRail,
+  CountryRecord,
+} from "./country-registry.ts";
+export {
   HOME_MARKET,
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,

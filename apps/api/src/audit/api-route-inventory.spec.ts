@@ -248,13 +248,17 @@ describe('API route inventory', () => {
     // @Roles('superadmin'). The PUT also declares market.home_layout, which
     // names it a candidate for the native admin app and opens nothing while
     // approvals stay empty.
+    // +1 controller / +1 path / +2 role_gated 2026-08-23: Countries registry.
+    // GET /admin/countries viewer; POST /admin/countries superadmin. Create
+    // country inserts identity only — launch/brake stay on market_availability.
+    // Native market.country_create is declared and unapproved.
     expect(inventory.counts).toEqual({
-      total: 438,
-      controllers: 64,
-      paths: 380,
+      total: 440,
+      controllers: 65,
+      paths: 381,
       public: 69,
       authenticated: 96,
-      role_gated: 266,
+      role_gated: 268,
       partner_scoped: 1,
       internal: 6,
     });
@@ -441,6 +445,14 @@ describe('API route inventory', () => {
       roles: ['viewer'],
     });
     expect(findRoute(inventory, 'PUT', '/admin/home-layout')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'GET', '/admin/countries')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['viewer'],
+    });
+    expect(findRoute(inventory, 'POST', '/admin/countries')).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
     });

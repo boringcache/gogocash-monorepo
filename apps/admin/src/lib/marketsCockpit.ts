@@ -6,16 +6,23 @@
  */
 import { BANNER_SLOT_IDS, type BannerData } from "@/types/banner";
 import { getBannerSlotRowFields } from "@/lib/bannerSlotStatus";
-import { parseMarketFilter, type MarketFilter } from "@/lib/marketFilter";
+import { parseIso2 } from "@gogocash/contracts";
 
+import { type MarketFilter } from "@/lib/marketFilter";
+
+/**
+ * Unknown ISO-2 is kept, never folded to TH. A two-letter code that is
+ * not yet in the registry still reaches the country page, which fail-closes
+ * chrome/layout writes this binary does not compile.
+ */
 export function parseMarketCockpitIso2(
   iso2: string | string[] | undefined,
-): MarketFilter | undefined {
+): string | undefined {
   const raw = Array.isArray(iso2) ? iso2[0] : iso2;
-  return parseMarketFilter(raw);
+  return parseIso2(raw);
 }
 
-export function marketCockpitHref(iso2: MarketFilter): string {
+export function marketCockpitHref(iso2: string): string {
   return `/markets/${iso2}`;
 }
 

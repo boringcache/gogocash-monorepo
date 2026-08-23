@@ -77,6 +77,7 @@ import {
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
+  COMPILED_COUNTRIES,
   isCompleteHomeLayout,
   resolveAppChromeMatrix,
   resolveHomeLayout,
@@ -85,6 +86,7 @@ import {
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
+  type CountryRecord,
   type HomeLayoutModule,
 } from "@gogocash/contracts";
 
@@ -2093,6 +2095,10 @@ function handleMockGET(
     return ok(mockAppChromeView());
   }
 
+  if (path[0] === "admin" && path[1] === "countries") {
+    return ok({ countries: mockCountries.map((row) => ({ ...row })) });
+  }
+
   if (path[0] === "admin" && path[1] === "home-layout") {
     const market = String(searchParams.get("market") ?? "").toUpperCase();
     if (!(MOCK_MARKETS as readonly string[]).includes(market)) {
@@ -2159,6 +2165,36 @@ async function handleMockPOST(
     createdCategories.push(created);
     return ok(created);
   }
+  if (joined === "admin/countries") {
+    const payload = (body ?? {}) as Record<string, unknown>;
+    const iso2 = String(payload.iso2 ?? "")
+      .trim()
+      .toUpperCase();
+    if (!/^[A-Z]{2}$/.test(iso2)) {
+      return jsonErr(400, {
+        message: "iso2 must be a two-letter country code",
+      });
+    }
+    if (mockCountries.some((row) => row.iso2 === iso2)) {
+      return jsonErr(409, {
+        message: "A country with this ISO-2 already exists.",
+      });
+    }
+    mockCountries.push({
+      iso2,
+      name: String(payload.name ?? "").trim() || iso2,
+      timezone: String(payload.timezone ?? "").trim() || "Asia/Bangkok",
+      locale_ids: Array.isArray(payload.locale_ids)
+        ? (payload.locale_ids as CountryRecord["locale_ids"])
+        : ["en"],
+      payout_rails: Array.isArray(payload.payout_rails)
+        ? (payload.payout_rails as CountryRecord["payout_rails"])
+        : ["crypto"],
+      fee_lane: payload.fee_lane === "THB" ? "THB" : "USD",
+    });
+    return ok({ countries: mockCountries.map((row) => ({ ...row })) });
+  }
+
   if (joined === "admin/login") {
     const b = body as { email?: string; password?: string };
     const password = b?.password ?? "";
@@ -3790,6 +3826,10 @@ function mockAppChromeView() {
     recorded: mockAppChromeRows.map((row) => ({ ...row })),
   };
 }
+
+const mockCountries: CountryRecord[] = COMPILED_COUNTRIES.map((row) => ({
+  ...row,
+}));
 
 const mockHomeLayoutByMarket: Record<
   string,

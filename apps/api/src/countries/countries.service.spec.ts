@@ -1,0 +1,172 @@
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+
+import {
+  COMPILED_COUNTRIES,
+  COUNTRY_ALREADY_EXISTS_MESSAGE,
+} from '@gogocash/contracts';
+
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+import { COUNTRY_SEED_ACTOR, CountriesService } from './countries.service';
+import { CountryEntry } from './schemas/country.schema';
+
+const ACTOR = { id: 'admin-1', label: 'ops@gogocash.com', role: 'superadmin' };
+
+describe('CountriesService', () => {
+  let service: CountriesService;
+  let entryModel: {
+    find: jest.Mock;
+    findOne: jest.Mock;
+    updateOne: jest.Mock;
+    create: jest.Mock;
+  };
+  let activity: { append: jest.Mock };
+
+  const stored = (rows: unknown[]) => {
+    entryModel.find.mockReturnValue({
+      sort: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockReturnValue({ exec: jest.fn().mockResolvedValue(rows) }),
+      }),
+    });
+  };
+
+  beforeEach(async () => {
+    entryModel = {
+      find: jest.fn(),
+      findOne: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockReturnValue({ exec: jest.fn().mockResolvedValue(null) }),
+      }),
+      updateOne: jest.fn().mockResolvedValue({}),
+      create: jest.fn().mockResolvedValue({}),
+    };
+    stored([]);
+    activity = { append: jest.fn().mockResolvedValue(undefined) };
+
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      providers: [
+        CountriesService,
+        { provide: getModelToken(CountryEntry.name), useValue: entryModel },
+        { provide: AdminActivityService, useValue: activity },
+      ],
+    }).compile();
+
+    service = moduleRef.get(CountriesService);
+  });
+
+  it('list > given an empty collection > then answers with the compiled four launch markets', async () => {
+    await expect(service.list()).resolves.toEqual({
+      countries: [...COMPILED_COUNTRIES],
+    });
+  });
+
+  it('list > given a recorded ID row > then includes it and does not fold unknown to TH', async () => {
+    stored([
+      ...COMPILED_COUNTRIES,
+      {
+        iso2: 'ID',
+        name: 'Indonesia',
+        timezone: 'Asia/Jakarta',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+        updated_by: ACTOR.id,
+      },
+    ]);
+
+    const { countries } = await service.list();
+    expect(countries.map((row) => row.iso2)).toEqual([
+      'TH',
+      'VN',
+      'PH',
+      'LA',
+      'ID',
+    ]);
+    expect(countries.find((row) => row.iso2 === 'ID')?.name).toBe('Indonesia');
+  });
+
+  it('create > given a new iso2 > then inserts one row', async () => {
+    stored([
+      ...COMPILED_COUNTRIES,
+      {
+        iso2: 'ID',
+        name: 'Indonesia',
+        timezone: 'Asia/Jakarta',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+      },
+    ]);
+
+    await service.create(
+      {
+        iso2: 'id',
+        name: 'Indonesia',
+        timezone: 'Asia/Jakarta',
+        locale_ids: ['en'],
+        payout_rails: ['crypto'],
+        fee_lane: 'USD',
+      },
+      ACTOR,
+    );
+
+    expect(entryModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        iso2: 'ID',
+        name: 'Indonesia',
+        timezone: 'Asia/Jakarta',
+        fee_lane: 'USD',
+        updated_by: ACTOR.id,
+      }),
+    );
+    expect(activity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'country.created',
+        entity_id: 'ID',
+      }),
+    );
+  });
+
+  it('create > given a duplicate iso2 > then 409', async () => {
+    entryModel.findOne.mockReturnValue({
+      lean: jest.fn().mockReturnValue({
+        exec: jest.fn().mockResolvedValue({ iso2: 'VN' }),
+      }),
+    });
+
+    await expect(
+      service.create(
+        {
+          iso2: 'VN',
+          name: 'Vietnam',
+          timezone: 'Asia/Ho_Chi_Minh',
+          locale_ids: ['en', 'vi'],
+          payout_rails: ['crypto'],
+          fee_lane: 'USD',
+        },
+        ACTOR,
+      ),
+    ).rejects.toThrow(COUNTRY_ALREADY_EXISTS_MESSAGE);
+    expect(entryModel.create).not.toHaveBeenCalled();
+  });
+
+  it('seedCompiledCountries > given empty rows > then setOnInsert each compiled country', async () => {
+    await service.seedCompiledCountries();
+    expect(entryModel.updateOne).toHaveBeenCalledTimes(
+      COMPILED_COUNTRIES.length,
+    );
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { iso2: 'TH' },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          iso2: 'TH',
+          updated_by: COUNTRY_SEED_ACTOR,
+        }),
+      }),
+      { upsert: true },
+    );
+  });
+});

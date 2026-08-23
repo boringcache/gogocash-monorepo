@@ -4,7 +4,7 @@ import { WITHDRAW_MARKETS } from "@gogocash/contracts";
 
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
 import MarketCountryWorkspace from "@/components/market/MarketCountryWorkspace";
-import { MARKET_LABEL } from "@/lib/marketFilter";
+import { MARKET_LABEL, parseMarketFilter } from "@/lib/marketFilter";
 import { parseMarketCockpitIso2 } from "@/lib/marketsCockpit";
 import {
   awaitPageDynamicProps,
@@ -29,19 +29,30 @@ export default async function MarketCountryPage(props: DefaultAppPageProps) {
   if (!iso2) {
     redirect("/markets");
   }
+  const market = parseMarketFilter(iso2);
+  const title = market ? MARKET_LABEL[market] : iso2;
 
   return (
     <div>
       <PageBreadcrumb
-        pageTitle={`${MARKET_LABEL[iso2]} (${iso2})`}
+        pageTitle={`${title} (${iso2})`}
         items={[
           { label: "Home", href: "/" },
           { label: "Markets", href: "/markets" },
-          { label: `${MARKET_LABEL[iso2]} (${iso2})` },
+          { label: `${title} (${iso2})` },
         ]}
       />
       <div className="space-y-6">
-        <MarketCountryWorkspace market={iso2} />
+        {market ? (
+          <MarketCountryWorkspace market={market} />
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-400">
+            {iso2} is registered. This binary&apos;s chrome, home layout, and
+            payout unions still compile TH/VN/PH/LA. Launch stays closed until
+            Placement is unpaused with a fee rule. GCash/MoMo are not created
+            here.
+          </p>
+        )}
       </div>
     </div>
   );

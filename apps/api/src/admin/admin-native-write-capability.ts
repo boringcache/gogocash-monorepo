@@ -66,6 +66,12 @@ export const ADMIN_NATIVE_WRITE_CAPABILITIES = {
    */
   HOME_LAYOUT_WRITE: 'market.home_layout',
   /**
+   * POST /admin/countries — inserts a country identity row. Declared so
+   * native sessions stay refused until a separate review; do not add this
+   * to ADMIN_NATIVE_WRITE_APPROVALS.
+   */
+  COUNTRY_CREATE: 'market.country_create',
+  /**
    * POST /admin/tracking-liveness/* — hop probe, unique relink, unhide, and
    * catalog jobs. Declared so native sessions stay refused until a separate
    * review; do not add this to ADMIN_NATIVE_WRITE_APPROVALS.

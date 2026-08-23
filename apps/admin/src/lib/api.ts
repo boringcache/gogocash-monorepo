@@ -5,6 +5,7 @@ import type {
   AppChromeMatrix,
   BottomNav4Destination,
   GolinkFeatureState,
+  CountryRecord,
   HomeLayoutModule,
   MarketAvailability,
   MobileNavDensity,
@@ -1409,6 +1410,28 @@ class ApiClient {
         headers,
       },
     );
+  }
+
+  async listCountries(token?: string): Promise<{ countries: CountryRecord[] }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<{ countries: CountryRecord[] }>("/admin/countries", {
+      method: "GET",
+      headers,
+    });
+  }
+
+  async createCountry(
+    input: CountryRecord,
+    token?: string,
+  ): Promise<{ countries: CountryRecord[] }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return this.request<{ countries: CountryRecord[] }>("/admin/countries", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(input),
+    });
   }
 
   async saveHomeLayout(
