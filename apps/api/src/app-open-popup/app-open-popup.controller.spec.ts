@@ -103,11 +103,18 @@ describe('AppOpenPopupAdminController wiring', () => {
     } as unknown as AppOpenPopupService);
 
     await controller.list();
-    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(getAll).toHaveBeenCalledWith(undefined);
 
     const dto = { popups: [] } as ReplaceAppOpenPopupsDto;
     await controller.replace(dto);
-    expect(replaceAll).toHaveBeenCalledWith(dto);
+    // omit-market writes the TH/untagged set: access is undefined when
+    // AdminScopeService is not wired (this unit), market is undefined.
+    expect(replaceAll).toHaveBeenCalledWith(dto, undefined, undefined);
+
+    await controller.list('VN');
+    expect(getAll).toHaveBeenCalledWith('VN');
+    await controller.replace(dto, 'VN');
+    expect(replaceAll).toHaveBeenCalledWith(dto, undefined, 'VN');
 
     const file = { originalname: 'x.png' } as Express.Multer.File;
     await expect(controller.uploadArtwork(file)).resolves.toEqual({
@@ -141,7 +148,9 @@ describe('AppOpenPopupController (public) wiring', () => {
     await expect(controller.listActive()).resolves.toEqual({
       popups: [{ id: 'live' }],
     });
-    expect(getActive).toHaveBeenCalledTimes(1);
+    expect(getActive).toHaveBeenCalledWith(undefined, undefined);
+    await controller.listActive('VN');
+    expect(getActive).toHaveBeenCalledWith(undefined, 'VN');
     // The public route must never reach the admin read, which includes
     // disabled and expired popups.
     expect(getAll).not.toHaveBeenCalled();
