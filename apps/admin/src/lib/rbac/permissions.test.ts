@@ -123,6 +123,13 @@ describe("permissionForRoute", () => {
     );
     expect(permissionForRoute("/app-menu")).toBe("adminUsers:manage");
     expect(permissionForRoute("/auth-providers")).toBe("adminUsers:manage");
+    expect(permissionForRoute("/markets")).toBe("adminUsers:manage");
+    expect(permissionForRoute("/markets/VN")).toBe("adminUsers:manage");
+    // `/markets` must not swallow the old Availability URL.
+    expect(permissionForRoute("/market-availability")).toBe(
+      "adminUsers:manage",
+    );
+    expect(can("viewer", "adminUsers:manage")).toBe(false);
   });
 
   it("keeps the mock-data executive page off every role but super_admin", () => {

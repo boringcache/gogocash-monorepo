@@ -21,22 +21,10 @@ import apiClient, {
 import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
-/**
- * Keyed by market rather than `Record<string, string>` on purpose: adding a
- * market to WITHDRAW_MARKETS without a label here FAILS THE BUILD. A `?? market`
- * fallback would instead ship a bare country code onto the screen that governs
- * payouts, and no test would notice.
- */
-const MARKET_LABEL: Record<WithdrawMarket, string> = {
-  TH: "Thailand",
-  VN: "Vietnam",
-  PH: "Philippines",
-  LA: "Laos",
-};
+import { MARKET_LABEL } from "@/lib/marketFilter";
 
 /** One row per readiness state, so a new state is a type error, not a fallthrough. */
-const FEE_RULE_CELL: Record<
+export const FEE_RULE_CELL: Record<
   MarketReadiness["feeRule"],
   { className: string; label: string }
 > = {
@@ -72,7 +60,11 @@ function provenance(record: MarketAvailabilityRecord | undefined): string {
   )}`;
 }
 
-export default function MarketAvailabilityPanel() {
+export default function MarketAvailabilityPanel({
+  focusMarket,
+}: {
+  focusMarket?: WithdrawMarket;
+} = {}) {
   // `view === null` IS the failure state — a second `failed` boolean would be
   // two variables that must be updated together on every path.
   const [view, setView] = useState<MarketAvailabilityView | null>(null);
@@ -243,7 +235,7 @@ export default function MarketAvailabilityPanel() {
           <tbody>
             {/* Iterating the contract, not the response keys: row order is then
                 ours rather than whatever order Mongo happened to return. */}
-            {WITHDRAW_MARKETS.map((market) => {
+            {(focusMarket ? [focusMarket] : WITHDRAW_MARKETS).map((market) => {
               const state = view.availability[market];
               const record = recordFor(view, market);
               const readiness = readinessFor(view, market);

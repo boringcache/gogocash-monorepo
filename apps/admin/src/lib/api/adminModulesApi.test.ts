@@ -26,6 +26,8 @@ import {
   getSubscriptionStats,
   getSubscriptions,
   postMissingOrderNote,
+  authProviderAvailabilityQueryKey,
+  getAuthProviderAvailability,
   patchAuthProviderAvailability,
   postStuckReservationsClear,
   postWalletAdjust,
@@ -356,6 +358,58 @@ describe("adminModulesApi", () => {
         ios: { apple: true, google: true },
         web: { line: false },
       },
+    );
+  });
+
+  it("getAuthProviderAvailability__given_market_VN__then_sends_market_query", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: { ios: { apple: true } } });
+
+    await expect(getAuthProviderAvailability("VN")).resolves.toEqual({
+      ios: { apple: true },
+    });
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/admin/auth-provider-availability?market=VN",
+    );
+  });
+
+  it("getAuthProviderAvailability__given_no_market__then_omits_query", async () => {
+    mockClient.get.mockResolvedValueOnce({ data: {} });
+
+    await expect(getAuthProviderAvailability()).resolves.toEqual({});
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/admin/auth-provider-availability",
+    );
+  });
+
+  it("patchAuthProviderAvailability__given_market_VN__then_sends_market_query", async () => {
+    mockClient.patch.mockResolvedValueOnce({ data: { ios: { apple: true } } });
+
+    await expect(
+      patchAuthProviderAvailability(
+        [{ platform: "ios", provider: "apple", enabled: true }],
+        "VN",
+      ),
+    ).resolves.toEqual({ ios: { apple: true } });
+
+    expect(mockClient.patch).toHaveBeenCalledWith(
+      "/admin/auth-provider-availability?market=VN",
+      { ios: { apple: true } },
+    );
+  });
+
+  it("authProviderAvailabilityQueryKey__keeps_base_distinct_from_a_country", () => {
+    expect(authProviderAvailabilityQueryKey()).toEqual([
+      "admin",
+      "auth-provider-availability",
+      "base",
+    ]);
+    expect(authProviderAvailabilityQueryKey("VN")).toEqual([
+      "admin",
+      "auth-provider-availability",
+      "VN",
+    ]);
+    expect(authProviderAvailabilityQueryKey()).not.toEqual(
+      authProviderAvailabilityQueryKey("VN"),
     );
   });
 });

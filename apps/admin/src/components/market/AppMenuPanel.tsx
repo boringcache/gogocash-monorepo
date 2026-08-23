@@ -21,13 +21,7 @@ import apiClient, { type AppChromeView } from "@/lib/api";
 import { formatDateTime } from "@/lib/dateFormat";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
-const MARKET_LABEL: Record<WithdrawMarket, string> = {
-  TH: "Thailand",
-  VN: "Vietnam",
-  PH: "Philippines",
-  LA: "Laos",
-};
+import { MARKET_LABEL } from "@/lib/marketFilter";
 
 type Draft = {
   golink: GolinkFeatureState;
@@ -138,10 +132,15 @@ function DesktopPreview({ questOn }: { questOn: boolean }) {
   );
 }
 
-export default function AppMenuPanel() {
+export default function AppMenuPanel({
+  lockedMarket,
+}: {
+  lockedMarket?: WithdrawMarket;
+} = {}) {
   const [view, setView] = useState<AppChromeView | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<WithdrawMarket>("TH");
+  const [picked, setPicked] = useState<WithdrawMarket>(lockedMarket ?? "TH");
+  const selected = lockedMarket ?? picked;
   const [draft, setDraft] = useState<Draft>(
     chromeToDraft(COMPILED_DEFAULT_APP_CHROME),
   );
@@ -267,41 +266,49 @@ export default function AppMenuPanel() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <aside className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03]">
-        <p className="px-2 pb-2 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
-          Countries
-        </p>
-        <ul className="space-y-1">
-          {countryButtons.map((country) => {
-            const active = country.market === selected;
-            return (
-              <li key={country.market}>
-                <button
-                  type="button"
-                  aria-current={active ? "true" : undefined}
-                  onClick={() => setSelected(country.market)}
-                  className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                    active
-                      ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
-                      : "text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
-                  }`}
-                >
-                  <span>
-                    <span className="mr-2" aria-hidden="true">
-                      {country.flag}
+    <div
+      className={
+        lockedMarket
+          ? undefined
+          : "grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]"
+      }
+    >
+      {lockedMarket ? null : (
+        <aside className="rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03]">
+          <p className="px-2 pb-2 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+            Countries
+          </p>
+          <ul className="space-y-1">
+            {countryButtons.map((country) => {
+              const active = country.market === selected;
+              return (
+                <li key={country.market}>
+                  <button
+                    type="button"
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => setPicked(country.market)}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                      active
+                        ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
+                        : "text-gray-700 hover:bg-gray-50 dark:text-gray-300 dark:hover:bg-white/[0.04]"
+                    }`}
+                  >
+                    <span>
+                      <span className="mr-2" aria-hidden="true">
+                        {country.flag}
+                      </span>
+                      {country.label}
                     </span>
-                    {country.label}
-                  </span>
-                  <span className="text-xs text-gray-400 capitalize">
-                    {country.density} · {country.destination}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </aside>
+                    <span className="text-xs text-gray-400 capitalize">
+                      {country.density} · {country.destination}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </aside>
+      )}
 
       <section className="rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">

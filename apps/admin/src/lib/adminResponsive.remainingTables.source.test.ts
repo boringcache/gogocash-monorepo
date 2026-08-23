@@ -32,6 +32,7 @@ const remainingTables = [
   "src/components/withdraw/BenefitsBillingHistory.tsx",
   "src/components/withdraw/MyCashbackProfileSection.tsx",
   "src/components/market/MarketAvailabilityPanel.tsx",
+  "src/components/market/MarketsIndex.tsx",
   "src/components/search-config/SearchConfigManagement.tsx",
   "src/components/search-config/SearchRulesSummary.tsx",
   "src/components/auth-provider-config/AuthProviderAvailabilityMatrix.tsx",

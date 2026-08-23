@@ -8,9 +8,11 @@ timestamp: 2026-08-23T12:00:00Z
 
 # App menu
 
-Admin → **Markets** → **App menu** controls which products are on for a country
-and how the customer chrome shows them. It does **not** pause payouts or start
-a quest campaign — that lives on Availability and Quest admin.
+Admin → **Markets** → a country page (for example `/markets/PH`) controls which
+products are on for a country and how the customer chrome shows them. It does
+**not** pause payouts or start a quest campaign — that lives on Placement &
+payouts on the same page, and on Quest admin. `/app-menu` redirects to
+`/markets`.
 
 Surface: `apps/admin/src/components/market/AppMenuPanel.tsx`.
 API: `GET/PATCH /admin/app-chrome`. Customers read `GET /app-chrome?market=`.
