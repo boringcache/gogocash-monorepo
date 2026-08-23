@@ -49,7 +49,7 @@ export default function AppOpenPopupLiveStrip() {
     setLoading(true);
     setError(null);
     try {
-      setPopups(await fetchAdminAppOpenPopups());
+      setPopups(await fetchAdminAppOpenPopups()); // TH default; page selector is on the form
     } catch (err: unknown) {
       devApiError("App-open popup live strip load failed:", err, "Load failed");
       setPopups([]);

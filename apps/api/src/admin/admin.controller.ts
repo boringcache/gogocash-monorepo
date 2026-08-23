@@ -1042,6 +1042,7 @@ export class AdminController {
     @UploadedFiles()
     files: BannerUploadFiles,
     @Body() body: UpdateBannerHomeBodyDto,
+    @Query('market') market?: string,
     @Req() req?: Request,
   ) {
     return this.adminScope
@@ -1050,6 +1051,7 @@ export class AdminController {
         this.adminService.updateBannerHome(
           buildBannerUpdateDto(files, body),
           access,
+          market,
         ),
       );
   }
@@ -1059,8 +1061,8 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('banner-home')
-  getBannerHome() {
-    return this.adminService.getBannerHome();
+  getBannerHome(@Query('market') market?: string) {
+    return this.adminService.getBannerHome(market);
   }
 
   @UseInterceptors(

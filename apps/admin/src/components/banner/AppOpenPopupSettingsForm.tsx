@@ -7,6 +7,7 @@ import React, {
   useCallback,
   useMemo,
 } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import Button from "@/components/ui/button/Button";
 import toast from "react-hot-toast";
@@ -21,6 +22,8 @@ import {
 } from "@/lib/appOpenPopupApi";
 import { resolveAppOpenPopupUiStatus } from "@/lib/appOpenPopupUiStatus";
 import { usePermissions } from "@/hooks/usePermissions";
+import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
+import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   APP_OPEN_POPUP_DURATIONS,
   MAX_APP_OPEN_POPUPS,
@@ -172,6 +175,9 @@ export default function AppOpenPopupSettingsForm({
 }: Props) {
   const { canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
   const [items, setItems] = useState<AppOpenPopupFormItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -192,7 +198,7 @@ export default function AppOpenPopupSettingsForm({
     setLoading(true);
     setLoadError(null);
     try {
-      applyServerSet(await fetchAdminAppOpenPopups());
+      applyServerSet(await fetchAdminAppOpenPopups(market));
     } catch (err: unknown) {
       devApiError("App-open popup load failed:", err, "Load failed");
       setItems([]);
@@ -206,7 +212,7 @@ export default function AppOpenPopupSettingsForm({
     } finally {
       setLoading(false);
     }
-  }, [applyServerSet]);
+  }, [applyServerSet, market]);
 
   useEffect(() => {
     if (!isActive) return;
@@ -305,7 +311,10 @@ export default function AppOpenPopupSettingsForm({
     try {
       // Server owns the cap, the enum, the date rules and the link rule; we
       // send what the operator built and report whatever it says back.
-      const confirmed = await saveAdminAppOpenPopups(items.map(toInput));
+      const confirmed = await saveAdminAppOpenPopups(
+        items.map(toInput),
+        market,
+      );
       applyServerSet(confirmed);
       toast.success(
         `Saved ${confirmed.length} modal popup${confirmed.length === 1 ? "" : "s"}.`,
@@ -373,6 +382,13 @@ export default function AppOpenPopupSettingsForm({
             Country teams cannot change worldwide app-open popups.
           </p>
         ) : null}
+        <div className="mt-4">
+          <CmsMarketScopeBar
+            pathname={pathname ?? "/banner/modal-popups"}
+            search={searchParams.toString()}
+            market={market}
+          />
+        </div>
       </div>
 
       {loading ? (

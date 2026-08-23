@@ -4,6 +4,7 @@ import {
   Get,
   Post,
   Put,
+  Query,
   Optional,
   Req,
   UploadedFile,
@@ -66,8 +67,8 @@ export class AppOpenPopupAdminController {
     summary:
       'The whole popup set, including disabled and expired entries, ordered.',
   })
-  list(): Promise<AppOpenPopupSetResponse> {
-    return this.service.getAll();
+  list(@Query('market') market?: string): Promise<AppOpenPopupSetResponse> {
+    return this.service.getAll(market);
   }
 
   @Put()
@@ -80,12 +81,13 @@ export class AppOpenPopupAdminController {
   @ApiBody({ type: ReplaceAppOpenPopupsDto })
   replace(
     @Body() dto: ReplaceAppOpenPopupsDto,
+    @Query('market') market?: string,
     @Req() req?: Request,
   ): Promise<AppOpenPopupSetResponse> {
     return this.resolveAccess(req).then((access) =>
       access
-        ? this.service.replaceAll(dto, access)
-        : this.service.replaceAll(dto),
+        ? this.service.replaceAll(dto, access, market)
+        : this.service.replaceAll(dto, undefined, market),
     );
   }
 

@@ -1952,6 +1952,13 @@ function handleMockGET(
   }
 
   if (joined === "admin/banner-home") {
+    const market = (searchParams.get("market") ?? "").trim().toUpperCase();
+    if (market && !(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    }
+    if (market && market !== "TH") {
+      return ok(null);
+    }
     return ok(mockBanner);
   }
 
@@ -1961,6 +1968,13 @@ function handleMockGET(
 
   // Whole set, including disabled and expired — matches the guarded admin GET.
   if (joined === "admin/app-open-popups") {
+    const market = (searchParams.get("market") ?? "").trim().toUpperCase();
+    if (market && !(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
+      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    }
+    if (market && market !== "TH") {
+      return ok({ popups: [] });
+    }
     return ok({ popups: appOpenPopupSet });
   }
 
@@ -2082,6 +2096,7 @@ async function handleMockPOST(
   path: string[],
   joined: string,
   body: unknown,
+  searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
 
@@ -2649,6 +2664,22 @@ async function handleMockPOST(
     joined === "admin/banner-home-small" ||
     specificPageBanner != null
   ) {
+    if (joined === "admin/banner-home") {
+      const bannerMarket = (searchParams.get("market") ?? "")
+        .trim()
+        .toUpperCase();
+      if (
+        bannerMarket &&
+        !(WITHDRAW_MARKETS as readonly string[]).includes(bannerMarket)
+      ) {
+        return jsonErr(400, {
+          message: "market must be one of TH, VN, PH, LA",
+        });
+      }
+      if (bannerMarket && bannerMarket !== "TH") {
+        return ok({ message: "Update banner home success" });
+      }
+    }
     const target =
       joined === "admin/banner-home"
         ? mockBanner
@@ -3233,6 +3264,7 @@ async function handleMockPUT(
   path: string[],
   joined: string,
   body: unknown,
+  searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
   const b = body as Record<string, unknown> & {
     categoryId?: string;
@@ -3533,6 +3565,16 @@ async function handleMockPUT(
   // in mock mode too. MUST stay above the generic `admin/:id` admin-user
   // updater below, which would otherwise swallow this path and echo the body.
   if (joined === "admin/app-open-popups") {
+    const popupMarket = (searchParams.get("market") ?? "").trim().toUpperCase();
+    if (
+      popupMarket &&
+      !(WITHDRAW_MARKETS as readonly string[]).includes(popupMarket)
+    ) {
+      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    }
+    if (popupMarket && popupMarket !== "TH") {
+      return ok({ popups: [] });
+    }
     const raw = (b as { popups?: unknown }).popups;
     if (!Array.isArray(raw)) {
       return jsonErr(400, { message: "popups must be an array" });
@@ -4835,9 +4877,9 @@ export async function handleMockApiRequest(
     case "GET":
       return handleMockGET(path, joined, searchParams);
     case "POST":
-      return handleMockPOST(path, joined, body);
+      return handleMockPOST(path, joined, body, searchParams);
     case "PUT":
-      return handleMockPUT(path, joined, body);
+      return handleMockPUT(path, joined, body, searchParams);
     case "PATCH":
       return handleMockPATCH(path, joined, body);
     case "DELETE":

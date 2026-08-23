@@ -77,6 +77,10 @@ import {
 } from 'src/withdraw/conversion-offer-identity.util';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Banner } from 'src/offer/schemas/banner.schema';
+import {
+  parsePublicCountryQuery,
+  requireAdminCmsMarket,
+} from 'src/utils/strict-cms-market';
 import { ALL_BRAND_BANNER_MODEL } from 'src/offer/schemas/banner.schema';
 import { SPECIFIC_PAGE_BANNER_MODEL } from 'src/offer/schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from 'src/offer/specific-page-banner.contract';
@@ -2993,16 +2997,46 @@ export class AdminService {
     return { message: successMessage };
   }
 
+  private async resolveHomeBannerWriteOptions(market?: string): Promise<{
+    filter: Record<string, unknown>;
+    identity: Record<string, unknown>;
+  }> {
+    const parsed = requireAdminCmsMarket(market);
+    if (parsed.kind === 'market') {
+      return {
+        filter: { market: parsed.code },
+        identity: { market: parsed.code },
+      };
+    }
+    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    if (namedTh) {
+      return { filter: { _id: namedTh._id }, identity: {} };
+    }
+    const untagged = await this.bannerModel
+      .findOne({ market: { $exists: false } })
+      .exec();
+    if (untagged) {
+      return { filter: { _id: untagged._id }, identity: {} };
+    }
+    return { filter: { market: { $exists: false } }, identity: {} };
+  }
+
   updateBannerHome(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
   ) {
     assertCanMutateGlobal(access);
-    return this.updateBanner(
-      updateData,
-      this.bannerModel,
-      MEDIA_FOLDER.BANNER_HOME,
-      'Update banner home success',
+    requireAdminCmsMarket(market);
+    return this.resolveHomeBannerWriteOptions(market).then(
+      ({ filter, identity }) =>
+        this.updateBanner(
+          updateData,
+          this.bannerModel,
+          MEDIA_FOLDER.BANNER_HOME,
+          'Update banner home success',
+          { filter, identity },
+        ),
     );
   }
 
@@ -3036,8 +3070,22 @@ export class AdminService {
     );
   }
 
-  async getBannerHome() {
-    return this.bannerModel.findOne().exec();
+  async getBannerHome(market?: string) {
+    requireAdminCmsMarket(market);
+    const parsed = parsePublicCountryQuery(
+      market === undefined || market.trim() === '' ? undefined : market,
+    );
+    if (parsed.kind === 'empty') {
+      return null;
+    }
+    if (parsed.kind === 'market') {
+      return this.bannerModel.findOne({ market: parsed.code }).exec();
+    }
+    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    if (namedTh) {
+      return namedTh;
+    }
+    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
   }
 
   async getAllBrandBanner() {

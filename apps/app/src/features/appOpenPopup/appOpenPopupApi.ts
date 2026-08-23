@@ -4,6 +4,8 @@ import {
   type AppOpenPopupDuration,
 } from "@gogocash/contracts";
 
+import { appendWithdrawMarketCountryQueryParam } from "@mobile/account/customerAccountResourceEndpoints";
+
 /**
  * Client for the PUBLIC, unguarded `GET /app-open-popups`.
  *
@@ -64,7 +66,10 @@ function normalizeOne(entry: unknown): AppOpenPopup | null {
 
   return {
     id,
-    order: typeof raw.order === "number" && Number.isFinite(raw.order) ? raw.order : 0,
+    order:
+      typeof raw.order === "number" && Number.isFinite(raw.order)
+        ? raw.order
+        : 0,
     imageDesktop,
     imageMobile,
     link: asString(raw.link).trim(),
@@ -93,6 +98,7 @@ export function normalizeAppOpenPopups(payload: unknown): AppOpenPopup[] {
 export async function fetchActiveAppOpenPopups(
   baseUrl: string,
   fetchImpl: typeof fetch = fetch,
+  regionCode?: string | null,
 ): Promise<AppOpenPopup[]> {
   const origin = baseUrl.trim().replace(/\/+$/, "");
   if (!origin) {
@@ -100,7 +106,11 @@ export async function fetchActiveAppOpenPopups(
   }
 
   try {
-    const response = await fetchImpl(`${origin}${APP_OPEN_POPUPS_PATH}`, {
+    const path = appendWithdrawMarketCountryQueryParam(
+      APP_OPEN_POPUPS_PATH,
+      regionCode,
+    );
+    const response = await fetchImpl(`${origin}${path}`, {
       method: "GET",
       headers: { Accept: "application/json" },
     });

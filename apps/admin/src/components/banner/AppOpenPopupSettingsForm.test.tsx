@@ -30,6 +30,11 @@ vi.mock("react-hot-toast", () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/banner/modal-popups",
+  useSearchParams: () => new URLSearchParams(),
+}));
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
     can: () => true,

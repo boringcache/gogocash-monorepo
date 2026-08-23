@@ -34,7 +34,7 @@ export const MARKET_FILTERS = WITHDRAW_MARKETS;
 
 export type MarketFilter = (typeof MARKET_FILTERS)[number];
 
-const MARKET_LABEL: Record<MarketFilter, string> = {
+export const MARKET_LABEL: Record<MarketFilter, string> = {
   TH: "Thailand",
   VN: "Vietnam",
   PH: "Philippines",

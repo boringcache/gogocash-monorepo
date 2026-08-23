@@ -103,8 +103,8 @@ export class OfferController {
   }
 
   @Get('banner-home')
-  getBannerHome() {
-    return this.offerService.getBannerHome();
+  getBannerHome(@Query('country') country?: string) {
+    return this.offerService.getBannerHome(country);
   }
 
   @Get('banner-all-brand-page')

@@ -8,11 +8,16 @@ import type { AppOpenPopup } from "@gogocash/contracts";
 import { AppOpenPopupModal, appOpenPopupCopy } from "@mobile/components/AppOpenPopupModal";
 import { fetchActiveAppOpenPopups } from "@mobile/features/appOpenPopup/appOpenPopupApi";
 import { resetAppOpenPopupSessionForTests } from "@mobile/features/appOpenPopup/appOpenPopupSession";
+import { readStoredRegion } from "@mobile/i18n/regionStorage";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
 vi.mock("@mobile/features/appOpenPopup/appOpenPopupApi", () => ({
   fetchActiveAppOpenPopups: vi.fn(),
+}));
+
+vi.mock("@mobile/i18n/regionStorage", () => ({
+  readStoredRegion: vi.fn(async () => null),
 }));
 
 vi.mock("@mobile/hooks/useReducedMotion", () => ({
@@ -54,6 +59,8 @@ describe("AppOpenPopupModal", () => {
     // once for the file, so call history would otherwise accumulate across tests.
     vi.mocked(fetchActiveAppOpenPopups).mockReset();
     vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([]);
+    vi.mocked(readStoredRegion).mockReset();
+    vi.mocked(readStoredRegion).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -189,6 +196,32 @@ describe("AppOpenPopupModal", () => {
 
     expect(screen.queryByRole("button", { name: appOpenPopupCopy.openLabel })).toBeNull();
     expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("given stored region VN > then the fetch includes that region", async () => {
+    vi.mocked(readStoredRegion).mockResolvedValue("VN");
+    vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([popup()]);
+
+    await mountPopup();
+
+    expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledWith(
+      expect.any(String),
+      fetch,
+      "VN",
+    );
+  });
+
+  it("given stored region TW > then the fetch still runs with TW (API helper omits country)", async () => {
+    vi.mocked(readStoredRegion).mockResolvedValue("TW");
+    vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([]);
+
+    await mountPopup();
+
+    expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledWith(
+      expect.any(String),
+      fetch,
+      "TW",
+    );
   });
 
   it("given no popups are configured > then it renders nothing", async () => {

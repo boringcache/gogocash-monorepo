@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { StoredMediaService } from 'src/media/stored-media.service';
 
@@ -154,6 +155,10 @@ describe('AppOpenPopupService', () => {
   });
 
   describe('replaceAll', () => {
+    beforeEach(() => {
+      stubRead(null);
+    });
+
     it('assigns order 1..n from array position', async () => {
       stubWrite({ popups: [] });
       const service = await buildService();
@@ -189,7 +194,36 @@ describe('AppOpenPopupService', () => {
       await service.replaceAll({ popups: [] });
       const [filter, , options] = findOneAndUpdate.mock.calls[0];
       expect(filter).toEqual({ key: APP_OPEN_POPUP_SET_KEY });
-      expect(options).toEqual(expect.objectContaining({ upsert: true }));
+      expect(options).toEqual(
+        expect.objectContaining({
+          upsert: true,
+          setDefaultsOnInsert: true,
+        }),
+      );
+    });
+
+    it('replaceAll > given market VN > then upserts {key,market}:VN and does not touch default', async () => {
+      stubWrite({ popups: [], key: 'VN', market: 'VN' });
+      const service = await buildService();
+      await service.replaceAll(
+        { popups: [inputItem({ id: 'vn-1' })] },
+        HQ_ACCESS,
+        'VN',
+      );
+      const [filter, update, options] = findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({ key: 'VN', market: 'VN' });
+      expect(update.$set.key).toBe('VN');
+      expect(update.$set.market).toBe('VN');
+      expect(options.setDefaultsOnInsert).toBeUndefined();
+      expect(findOne).not.toHaveBeenCalledWith({ key: APP_OPEN_POPUP_SET_KEY });
+    });
+
+    it('replaceAll > given market TW > then 400 and writes nothing', async () => {
+      const service = await buildService();
+      await expect(
+        service.replaceAll({ popups: [inputItem()] }, HQ_ACCESS, 'TW'),
+      ).rejects.toThrow(/market must be one of TH, VN, PH, LA/);
+      expect(findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('normalises endDate to empty when endForever is true', async () => {
@@ -271,6 +305,29 @@ describe('AppOpenPopupService', () => {
       await expect(service.getActive(BKK_2026_07_26_2300)).resolves.toEqual({
         popups: [],
       });
+    });
+
+    it('getActive > given country VN and no VN doc > then returns empty not the TH set', async () => {
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'VN'
+              ? null
+              : { popups: [storedItem({ popup_id: 'th-only' })] },
+        }),
+      }));
+      const service = await buildService();
+      await expect(
+        service.getActive(BKK_2026_07_26_2300, 'VN'),
+      ).resolves.toEqual({ popups: [] });
+    });
+
+    it('getActive > given country SG > then returns empty not TH', async () => {
+      stubRead({ popups: [storedItem({ popup_id: 'th-only' })] });
+      const service = await buildService();
+      await expect(
+        service.getActive(BKK_2026_07_26_2300, 'SG'),
+      ).resolves.toEqual({ popups: [] });
     });
   });
 

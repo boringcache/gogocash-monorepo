@@ -35,6 +35,7 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
 import { ALL_BRAND_BANNER_MODEL, Banner } from './schemas/banner.schema';
+import { parsePublicCountryQuery } from 'src/utils/strict-cms-market';
 import { SPECIFIC_PAGE_BANNER_MODEL } from './schemas/specific-page-banner.schema';
 import { requireSpecificPageBannerTarget } from './specific-page-banner.contract';
 import {
@@ -1984,9 +1985,19 @@ export class OfferService implements OnApplicationBootstrap {
     return { page, limit, total, totalPages, data: presentedData };
   }
 
-  async getBannerHome() {
-    // logic get banner home
-    return this.bannerModel.findOne().exec();
+  async getBannerHome(country?: string) {
+    const parsed = parsePublicCountryQuery(country);
+    if (parsed.kind === 'empty') {
+      return null;
+    }
+    if (parsed.kind === 'market') {
+      return this.bannerModel.findOne({ market: parsed.code }).exec();
+    }
+    const namedTh = await this.bannerModel.findOne({ market: 'TH' }).exec();
+    if (namedTh) {
+      return namedTh;
+    }
+    return this.bannerModel.findOne({ market: { $exists: false } }).exec();
   }
 
   async getAllBrandBanner() {
