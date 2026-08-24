@@ -19,6 +19,11 @@ export default defineConfig({
       { extends: "./vitest.config.ts", test: { name: "unit" } },
       { extends: "./vitest.render.config.ts", test: { name: "render" } },
     ],
+    // Projects share one coverage.reportsDirectory. Running them concurrently
+    // races on coverage/.tmp (ENOENT / "Something removed the coverage
+    // directory") and flakes the pre-push gate.
+    fileParallelism: false,
+    sequence: { concurrent: false },
     coverage: {
       provider: "v8",
       reporter: ["text-summary", "text", "html", "lcov"],
