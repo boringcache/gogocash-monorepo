@@ -3552,7 +3552,10 @@ describe('OfferService', () => {
         target: 'product-discovery',
         image_1: 'discovery.png',
       };
-      specificPageBannerModel.findOne.mockReturnValue(makeQuery(banner));
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(filter?.market === 'TH' ? banner : null),
+      );
 
       await expect(
         service.getSpecificPageBanner('product-discovery'),
@@ -3560,9 +3563,36 @@ describe('OfferService', () => {
 
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'product-discovery',
+        market: 'TH',
       });
       expect(allBrandBannerModel.findOne).not.toHaveBeenCalled();
       expect(bannerModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('getSpecificPageBanner > given country VN and no VN doc > then returns null not the TH banner', async () => {
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(filter?.market === 'VN' ? null : { image_1: 'th.png' }),
+      );
+
+      await expect(
+        service.getSpecificPageBanner('all-shops', 'VN'),
+      ).resolves.toBeNull();
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'VN',
+      });
+      expect(specificPageBannerModel.findOne).not.toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: { $exists: false },
+      });
+    });
+
+    it('getSpecificPageBanner > given country SG > then returns null', async () => {
+      await expect(
+        service.getSpecificPageBanner('all-shops', 'SG'),
+      ).resolves.toBeNull();
+      expect(specificPageBannerModel.findOne).not.toHaveBeenCalled();
     });
 
     it('getAllBrandBanner > legacy alias prefers keyed storage', async () => {

@@ -1262,6 +1262,7 @@ describe('AdminController', () => {
           enabled_1: true,
         }),
         expect.objectContaining({ countrySet: 'all' }),
+        undefined,
       );
       const dto = adminService.updateSpecificPageBanner.mock.calls[0][1];
       expect(dto.image_4).toBeUndefined();
@@ -1274,6 +1275,15 @@ describe('AdminController', () => {
       );
       expect(adminService.getSpecificPageBanner).toHaveBeenCalledWith(
         'product-discovery',
+        undefined,
+      );
+    });
+
+    it('getSpecificPageBanner > given market VN > then forwards the query', () => {
+      controller.getSpecificPageBanner('all-shops', 'VN');
+      expect(adminService.getSpecificPageBanner).toHaveBeenCalledWith(
+        'all-shops',
+        'VN',
       );
     });
   });

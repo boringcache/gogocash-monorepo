@@ -1083,6 +1083,7 @@ export class AdminController {
     @Param('target') target: string,
     @UploadedFiles() files: SpecificPageBannerUploadFiles,
     @Body() body: UpdateSpecificPageBannerBodyDto,
+    @Query('market') market?: string,
     @Req() req?: Request,
   ) {
     return this.adminScope
@@ -1092,6 +1093,7 @@ export class AdminController {
           target,
           buildSpecificPageBannerUpdateDto(files, body),
           access,
+          market,
         ),
       );
   }
@@ -1101,8 +1103,11 @@ export class AdminController {
   @ApiBearerAuth()
   @Roles('viewer')
   @Get('banner-specific-page/:target')
-  getSpecificPageBanner(@Param('target') target: string) {
-    return this.adminService.getSpecificPageBanner(target);
+  getSpecificPageBanner(
+    @Param('target') target: string,
+    @Query('market') market?: string,
+  ) {
+    return this.adminService.getSpecificPageBanner(target, market);
   }
 
   @UseInterceptors(

@@ -3051,9 +3051,12 @@ export class AdminService {
     targetValue: string,
     updateData: UpdateSpecificPageBannerDto | UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
+    market?: string,
   ) {
     assertCanMutateGlobal(access);
     const target = requireSpecificPageBannerTarget(targetValue);
+    const { filter, identity } =
+      await this.resolveSpecificPageBannerWriteOptions(target, market);
     return this.updateBanner(
       updateData,
       this.specificPageBannerModel,
@@ -3063,11 +3066,43 @@ export class AdminService {
         deferMediaCleanup: true,
         fallbackModel:
           target === 'all-brands' ? this.allBrandBannerModel : undefined,
-        filter: { target },
-        identity: { target },
+        filter,
+        identity,
         slotCount: 3,
       },
     );
+  }
+
+  private async resolveSpecificPageBannerWriteOptions(
+    target: string,
+    market?: string,
+  ): Promise<{
+    filter: Record<string, unknown>;
+    identity: Record<string, unknown>;
+  }> {
+    const parsed = requireAdminCmsMarket(market);
+    if (parsed.kind === 'market') {
+      return {
+        filter: { target, market: parsed.code },
+        identity: { target, market: parsed.code },
+      };
+    }
+    const namedTh = await this.specificPageBannerModel
+      .findOne({ target, market: 'TH' })
+      .exec();
+    if (namedTh) {
+      return { filter: { _id: namedTh._id }, identity: { target } };
+    }
+    const untagged = await this.specificPageBannerModel
+      .findOne({ target, market: { $exists: false } })
+      .exec();
+    if (untagged) {
+      return { filter: { _id: untagged._id }, identity: { target } };
+    }
+    return {
+      filter: { target, market: { $exists: false } },
+      identity: { target },
+    };
   }
 
   async getBannerHome(market?: string) {
@@ -3092,13 +3127,31 @@ export class AdminService {
     return this.getSpecificPageBanner('all-brands');
   }
 
-  async getSpecificPageBanner(targetValue: string) {
+  async getSpecificPageBanner(targetValue: string, market?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    const banner = await this.specificPageBannerModel
-      .findOne({ target })
+    requireAdminCmsMarket(market);
+    const parsed = parsePublicCountryQuery(
+      market === undefined || market.trim() === '' ? undefined : market,
+    );
+    if (parsed.kind === 'empty') {
+      return null;
+    }
+    if (parsed.kind === 'market') {
+      return this.specificPageBannerModel
+        .findOne({ target, market: parsed.code })
+        .exec();
+    }
+    const namedTh = await this.specificPageBannerModel
+      .findOne({ target, market: 'TH' })
       .exec();
-    if (banner || target !== 'all-brands') {
-      return banner;
+    if (namedTh) {
+      return namedTh;
+    }
+    const untagged = await this.specificPageBannerModel
+      .findOne({ target, market: { $exists: false } })
+      .exec();
+    if (untagged || target !== 'all-brands') {
+      return untagged;
     }
     return this.allBrandBannerModel.findOne().exec();
   }

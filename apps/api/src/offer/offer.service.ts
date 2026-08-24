@@ -2004,12 +2004,32 @@ export class OfferService implements OnApplicationBootstrap {
     return this.getSpecificPageBanner('all-brands');
   }
 
-  async getSpecificPageBanner(targetValue: string) {
+  async getSpecificPageBanner(targetValue: string, country?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    const banner =
-      (await this.specificPageBannerModel?.findOne({ target }).exec()) ?? null;
-    if (banner || target !== 'all-brands') {
-      return banner;
+    const parsed = parsePublicCountryQuery(country);
+    if (parsed.kind === 'empty') {
+      return null;
+    }
+    if (parsed.kind === 'market') {
+      return (
+        (await this.specificPageBannerModel
+          ?.findOne({ target, market: parsed.code })
+          .exec()) ?? null
+      );
+    }
+    const namedTh =
+      (await this.specificPageBannerModel
+        ?.findOne({ target, market: 'TH' })
+        .exec()) ?? null;
+    if (namedTh) {
+      return namedTh;
+    }
+    const untagged =
+      (await this.specificPageBannerModel
+        ?.findOne({ target, market: { $exists: false } })
+        .exec()) ?? null;
+    if (untagged || target !== 'all-brands') {
+      return untagged;
     }
     return this.allBrandBannerModel.findOne().exec();
   }

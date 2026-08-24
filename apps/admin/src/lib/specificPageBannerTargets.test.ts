@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   SPECIFIC_PAGE_BANNER_TARGET_IDS,
   SPECIFIC_PAGE_BANNER_TARGETS,
+  specificPageBannerAdminSurface,
   specificPageBannerTargetFromParam,
 } from "./bannerAdminSurfaces";
 
@@ -49,6 +50,20 @@ describe("specific page banner target registry", () => {
         slots: [1, 2, 3],
       },
     ]);
+  });
+
+  it("scopes fetch path and query key to ?market= for a compiled launch market", () => {
+    const vn = specificPageBannerAdminSurface("all-shops", "VN");
+    expect(vn.fetchPath).toBe(
+      "/admin/banner-specific-page/all-shops?market=VN",
+    );
+    expect(vn.queryKey).toEqual(["banner", "specific-page", "all-shops", "VN"]);
+    expect(vn.editHref).toBe(
+      "/banner/all-brand-page?target=all-shops&market=VN",
+    );
+    expect(specificPageBannerAdminSurface("all-shops", "TH").fetchPath).toBe(
+      "/admin/banner-specific-page/all-shops",
+    );
   });
 
   it("uses All Brands as the safe default for missing or invalid URL values", () => {

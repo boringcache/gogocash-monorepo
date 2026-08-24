@@ -283,6 +283,39 @@ describe("banner slot updates", () => {
     });
   });
 
+  it("specific-page > given market VN > then does not leak the TH carousel", async () => {
+    const th = await call("GET", [
+      "admin",
+      "banner-specific-page",
+      "all-shops",
+    ]);
+    expect(th.status).toBe(200);
+    expect((th.body as Record<string, unknown>).image_1).toBeTruthy();
+
+    const vnEmpty = await call(
+      "GET",
+      ["admin", "banner-specific-page", "all-shops"],
+      { query: { market: "VN" } },
+    );
+    expect(vnEmpty.status).toBe(200);
+    expect(vnEmpty.body).toBeNull();
+
+    await call("POST", ["admin", "banner-specific-page", "all-shops"], {
+      query: { market: "VN" },
+      body: { link_1: "https://vn-shops.example" },
+    });
+    expect(
+      (
+        await call("GET", ["admin", "banner-specific-page", "all-shops"], {
+          query: { market: "VN" },
+        })
+      ).body,
+    ).toMatchObject({ link_1: "https://vn-shops.example" });
+    expect(
+      (await call("GET", ["admin", "banner-specific-page", "all-shops"])).body,
+    ).toMatchObject({ link_1: (th.body as Record<string, unknown>).link_1 });
+  });
+
   it("persists only edited slot fields while preserving other slots", async () => {
     const baseline = await call("GET", ["admin", "banner-home"]);
     expect(baseline.status).toBe(200);

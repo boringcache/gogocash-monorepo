@@ -7,7 +7,9 @@ import {
 
 describe("resolveCustomerAccountResourceRequest", () => {
   it("offers > then describes the real backend contract: POST /offer/my-offers with a paged body", () => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId: "offers" })).toEqual({
+    expect(
+      resolveCustomerAccountResourceRequest({ resourceId: "offers" }),
+    ).toEqual({
       body: { limit: 10, page: 1 },
       method: "POST",
       path: "/offer/my-offers",
@@ -15,28 +17,38 @@ describe("resolveCustomerAccountResourceRequest", () => {
   });
 
   it("profile > then stays a plain GET of the existing endpoint", () => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId: "profile" })).toEqual({
+    expect(
+      resolveCustomerAccountResourceRequest({ resourceId: "profile" }),
+    ).toEqual({
       method: "GET",
       path: "/user/profile",
     });
   });
 
   it("wallet > then describes the real backend contract: POST /withdraw/check", () => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId: "wallet" })).toEqual({
+    expect(
+      resolveCustomerAccountResourceRequest({ resourceId: "wallet" }),
+    ).toEqual({
       method: "POST",
       path: "/withdraw/check",
     });
   });
 
   it("walletTransactions > then describes the transaction feed: POST /withdraw/list-check", () => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId: "walletTransactions" })).toEqual({
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "walletTransactions",
+      }),
+    ).toEqual({
       method: "POST",
       path: "/withdraw/list-check",
     });
   });
 
   it("brandCatalog > then requests a modest first page for faster home paint", () => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId: "brandCatalog" })).toEqual({
+    expect(
+      resolveCustomerAccountResourceRequest({ resourceId: "brandCatalog" }),
+    ).toEqual({
       method: "GET",
       path: "/offer?limit=20&page=1&country=TH",
     });
@@ -44,7 +56,10 @@ describe("resolveCustomerAccountResourceRequest", () => {
 
   it("merchant > then keeps the encoded merchant id in the GET path", () => {
     expect(
-      resolveCustomerAccountResourceRequest({ merchantId: "brand a", resourceId: "merchant" })
+      resolveCustomerAccountResourceRequest({
+        merchantId: "brand a",
+        resourceId: "merchant",
+      }),
     ).toEqual({
       method: "GET",
       path: "/offer/brand%20a",
@@ -104,7 +119,7 @@ describe("resolveCustomerAccountResourceRequest", () => {
       resolveCustomerAccountResourceRequest({
         merchantId: "brand a",
         resourceId: "merchantCoupons",
-      })
+      }),
     ).toEqual({
       method: "GET",
       path: "/offer/get-coupon-id/brand%20a",
@@ -112,13 +127,43 @@ describe("resolveCustomerAccountResourceRequest", () => {
   });
 
   it.each([
-    ["allBrandBanner", "/offer/banner-specific-page/all-brands"],
-    ["allShopBanner", "/offer/banner-specific-page/all-shops"],
-    ["productDiscoveryBanner", "/offer/banner-specific-page/product-discovery"],
-  ] as const)("%s > then requests its isolated public specific-page banner", (resourceId, path) => {
-    expect(resolveCustomerAccountResourceRequest({ resourceId })).toEqual({
+    ["allBrandBanner", "/offer/banner-specific-page/all-brands?country=TH"],
+    ["allShopBanner", "/offer/banner-specific-page/all-shops?country=TH"],
+    [
+      "productDiscoveryBanner",
+      "/offer/banner-specific-page/product-discovery?country=TH",
+    ],
+  ] as const)(
+    "%s > then requests its isolated public specific-page banner",
+    (resourceId, path) => {
+      expect(resolveCustomerAccountResourceRequest({ resourceId })).toEqual({
+        method: "GET",
+        path,
+      });
+    },
+  );
+
+  it("allShopBanner + VN > then sends country=VN", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "allShopBanner",
+        regionCode: "VN",
+      }),
+    ).toEqual({
       method: "GET",
-      path,
+      path: "/offer/banner-specific-page/all-shops?country=VN",
+    });
+  });
+
+  it("allShopBanner + TW > then omits country so Taiwan keeps Thai artwork", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "allShopBanner",
+        regionCode: "TW",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-specific-page/all-shops",
     });
   });
 });
