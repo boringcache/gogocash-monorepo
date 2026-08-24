@@ -67,7 +67,7 @@ describe("mobile Expo SDK target", () => {
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
       "5.8.0",
     );
-    expect(packageJson.dependencies["react-native-screens"]).toBe("4.26.2");
+    expect(packageJson.dependencies["react-native-screens"]).toBe("4.27.0");
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
   });
 
