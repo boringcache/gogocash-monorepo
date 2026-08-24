@@ -30,8 +30,10 @@ environment variables below, and every existing membership row.
 | Field | Required value | Source of truth |
 | --- | --- | --- |
 | entitlement identifier | `gogopass` | `REVENUECAT_ENTITLEMENT_ID` |
-| product id (annual) | `gogopass_annual_thb` | `REVENUECAT_GOGOPASS_PRODUCT_IDS` |
-| product id (monthly) | `gogopass_monthly_thb` | `REVENUECAT_GOGOPASS_PRODUCT_IDS` |
+| product id (annual) | `gogopass_annual_thb_v2` | `REVENUECAT_GOGOPASS_PRODUCT_IDS` |
+| product id (monthly) | `gogopass_monthly_thb_v2` | `REVENUECAT_GOGOPASS_PRODUCT_IDS` |
+| product id (annual, legacy ฿390) | `gogopass_annual_thb` | keep in allowlist until no active rows |
+| product id (monthly, legacy ฿39) | `gogopass_monthly_thb` | keep in allowlist until no active rows |
 | environment | must equal `REVENUECAT_ACCEPTED_ENVIRONMENT` | env (`sandbox` until acceptance) |
 | tier id | must equal `REVENUECAT_GOGOPASS_TIER_ID` | env |
 | source | `revenuecat` | written by the provider |
@@ -42,6 +44,14 @@ environment variables below, and every existing membership row.
 freely in the paywall, store listings and marketing. Display strings are never
 compared. Only the identifiers in the table above participate in eligibility, so
 branding can change without touching the money path.
+
+## Web Billing price changes
+
+RevenueCat Web Billing cannot edit an existing product’s currency amounts.
+Raising monthly/annual THB (for example 39 → 49) requires **new** store
+identifiers, entitlement attach, offering package swap, and an allowlist update
+to `REVENUECAT_GOGOPASS_PRODUCT_IDS` in the same cut. Keep old products attached
+only until the new IDs are live in production env; then detach/archive.
 
 ## What this constrains
 

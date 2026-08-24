@@ -233,6 +233,11 @@ describe("i18n screen copy coverage — CustomerMembershipScreen", () => {
       "Restoring…",
       "Get ฿490/year",
       "Start for ฿49/month",
+      "Start free for 3 months — then ฿490/year",
+      "Start free for 3 months — then ฿49/month",
+      "3 months free, then ฿49/mo — cancel anytime",
+      "3 months free, then ฿490/yr",
+      "New members get 3 months free. After the trial, you are billed at the selected plan price in THB.",
       // perks
       "Withdrawal fee discounts",
       "Up to ฿20 off two withdrawals each membership month.",

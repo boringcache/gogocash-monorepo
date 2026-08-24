@@ -122,13 +122,13 @@ describe("CustomerMembershipScreen (render)", () => {
     expect(screen.getByText("Monthly")).toBeTruthy();
     expect(screen.getByText("Annual")).toBeTruthy();
     // Annual is selected by default → annual CTA label.
-    expect(screen.getByText("Get ฿490/year")).toBeTruthy();
+    expect(screen.getByText("Start free for 3 months — then ฿490/year")).toBeTruthy();
   });
 
   it("starts the pre-selected annual RevenueCat package", () => {
     render(createElement(CustomerMembershipScreen));
 
-    fireEvent.click(screen.getByText("Get ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
     expect(purchase).toHaveBeenCalledWith("annual");
   });
 
@@ -136,7 +136,7 @@ describe("CustomerMembershipScreen (render)", () => {
     render(createElement(CustomerMembershipScreen));
 
     fireEvent.click(screen.getByText("Monthly"));
-    fireEvent.click(screen.getByText("Start for ฿49/month"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿49/month"));
     expect(purchase).toHaveBeenCalledWith("monthly");
     expect(purchase).not.toHaveBeenCalledWith("annual");
   });
@@ -181,7 +181,7 @@ describe("CustomerMembershipScreen (render)", () => {
     render(createElement(CustomerMembershipScreen));
 
     expect(screen.getByText("GoGoPass is active")).toBeTruthy();
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(screen.queryByText("Start free for 3 months — then ฿490/year")).toBeNull();
     fireEvent.click(screen.getByText("Manage subscription"));
     expect(openUrl).toHaveBeenCalledWith(
       "https://play.google.com/store/account/subscriptions",
@@ -295,7 +295,7 @@ describe("CustomerMembershipScreen (render)", () => {
 
     fireEvent.click(screen.getByText("Check membership status"));
     expect(reconcile).toHaveBeenCalledOnce();
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(screen.queryByText("Start free for 3 months — then ฿490/year")).toBeNull();
   });
 
   it("offers a safe same-session retry after the customer cancels the store sheet", () => {
@@ -315,7 +315,7 @@ describe("CustomerMembershipScreen (render)", () => {
         "Purchase was cancelled. You can reopen checkout using the same reserved pilot seat.",
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("Get ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
     expect(purchase).toHaveBeenCalledWith("annual");
   });
 
@@ -437,7 +437,7 @@ describe("CustomerMembershipScreen (render)", () => {
         "Online checkout isn't available right now. Please try again later.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(screen.queryByText("Start free for 3 months — then ฿490/year")).toBeNull();
   });
 
   // #1867 replaced this test's original contract: the strip used to render
@@ -470,7 +470,7 @@ describe("CustomerMembershipScreen (render)", () => {
     render(createElement(CustomerMembershipScreen));
     expect(
       screen.getByText(
-        "Annual is pre-selected — lowest effective monthly price with the same full membership.",
+        "New members get 3 months free. After the trial, you are billed at the selected plan price in THB.",
       ),
     ).toBeTruthy();
   });

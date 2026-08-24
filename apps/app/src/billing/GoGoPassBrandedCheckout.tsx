@@ -109,8 +109,8 @@ export function GoGoPassBrandedCheckout({
             {tc("Monthly")}
           </Text>
           <Text style={styles.planAmount}>{tc("฿49/mo")}</Text>
-          <Text numberOfLines={2} style={styles.planHint}>
-            {tc("Billed monthly - cancel anytime")}
+          <Text numberOfLines={3} style={styles.planHint}>
+            {tc("3 months free, then ฿49/mo — cancel anytime")}
           </Text>
         </Pressable>
 
@@ -149,22 +149,24 @@ export function GoGoPassBrandedCheckout({
           >
             {tc("฿490/yr")}
           </Text>
-          <Text numberOfLines={2} style={styles.planHint}>
-            {tc("~฿41/mo effective when billed yearly")}
+          <Text numberOfLines={3} style={styles.planHint}>
+            {tc("3 months free, then ฿490/yr")}
           </Text>
         </Pressable>
       </View>
 
       <Text style={styles.annualNudge}>
         {tc(
-          "Annual is pre-selected — lowest effective monthly price with the same full membership.",
+          "New members get 3 months free. After the trial, you are billed at the selected plan price in THB.",
         )}
       </Text>
 
       {showPurchaseAction ? (
         <Pressable
           accessibilityLabel={tc(
-            annualSelected ? "Get ฿490/year" : "Start for ฿49/month",
+            annualSelected
+              ? "Start free for 3 months — then ฿490/year"
+              : "Start free for 3 months — then ฿49/month",
           )}
           accessibilityRole="button"
           accessibilityState={{ busy: purchaseBusy, disabled: controlsLocked }}
@@ -177,8 +179,8 @@ export function GoGoPassBrandedCheckout({
               purchaseBusy
                 ? "Starting secure checkout…"
                 : annualSelected
-                  ? "Get ฿490/year"
-                  : "Start for ฿49/month",
+                  ? "Start free for 3 months — then ฿490/year"
+                  : "Start free for 3 months — then ฿49/month",
             )}
           </Text>
         </Pressable>
