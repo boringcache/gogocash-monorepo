@@ -309,70 +309,64 @@ const ModalWithdraw = ({
               </table>
             </div> */}
           {withdrawRow && transferBreakdown ? (
-              <div>
-                <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Amount to transfer
-                </p>
-                <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-                  Send this amount to the member&apos;s bank or wallet. Do not
-                  send the wallet deduction.
-                </p>
-                <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+            <div>
+              <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                Amount to transfer
+              </p>
+              <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                Send this amount to the member&apos;s bank or wallet. Do not
+                send the wallet deduction.
+              </p>
+              <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+                {isCryptoCurrency
+                  ? `${transferBreakdown.total} ${withdrawRow.currency}`
+                  : `${formatPrice(transferBreakdown.total)}${
+                      withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
+                    }`}
+              </p>
+              <div className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
+                <p>
+                  Wallet deducted:{" "}
                   {isCryptoCurrency
-                    ? `${transferBreakdown.total} ${withdrawRow.currency}`
-                    : `${formatPrice(transferBreakdown.total)}${
-                        withdrawRow.currency
-                          ? ` ${withdrawRow.currency}`
-                          : ""
+                    ? `${withdrawRow.amount_net} ${withdrawRow.currency}`
+                    : `${formatPrice(withdrawRow.amount_net)}${
+                        withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
                       }`}
+                  <span className="text-gray-500 dark:text-gray-400">
+                    {" "}
+                    (before fee)
+                  </span>
                 </p>
-                <div className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
+                {typeof withdrawRow.withdraw_fee_final === "number" ? (
                   <p>
-                    Wallet deducted:{" "}
-                    {isCryptoCurrency
-                      ? `${withdrawRow.amount_net} ${withdrawRow.currency}`
-                      : `${formatPrice(withdrawRow.amount_net)}${
-                          withdrawRow.currency
-                            ? ` ${withdrawRow.currency}`
-                            : ""
-                        }`}
-                    <span className="text-gray-500 dark:text-gray-400">
-                      {" "}
-                      (before fee)
-                    </span>
+                    Withdraw fee:{" "}
+                    {formatPrice(withdrawRow.withdraw_fee_base ?? 0)}
+                    {withdrawRow.withdraw_fee_discount
+                      ? ` − ${formatPrice(
+                          withdrawRow.withdraw_fee_discount ?? 0,
+                        )} coupon`
+                      : ""}{" "}
+                    → {formatPrice(withdrawRow.withdraw_fee_final)}
+                    {!isCryptoCurrency && withdrawRow.currency
+                      ? ` ${withdrawRow.currency}`
+                      : ""}
                   </p>
-                  {typeof withdrawRow.withdraw_fee_final === "number" ? (
-                    <p>
-                      Withdraw fee:{" "}
-                      {formatPrice(withdrawRow.withdraw_fee_base ?? 0)}
-                      {withdrawRow.withdraw_fee_discount
-                        ? ` − ${formatPrice(
-                            withdrawRow.withdraw_fee_discount ?? 0,
-                          )} coupon`
-                        : ""}{" "}
-                      → {formatPrice(withdrawRow.withdraw_fee_final)}
-                      {!isCryptoCurrency && withdrawRow.currency
-                        ? ` ${withdrawRow.currency}`
-                        : ""}
-                    </p>
-                  ) : transferBreakdown.fee > 0 ? (
-                    <p>
-                      Withdraw fee:{" "}
-                      {isCryptoCurrency
-                        ? `${transferBreakdown.fee} ${withdrawRow.currency}`
-                        : `${formatPrice(transferBreakdown.fee)}${
-                            withdrawRow.currency
-                              ? ` ${withdrawRow.currency}`
-                              : ""
-                          }`}
-                    </p>
-                  ) : null}
-                  {withdrawRow.coupon_code ? (
-                    <p>Coupon: {withdrawRow.coupon_code}</p>
-                  ) : null}
-                </div>
+                ) : transferBreakdown.fee > 0 ? (
+                  <p>
+                    Withdraw fee:{" "}
+                    {isCryptoCurrency
+                      ? `${transferBreakdown.fee} ${withdrawRow.currency}`
+                      : `${formatPrice(transferBreakdown.fee)}${
+                          withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
+                        }`}
+                  </p>
+                ) : null}
+                {withdrawRow.coupon_code ? (
+                  <p>Coupon: {withdrawRow.coupon_code}</p>
+                ) : null}
               </div>
-            ) : null}
+            </div>
+          ) : null}
           {viewMode ? (
             <>
               {/* ── Version 2: already decided — a record, not a form. ──────

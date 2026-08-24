@@ -447,7 +447,10 @@ export default function WithdrawTable() {
             </span>
           }
           facts={[
-            { label: "Amount / transfer", value: <WithdrawAmountCell row={list} /> },
+            {
+              label: "Amount / transfer",
+              value: <WithdrawAmountCell row={list} />,
+            },
             {
               label: "Method",
               value:

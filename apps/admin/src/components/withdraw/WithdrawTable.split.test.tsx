@@ -231,8 +231,8 @@ describe("withdraw screen > the two tables", () => {
       queue.getByText((_, el) =>
         Boolean(
           el?.tagName === "P" &&
-            /To transfer:/.test(el.textContent ?? "") &&
-            /480\.00 THB/.test(el.textContent ?? ""),
+          /To transfer:/.test(el.textContent ?? "") &&
+          /480\.00 THB/.test(el.textContent ?? ""),
         ),
       ),
     ).toBeInTheDocument();
