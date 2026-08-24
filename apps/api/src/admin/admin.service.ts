@@ -110,6 +110,7 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { parseIso2, SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -3690,6 +3691,50 @@ export class AdminService {
       });
     }
     return { success: true, rails };
+  }
+
+  /**
+   * Add or remove one ISO-2 on `countries_iso` without cloning the offer.
+   * Tracking links stay on the existing document.
+   */
+  async patchOfferCountryMembership(
+    id: string,
+    input: { market: string; op: 'add' | 'remove' },
+    access: AdminGeoAccess = HQ_ACCESS,
+  ): Promise<{ countries_iso: string[] }> {
+    const market = parseIso2(input.market);
+    if (!market || !SEEDED_COUNTRY_CODES.includes(market)) {
+      throw new BadRequestException(
+        'market must be TH or a registered country',
+      );
+    }
+    assertInScope([market], access.countrySet);
+
+    const existing = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('countries_iso countries')
+      .lean()
+      .exec();
+    if (!existing) {
+      throw new HttpException('Offer not found', 404);
+    }
+    assertOfferWritable(tokensFromOffer(existing), access);
+
+    const update =
+      input.op === 'add'
+        ? { $addToSet: { countries_iso: market } }
+        : { $pull: { countries_iso: market } };
+    const saved = await this.offerModel
+      .findByIdAndUpdate(id, update, { new: true })
+      .select('countries_iso')
+      .lean()
+      .exec();
+    const countries_iso = Array.isArray(saved?.countries_iso)
+      ? saved.countries_iso.filter(
+          (code): code is string => typeof code === 'string',
+        )
+      : [];
+    return { countries_iso };
   }
 
   /**

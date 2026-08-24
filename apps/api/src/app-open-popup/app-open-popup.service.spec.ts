@@ -228,7 +228,7 @@ describe('AppOpenPopupService', () => {
       const service = await buildService();
       await expect(
         service.replaceAll({ popups: [inputItem()] }, HQ_ACCESS, 'TW'),
-      ).rejects.toThrow(/market must be one of TH, VN, PH, LA/);
+      ).rejects.toThrow(/market must be TH or a registered country/);
       expect(findOneAndUpdate).not.toHaveBeenCalled();
     });
 
@@ -329,10 +329,32 @@ describe('AppOpenPopupService', () => {
     });
 
     it('getActive > given country SG > then returns empty not TH', async () => {
-      stubRead({ popups: [storedItem({ popup_id: 'th-only' })] });
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'SG'
+              ? null
+              : { popups: [storedItem({ popup_id: 'th-only' })] },
+        }),
+      }));
       const service = await buildService();
       await expect(
         service.getActive(BKK_2026_07_26_2300, 'SG'),
+      ).resolves.toEqual({ popups: [] });
+    });
+
+    it('getActive > given country MM > then returns empty not TH', async () => {
+      findOne.mockImplementation((filter: { market?: string }) => ({
+        lean: () => ({
+          exec: async () =>
+            filter.market === 'MM'
+              ? null
+              : { popups: [storedItem({ popup_id: 'th-only' })] },
+        }),
+      }));
+      const service = await buildService();
+      await expect(
+        service.getActive(BKK_2026_07_26_2300, 'MM'),
       ).resolves.toEqual({ popups: [] });
     });
 

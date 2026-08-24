@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import {
   COMPILED_COUNTRIES,
   COUNTRY_ALREADY_EXISTS_MESSAGE,
+  SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
 
 import { AdminActivityService } from '../admin/activity/admin-activity.service';
@@ -73,9 +74,9 @@ describe('CountriesService', () => {
     ).toEqual(['en', 'lo']);
   });
 
-  it('list > given an empty collection > then answers with the compiled four launch markets', async () => {
+  it('list > given an empty collection > then answers with compiled launch markets plus identity tenants', async () => {
     await expect(service.list()).resolves.toEqual({
-      countries: [...COMPILED_COUNTRIES],
+      countries: [...SEEDED_COUNTRIES],
     });
   });
 
@@ -176,22 +177,34 @@ describe('CountriesService', () => {
 
   it('assertRegistered > given an unknown ISO-2 > then 400 and does not fold to TH', async () => {
     stored([...COMPILED_COUNTRIES]);
-    await expect(service.assertRegistered('ID')).rejects.toThrow(
-      'Unknown country ID. Create it in Markets first.',
+    await expect(service.assertRegistered('TW')).rejects.toThrow(
+      'Unknown country TW. Create it in Markets first.',
     );
   });
 
-  it('seedCompiledCountries > given empty rows > then setOnInsert each compiled country', async () => {
+  it('seedCompiledCountries > given empty rows > then setOnInsert compiled and identity tenants', async () => {
     await service.seedCompiledCountries();
-    expect(entryModel.updateOne).toHaveBeenCalledTimes(
-      COMPILED_COUNTRIES.length,
-    );
+    expect(entryModel.updateOne).toHaveBeenCalledTimes(SEEDED_COUNTRIES.length);
     expect(entryModel.updateOne).toHaveBeenCalledWith(
       { iso2: 'TH' },
       expect.objectContaining({
         $setOnInsert: expect.objectContaining({
           iso2: 'TH',
           updated_by: COUNTRY_SEED_ACTOR,
+        }),
+      }),
+      { upsert: true },
+    );
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { iso2: 'MM' },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({
+          iso2: 'MM',
+          name: 'Myanmar',
+          timezone: 'Asia/Yangon',
+          locale_ids: ['en'],
+          payout_rails: ['crypto'],
+          fee_lane: 'USD',
         }),
       }),
       { upsert: true },

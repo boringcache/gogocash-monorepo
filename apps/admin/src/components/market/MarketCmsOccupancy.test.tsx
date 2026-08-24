@@ -64,6 +64,12 @@ describe("MarketCmsOccupancy", () => {
     expect(
       screen.getByRole("link", { name: "App-open popups" }),
     ).toHaveAttribute("href", "/banner/modal-popups?market=VN");
+    expect(
+      screen.getByRole("link", { name: "All Brands carousel" }),
+    ).toHaveAttribute(
+      "href",
+      "/banner/all-brand-page?target=all-brands&market=VN",
+    );
 
     await waitFor(() => {
       expect(fetchAdminAppOpenPopups).toHaveBeenCalledWith("VN");

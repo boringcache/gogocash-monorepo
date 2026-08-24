@@ -61,6 +61,7 @@ describe('calendarDayIn', () => {
       calendarDayIn(BKK_2026_07_26_2300, 'Asia/Bangkok'),
     );
     expect(popupUtcOffsetMinutes('Asia/Manila')).toBe(480);
+    expect(popupUtcOffsetMinutes('Asia/Yangon')).toBe(390);
     expect(popupUtcOffsetMinutes('not-a-zone')).toBe(420);
   });
 });

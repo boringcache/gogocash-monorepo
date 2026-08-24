@@ -80,6 +80,11 @@ describe("markets cockpit routes", () => {
     ).not.toContain("GCash");
   });
 
+  it("composes brand membership on the country page", () => {
+    expect(countryWorkspace).toContain("MarketSupplyPanel");
+    expect(countryWorkspace).toContain("<MarketSupplyPanel market={market} />");
+  });
+
   it("composes home layout on the country page, not as occupancy-only", () => {
     expect(countryWorkspace).toContain("HomeLayoutPanel");
     expect(countryWorkspace).toContain("<HomeLayoutPanel market={market} />");

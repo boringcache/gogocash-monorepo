@@ -78,11 +78,11 @@ import {
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
   COMPILED_COUNTRIES,
+  SEEDED_COUNTRY_CODES,
   isCompleteHomeLayout,
   resolveAppChromeMatrix,
   resolveHomeLayout,
   resolveMarketAvailability,
-  WITHDRAW_MARKETS,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
@@ -117,7 +117,7 @@ function mockCmsMarket(
 ): { kind: "th" } | { kind: "named"; code: string } | { kind: "invalid" } {
   const market = (searchParams.get("market") ?? "").trim().toUpperCase();
   if (!market) return { kind: "th" };
-  if (!(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
+  if (!(SEEDED_COUNTRY_CODES as readonly string[]).includes(market)) {
     return { kind: "invalid" };
   }
   if (market === "TH") return { kind: "th" };
@@ -1974,8 +1974,13 @@ function handleMockGET(
 
   if (joined === "admin/banner-home") {
     const market = (searchParams.get("market") ?? "").trim().toUpperCase();
-    if (market && !(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
-      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    if (
+      market &&
+      !(SEEDED_COUNTRY_CODES as readonly string[]).includes(market)
+    ) {
+      return jsonErr(400, {
+        message: "market must be TH or a registered country",
+      });
     }
     if (market && market !== "TH") {
       return ok(null);
@@ -1990,8 +1995,13 @@ function handleMockGET(
   // Whole set, including disabled and expired — matches the guarded admin GET.
   if (joined === "admin/app-open-popups") {
     const market = (searchParams.get("market") ?? "").trim().toUpperCase();
-    if (market && !(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
-      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    if (
+      market &&
+      !(SEEDED_COUNTRY_CODES as readonly string[]).includes(market)
+    ) {
+      return jsonErr(400, {
+        message: "market must be TH or a registered country",
+      });
     }
     if (market && market !== "TH") {
       return ok({ popups: [] });
@@ -2003,7 +2013,9 @@ function handleMockGET(
   if (specificPageTarget) {
     const parsed = mockCmsMarket(searchParams);
     if (parsed.kind === "invalid") {
-      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+      return jsonErr(400, {
+        message: "market must be TH or a registered country",
+      });
     }
     if (parsed.kind === "named") {
       return ok(
@@ -2747,10 +2759,10 @@ async function handleMockPOST(
         .toUpperCase();
       if (
         bannerMarket &&
-        !(WITHDRAW_MARKETS as readonly string[]).includes(bannerMarket)
+        !(SEEDED_COUNTRY_CODES as readonly string[]).includes(bannerMarket)
       ) {
         return jsonErr(400, {
-          message: "market must be one of TH, VN, PH, LA",
+          message: "market must be TH or a registered country",
         });
       }
       if (bannerMarket && bannerMarket !== "TH") {
@@ -2762,7 +2774,7 @@ async function handleMockPOST(
       const parsed = mockCmsMarket(searchParams);
       if (parsed.kind === "invalid") {
         return jsonErr(400, {
-          message: "market must be one of TH, VN, PH, LA",
+          message: "market must be TH or a registered country",
         });
       }
       if (parsed.kind === "named") {
@@ -3663,9 +3675,11 @@ async function handleMockPUT(
     const popupMarket = (searchParams.get("market") ?? "").trim().toUpperCase();
     if (
       popupMarket &&
-      !(WITHDRAW_MARKETS as readonly string[]).includes(popupMarket)
+      !(SEEDED_COUNTRY_CODES as readonly string[]).includes(popupMarket)
     ) {
-      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+      return jsonErr(400, {
+        message: "market must be TH or a registered country",
+      });
     }
     if (popupMarket && popupMarket !== "TH") {
       return ok({ popups: [] });

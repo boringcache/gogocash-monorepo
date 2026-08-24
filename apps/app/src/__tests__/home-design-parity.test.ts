@@ -197,6 +197,7 @@ describe("Expo home design parity", () => {
       "Japan",
       "Singapore",
       "Malaysia",
+      "Myanmar",
       "Indonesia",
       "Philippines",
       "Vietnam",

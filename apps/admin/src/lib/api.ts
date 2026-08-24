@@ -1621,6 +1621,20 @@ class ApiClient {
     });
   }
 
+  async patchOfferCountryMembership(
+    offerId: string,
+    input: { market: string; op: "add" | "remove" },
+  ): Promise<{ countries_iso: string[] }> {
+    return this.request<{ countries_iso: string[] }>(
+      `/admin/offer/${encodeURIComponent(offerId)}/country-membership`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      },
+    );
+  }
+
   async getTopBrands(market?: string): Promise<TopBrandsAdminResponse> {
     const query = market ? `?market=${encodeURIComponent(market)}` : "";
     return this.request<TopBrandsAdminResponse>(`/admin/top-brands${query}`, {

@@ -20,8 +20,8 @@ describe('parsePublicCountryQuery', () => {
     expect(parsePublicCountryQuery(' th ')).toEqual({ kind: 'th' });
   });
 
-  it.each(['VN', 'PH', 'LA', 'vn'])(
-    'strict-matches launch market %p',
+  it.each(['VN', 'PH', 'LA', 'vn', 'ID', 'MY', 'MM', 'SG'])(
+    'strict-matches seeded CMS market %p',
     (value) => {
       const parsed = parsePublicCountryQuery(value);
       expect(parsed.kind).toBe('market');
@@ -31,7 +31,7 @@ describe('parsePublicCountryQuery', () => {
     },
   );
 
-  it.each(['SG', 'TW', 'vietnam', 'VNM', 'SEA', 'MY', 'ID', 'CN', 'JP'])(
+  it.each(['TW', 'vietnam', 'VNM', 'SEA', 'CN', 'JP'])(
     'empties present unparseable %p — never folds to TH',
     (value) => {
       expect(parsePublicCountryQuery(value)).toEqual({ kind: 'empty' });
@@ -46,14 +46,26 @@ describe('parseAdminCmsMarketQuery / requireAdminCmsMarket', () => {
     expect(parseAdminCmsMarketQuery('TH')).toEqual({ kind: 'th' });
   });
 
-  it('named launch markets are accepted', () => {
+  it('named seeded markets are accepted', () => {
     expect(parseAdminCmsMarketQuery('VN')).toEqual({
       kind: 'market',
       code: 'VN',
     });
+    expect(parseAdminCmsMarketQuery('ID')).toEqual({
+      kind: 'market',
+      code: 'ID',
+    });
+    expect(parseAdminCmsMarketQuery('SG')).toEqual({
+      kind: 'market',
+      code: 'SG',
+    });
+    expect(parseAdminCmsMarketQuery('MM')).toEqual({
+      kind: 'market',
+      code: 'MM',
+    });
   });
 
-  it.each(['TW', 'SG', 'VNM', 'vietnam'])(
+  it.each(['TW', 'VNM', 'vietnam'])(
     'rejects %p rather than accepting ISO-2 the auth helper would',
     (value) => {
       expect(parseAdminCmsMarketQuery(value)).toEqual({ kind: 'invalid' });

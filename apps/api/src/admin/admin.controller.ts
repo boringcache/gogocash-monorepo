@@ -46,6 +46,7 @@ import {
   UpdateUserDto,
   ListMyCashbackUsersDto,
 } from './dto/update-admin.dto';
+import { PatchOfferCountryMembershipDto } from './dto/patch-offer-country-membership.dto';
 import { UserAdminService } from './user-admin/user-admin-service';
 import { AdminInviteService } from './admin-invite.service';
 import { AdminScopeService } from './scope/admin-scope.service';
@@ -862,6 +863,30 @@ export class AdminController {
       ? await this.adminScope.resolveFromRequest(req ?? {})
       : HQ_ACCESS;
     return this.adminService.updateOffer(id, updateData, access);
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @RequirePermission('brands:manage')
+  @Patch('offer/:id/country-membership')
+  async patchOfferCountryMembership(
+    @Param('id') id: string,
+    @Body(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    body: PatchOfferCountryMembershipDto,
+    @Req() req?: Request,
+  ) {
+    const access = this.adminScope
+      ? await this.adminScope.resolveFromRequest(req ?? {})
+      : HQ_ACCESS;
+    return this.adminService.patchOfferCountryMembership(id, body, access);
   }
 
   @UseGuards(AuthAdminGuard)

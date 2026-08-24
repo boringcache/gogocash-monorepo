@@ -90,6 +90,42 @@ describe("resolveCustomerAccountResourceRequest", () => {
     });
   });
 
+  it("homeBanner + ID > then appends country=ID", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "ID",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home?country=ID",
+    });
+  });
+
+  it("homeBanner + MM > then appends country=MM so empty is empty, not Thai", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "MM",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home?country=MM",
+    });
+  });
+
+  it("homeBanner + SG > then omits country so Singapore keeps the Thai public read", () => {
+    expect(
+      resolveCustomerAccountResourceRequest({
+        resourceId: "homeBanner",
+        regionCode: "SG",
+      }),
+    ).toEqual({
+      method: "GET",
+      path: "/offer/banner-home",
+    });
+  });
+
   it("homeBanner + TW > then omits country so Taiwan keeps the Thai public read", () => {
     expect(
       resolveCustomerAccountResourceRequest({

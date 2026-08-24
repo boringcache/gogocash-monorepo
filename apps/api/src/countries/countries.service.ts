@@ -11,6 +11,8 @@ import { Model } from 'mongoose';
 import {
   COMPILED_COUNTRIES,
   COUNTRY_ALREADY_EXISTS_MESSAGE,
+  IDENTITY_COUNTRIES,
+  SEEDED_COUNTRIES,
   isCountryFeeLane,
   isCountryLocaleId,
   isCountryPayoutRail,
@@ -63,13 +65,14 @@ export class CountriesService implements OnApplicationBootstrap {
   }
 
   /**
-   * Insert the four launch markets when those iso2 rows are still absent.
-   * `$setOnInsert` so an operator rename of Vietnam is not undone on boot.
+   * Insert compiled launch markets and identity tenants when those iso2 rows
+   * are still absent. `$setOnInsert` so an operator rename is not undone on
+   * boot. Does not launch accounts or unpause payouts.
    */
   async seedCompiledCountries(): Promise<void> {
     try {
       const updatedAt = new Date();
-      for (const country of COMPILED_COUNTRIES) {
+      for (const country of [...COMPILED_COUNTRIES, ...IDENTITY_COUNTRIES]) {
         await this.entryModel.updateOne(
           { iso2: country.iso2 },
           {
@@ -99,7 +102,7 @@ export class CountriesService implements OnApplicationBootstrap {
     >;
     if (rows.length === 0) {
       return {
-        countries: COMPILED_COUNTRIES.map((country) => ({ ...country })),
+        countries: SEEDED_COUNTRIES.map((country) => ({ ...country })),
       };
     }
     return {

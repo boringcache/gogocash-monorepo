@@ -13,10 +13,10 @@
  *    never carried.
  */
 import {
-  COMPILED_COUNTRIES,
   countryLabel,
   parseIso2,
-  WITHDRAW_MARKETS,
+  SEEDED_COUNTRIES,
+  SEEDED_COUNTRY_CODES,
 } from "@gogocash/contracts";
 
 /**
@@ -35,12 +35,17 @@ import {
  * `next.config.ts` lists it in `transpilePackages` (source-consumed / JIT), so
  * a parity spec is not needed as a stand-in.
  */
-export const MARKET_FILTERS = WITHDRAW_MARKETS;
+/**
+ * Merchandising chips: compiled launch markets plus identity tenants
+ * (ID/SG/MY/MM). Money-path lists still send any ISO-2; WITHDRAW_MARKETS
+ * stays the payout vocabulary.
+ */
+export const MARKET_FILTERS = SEEDED_COUNTRY_CODES;
 
 export type MarketFilter = string;
 
 export const MARKET_LABEL: Record<string, string> = Object.fromEntries(
-  COMPILED_COUNTRIES.map((country) => [country.iso2, country.name]),
+  SEEDED_COUNTRIES.map((country) => [country.iso2, country.name]),
 );
 
 /** Compiled name, else the ISO-2 itself. Never fold an unknown code to TH. */

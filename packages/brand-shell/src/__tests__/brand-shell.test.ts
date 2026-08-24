@@ -154,6 +154,7 @@ describe("@gogocash/brand-shell", () => {
       "JP",
       "SG",
       "MY",
+      "MM",
       "ID",
       "PH",
       "VN",

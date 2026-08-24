@@ -10,6 +10,7 @@ describe("resolveDeviceRegion", () => {
   it("given a supported OS region code > then uses it", () => {
     expect(resolveDeviceRegion("MY")).toBe("MY");
     expect(resolveDeviceRegion("SG")).toBe("SG");
+    expect(resolveDeviceRegion("MM")).toBe("MM");
   });
 
   it("given a lowercase or padded code > then normalizes before matching", () => {
