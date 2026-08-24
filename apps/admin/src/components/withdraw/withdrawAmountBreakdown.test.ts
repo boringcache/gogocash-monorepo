@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveWithdrawAmountBreakdown } from "./withdrawAmountBreakdown";
+import {
+  resolveWithdrawAmountBreakdown,
+  sumPendingTransfersByCurrency,
+} from "./withdrawAmountBreakdown";
 
 describe("resolveWithdrawAmountBreakdown", () => {
   // The founder's real case: 2,233.94 GGC + 58.29 MCB, 20 THB fee.
@@ -113,5 +116,51 @@ describe("resolveWithdrawAmountBreakdown", () => {
         mycashback_companion: { amount_total: 0.2 },
       }).total,
     ).toBe(0.3);
+  });
+});
+
+describe("sumPendingTransfersByCurrency", () => {
+  it("given pending rows in one currency > then sums the transfer amounts", () => {
+    expect(
+      sumPendingTransfersByCurrency([
+        {
+          amount_total: 88.39,
+          withdraw_fee_final: 20,
+          currency: "THB",
+        },
+        {
+          amount_total: 226.84,
+          withdraw_fee_final: 20,
+          currency: "THB",
+        },
+        {
+          amount_total: 117.87,
+          withdraw_fee_final: 20,
+          currency: "THB",
+        },
+        {
+          amount_total: 133.18,
+          withdraw_fee_final: 20,
+          currency: "THB",
+        },
+      ]),
+    ).toEqual([{ currency: "THB", amount: 486.28 }]);
+  });
+
+  it("given mixed currencies > then groups each currency separately", () => {
+    expect(
+      sumPendingTransfersByCurrency([
+        { amount_total: 100, withdraw_fee_final: 20, currency: "THB" },
+        { amount_total: 50, withdraw_fee_final: 5, currency: "USD" },
+        { amount_total: 40, withdraw_fee_final: 0, currency: "thb" },
+      ]),
+    ).toEqual([
+      { currency: "THB", amount: 120 },
+      { currency: "USD", amount: 45 },
+    ]);
+  });
+
+  it("given an empty queue > then returns no sums", () => {
+    expect(sumPendingTransfersByCurrency([])).toEqual([]);
   });
 });

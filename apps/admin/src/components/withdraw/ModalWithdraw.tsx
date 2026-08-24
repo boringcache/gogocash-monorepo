@@ -16,7 +16,7 @@ import client from "@/lib/axios/client";
 import { devError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
-import { resolveBankPayoutAmount } from "@/lib/withdrawBankPayout";
+import { resolveWithdrawAmountBreakdown } from "./withdrawAmountBreakdown";
 /** What an operator may SET from this menu. Deliberately not the full vocabulary. */
 const SETTABLE_STATUS_OPTIONS = [
   { label: "Approve", value: "approved" },
@@ -134,6 +134,19 @@ const ModalWithdraw = ({
   const storedSlipFile = String(
     (openModal as DataWithdrawsList)?.slip_file ?? "",
   ).trim();
+
+  const withdrawRow =
+    typeof openModal === "object" && openModal
+      ? (openModal as DataWithdrawsList)
+      : null;
+  const transferBreakdown = withdrawRow
+    ? resolveWithdrawAmountBreakdown(withdrawRow)
+    : null;
+  const isCryptoCurrency =
+    withdrawRow?.currency === "USDC" ||
+    withdrawRow?.currency === "USDT" ||
+    withdrawRow?.currency === "cUSD" ||
+    withdrawRow?.currency === "CUSD";
 
   /**
    * Approving is refused server-side without payout evidence
@@ -295,61 +308,65 @@ const ModalWithdraw = ({
                 </tbody>
               </table>
             </div> */}
-          <div>
-            <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
-              Total Payout
-            </p>
-            <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-              Amount deducted from the customer wallet (before bank fee).
-            </p>
-            <p className="text-lg font-semibold text-gray-800 dark:text-white/90">
-              {(openModal as DataWithdrawsList).currency !== "USDC" &&
-              (openModal as DataWithdrawsList).currency !== "USDT" &&
-              (openModal as DataWithdrawsList).currency !== "cUSD" &&
-              (openModal as DataWithdrawsList).currency !== "CUSD"
-                ? formatPrice((openModal as DataWithdrawsList)?.amount_net)
-                : (openModal as DataWithdrawsList)?.amount_net +
-                  " " +
-                  (openModal as DataWithdrawsList)?.currency}
-            </p>
-            {typeof (openModal as DataWithdrawsList).withdraw_fee_final ===
-            "number" ? (
+          {withdrawRow && transferBreakdown ? (
+            <div>
+              <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                Amount to transfer
+              </p>
+              <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                Send this amount to the member&apos;s bank or wallet. Do not
+                send the wallet deduction.
+              </p>
+              <p className="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">
+                {isCryptoCurrency
+                  ? `${transferBreakdown.total} ${withdrawRow.currency}`
+                  : `${formatPrice(transferBreakdown.total)}${
+                      withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
+                    }`}
+              </p>
               <div className="mt-3 space-y-1 text-sm text-gray-600 dark:text-gray-300">
                 <p>
-                  Withdraw fee:{" "}
-                  {formatPrice(
-                    (openModal as DataWithdrawsList).withdraw_fee_base ?? 0,
-                  )}
-                  {(openModal as DataWithdrawsList).withdraw_fee_discount
-                    ? ` − ${formatPrice(
-                        (openModal as DataWithdrawsList)
-                          .withdraw_fee_discount ?? 0,
-                      )} coupon`
-                    : ""}{" "}
-                  →{" "}
-                  {formatPrice(
-                    (openModal as DataWithdrawsList).withdraw_fee_final ?? 0,
-                  )}
+                  Wallet deducted:{" "}
+                  {isCryptoCurrency
+                    ? `${withdrawRow.amount_net} ${withdrawRow.currency}`
+                    : `${formatPrice(withdrawRow.amount_net)}${
+                        withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
+                      }`}
+                  <span className="text-gray-500 dark:text-gray-400">
+                    {" "}
+                    (before fee)
+                  </span>
                 </p>
-                {(openModal as DataWithdrawsList).coupon_code ? (
-                  <p>Coupon: {(openModal as DataWithdrawsList).coupon_code}</p>
+                {typeof withdrawRow.withdraw_fee_final === "number" ? (
+                  <p>
+                    Withdraw fee:{" "}
+                    {formatPrice(withdrawRow.withdraw_fee_base ?? 0)}
+                    {withdrawRow.withdraw_fee_discount
+                      ? ` − ${formatPrice(
+                          withdrawRow.withdraw_fee_discount ?? 0,
+                        )} coupon`
+                      : ""}{" "}
+                    → {formatPrice(withdrawRow.withdraw_fee_final)}
+                    {!isCryptoCurrency && withdrawRow.currency
+                      ? ` ${withdrawRow.currency}`
+                      : ""}
+                  </p>
+                ) : transferBreakdown.fee > 0 ? (
+                  <p>
+                    Withdraw fee:{" "}
+                    {isCryptoCurrency
+                      ? `${transferBreakdown.fee} ${withdrawRow.currency}`
+                      : `${formatPrice(transferBreakdown.fee)}${
+                          withdrawRow.currency ? ` ${withdrawRow.currency}` : ""
+                        }`}
+                  </p>
                 ) : null}
-                <p className="text-base font-semibold text-gray-800 dark:text-white/90">
-                  Bank payout:{" "}
-                  {(openModal as DataWithdrawsList).currency !== "USDC" &&
-                  (openModal as DataWithdrawsList).currency !== "USDT" &&
-                  (openModal as DataWithdrawsList).currency !== "cUSD" &&
-                  (openModal as DataWithdrawsList).currency !== "CUSD"
-                    ? formatPrice(
-                        resolveBankPayoutAmount(openModal as DataWithdrawsList),
-                      )
-                    : `${resolveBankPayoutAmount(
-                        openModal as DataWithdrawsList,
-                      )} ${(openModal as DataWithdrawsList).currency}`}
-                </p>
+                {withdrawRow.coupon_code ? (
+                  <p>Coupon: {withdrawRow.coupon_code}</p>
+                ) : null}
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           {viewMode ? (
             <>
               {/* ── Version 2: already decided — a record, not a form. ──────

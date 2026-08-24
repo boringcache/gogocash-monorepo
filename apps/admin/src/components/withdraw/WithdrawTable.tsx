@@ -10,6 +10,9 @@ import {
 } from "@/types/api";
 import ModalWithdraw from "./ModalWithdraw";
 import WithdrawAmountCell from "./WithdrawAmountCell";
+import { sumPendingTransfersByCurrency } from "./withdrawAmountBreakdown";
+import { formatMoney } from "@/lib/currencyFormat";
+import { formatPrice } from "@/utils/helper";
 import { useRouter, useSearchParams } from "next/navigation";
 import CopyButton from "@/components/ui/CopyButton";
 import NoData from "@/components/common/NoData";
@@ -327,6 +330,9 @@ export default function WithdrawTable() {
   // let 100-of-139 rows render while the notice stayed silent — the truncation
   // was invisible precisely because the client trusted its own number.
   const pendingTruncated = pendingCount > pendingShown;
+  const pendingTransferSums = sumPendingTransfersByCurrency(
+    pendingLists?.data ?? [],
+  );
 
   const statusBadgeClass = (status: string) => {
     const s = (status || "").trim().toLowerCase();
@@ -441,7 +447,10 @@ export default function WithdrawTable() {
             </span>
           }
           facts={[
-            { label: "Amount", value: <WithdrawAmountCell row={list} /> },
+            {
+              label: "Amount / transfer",
+              value: <WithdrawAmountCell row={list} />,
+            },
             {
               label: "Method",
               value:
@@ -501,7 +510,7 @@ export default function WithdrawTable() {
               Method
             </th>
             <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
-              Amount
+              Amount / transfer
             </th>
             <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
               User
@@ -801,12 +810,34 @@ export default function WithdrawTable() {
               aria-labelledby="withdraw-pending-heading"
             >
               <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h4
-                  id="withdraw-pending-heading"
-                  className="text-base font-semibold tracking-tight text-gray-900 dark:text-white"
-                >
-                  Pending — action needed
-                </h4>
+                <div>
+                  <h4
+                    id="withdraw-pending-heading"
+                    className="text-base font-semibold tracking-tight text-gray-900 dark:text-white"
+                  >
+                    Pending — action needed
+                  </h4>
+                  {pendingCount > 0 && pendingTransferSums.length > 0 ? (
+                    <p className="mt-1 text-sm text-gray-700 dark:text-gray-300">
+                      To transfer:{" "}
+                      <span className="font-semibold text-gray-900 dark:text-white">
+                        {pendingTransferSums
+                          .map(({ currency, amount }) =>
+                            currency === "UNKNOWN"
+                              ? formatPrice(amount)
+                              : formatMoney(amount, currency, { decimals: 2 }),
+                          )
+                          .join(" + ")}
+                      </span>
+                      {pendingTruncated ? (
+                        <span className="text-gray-500 dark:text-gray-400">
+                          {" "}
+                          (shown rows only)
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </div>
                 <span className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   {pendingCount} waiting
                 </span>

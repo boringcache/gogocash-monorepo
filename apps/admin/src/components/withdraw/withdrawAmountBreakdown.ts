@@ -17,8 +17,14 @@ export type WithdrawAmountBreakdown = {
   /** `null` means "this request had no MyCashback leg" — render no MCB line. */
   mcb: number | null;
   fee: number;
+  /** Bank / crypto transfer amount = GGC + MCB − fee (not the wallet deduction). */
   total: number;
   currency: string;
+};
+
+export type PendingTransferSum = {
+  currency: string;
+  amount: number;
 };
 
 export type WithdrawAmountBreakdownInput = {
@@ -58,4 +64,22 @@ export function resolveWithdrawAmountBreakdown(
   const total = Math.max(0, round2(ggc + (mcb ?? 0) - fee));
 
   return { ggc, mcb, fee, total, currency: row.currency || "" };
+}
+
+/**
+ * Sums the bank-transfer amounts for pending rows, grouped by currency.
+ * Operators use this to know how much cash to send before clearing the queue.
+ */
+export function sumPendingTransfersByCurrency(
+  rows: readonly WithdrawAmountBreakdownInput[],
+): PendingTransferSum[] {
+  const byCurrency = new Map<string, number>();
+  for (const row of rows) {
+    const { total, currency } = resolveWithdrawAmountBreakdown(row);
+    const code = (currency || "").trim().toUpperCase() || "UNKNOWN";
+    byCurrency.set(code, round2((byCurrency.get(code) ?? 0) + total));
+  }
+  return [...byCurrency.entries()]
+    .map(([currency, amount]) => ({ currency, amount }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
 }
