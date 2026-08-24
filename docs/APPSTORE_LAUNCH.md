@@ -1,8 +1,10 @@
 # App Store launch runbook — `co.gogocash.app`
 
-This runbook prepares iOS without claiming external work is complete. The
-App Store release remains blocked until the evidence ledger contains a real
-TestFlight build, physical-device acceptance, review approval, and live URL.
+This runbook prepares iOS releases. **iOS 1.0 is already public** on the App
+Store (App Store Connect: **Ready for Distribution**, founder receipt
+2026-08-24). Use [knowledge/delivery/app-store-review.md](../knowledge/delivery/app-store-review.md)
+for live status. Further IPAs are normal updates — still blocked on Sign in
+with Apple capability before any Apple/Google restore build.
 
 ## Source contract
 
