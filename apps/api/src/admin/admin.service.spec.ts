@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { HQ_ACCESS } from 'src/admin/scope/admin-geo-scope';
 import { AdminService } from './admin.service';
 import { UserAdmin } from './user-admin/schemas/user-admin.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
@@ -4436,9 +4437,10 @@ describe('AdminService', () => {
       expect(storedMediaService.replace).not.toHaveBeenCalled();
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'all-shops',
+        market: 'TH',
       });
       expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { target: 'all-shops' },
+        { target: 'all-shops', market: { $exists: false } },
         expect.objectContaining({
           $set: expect.objectContaining({
             target: 'all-shops',
@@ -4455,8 +4457,15 @@ describe('AdminService', () => {
     });
 
     it('updateSpecificPageBanner > after a successful Mongo write > deletes the replaced old image', async () => {
-      specificPageBannerModel.findOne.mockReturnValue(
-        makeQuery({ target: 'all-shops', image_1: 'old-shops.png' }),
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown; _id?: unknown }) => {
+          if (filter?.market === 'TH') return makeQuery(null);
+          return makeQuery({
+            _id: 'all-shops-untagged',
+            target: 'all-shops',
+            image_1: 'old-shops.png',
+          });
+        },
       );
       specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
       storedMediaService.upload.mockResolvedValueOnce('new-shops.png');
@@ -4502,7 +4511,7 @@ describe('AdminService', () => {
         'new-all-brands.png',
       );
       expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { target: 'all-brands' },
+        { target: 'all-brands', market: { $exists: false } },
         expect.objectContaining({
           $set: expect.objectContaining({ image_1: 'new-all-brands.png' }),
         }),
@@ -4511,8 +4520,15 @@ describe('AdminService', () => {
     });
 
     it('updateSpecificPageBanner > when Mongo persistence fails > rolls back the new upload and preserves the old image', async () => {
-      specificPageBannerModel.findOne.mockReturnValue(
-        makeQuery({ target: 'all-shops', image_1: 'old-shops.png' }),
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown; _id?: unknown }) => {
+          if (filter?.market === 'TH') return makeQuery(null);
+          return makeQuery({
+            _id: 'all-shops-untagged',
+            target: 'all-shops',
+            image_1: 'old-shops.png',
+          });
+        },
       );
       const failedWrite = makeQuery(null);
       failedWrite.exec.mockRejectedValue(new Error('mongo unavailable'));
@@ -4547,7 +4563,10 @@ describe('AdminService', () => {
 
     it('getSpecificPageBanner > given all-brands exists in keyed storage > then new storage wins', async () => {
       const banner = { target: 'all-brands', image_1: 'new.png' };
-      specificPageBannerModel.findOne.mockReturnValue(makeQuery(banner));
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(filter?.market === 'TH' ? banner : null),
+      );
 
       await expect(
         service.getSpecificPageBanner('all-brands'),
@@ -4555,8 +4574,48 @@ describe('AdminService', () => {
 
       expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
         target: 'all-brands',
+        market: 'TH',
       });
       expect(allBrandBannerModel.findOne).not.toHaveBeenCalled();
+    });
+
+    it('getSpecificPageBanner > given country VN and no VN doc > then returns null not the TH banner', async () => {
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(filter?.market === 'VN' ? null : { image_1: 'th.png' }),
+      );
+
+      await expect(
+        service.getSpecificPageBanner('all-shops', 'VN'),
+      ).resolves.toBeNull();
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'VN',
+      });
+    });
+
+    it('updateSpecificPageBanner > given market VN > then upserts {target,market}:VN and does not touch TH', async () => {
+      specificPageBannerModel.findOne.mockReturnValue(makeQuery(null));
+      specificPageBannerModel.findOneAndUpdate.mockReturnValue(makeQuery({}));
+
+      await service.updateSpecificPageBanner(
+        'all-shops',
+        { link_1: '/vn-shops' } as never,
+        HQ_ACCESS,
+        'VN',
+      );
+
+      expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { target: 'all-shops', market: 'VN' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            target: 'all-shops',
+            market: 'VN',
+            link_1: '/vn-shops',
+          }),
+        }),
+        { upsert: true, returnDocument: 'after' },
+      );
     });
 
     it('getSpecificPageBanner > given keyed all-brands is absent > then falls back to the legacy collection', async () => {
@@ -4583,7 +4642,7 @@ describe('AdminService', () => {
       await service.updateAllBrandBanner({ link_1: '/brand/promo' } as never);
 
       expect(specificPageBannerModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { target: 'all-brands' },
+        { target: 'all-brands', market: { $exists: false } },
         expect.objectContaining({
           $set: expect.objectContaining({
             image_2: 'legacy.png',

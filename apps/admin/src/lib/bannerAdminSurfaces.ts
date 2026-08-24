@@ -87,6 +87,24 @@ export const SPECIFIC_PAGE_BANNER_TARGETS = {
   }),
 } as const satisfies Record<SpecificPageBannerTargetId, BannerAdminSurface>;
 
+export function specificPageBannerAdminSurface(
+  id: SpecificPageBannerTargetId,
+  market: string,
+): BannerAdminSurface {
+  const base = SPECIFIC_PAGE_BANNER_TARGETS[id];
+  const qs =
+    market && market !== "TH" ? `?market=${encodeURIComponent(market)}` : "";
+  const edit = new URLSearchParams();
+  edit.set("target", id);
+  if (market && market !== "TH") edit.set("market", market);
+  return {
+    ...base,
+    queryKey: ["banner", "specific-page", id, market || "TH"],
+    fetchPath: `/admin/banner-specific-page/${id}${qs}`,
+    editHref: `/banner/all-brand-page?${edit.toString()}`,
+  };
+}
+
 export function homeBannerAdminSurface(market: string): BannerAdminSurface {
   const home = BANNER_ADMIN_SURFACES.home;
   const qs =

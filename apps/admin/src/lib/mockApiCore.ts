@@ -107,6 +107,34 @@ const mockSpecificPageBanners: Record<string, Record<string, unknown>> = {
   "all-shops": mockBannerAllShopsPage,
   "product-discovery": mockBannerProductDiscoveryPage,
 };
+const mockSpecificPageBannerOverlays: Record<
+  string,
+  Record<string, unknown>
+> = {};
+
+function mockCmsMarket(
+  searchParams: URLSearchParams,
+): { kind: "th" } | { kind: "named"; code: string } | { kind: "invalid" } {
+  const market = (searchParams.get("market") ?? "").trim().toUpperCase();
+  if (!market) return { kind: "th" };
+  if (!(WITHDRAW_MARKETS as readonly string[]).includes(market)) {
+    return { kind: "invalid" };
+  }
+  if (market === "TH") return { kind: "th" };
+  return { kind: "named", code: market };
+}
+
+function specificPageTargetFromPath(
+  path: string[],
+  joined: string,
+): string | null {
+  if (joined === "admin/banner-all-brand-page") return "all-brands";
+  if (path[0] === "admin" && path[1] === "banner-specific-page") {
+    const target = path[2] ?? "";
+    return target in mockSpecificPageBanners ? target : null;
+  }
+  return null;
+}
 const archivedMockCouponIds = new Set<string>();
 
 export function __resetCouponArchivesForTest() {
@@ -397,19 +425,6 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
   }
 
   return null;
-}
-
-function resolveMockSpecificPageBanner(
-  path: string[],
-  joined: string,
-): Record<string, unknown> | null {
-  if (joined === "admin/banner-all-brand-page") {
-    return mockSpecificPageBanners["all-brands"] ?? null;
-  }
-  if (path[0] !== "admin" || path[1] !== "banner-specific-page") {
-    return null;
-  }
-  return mockSpecificPageBanners[path[2] ?? ""] ?? null;
 }
 
 const ok = (body: unknown): MockApiResult => ({ status: 200, body });
@@ -1984,9 +1999,20 @@ function handleMockGET(
     return ok({ popups: appOpenPopupSet });
   }
 
-  const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
-  if (specificPageBanner) {
-    return ok(specificPageBanner);
+  const specificPageTarget = specificPageTargetFromPath(path, joined);
+  if (specificPageTarget) {
+    const parsed = mockCmsMarket(searchParams);
+    if (parsed.kind === "invalid") {
+      return jsonErr(400, { message: "market must be one of TH, VN, PH, LA" });
+    }
+    if (parsed.kind === "named") {
+      return ok(
+        mockSpecificPageBannerOverlays[
+          `${specificPageTarget}:${parsed.code}`
+        ] ?? null,
+      );
+    }
+    return ok(mockSpecificPageBanners[specificPageTarget] ?? null);
   }
 
   if (path[0] === "admin" && path[1] === "get-mycashback-user") {
@@ -2119,7 +2145,7 @@ async function handleMockPOST(
   body: unknown,
   searchParams: URLSearchParams,
 ): Promise<MockApiResult> {
-  const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
+  const specificPageTarget = specificPageTargetFromPath(path, joined);
 
   // Notification inbox read-state. Shared across admins, exactly as the real API
   // behaves, so a module-level Set is the correct model rather than per-session.
@@ -2713,7 +2739,7 @@ async function handleMockPOST(
   if (
     joined === "admin/banner-home" ||
     joined === "admin/banner-home-small" ||
-    specificPageBanner != null
+    specificPageTarget != null
   ) {
     if (joined === "admin/banner-home") {
       const bannerMarket = (searchParams.get("market") ?? "")
@@ -2731,12 +2757,30 @@ async function handleMockPOST(
         return ok({ message: "Update banner home success" });
       }
     }
+    let specificPageWriteTarget: Record<string, unknown> | null = null;
+    if (specificPageTarget) {
+      const parsed = mockCmsMarket(searchParams);
+      if (parsed.kind === "invalid") {
+        return jsonErr(400, {
+          message: "market must be one of TH, VN, PH, LA",
+        });
+      }
+      if (parsed.kind === "named") {
+        const overlayKey = `${specificPageTarget}:${parsed.code}`;
+        mockSpecificPageBannerOverlays[overlayKey] ??= {
+          target: specificPageTarget,
+        };
+        specificPageWriteTarget = mockSpecificPageBannerOverlays[overlayKey];
+      } else {
+        specificPageWriteTarget = mockSpecificPageBanners[specificPageTarget];
+      }
+    }
     const target =
       joined === "admin/banner-home"
         ? mockBanner
         : joined === "admin/banner-home-small"
           ? mockBannerHomeSmall
-          : specificPageBanner!;
+          : specificPageWriteTarget!;
     const raw = (body && typeof body === "object" ? body : {}) as Record<
       string,
       unknown

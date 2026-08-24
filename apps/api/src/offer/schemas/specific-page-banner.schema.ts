@@ -29,4 +29,15 @@ SpecificPageBannerSchema.add({
     enum: SPECIFIC_PAGE_BANNER_TARGETS,
   },
 });
-SpecificPageBannerSchema.index({ target: 1 }, { unique: true });
+// Clone copies the home-banner unique on `market` alone. Two page targets in
+// the same market would collide, so drop inherited indexes and unique on
+// `{ target, market }`. Sparse: untagged TH rows stay off the index.
+SpecificPageBannerSchema.clearIndexes();
+SpecificPageBannerSchema.index(
+  { target: 1, market: 1 },
+  {
+    unique: true,
+    sparse: true,
+    name: 'uniq_specific_page_banner_target_market',
+  },
+);

@@ -160,7 +160,18 @@ describe('OfferController', () => {
       await expect(
         controller.getSpecificPageBanner('all-shops'),
       ).resolves.toEqual({ banner: 'specific' });
-      expect(service.getSpecificPageBanner).toHaveBeenCalledWith('all-shops');
+      expect(service.getSpecificPageBanner).toHaveBeenCalledWith(
+        'all-shops',
+        undefined,
+      );
+    });
+
+    it('getSpecificPageBanner > given country VN > then forwards the query', async () => {
+      await controller.getSpecificPageBanner('all-shops', 'VN');
+      expect(service.getSpecificPageBanner).toHaveBeenCalledWith(
+        'all-shops',
+        'VN',
+      );
     });
   });
 

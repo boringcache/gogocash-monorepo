@@ -6,7 +6,7 @@ import {
 import { BannerSchema } from './banner.schema';
 
 describe('SpecificPageBannerSchema', () => {
-  it('uses a dedicated collection and a required unique target key', () => {
+  it('uses a dedicated collection and a sparse unique {target, market} key', () => {
     expect(SPECIFIC_PAGE_BANNER_COLLECTION).toBe('specific_page_banners');
     expect(SPECIFIC_PAGE_BANNER_TARGETS).toEqual([
       'all-brands',
@@ -18,9 +18,18 @@ describe('SpecificPageBannerSchema', () => {
     expect(target?.options.required).toBe(true);
     expect(target?.options.enum).toEqual(SPECIFIC_PAGE_BANNER_TARGETS);
     expect(SpecificPageBannerSchema.indexes()).toContainEqual([
-      { target: 1 },
-      { unique: true },
+      { target: 1, market: 1 },
+      {
+        unique: true,
+        sparse: true,
+        name: 'uniq_specific_page_banner_target_market',
+      },
     ]);
+    const keys = SpecificPageBannerSchema.indexes().map(([key]) =>
+      JSON.stringify(key),
+    );
+    expect(keys).not.toContain(JSON.stringify({ target: 1 }));
+    expect(keys).not.toContain(JSON.stringify({ market: 1 }));
   });
 
   it('does not add target to the legacy home BannerSchema', () => {

@@ -12,7 +12,9 @@ import FormUpdate from "./FormUpdate";
 import {
   BANNER_ADMIN_SURFACES,
   homeBannerAdminSurface,
+  specificPageBannerAdminSurface,
 } from "@/lib/bannerAdminSurfaces";
+import type { SpecificPageBannerTargetId } from "@/types/banner";
 import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
 import { parseMarketFilter } from "@/lib/marketFilter";
 import {
@@ -49,11 +51,17 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
   const cardList = useAdminCardList();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const homeMarket = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const cmsMarket = parseMarketFilter(searchParams.get("market")) ?? "TH";
+  const surface = BANNER_ADMIN_SURFACES[surfaceId];
   const cfg =
     surfaceId === "home"
-      ? homeBannerAdminSurface(homeMarket)
-      : BANNER_ADMIN_SURFACES[surfaceId];
+      ? homeBannerAdminSurface(cmsMarket)
+      : surface.kind === "specific-page"
+        ? specificPageBannerAdminSurface(
+            surfaceId as SpecificPageBannerTargetId,
+            cmsMarket,
+          )
+        : surface;
   const { can, canMutateGlobal } = usePermissions();
   const mayMutateGlobal = canMutateGlobal ?? true;
   const canManageBanners = can("banner:manage") && mayMutateGlobal;
@@ -265,12 +273,12 @@ export default function BannerTable({ surfaceId = "home" }: BannerTableProps) {
           <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
             {cfg.tableTitle}
           </h3>
-          {surfaceId === "home" ? (
+          {surfaceId === "home" || surface.kind === "specific-page" ? (
             <div className="mt-3">
               <CmsMarketScopeBar
                 pathname={pathname ?? "/banner"}
                 search={searchParams.toString()}
-                market={homeMarket}
+                market={cmsMarket}
               />
             </div>
           ) : null}

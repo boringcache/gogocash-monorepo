@@ -81,4 +81,18 @@ describe("SpecificPageBannerManager", () => {
       { scroll: false },
     );
   });
+
+  it("keeps ?market= when switching page target", () => {
+    navigation.query = "target=all-shops&market=PH";
+    navigation.push.mockClear();
+    render(<SpecificPageBannerManager />);
+
+    fireEvent.click(screen.getByRole("tab", { name: /Product Discovery/i }));
+
+    expect(navigation.push).toHaveBeenCalledWith(
+      "/banner/all-brand-page?target=product-discovery&market=PH",
+      { scroll: false },
+    );
+    navigation.query = "target=all-shops";
+  });
 });

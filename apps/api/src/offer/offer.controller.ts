@@ -113,8 +113,11 @@ export class OfferController {
   }
 
   @Get('banner-specific-page/:target')
-  getSpecificPageBanner(@Param('target') target: string) {
-    return this.offerService.getSpecificPageBanner(target);
+  getSpecificPageBanner(
+    @Param('target') target: string,
+    @Query('country') country?: string,
+  ) {
+    return this.offerService.getSpecificPageBanner(target, country);
   }
 
   @Get('top-brands')

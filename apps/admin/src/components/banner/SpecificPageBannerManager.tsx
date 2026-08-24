@@ -9,8 +9,11 @@ import { fetcher } from "@/lib/axios/client";
 import {
   SPECIFIC_PAGE_BANNER_TARGET_IDS,
   SPECIFIC_PAGE_BANNER_TARGETS,
+  specificPageBannerAdminSurface,
   specificPageBannerTargetFromParam,
 } from "@/lib/bannerAdminSurfaces";
+import CmsMarketScopeBar from "@/components/market/CmsMarketScopeBar";
+import { parseMarketFilter } from "@/lib/marketFilter";
 import {
   getBannerSlotRowFields,
   getBannerSlotStatus,
@@ -49,11 +52,12 @@ export default function SpecificPageBannerManager() {
   const selectedTargetId = specificPageBannerTargetFromParam(
     searchParams.get("target"),
   );
+  const market = parseMarketFilter(searchParams.get("market")) ?? "TH";
   const selectedTarget = SPECIFIC_PAGE_BANNER_TARGETS[selectedTargetId];
 
   const targetQueries = useQueries({
     queries: SPECIFIC_PAGE_BANNER_TARGET_IDS.map((id) => {
-      const target = SPECIFIC_PAGE_BANNER_TARGETS[id];
+      const target = specificPageBannerAdminSurface(id, market);
       return {
         queryKey: target.queryKey,
         queryFn: () => fetcher(target.fetchPath) as Promise<BannerData>,
@@ -85,6 +89,11 @@ export default function SpecificPageBannerManager() {
 
   return (
     <div className="space-y-5">
+      <CmsMarketScopeBar
+        pathname={pathname ?? "/banner/all-brand-page"}
+        search={searchParams.toString()}
+        market={market}
+      />
       <section aria-labelledby="page-banner-targets-title">
         <div className="mb-3">
           <h2

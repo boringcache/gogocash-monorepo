@@ -33,6 +33,7 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { LandingRailMarketIndexReporter } from './landing-rail-market-index.reporter';
+import { SpecificPageBannerMarketIndexReporter } from './specific-page-banner-market-index.reporter';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CacheModule } from '@nestjs/cache-manager';
@@ -127,6 +128,7 @@ import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
   providers: [
     OfferService,
     LandingRailMarketIndexReporter,
+    SpecificPageBannerMarketIndexReporter,
     CouponInsightsService,
     AuthAdminGuard,
     RolesGuard,

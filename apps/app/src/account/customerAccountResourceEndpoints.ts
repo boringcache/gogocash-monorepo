@@ -125,7 +125,10 @@ export function resolveCustomerAccountResourceEndpoint({
   const specificPageBannerTarget =
     resolveSpecificPageBannerTargetForResource(resourceId);
   if (specificPageBannerTarget) {
-    return `/offer/banner-specific-page/${specificPageBannerTarget}`;
+    return appendWithdrawMarketCountryQueryParam(
+      `/offer/banner-specific-page/${specificPageBannerTarget}`,
+      regionCode,
+    );
   }
 
   if (resourceId === "topBrand") {
