@@ -3725,7 +3725,7 @@ export class AdminService {
         ? { $addToSet: { countries_iso: market } }
         : { $pull: { countries_iso: market } };
     const saved = await this.offerModel
-      .findByIdAndUpdate(id, update, { new: true })
+      .findByIdAndUpdate(id, update, { returnDocument: 'after' })
       .select('countries_iso')
       .lean()
       .exec();

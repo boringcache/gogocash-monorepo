@@ -44,7 +44,7 @@ describe('AdminService.patchOfferCountryMembership', () => {
     expect(findByIdAndUpdate).toHaveBeenCalledWith(
       '507f1f77bcf86cd799439011',
       { $addToSet: { countries_iso: 'ID' } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 
@@ -78,7 +78,7 @@ describe('AdminService.patchOfferCountryMembership', () => {
     expect(findByIdAndUpdate).toHaveBeenCalledWith(
       '507f1f77bcf86cd799439011',
       { $addToSet: { countries_iso: 'MM' } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   });
 });
