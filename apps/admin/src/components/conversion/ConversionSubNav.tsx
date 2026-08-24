@@ -1,11 +1,16 @@
 "use client";
 
+import {
+  ADMIN_SUBNAV_SCROLL_CLASS,
+  ADMIN_SUBNAV_TAB_CLASS,
+  scrollAdminSubnavTabIntoView,
+} from "@/lib/adminResponsive";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { usePermissions } from "@/hooks/usePermissions";
 
 const tabButtonClass = (selected: boolean) =>
-  `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+  `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${ADMIN_SUBNAV_TAB_CLASS} ${
     selected
       ? "border-brand-500 text-brand-600 dark:border-brand-400 dark:text-brand-400"
       : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
@@ -29,7 +34,7 @@ export default function ConversionSubNav() {
 
   return (
     <div
-      className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-800"
+      className={ADMIN_SUBNAV_SCROLL_CLASS}
       role="tablist"
       aria-label="Conversion management sections"
     >
@@ -38,6 +43,9 @@ export default function ConversionSubNav() {
         role="tab"
         aria-selected={listsActive}
         className={tabButtonClass(listsActive)}
+        ref={(node) => {
+          if (listsActive) scrollAdminSubnavTabIntoView(node);
+        }}
       >
         Conversion Lists
       </Link>
@@ -46,6 +54,9 @@ export default function ConversionSubNav() {
         role="tab"
         aria-selected={createdActive}
         className={tabButtonClass(createdActive)}
+        ref={(node) => {
+          if (createdActive) scrollAdminSubnavTabIntoView(node);
+        }}
       >
         Created Conversion
       </Link>
@@ -55,6 +66,9 @@ export default function ConversionSubNav() {
           role="tab"
           aria-selected={addActive}
           className={tabButtonClass(addActive)}
+          ref={(node) => {
+            if (addActive) scrollAdminSubnavTabIntoView(node);
+          }}
         >
           Add conversion
         </Link>
@@ -64,6 +78,9 @@ export default function ConversionSubNav() {
         role="tab"
         aria-selected={transactionsActive}
         className={tabButtonClass(transactionsActive)}
+        ref={(node) => {
+          if (transactionsActive) scrollAdminSubnavTabIntoView(node);
+        }}
       >
         Transactions
       </Link>

@@ -110,13 +110,13 @@ export default function DiscoverManagement() {
           permission.
         </p>
       ) : null}
-      <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2 dark:border-gray-800">
+      <div className="flex min-w-0 flex-nowrap gap-2 overflow-x-auto overscroll-x-contain border-b border-gray-200 pb-2 [-webkit-overflow-scrolling:touch] dark:border-gray-800">
         {TABS.map((t) => (
           <button
             key={t}
             type="button"
             onClick={() => setTab(t)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${
+            className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
               tab === t
                 ? "bg-brand-500 text-white"
                 : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
