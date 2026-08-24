@@ -38,9 +38,13 @@ display — #955). Enforcement vs fee-only grandfathering is in
 
 Region withdraw rules (`withdraw_regions`), referral bonus percent, and
 withdraw min/fee fields are also on `FeeRate` — edit them here; do not hardcode
-in the customer app. Admin → Markets → Availability will not resume withdrawals
-for a non-home market until a USD `withdraw_regions` row exists for that
-country. Pausing and opening the market still work without one.
+in the customer app. USD-lane markets (VN, PH, LA, ID, SG, MY, MM) share one
+stablecoin intake: **USD 1 fee / USD 5 minimum**. Boot inserts that row when a
+country has no USD region rule yet; an HQ-authored row is not overwritten.
+Admin → Markets → Availability will not resume withdrawals for a non-home
+market until a USD `withdraw_regions` row exists. Pausing and opening the
+market still work without one. Resume is still an operator switch — seed does
+not flip `withdrawals_enabled`.
 
 ## Related
 

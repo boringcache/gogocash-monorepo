@@ -4,13 +4,13 @@ import {
 } from '@nestjs/common';
 
 import {
-  COMPILED_COUNTRIES,
   isMarketWithdrawalEnabled,
   type CountryRecord,
   type MarketAvailability,
   type PayoutRail,
   isPayoutRailAllowedForMarket,
   parseIso2,
+  SEEDED_COUNTRIES,
 } from '@gogocash/contracts';
 
 const PRODUCTION_CLOSED_MODE = 'true';
@@ -151,7 +151,7 @@ export function assertWithdrawalRequestsEnabledForMarket(
 export function assertPayoutRailAllowedForMarket(
   market: string | undefined | null,
   rail: PayoutRail,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): void {
   if (isPayoutRailAllowedForMarket(market ?? undefined, rail, countries)) {
     return;

@@ -62,6 +62,10 @@ describe('MarketAvailabilityService.applyPatch', () => {
                 { iso2: 'VN', fee_lane: 'USD' },
                 { iso2: 'PH', fee_lane: 'USD' },
                 { iso2: 'LA', fee_lane: 'USD' },
+                { iso2: 'ID', fee_lane: 'USD' },
+                { iso2: 'SG', fee_lane: 'USD' },
+                { iso2: 'MY', fee_lane: 'USD' },
+                { iso2: 'MM', fee_lane: 'USD' },
               ],
             }),
             assertRegistered: jest.fn(async (iso2: string) => iso2),
@@ -105,6 +109,26 @@ describe('MarketAvailabilityService.applyPatch', () => {
 
     expect(updateOne).toHaveBeenCalledTimes(1);
     expect(append).toHaveBeenCalledTimes(1);
+  });
+
+  it('applyPatch > given MM unpause and USD 1 / min 5 > then writes', async () => {
+    feeFindOne.mockReturnValue(
+      leanExec({
+        withdraw_regions: [
+          {
+            countryCode: 'MM',
+            currency: 'USD',
+            feeWithdraw: 1,
+            minimumWithdraw: 5,
+          },
+        ],
+      }),
+    );
+    const service = await buildService();
+
+    await service.applyPatch({ market: 'MM', withdrawalsEnabled: true }, ACTOR);
+
+    expect(updateOne).toHaveBeenCalledTimes(1);
   });
 
   it('applyPatch > given TH unpause > then writes (fee rule not-required)', async () => {

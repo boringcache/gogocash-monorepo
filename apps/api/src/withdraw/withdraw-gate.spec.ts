@@ -87,7 +87,7 @@ describe('split withdrawal controls', () => {
 // a THB bank withdrawal no operator could settle.
 describe('per-market payout rail policy (#1906)', () => {
   it('refuses the Thai fiat rails for a stablecoin-only market', () => {
-    for (const market of ['VN', 'PH', 'LA']) {
+    for (const market of ['VN', 'PH', 'LA', 'ID', 'SG', 'MY', 'MM']) {
       expect(() => assertPayoutRailAllowedForMarket(market, 'bank')).toThrow(
         BadRequestException,
       );
@@ -140,23 +140,23 @@ describe('per-market payout rail policy (#1906)', () => {
     );
   });
 
-  it('honours registry rails for a created country', () => {
-    const indonesia: CountryRecord = {
-      iso2: 'ID',
-      name: 'Indonesia',
-      timezone: 'Asia/Jakarta',
+  it('honours registry rails for a created country beyond the seed', () => {
+    const cambodia: CountryRecord = {
+      iso2: 'KH',
+      name: 'Cambodia',
+      timezone: 'Asia/Phnom_Penh',
       locale_ids: ['en'],
       payout_rails: ['crypto'],
       fee_lane: 'USD',
     };
-    const countries = [...COMPILED_COUNTRIES, indonesia];
+    const countries = [...COMPILED_COUNTRIES, cambodia];
     expect(() =>
-      assertPayoutRailAllowedForMarket('ID', 'crypto', countries),
+      assertPayoutRailAllowedForMarket('KH', 'crypto', countries),
     ).not.toThrow();
     expect(() =>
-      assertPayoutRailAllowedForMarket('ID', 'bank', countries),
+      assertPayoutRailAllowedForMarket('KH', 'bank', countries),
     ).toThrow(BadRequestException);
-    expect(() => assertPayoutRailAllowedForMarket('ID', 'crypto')).toThrow(
+    expect(() => assertPayoutRailAllowedForMarket('KH', 'crypto')).toThrow(
       BadRequestException,
     );
   });
