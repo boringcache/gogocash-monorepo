@@ -33,11 +33,19 @@ Account Holder still must accept any new **Apple Developer Program License Agree
 
 The public 1.0 binary does **not** show Sign in with Apple or Google. Keep reviewer notes aligned with the binary that is actually live.
 
-## Next IPA (blocked)
+## Next IPA
 
-iOS **0.9.0 (22)** (`6c4d2f8a-37a3-43a5-9759-afdebf92fd7e`) **ERRORED**: App Store profile missing Sign In with Apple / `com.apple.developer.applesignin`. Current source sets `ios.usesAppleSignIn: true`.
+**Option B in flight (2026-08-24):** store update with `ios.usesAppleSignIn:
+false` while GOGO HOLDING org enrollment is still processing (enrollment ID
+`4J79CNBTJZ`). Auth surface matches public 1.0 — phone + email only; Apple and
+Google stay coupled-off via `extra.appleSignInEntitlementEnabled`. Flip the
+`appleSignInEntitlementEnabled` constant in `apps/app/app.config.js` only after
+Identifiers can enable Sign In with Apple.
 
-Before any post-1.0 iOS submit that restores Apple/Google:
+**Option A (blocked on enrollment):** iOS **0.9.0 (22)**
+(`6c4d2f8a-37a3-43a5-9759-afdebf92fd7e`) **ERRORED**: App Store profile missing
+Sign In with Apple / `com.apple.developer.applesignin`. Source with
+`usesAppleSignIn: true` needs:
 
 1. Apple Developer → Identifiers → `co.gogocash.app` → enable **Sign In with Apple**
 2. New `eas build --platform ios --profile production` that signs

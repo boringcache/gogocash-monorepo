@@ -99,6 +99,15 @@ vi.mock("@mobile/auth/nativeFacebookAuth", () => ({
     signInWithNativeFacebook(...args),
 }));
 
+const { useNativeAppleSignInAvailable } = vi.hoisted(() => ({
+  // Option B default: entitlement off → phone + email only on iOS.
+  useNativeAppleSignInAvailable: vi.fn(() => false),
+}));
+vi.mock("@mobile/auth/useNativeAppleSignInAvailable", () => ({
+  isAppleSignInEntitlementEnabled: () => useNativeAppleSignInAvailable(),
+  useNativeAppleSignInAvailable: () => useNativeAppleSignInAvailable(),
+}));
+
 const exchangeFirebaseIdToken = vi.fn();
 vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: (...args: unknown[]) =>
@@ -160,6 +169,8 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     signInWithNativeFacebook.mockReset();
     isNativeFacebookSignInEnabled.mockReset();
     isNativeFacebookSignInEnabled.mockReturnValue(true);
+    useNativeAppleSignInAvailable.mockReset();
+    useNativeAppleSignInAvailable.mockReturnValue(false);
     exchangeFirebaseIdToken.mockReset();
     signInWithSocialProvider.mockResolvedValue({ idToken: "google-id-token" });
     completeFirebaseSocialRedirect.mockResolvedValue(null);
@@ -481,7 +492,25 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(screen.queryByText("Other ways to sign in")).toBeNull();
   });
 
-  it("native social > iOS offers Apple and Google, and nothing else", () => {
+  it("native social > iOS Option B (entitlement off) > phone and email only", () => {
+    // Public 1.0 / Option B: no Sign In with Apple entitlement while org
+    // enrollment is pending. Apple unavailable ⇒ Google coupled off (4.8).
+    platformState.OS = "ios";
+    useNativeAppleSignInAvailable.mockReturnValue(false);
+    isNativeFacebookSignInEnabled.mockReturnValue(true);
+
+    renderLogin();
+
+    expect(screen.queryByRole("button", { name: "Apple" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Google" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Facebook" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "LINE" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Telegram" })).toBeNull();
+    expect(screen.queryByText("Other ways to sign in")).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native social > iOS Option A (entitlement on) > Apple first then Google only", () => {
     // App Review Guideline 4.8 (rejection 2026-08-13): offering a third-party
     // login service obliges an equivalent option, and Sign in with Apple is the
     // one Apple names. Google alone tripped the rule, so the interim fix removed
@@ -491,6 +520,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // Firebase as a web method and always fails), and LINE/Telegram need
     // browser-only flows — so this also pins that Apple did not reopen those.
     platformState.OS = "ios";
+    useNativeAppleSignInAvailable.mockReturnValue(true);
     isNativeFacebookSignInEnabled.mockReturnValue(true);
 
     renderLogin();
