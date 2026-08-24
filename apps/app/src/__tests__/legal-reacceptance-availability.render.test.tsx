@@ -188,11 +188,6 @@ describe("LegalReacceptanceGate availability handling", () => {
       "legal_reacceptance_status_failed:server:503",
     ],
     [
-      "expired session",
-      new ApiError("Unauthorized", 401),
-      "legal_reacceptance_status_failed:unauthorized",
-    ],
-    [
       "unexpected parsing failure",
       new Error("parse blew up"),
       "legal_reacceptance_status_failed:unknown",
@@ -239,6 +234,17 @@ describe("LegalReacceptanceGate availability handling", () => {
     renderGate();
 
     // The app must still be usable, which is the reason this is not a defect.
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+    await waitFor(() => expect(mocks.get).toHaveBeenCalled());
+    expect(mocks.captureHandledException).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+  });
+
+  it("does not report an expired-session status poll as an exception", async () => {
+    mocks.get.mockRejectedValue(new ApiError("Unauthorized", 401));
+
+    renderGate();
+
     expect(screen.getByTestId("app-content")).toBeTruthy();
     await waitFor(() => expect(mocks.get).toHaveBeenCalled());
     expect(mocks.captureHandledException).not.toHaveBeenCalled();

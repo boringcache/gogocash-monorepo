@@ -348,6 +348,44 @@ export function mintFallbackFingerprint(
 }
 
 /**
+ * Whether a mint fallback should open / reopen a PostHog Error Tracking issue.
+ *
+ * Fail-closed click-out still always records `affiliate_link_failed` analytics.
+ * Error Tracking is reserved for causes that need ops or a code fix:
+ * provider/server faults, offer misconfig, URL defects. Member/device outcomes
+ * (offline, timeout, unsigned-in, Terms gate, our own rate limit) were flooding
+ * Error Tracking with issues that have no stack to fix.
+ */
+export function shouldReportMintFallbackException(
+  reason: MintFallbackReason,
+  detail?: MintFallbackDetail,
+): boolean {
+  switch (reason) {
+    case "network_error":
+    case "timeout":
+    case "terms_required":
+    case "missing_auth":
+    case "unauthorized":
+      return false;
+    case "rate_limited":
+      // Self = member hit our RateLimitGuard (expected UX). Provider = Involve
+      // cap (ops). Unknown still pages so a missing code does not go dark.
+      return mintFallbackOrigin(detail?.code) !== "self";
+    case "missing_ids":
+    case "destination_mismatch":
+    case "server_error":
+    case "offer_unavailable":
+    case "http_error":
+    case "invalid_url":
+      return true;
+    default: {
+      const _exhaustive: never = reason;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
  * Bound on the click registration.
  *
  * This gates the Xtra redirect because the server receipt is what makes the

@@ -249,13 +249,15 @@ export type PhoneAuthOperationStep =
 export type ExpectedPhoneAuthOutcome =
   | "invalid-phone"
   | "sms-unavailable"
+  | "security-check"
+  | "rate-limit"
   | "code"
   | "code-expired";
 
 /**
  * Maps Firebase's user-correctable phone-auth rejections to typed funnel
  * outcomes. These still emit `login_failed`, but must not enter exception
- * tracking; network, configuration, SDK, exchange, and persistence failures
+ * tracking; configuration, SDK, exchange, and persistence failures
  * deliberately return null so they remain real exceptions.
  */
 export function toExpectedPhoneAuthOutcome(
@@ -273,6 +275,14 @@ export function toExpectedPhoneAuthOutcome(
     // measurable in the funnel without reopening an Error Tracking issue.
     if (sendKind === "sms-unavailable") {
       return "sms-unavailable";
+    }
+    // Play Integrity / reCAPTCHA refusals and Firebase SMS rate limits are the
+    // same class: provider-side, no stack to fix, already in login_failed.
+    if (sendKind === "security-check") {
+      return "security-check";
+    }
+    if (sendKind === "rate-limit") {
+      return "rate-limit";
     }
   }
   if (step !== "confirm") {

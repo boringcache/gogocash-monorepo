@@ -14,6 +14,7 @@ import {
   type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
+  shouldReportMintFallbackException,
   mintFallbackReasonForHttpError,
   mintUserTrackingLink,
   registerXtraClick,
@@ -1159,5 +1160,35 @@ describe("mintUserTrackingLink pending + poll (#1331)", () => {
       "https://invl.me/cached",
     );
     expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("shouldReportMintFallbackException", () => {
+  it("keeps provider/server faults on Error Tracking", () => {
+    expect(shouldReportMintFallbackException("server_error", { status: 503 })).toBe(
+      true,
+    );
+    expect(
+      shouldReportMintFallbackException("rate_limited", {
+        status: 429,
+        code: "PROVIDER_RATE_LIMITED",
+      }),
+    ).toBe(true);
+    expect(shouldReportMintFallbackException("offer_unavailable")).toBe(true);
+    expect(shouldReportMintFallbackException("invalid_url")).toBe(true);
+  });
+
+  it("demotes member/device outcomes to analytics-only", () => {
+    expect(shouldReportMintFallbackException("network_error")).toBe(false);
+    expect(shouldReportMintFallbackException("timeout")).toBe(false);
+    expect(shouldReportMintFallbackException("terms_required")).toBe(false);
+    expect(shouldReportMintFallbackException("missing_auth")).toBe(false);
+    expect(shouldReportMintFallbackException("unauthorized")).toBe(false);
+    expect(
+      shouldReportMintFallbackException("rate_limited", {
+        status: 429,
+        code: "RATE_LIMITED",
+      }),
+    ).toBe(false);
   });
 });

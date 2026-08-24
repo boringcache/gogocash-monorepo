@@ -5,7 +5,10 @@ import {
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/adapters";
 import { ApiError } from "@mobile/api/client";
-import { classifyClientError } from "@mobile/observability/exceptionIdentity";
+import {
+  classifyClientError,
+  isExpectedClientException,
+} from "@mobile/observability/exceptionIdentity";
 import {
   decideExceptionEmit,
   EXCEPTION_DEDUPE_WINDOW_MS,
@@ -199,5 +202,25 @@ describe("classifyClientError", () => {
   it("given a non-ApiError > then it is unknown rather than guessed", () => {
     expect(classifyClientError(new Error("boom"))).toBe("unknown");
     expect(classifyClientError(undefined)).toBe("unknown");
+  });
+});
+
+describe("isExpectedClientException", () => {
+  it("treats transport and session classes as expected", () => {
+    expect(
+      isExpectedClientException(new ApiError("x", 0, "NETWORK_ERROR")),
+    ).toBe(true);
+    expect(isExpectedClientException(new ApiError("x", 401))).toBe(true);
+    expect(
+      isExpectedClientException(new ApiError("x", 0, "SESSION_CHANGED")),
+    ).toBe(true);
+    expect(isExpectedClientException(new ApiError("x", 504))).toBe(true);
+  });
+
+  it("keeps server and client defects on the exception path", () => {
+    expect(isExpectedClientException(new ApiError("x", 503))).toBe(false);
+    expect(isExpectedClientException(new ApiError("x", 403))).toBe(false);
+    expect(isExpectedClientException(new ApiError("x", 429))).toBe(false);
+    expect(isExpectedClientException(new Error("boom"))).toBe(false);
   });
 });
