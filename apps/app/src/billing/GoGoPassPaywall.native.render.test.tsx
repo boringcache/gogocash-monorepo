@@ -53,20 +53,20 @@ describe("GoGoPassPaywall (native)", () => {
     vi.mocked(isGoGoPassEnabled).mockReturnValue(false);
     renderPaywall();
     expect(screen.queryByText("Monthly")).toBeNull();
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(screen.queryByText("Start free for 3 months — then ฿490/year")).toBeNull();
   });
 
   it("mounts the branded checkout with annual pre-selected", () => {
     renderPaywall();
     expect(screen.getByText("Monthly")).toBeTruthy();
     expect(screen.getByText("Annual")).toBeTruthy();
-    expect(screen.getByText("Get ฿490/year")).toBeTruthy();
+    expect(screen.getByText("Start free for 3 months — then ฿490/year")).toBeTruthy();
   });
 
   it("given the annual CTA > then runs the app purchase flow for annual", async () => {
     const { performPurchase } = renderPaywall();
 
-    fireEvent.click(screen.getByText("Get ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
     await vi.waitFor(() => {
       expect(performPurchase).toHaveBeenCalledWith("annual");
     });
@@ -76,7 +76,7 @@ describe("GoGoPassPaywall (native)", () => {
     const { performPurchase } = renderPaywall();
 
     fireEvent.click(screen.getByText("Monthly"));
-    fireEvent.click(screen.getByText("Start for ฿49/month"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿49/month"));
 
     await vi.waitFor(() => {
       expect(performPurchase).toHaveBeenCalledWith("monthly");

@@ -35,17 +35,29 @@ describe("GoGoPassBrandedCheckout", () => {
     expect(screen.getByText("Best value")).toBeTruthy();
     expect(
       screen.getByText(
-        "Annual is pre-selected — lowest effective monthly price with the same full membership.",
+        "3 months free, then ฿49/mo — cancel anytime",
       ),
     ).toBeTruthy();
-    expect(screen.getByText("Get ฿490/year")).toBeTruthy();
+    expect(screen.getByText("3 months free, then ฿490/yr")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "New members get 3 months free. After the trial, you are billed at the selected plan price in THB.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Start free for 3 months — then ฿490/year"),
+    ).toBeTruthy();
   });
 
   it("given monthly is selected > then the CTA names the monthly price and period", () => {
     renderCheckout({ annualSelected: false });
 
-    expect(screen.getByText("Start for ฿49/month")).toBeTruthy();
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(
+      screen.getByText("Start free for 3 months — then ฿49/month"),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Start free for 3 months — then ฿490/year"),
+    ).toBeNull();
   });
 
   it("tapping a period card reports the selection without purchasing", () => {
@@ -60,7 +72,7 @@ describe("GoGoPassBrandedCheckout", () => {
   it("the priced CTA starts checkout for the selected period", () => {
     const { onPurchase } = renderCheckout();
 
-    fireEvent.click(screen.getByText("Get ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
 
     expect(onPurchase).toHaveBeenCalledOnce();
   });
@@ -103,8 +115,8 @@ describe("GoGoPassBrandedCheckout", () => {
     );
     renderCheckout({ onPurchase, onDismiss: undefined });
 
-    fireEvent.click(screen.getByText("Get ฿490/year"));
-    fireEvent.click(screen.getByText("Get ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
+    fireEvent.click(screen.getByText("Start free for 3 months — then ฿490/year"));
     expect(onPurchase).toHaveBeenCalledOnce();
     resolvePurchase?.();
   });
@@ -112,15 +124,17 @@ describe("GoGoPassBrandedCheckout", () => {
   it("given checkout is unavailable > then the priced CTA is hidden", () => {
     renderCheckout({ showPurchaseAction: false });
 
-    expect(screen.queryByText("Get ฿490/year")).toBeNull();
+    expect(screen.queryByText("Start free for 3 months — then ฿490/year")).toBeNull();
     expect(screen.getByText("Annual")).toBeTruthy();
   });
 
-  it("does not advertise a free trial", () => {
+  it("shows the 3-month free trial and post-trial price before purchase", () => {
     renderCheckout();
 
-    expect(screen.queryByText(/trial/i)).toBeNull();
-    expect(screen.queryByText(/free/i)).toBeNull();
+    expect(screen.getAllByText(/3 months free/i).length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Start free for 3 months — then ฿490/year"),
+    ).toBeTruthy();
   });
 
   it("restore is on the paywall when a restore handler is supplied", () => {
