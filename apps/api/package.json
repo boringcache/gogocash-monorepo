@@ -151,7 +151,7 @@
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/sdk-trace-node": "^2.10.0",
     "@opentelemetry/semantic-conventions": "^1.43.0",
-    "@posthog/core": "^1.48.1",
+    "@posthog/core": "^1.48.2",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.1.0",
     "@types/bcrypt": "^6.0.0",
