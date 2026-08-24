@@ -31,14 +31,27 @@ export function marketCmsHrefs(market: MarketFilter): {
   popups: string;
   topBrands: string;
   landingRails: string;
+  allBrands: string;
+  allShops: string;
+  productDiscovery: string;
+  brands: string;
+  shops: string;
+  products: string;
   fee: string;
   legal: string;
 } {
+  const q = encodeURIComponent(market);
   return {
-    banners: `/banner?market=${market}`,
-    popups: `/banner/modal-popups?market=${market}`,
-    topBrands: "/brands?tab=top-brands",
-    landingRails: "/brands?tab=landing-rails",
+    banners: `/banner?market=${q}`,
+    popups: `/banner/modal-popups?market=${q}`,
+    topBrands: `/brands?tab=top-brands&market=${q}`,
+    landingRails: `/brands?tab=landing-rails&market=${q}`,
+    allBrands: `/banner/all-brand-page?target=all-brands&market=${q}`,
+    allShops: `/banner/all-brand-page?target=all-shops&market=${q}`,
+    productDiscovery: `/banner/all-brand-page?target=product-discovery&market=${q}`,
+    brands: `/brands?market=${q}`,
+    shops: `/catalog/shops?market=${q}`,
+    products: `/catalog/products?market=${q}`,
     fee: "/fee",
     legal: "/legal",
   };

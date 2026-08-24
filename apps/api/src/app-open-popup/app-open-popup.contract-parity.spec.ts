@@ -72,6 +72,7 @@ describe('app-open-popup contract parity', () => {
       'Asia/Manila',
       'Asia/Ho_Chi_Minh',
       'Asia/Singapore',
+      'Asia/Yangon',
       'not-a-zone',
     ]) {
       expect(contracts.calendarDayIn(now, timezone)).toBe(

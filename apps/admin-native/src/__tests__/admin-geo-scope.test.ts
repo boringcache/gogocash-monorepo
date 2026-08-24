@@ -79,12 +79,24 @@ describe("adminCmsMarket", () => {
       "/admin/banner-home?foo=1&market=VN",
     );
     expect(withAdminCmsMarket("/admin/banner-home", "SG")).toBe(
+      "/admin/banner-home?market=SG",
+    );
+    expect(withAdminCmsMarket("/admin/banner-home", "TW")).toBe(
       "/admin/banner-home",
     );
   });
 
   it("restricts chips to the assigned compiled markets", () => {
-    expect(cmsMarketsForCountrySet("all")).toEqual(["TH", "VN", "PH", "LA"]);
+    expect(cmsMarketsForCountrySet("all")).toEqual([
+      "TH",
+      "VN",
+      "PH",
+      "LA",
+      "ID",
+      "SG",
+      "MY",
+      "MM",
+    ]);
     expect(cmsMarketsForCountrySet(["VN"])).toEqual(["VN"]);
     expect(cmsMarketsForCountrySet([])).toEqual([]);
     expect(defaultCmsMarket(["VN"])).toBe("VN");
@@ -94,7 +106,8 @@ describe("adminCmsMarket", () => {
   it("does not fold an empty assignment into Thailand", () => {
     expect(resolveAdminCmsMarket([])).toBeNull();
     expect(resolveAdminCmsMarket([], "TH")).toBeNull();
-    expect(resolveAdminCmsMarket(["SG"])).toBeNull();
+    expect(resolveAdminCmsMarket(["TW"])).toBeNull();
+    expect(resolveAdminCmsMarket(["SG"])).toBe("SG");
     expect(resolveAdminCmsMarket(["VN"], "TH")).toBe("VN");
     expect(resolveAdminCmsMarket("all", "VN")).toBe("VN");
     expect(resolveAdminCmsMarket(["TH", "VN"])).toBe("TH");

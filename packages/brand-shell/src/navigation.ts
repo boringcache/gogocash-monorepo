@@ -82,6 +82,7 @@ export const brandLocaleRegion = {
     { code: "JP", flag: "🇯🇵", label: "Japan" },
     { code: "SG", flag: "🇸🇬", label: "Singapore" },
     { code: "MY", flag: "🇲🇾", label: "Malaysia" },
+    { code: "MM", flag: "🇲🇲", label: "Myanmar" },
     { code: "ID", flag: "🇮🇩", label: "Indonesia" },
     { code: "PH", flag: "🇵🇭", label: "Philippines" },
     { code: "VN", flag: "🇻🇳", label: "Vietnam" },

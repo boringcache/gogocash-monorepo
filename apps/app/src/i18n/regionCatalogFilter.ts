@@ -1,6 +1,15 @@
 import type { RegionCode } from "@mobile/i18n/regionTypes";
 
-const SOUTHEAST_ASIA_REGION_CODES = ["TH", "VN", "SG", "MY", "ID", "PH", "LA"] as const;
+const SOUTHEAST_ASIA_REGION_CODES = [
+  "TH",
+  "VN",
+  "SG",
+  "MY",
+  "MM",
+  "ID",
+  "PH",
+  "LA",
+] as const;
 
 const REGION_COUNTRY_ALIASES: Record<string, readonly string[]> = {
   TH: ["th", "thailand"],
@@ -9,6 +18,7 @@ const REGION_COUNTRY_ALIASES: Record<string, readonly string[]> = {
   JP: ["jp", "japan"],
   SG: ["sg", "singapore"],
   MY: ["my", "malaysia"],
+  MM: ["mm", "myanmar", "burma"],
   ID: ["id", "indonesia"],
   PH: ["ph", "philippines"],
   VN: ["vn", "vietnam"],

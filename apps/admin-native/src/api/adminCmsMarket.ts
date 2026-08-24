@@ -1,4 +1,4 @@
-import { COMPILED_COUNTRY_CODES } from "@gogocash/contracts";
+import { SEEDED_COUNTRY_CODES } from "@gogocash/contracts";
 
 import {
   canFetchForCountrySet,
@@ -7,11 +7,11 @@ import {
 } from "@admin/auth/adminGeoScope";
 
 /**
- * Compiled-four CMS markets. Same allowlist as web `CmsMarketScopeBar` /
+ * Seeded merchandising CMS markets. Same allowlist as web `CmsMarketScopeBar` /
  * `requireAdminCmsMarket`. Omit TH from the query so native stays compatible
  * with omit = Thailand.
  */
-export const ADMIN_CMS_MARKETS: readonly string[] = COMPILED_COUNTRY_CODES;
+export const ADMIN_CMS_MARKETS: readonly string[] = SEEDED_COUNTRY_CODES;
 
 export function withAdminCmsMarket(path: string, market?: string): string {
   const code = market?.trim().toUpperCase();

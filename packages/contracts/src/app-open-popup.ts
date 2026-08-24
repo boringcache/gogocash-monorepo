@@ -59,6 +59,7 @@ export const POPUP_TIMEZONE_UTC_OFFSET_MINUTES: Readonly<
   "Asia/Manila": 480,
   "Asia/Singapore": 480,
   "Asia/Kuala_Lumpur": 480,
+  "Asia/Yangon": 390,
 };
 
 export function popupUtcOffsetMinutes(timezone: string | undefined): number {

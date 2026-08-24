@@ -1,4 +1,4 @@
-import { WITHDRAW_MARKETS } from "@gogocash/contracts";
+import { SEEDED_COUNTRY_CODES } from "@gogocash/contracts";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -19,15 +19,17 @@ describe("MARKET_FILTERS", () => {
   // fifth launch market in contracts would leave admin silently unable to
   // filter by it, with nothing red anywhere. It is now the contracts list
   // itself, so divergence is impossible rather than merely tested for.
-  it("is the shared contracts vocabulary, not a local copy", () => {
-    expect(MARKET_FILTERS).toBe(WITHDRAW_MARKETS);
+  it("is the seeded merchandising vocabulary, not a local copy", () => {
+    expect(MARKET_FILTERS).toBe(SEEDED_COUNTRY_CODES);
   });
 });
 
 describe("marketDisplayName", () => {
-  it("uses the compiled name, else the ISO-2", () => {
+  it("uses the seeded name, else the ISO-2", () => {
     expect(marketDisplayName("TH")).toBe("Thailand");
-    expect(marketDisplayName("ID")).toBe("ID");
+    expect(marketDisplayName("ID")).toBe("Indonesia");
+    expect(marketDisplayName("MM")).toBe("Myanmar");
+    expect(marketDisplayName("TW")).toBe("TW");
   });
 });
 
@@ -51,6 +53,7 @@ describe("parseMarketFilter", () => {
   it("accepts any ISO-2 without folding it to TH", () => {
     expect(parseMarketFilter("SG")).toBe("SG");
     expect(parseMarketFilter("ID")).toBe("ID");
+    expect(parseMarketFilter("MM")).toBe("MM");
   });
 
   it("ignores empty and non-ISO-2 values", () => {
@@ -68,12 +71,16 @@ describe("MARKET_FILTER_OPTIONS", () => {
     });
   });
 
-  it("offers exactly the four launched markets after All", () => {
+  it("offers seeded merchandising markets after All", () => {
     expect(MARKET_FILTER_OPTIONS.slice(1).map((o) => o.value)).toEqual([
       "TH",
       "VN",
       "PH",
       "LA",
+      "ID",
+      "SG",
+      "MY",
+      "MM",
     ]);
   });
 });

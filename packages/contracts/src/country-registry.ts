@@ -91,9 +91,82 @@ export const COMPILED_COUNTRY_CODES: readonly string[] = COMPILED_COUNTRIES.map(
   (country) => country.iso2,
 );
 
+/**
+ * Identity tenants the binary already knows how to merchandise.
+ * Not launch/payout markets — those stay `COMPILED_COUNTRY_CODES` until
+ * Availability + a fee rule + a paid receipt. Create country can still
+ * append rows beyond this list.
+ */
+export const IDENTITY_COUNTRIES: readonly CountryRecord[] = [
+  {
+    iso2: "ID",
+    name: "Indonesia",
+    timezone: "Asia/Jakarta",
+    locale_ids: ["en", "id"],
+    payout_rails: ["crypto"],
+    fee_lane: "USD",
+  },
+  {
+    iso2: "SG",
+    name: "Singapore",
+    timezone: "Asia/Singapore",
+    locale_ids: ["en"],
+    payout_rails: ["crypto"],
+    fee_lane: "USD",
+  },
+  {
+    iso2: "MY",
+    name: "Malaysia",
+    timezone: "Asia/Kuala_Lumpur",
+    locale_ids: ["en", "ms"],
+    payout_rails: ["crypto"],
+    fee_lane: "USD",
+  },
+  {
+    iso2: "MM",
+    name: "Myanmar",
+    timezone: "Asia/Yangon",
+    locale_ids: ["en"],
+    payout_rails: ["crypto"],
+    fee_lane: "USD",
+  },
+];
+
+export const IDENTITY_COUNTRY_CODES: readonly string[] = IDENTITY_COUNTRIES.map(
+  (country) => country.iso2,
+);
+
+export const SEEDED_COUNTRIES: readonly CountryRecord[] = [
+  ...COMPILED_COUNTRIES,
+  ...IDENTITY_COUNTRIES,
+];
+
+export const SEEDED_COUNTRY_CODES: readonly string[] = SEEDED_COUNTRIES.map(
+  (country) => country.iso2,
+);
+
+/**
+ * Public home banners / popups send `?country=` for these codes.
+ * Singapore is omitted on purpose so SG keeps today's Thai artwork until
+ * HQ uploads SG art and flips this list.
+ */
+export const PUBLIC_CMS_COUNTRY_QUERY_CODES: readonly string[] = [
+  ...COMPILED_COUNTRY_CODES,
+  "ID",
+  "MY",
+  "MM",
+];
+
+export function shouldAppendPublicCmsCountryQuery(
+  country: string | null | undefined,
+): boolean {
+  const code = country?.trim().toUpperCase();
+  return Boolean(code && PUBLIC_CMS_COUNTRY_QUERY_CODES.includes(code));
+}
+
 export function countryByIso2(
   iso2: string,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): CountryRecord | undefined {
   return countries.find((country) => country.iso2 === iso2);
 }
@@ -104,7 +177,7 @@ export function countryByIso2(
  */
 export function countryTimezone(
   iso2: string | undefined,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): string {
   if (!iso2) return "Asia/Bangkok";
   return countryByIso2(iso2, countries)?.timezone ?? "Asia/Bangkok";
@@ -112,7 +185,7 @@ export function countryTimezone(
 
 export function countryLabel(
   iso2: string,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): string {
   return countryByIso2(iso2, countries)?.name ?? iso2;
 }

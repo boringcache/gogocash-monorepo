@@ -48,7 +48,16 @@ describe("regionCatalogFilter > offerMatchesRegion", () => {
   it("given Southeast Asia region > then matches any SEA member country", () => {
     expect(offerMatchesRegion("TH", "SEA")).toBe(true);
     expect(offerMatchesRegion("VN", "SEA")).toBe(true);
+    expect(offerMatchesRegion("MM", "SEA")).toBe(true);
+    expect(offerMatchesRegion("Myanmar", "SEA")).toBe(true);
     expect(offerMatchesRegion("TW", "SEA")).toBe(false);
+  });
+
+  it("given Myanmar region > then matches MM tokens and Myanmar/Burma labels", () => {
+    expect(offerMatchesRegion("MM", "MM")).toBe(true);
+    expect(offerMatchesRegion("Myanmar", "MM")).toBe(true);
+    expect(offerMatchesRegion("Burma", "MM")).toBe(true);
+    expect(offerMatchesRegion("MY", "MM")).toBe(false);
   });
 
   it("given missing countries on a legacy offer > then remains visible in every region", () => {

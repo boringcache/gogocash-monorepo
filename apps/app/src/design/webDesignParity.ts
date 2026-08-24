@@ -732,6 +732,7 @@ export const webAuthPage = {
     { code: "TH", dialCode: "+66", flag: "🇹🇭", label: "Thailand" },
     { code: "SG", dialCode: "+65", flag: "🇸🇬", label: "Singapore" },
     { code: "MY", dialCode: "+60", flag: "🇲🇾", label: "Malaysia" },
+    { code: "MM", dialCode: "+95", flag: "🇲🇲", label: "Myanmar" },
     { code: "ID", dialCode: "+62", flag: "🇮🇩", label: "Indonesia" },
     { code: "PH", dialCode: "+63", flag: "🇵🇭", label: "Philippines" },
     { code: "VN", dialCode: "+84", flag: "🇻🇳", label: "Vietnam" },

@@ -14,6 +14,7 @@ describe("parseMarketCockpitIso2", () => {
     expect(parseMarketCockpitIso2("vn")).toBe("VN");
     expect(parseMarketCockpitIso2(["PH"])).toBe("PH");
     expect(parseMarketCockpitIso2("SG")).toBe("SG");
+    expect(parseMarketCockpitIso2("MM")).toBe("MM");
     expect(parseMarketCockpitIso2("TW")).toBe("TW");
     expect(parseMarketCockpitIso2("thailand")).toBeUndefined();
     expect(parseMarketCockpitIso2("")).toBeUndefined();
@@ -31,8 +32,15 @@ describe("market cockpit hrefs", () => {
     expect(marketCmsHrefs("VN")).toEqual({
       banners: "/banner?market=VN",
       popups: "/banner/modal-popups?market=VN",
-      topBrands: "/brands?tab=top-brands",
-      landingRails: "/brands?tab=landing-rails",
+      topBrands: "/brands?tab=top-brands&market=VN",
+      landingRails: "/brands?tab=landing-rails&market=VN",
+      allBrands: "/banner/all-brand-page?target=all-brands&market=VN",
+      allShops: "/banner/all-brand-page?target=all-shops&market=VN",
+      productDiscovery:
+        "/banner/all-brand-page?target=product-discovery&market=VN",
+      brands: "/brands?market=VN",
+      shops: "/catalog/shops?market=VN",
+      products: "/catalog/products?market=VN",
       fee: "/fee",
       legal: "/legal",
     });

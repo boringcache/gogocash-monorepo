@@ -4136,7 +4136,7 @@ describe('AdminService', () => {
           },
           'TW',
         ),
-      ).toThrow(/market must be one of TH, VN, PH, LA/);
+      ).toThrow(/market must be TH or a registered country/);
       expect(bannerModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 

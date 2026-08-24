@@ -147,6 +147,12 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(rolesOnMethod(AdminController, 'create')).toContain('superadmin');
   });
 
+  it('offer country-membership is superadmin (tags countries_iso without cloning)', () => {
+    expect(
+      rolesOnMethod(AdminController, 'patchOfferCountryMembership'),
+    ).toContain('superadmin');
+  });
+
   it('update-offer is raised to superadmin (edits commission_store/max_cap)', () => {
     expect(rolesOnMethod(AdminController, 'updateOffer')).toContain(
       'superadmin',

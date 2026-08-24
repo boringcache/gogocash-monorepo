@@ -3539,10 +3539,26 @@ describe('OfferService', () => {
       });
     });
 
-    it('getBannerHome > given country SG > then returns null', async () => {
-      bannerModel.findOne.mockReturnValue(makeQuery(thBanner));
+    it('getBannerHome > given country SG and no SG doc > then returns null not the TH banner', async () => {
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'SG' ? null : thBanner),
+      );
       await expect(service.getBannerHome('SG')).resolves.toBeNull();
-      expect(bannerModel.findOne).not.toHaveBeenCalled();
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'SG' });
+      expect(bannerModel.findOne).not.toHaveBeenCalledWith({
+        market: { $exists: false },
+      });
+    });
+
+    it('getBannerHome > given country MM and no MM doc > then returns null not the TH banner', async () => {
+      bannerModel.findOne.mockImplementation((filter: { market?: unknown }) =>
+        makeQuery(filter?.market === 'MM' ? null : thBanner),
+      );
+      await expect(service.getBannerHome('MM')).resolves.toBeNull();
+      expect(bannerModel.findOne).toHaveBeenCalledWith({ market: 'MM' });
+      expect(bannerModel.findOne).not.toHaveBeenCalledWith({
+        market: { $exists: false },
+      });
     });
   });
 
@@ -3588,11 +3604,18 @@ describe('OfferService', () => {
       });
     });
 
-    it('getSpecificPageBanner > given country SG > then returns null', async () => {
+    it('getSpecificPageBanner > given country SG and no SG doc > then returns null not the TH banner', async () => {
+      specificPageBannerModel.findOne.mockImplementation(
+        (filter: { market?: unknown }) =>
+          makeQuery(filter?.market === 'SG' ? null : { image_1: 'th.png' }),
+      );
       await expect(
         service.getSpecificPageBanner('all-shops', 'SG'),
       ).resolves.toBeNull();
-      expect(specificPageBannerModel.findOne).not.toHaveBeenCalled();
+      expect(specificPageBannerModel.findOne).toHaveBeenCalledWith({
+        target: 'all-shops',
+        market: 'SG',
+      });
     });
 
     it('getAllBrandBanner > legacy alias prefers keyed storage', async () => {

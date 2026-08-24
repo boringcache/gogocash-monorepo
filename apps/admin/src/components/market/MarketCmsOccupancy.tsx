@@ -4,7 +4,10 @@ import { HOME_MARKET } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
-import { homeBannerAdminSurface } from "@/lib/bannerAdminSurfaces";
+import {
+  homeBannerAdminSurface,
+  specificPageBannerAdminSurface,
+} from "@/lib/bannerAdminSurfaces";
 import { fetchAdminAppOpenPopups } from "@/lib/appOpenPopupApi";
 import { fetcher } from "@/lib/axios/client";
 import apiClient, { type MarketReadiness } from "@/lib/api";
@@ -72,6 +75,24 @@ export default function MarketCmsOccupancy({
     queryKey: ["admin", "landing-rails", market],
     queryFn: () => apiClient.getLandingRails(market),
   });
+  const allBrandsSurface = specificPageBannerAdminSurface("all-brands", market);
+  const allShopsSurface = specificPageBannerAdminSurface("all-shops", market);
+  const discoverySurface = specificPageBannerAdminSurface(
+    "product-discovery",
+    market,
+  );
+  const allBrandsQuery = useQuery({
+    queryKey: [...allBrandsSurface.queryKey],
+    queryFn: () => fetcher(allBrandsSurface.fetchPath) as Promise<BannerData>,
+  });
+  const allShopsQuery = useQuery({
+    queryKey: [...allShopsSurface.queryKey],
+    queryFn: () => fetcher(allShopsSurface.fetchPath) as Promise<BannerData>,
+  });
+  const discoveryQuery = useQuery({
+    queryKey: [...discoverySurface.queryKey],
+    queryFn: () => fetcher(discoverySurface.fetchPath) as Promise<BannerData>,
+  });
 
   const readiness: MarketReadiness | undefined =
     availabilityQuery.data?.readiness?.find((row) => row.market === market);
@@ -135,6 +156,36 @@ export default function MarketCmsOccupancy({
                 ? undefined
                 : "Empty currently inherits Thailand (leaky ladder). Banners and popups do not."
             }
+          />
+          <OccupancyRow
+            href={hrefs.allBrands}
+            title="All Brands carousel"
+            detail={
+              allBrandsQuery.isError
+                ? "Could not read directory banners"
+                : `${occupiedHomeBannerSlotCount(allBrandsQuery.data)} of 3 slides with artwork`
+            }
+            note="Empty is empty — this market does not inherit Thailand."
+          />
+          <OccupancyRow
+            href={hrefs.allShops}
+            title="All Shops carousel"
+            detail={
+              allShopsQuery.isError
+                ? "Could not read directory banners"
+                : `${occupiedHomeBannerSlotCount(allShopsQuery.data)} of 3 slides with artwork`
+            }
+            note="Empty is empty — this market does not inherit Thailand."
+          />
+          <OccupancyRow
+            href={hrefs.productDiscovery}
+            title="Product Discovery carousel"
+            detail={
+              discoveryQuery.isError
+                ? "Could not read directory banners"
+                : `${occupiedHomeBannerSlotCount(discoveryQuery.data)} of 3 slides with artwork`
+            }
+            note="Empty is empty — this market does not inherit Thailand."
           />
         </div>
       </section>

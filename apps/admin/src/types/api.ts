@@ -819,6 +819,7 @@ export interface Offer {
   // collectPercentsFromPartnerRates handles both shapes.
   commissions: Array<string | Record<string, string>>;
   countries: string;
+  countries_iso?: string[];
   currency: string;
   datetime_created: Date;
   datetime_updated: Date;

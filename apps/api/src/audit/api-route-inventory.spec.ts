@@ -254,13 +254,15 @@ describe('API route inventory', () => {
     // Native market.country_create is declared and unapproved.
     // +1 controller / +1 path / +1 public 2026-08-23: GET /countries so
     // clients can address a registered market without folding TW/SG to TH.
+    // +0 controllers / +1 path / +1 role_gated 2026-08-24: PATCH
+    // /admin/offer/{id}/country-membership tags countries_iso without cloning.
     expect(inventory.counts).toEqual({
-      total: 441,
+      total: 442,
       controllers: 66,
-      paths: 382,
+      paths: 383,
       public: 70,
       authenticated: 96,
-      role_gated: 268,
+      role_gated: 269,
       partner_scoped: 1,
       internal: 6,
     });
@@ -455,6 +457,12 @@ describe('API route inventory', () => {
       roles: ['viewer'],
     });
     expect(findRoute(inventory, 'POST', '/admin/countries')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/admin/offer/{id}/country-membership'),
+    ).toMatchObject({
       classification: 'role-gated',
       roles: ['superadmin'],
     });

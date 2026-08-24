@@ -1,4 +1,4 @@
-import { COMPILED_COUNTRY_CODES } from "@gogocash/contracts";
+import { shouldAppendPublicCmsCountryQuery } from "@gogocash/contracts";
 import type { CustomerAccountResourceId } from "@mobile/account/customerAccountResourceIds";
 import { isPublicAdminConfiguredResource } from "@mobile/account/customerAccountResourceIds";
 import { resolveApiCountryParam } from "@mobile/i18n/regionCatalogFilter";
@@ -48,9 +48,8 @@ function appendCountryQueryParam(path: string, regionCode: RegionCode): string {
 }
 
 /**
- * Home banners / app-open popups only. Omit the query unless the region is a
- * launched withdraw market so TW/SG/SEA keep today's Thai public read and VN
- * never inherits TH via `toMarket`.
+ * Home banners / app-open popups only. ID/MY/MM send `?country=` so empty is
+ * empty. SG/TW/SEA omit and keep today's Thai public read.
  */
 export function appendWithdrawMarketCountryQueryParam(
   path: string,
@@ -60,7 +59,7 @@ export function appendWithdrawMarketCountryQueryParam(
     return path;
   }
   const country = resolveApiCountryParam(regionCode);
-  if (!country || !COMPILED_COUNTRY_CODES.includes(country)) {
+  if (!country || !shouldAppendPublicCmsCountryQuery(country)) {
     return path;
   }
   const separator = path.includes("?") ? "&" : "?";
