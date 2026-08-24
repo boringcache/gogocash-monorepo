@@ -97,7 +97,7 @@ async function readAmountLines(): Promise<string[]> {
     // "GGC:", so a text query would match both the cell and its lines.
     lines = Array.from(document.querySelectorAll("td p"))
       .map((el) => (el.textContent ?? "").replace(/\s+/g, " ").trim())
-      .filter((t) => /^(GGC|MCB|Fee|Total):/.test(t));
+      .filter((t) => /^(GGC|MCB|Fee|Transfer):/.test(t));
     expect(lines.length).toBeGreaterThan(0);
   });
   return lines;
@@ -127,7 +127,7 @@ describe("WithdrawTable AMOUNT cell", () => {
       "GGC: 2,233.94 THB",
       "MCB: 58.29 THB",
       "Fee: 20.00 THB",
-      "Total: 2,272.23 THB",
+      "Transfer: 2,272.23 THB",
     ]);
   });
 
@@ -138,7 +138,7 @@ describe("WithdrawTable AMOUNT cell", () => {
     expect(await readAmountLines()).toEqual([
       "GGC: 2,233.94 THB",
       "Fee: 20.00 THB",
-      "Total: 2,213.94 THB",
+      "Transfer: 2,213.94 THB",
     ]);
   });
 
@@ -166,7 +166,7 @@ describe("WithdrawTable AMOUNT cell", () => {
     expect(await readAmountLines()).toEqual([
       "GGC: 500.00 USD",
       "Fee: 25.00 USD",
-      "Total: 475.00 USD",
+      "Transfer: 475.00 USD",
     ]);
   });
 });

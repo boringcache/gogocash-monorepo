@@ -4,6 +4,9 @@
  * browser/server entry point after install so the configured behavior is
  * consistent. The transformation is intentionally version-sensitive and
  * fails the install when a future bundle shape is no longer recognized.
+ *
+ * Supports ApexCharts 6.9.x minified/readable layouts (variable names drift
+ * between minors — keep markers version-aware).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -24,8 +27,12 @@ if (!apexRoot) {
 
 const READABLE_MARKER =
   'const radiusWhenStackedAll = w.config.plotOptions.bar.borderRadiusWhenStacked === "all";';
-const MINIFIED_MARKER =
+const READABLE_MARKER_W2 =
+  'const radiusWhenStackedAll = w2.config.plotOptions.bar.borderRadiusWhenStacked === "all";';
+const MINIFIED_MARKER_S =
   'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked,C=B?"both":"none"';
+const MINIFIED_MARKER_I =
+  'B="all"===i.config.plotOptions.bar.borderRadiusWhenStacked,C=B?"both":"none"';
 
 function replaceFunction(source, startNeedle, endNeedle, transform) {
   const start = source.indexOf(startNeedle);
@@ -46,7 +53,17 @@ function patchReadableBundle(relativePath) {
   if (!fs.existsSync(bundlePath)) return;
 
   const source = fs.readFileSync(bundlePath, "utf8");
-  if (source.includes(READABLE_MARKER)) return;
+  if (
+    source.includes(READABLE_MARKER) ||
+    source.includes(READABLE_MARKER_W2)
+  ) {
+    return;
+  }
+
+  // 6.9+ uses `w2`; older readable builds used `w`.
+  const usesW2 = source.includes("const w2 = this.w;");
+  const wBind = usesW2 ? "w2" : "w";
+  const marker = usesW2 ? READABLE_MARKER_W2 : READABLE_MARKER;
 
   const patched = replaceFunction(
     source,
@@ -54,8 +71,8 @@ function patchReadableBundle(relativePath) {
     "barBackground(",
     (body) => {
       let next = body.replace(
-        "const w = this.w;",
-        `const w = this.w;\n      ${READABLE_MARKER}\n      const midStackRadius = radiusWhenStackedAll ? "both" : "none";`,
+        `const ${wBind} = this.w;`,
+        `const ${wBind} = this.w;\n      ${marker}\n      const midStackRadius = radiusWhenStackedAll ? "both" : "none";`,
       );
       next = next.replace(
         /output\[([^\]]+)\]\[([^\]]+)\] = "none";/g,
@@ -67,7 +84,7 @@ function patchReadableBundle(relativePath) {
 
   if (
     !patched ||
-    !patched.includes(READABLE_MARKER) ||
+    !patched.includes(marker) ||
     !patched.includes("= midStackRadius;")
   ) {
     throw new Error(
@@ -84,31 +101,61 @@ function patchMinifiedBundle(relativePath) {
   if (!fs.existsSync(bundlePath)) return;
 
   const source = fs.readFileSync(bundlePath, "utf8");
-  if (source.includes(MINIFIED_MARKER)) return;
+  if (
+    source.includes(MINIFIED_MARKER_S) ||
+    source.includes(MINIFIED_MARKER_I)
+  ) {
+    return;
+  }
 
-  const patched = replaceFunction(
-    source,
-    "createBorderRadiusArr(t){",
-    "return r}",
-    (body) => {
-      let next = body.replace(
-        "const s=this.w,i=",
-        `const s=this.w,${MINIFIED_MARKER},i=`,
+  // 6.8: const s=this.w,i=...
+  // 6.9: var e;const i=this.w,s=...
+  const is69 = source.includes("createBorderRadiusArr(t){var e;const i=this.w,");
+
+  const patched = is69
+    ? replaceFunction(
+        source,
+        "createBorderRadiusArr(t){",
+        "}barBackground({",
+        (body) => {
+          let next = body.replace(
+            "var e;const i=this.w,",
+            `var e;const i=this.w,${MINIFIED_MARKER_I},`,
+          );
+          const initializationEnd = next.indexOf("if(s)return n;");
+          if (initializationEnd < 0) return next;
+
+          const prefix = next.slice(0, initializationEnd);
+          const assignments = next
+            .slice(initializationEnd)
+            .replaceAll(':"none"', ":C");
+          return `${prefix}${assignments}`;
+        },
+      )
+    : replaceFunction(
+        source,
+        "createBorderRadiusArr(t){",
+        "return r}",
+        (body) => {
+          let next = body.replace(
+            "const s=this.w,i=",
+            `const s=this.w,${MINIFIED_MARKER_S},i=`,
+          );
+          const initializationEnd = next.indexOf("if(i)return r;");
+          if (initializationEnd < 0) return next;
+
+          const prefix = next.slice(0, initializationEnd);
+          const assignments = next
+            .slice(initializationEnd)
+            .replaceAll(':"none"', ":C");
+          return `${prefix}${assignments}`;
+        },
       );
-      const initializationEnd = next.indexOf("if(i)return r;");
-      if (initializationEnd < 0) return next;
 
-      const prefix = next.slice(0, initializationEnd);
-      const assignments = next
-        .slice(initializationEnd)
-        .replaceAll(':"none"', ":C");
-      return `${prefix}${assignments}`;
-    },
-  );
-
+  const expectedMarker = is69 ? MINIFIED_MARKER_I : MINIFIED_MARKER_S;
   if (
     !patched ||
-    !patched.includes(MINIFIED_MARKER) ||
+    !patched.includes(expectedMarker) ||
     !patched.includes(":C")
   ) {
     throw new Error(
