@@ -1776,6 +1776,18 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       );
 
       await waitFor(() => {
+        if (origin === "self") {
+          // Our own RateLimitGuard is expected UX — analytics only, no Error Tracking.
+          expect(
+            capture.mock.calls.some(
+              (call) =>
+                call[0] === "affiliate_link_failed" &&
+                call[1].failure_reason === "rate_limited",
+            ),
+          ).toBe(true);
+          expect(captureHandledException).not.toHaveBeenCalled();
+          return;
+        }
         expect(captureHandledException).toHaveBeenCalledWith(
           expect.objectContaining({
             message: `affiliate_mint_fallback:rate_limited:${origin}`,
@@ -1792,11 +1804,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     },
   );
 
-  // #1243: the guard now reports WHICH bucket rejected + the retry window. The
-  // screen forwards both as error-tracking context so the next self-inflicted
-  // 429 is decidable per occurrence (per-member `principal` cap vs shared
-  // `client-fallback` defect) without fragmenting the `:self` fingerprint.
-  it("Shop Now > 429 mint carrying bucket + retry-after > forwards them as context on the :self issue", async () => {
+  // #1243 + Error Tracking hygiene: self RATE_LIMITED stays off exceptions even
+  // when the guard returns bucket + retry-after.
+  it("Shop Now > 429 mint carrying bucket + retry-after > self stays off Error Tracking", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockImplementation(
       async ({
         onFallback,
@@ -1838,18 +1848,14 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
 
     await waitFor(() => {
-      expect(captureHandledException).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "affiliate_mint_fallback:rate_limited:self",
-        }),
-        expect.objectContaining({
-          status: 429,
-          code: "RATE_LIMITED",
-          rate_limit_bucket: "client-fallback:edge-unverified",
-          retry_after_seconds: 42,
-          $exception_fingerprint: "affiliate_mint_fallback:rate_limited:self",
-        }),
-      );
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_reason === "rate_limited",
+        ),
+      ).toBe(true);
+      expect(captureHandledException).not.toHaveBeenCalled();
     });
   });
 
