@@ -19,22 +19,32 @@ describe("ApexCharts stacked border-radius patch", () => {
 
     const bundleMarkers = {
       "dist/apexcharts.common.js": [
-        'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
-        ":C",
+        // 6.8 uses `s`; 6.9 uses `i` — either proves the minified patch landed.
+        [
+          'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
+          'B="all"===i.config.plotOptions.bar.borderRadiusWhenStacked',
+        ],
+        [":C"],
       ],
-      "dist/apexcharts.esm.js": ["radiusWhenStackedAll", "midStackRadius"],
+      "dist/apexcharts.esm.js": [["radiusWhenStackedAll"], ["midStackRadius"]],
       "dist/apexcharts.min.js": [
-        'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
-        ":C",
+        [
+          'B="all"===s.config.plotOptions.bar.borderRadiusWhenStacked',
+          'B="all"===i.config.plotOptions.bar.borderRadiusWhenStacked',
+        ],
+        [":C"],
       ],
-      "dist/apexcharts.js": ["radiusWhenStackedAll", "midStackRadius"],
+      "dist/apexcharts.js": [["radiusWhenStackedAll"], ["midStackRadius"]],
     } as const;
 
-    for (const [bundle, markers] of Object.entries(bundleMarkers)) {
+    for (const [bundle, markerGroups] of Object.entries(bundleMarkers)) {
       const source = fs.readFileSync(path.join(apexRoot, bundle), "utf8");
 
-      for (const marker of markers) {
-        expect(source, bundle).toContain(marker);
+      for (const markers of markerGroups) {
+        expect(
+          markers.some((marker) => source.includes(marker)),
+          `${bundle} missing one of: ${markers.join(" | ")}`,
+        ).toBe(true);
       }
     }
   });
