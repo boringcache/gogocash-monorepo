@@ -43,10 +43,10 @@ function setup({
 
 describe("native RevenueCat client", () => {
   /*
-   * #1867 — the hosted paywall is rendered by RevenueCat, not by us, so it does
-   * NOT read the in-app language picker. A member who set the app to Thai on an
-   * English-locale phone saw an English paywall: the one screen in the app that
-   * asks for money was the one screen that ignored their language choice.
+   * #1867 — branded checkout is first-party, but RevenueCat-managed surfaces
+   * (store sheets, Customer Center) do NOT read the in-app language picker.
+   * A member who set the app to Thai on an English-locale phone still saw
+   * English RC chrome unless we pass `preferredUILocaleOverride` at configure.
    *
    * `preferredUILocaleOverride` is a CONFIGURE-TIME option (it maps to the
    * native `preferredLocale` argument) and the SDK's runtime-configuration
@@ -54,7 +54,7 @@ describe("native RevenueCat client", () => {
    * is no runtime locale setter to fall back on. So it has to be right on the
    * first configure call, which is what these three tests hold.
    */
-  it("passes the in-app locale to the SDK so the hosted paywall matches the language picker", async () => {
+  it("passes the in-app locale to the SDK so RevenueCat-managed surfaces match the language picker", async () => {
     const { client, sdk } = setup({ preferredUILocale: "th" });
 
     await client.configure({ apiKey: "appl_public", appUserId: "account-a" });

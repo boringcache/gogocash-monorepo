@@ -199,7 +199,9 @@ export function CustomerMembershipScreen() {
             {tc("Go premium for less than a coffee a week.")}
           </Text>
           <Text style={styles.body}>
-            {tc("Unlock GoGoPass for ฿49/month or ฿490/year:")}
+            {tc(
+              "New members get 3 months free, then ฿49/month or ฿490/year:",
+            )}
           </Text>
           <View style={styles.benefitList}>
             {/* Already composed (translated + numbers interpolated) — no tc here. */}

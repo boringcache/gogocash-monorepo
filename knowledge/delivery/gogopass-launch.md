@@ -64,15 +64,18 @@ Never paste keys or webhook secrets into a ticket or this repository.
 - [ ] Entitlement identifier is exactly `gogopass`.
 - [ ] The current offering contains only the approved monthly and annual
       GoGoPass packages; record every exact product ID for the API allowlist.
-- [ ] Monthly price is THB 49 and annual price is THB 490 on each launch
+- [x] Monthly price is THB 49 and annual price is THB 490 on each launch
       platform. Resolve store-localisation/tax differences before enabling.
       Web Billing prices are immutable after create — wrong THB means new
       products, offering package swap, and `REVENUECAT_GOGOPASS_PRODUCT_IDS`
-      update together.
-- [ ] New-member free trial is exactly 3 months (`P3M`, eligibility
+      update together. **Receipt:** RC v2 `gogopass_*_thb_v2` + offering swap
+      (issue #1867, 2026-08-24).
+- [x] New-member free trial is exactly 3 months (`P3M`, eligibility
       `never_subscribed`) on both monthly and annual Web Billing products.
-- [ ] Customer paywall/checkout discloses trial length and post-trial THB
-      price before purchase (branded checkout + i18n EN/TH/VI).
+      **Receipt:** RC v2 products (issue #1867, 2026-08-24).
+- [x] Customer paywall/checkout discloses trial length and post-trial THB
+      price before purchase (branded checkout hero + plan cards + CTA; i18n
+      EN/TH/VI). **Receipt:** PR #2056 + hero alignment PR.
 - [ ] Project restore behaviour is **Keep with original App User ID**. Record
       the dashboard receipt; `REVENUECAT_RESTORE_BEHAVIOR=keep_original` is an
       operator attestation and cannot configure the dashboard.

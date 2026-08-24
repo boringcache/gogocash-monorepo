@@ -204,7 +204,7 @@ describe("i18n screen copy coverage — CustomerMembershipScreen", () => {
       // hero + billing inline
       "Membership offer",
       "Go premium for less than a coffee a week.",
-      "Unlock GoGoPass for ฿49/month or ฿490/year:",
+      "New members get 3 months free, then ฿49/month or ฿490/year:",
       "Choose your billing",
       "Same membership - pick monthly flexibility or annual savings.",
       "Billing period",
