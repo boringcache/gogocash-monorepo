@@ -41,12 +41,14 @@ describe("posthog native config > env and dependencies", () => {
   });
 
   // D8: pin posthog-js so session_recording config keys stay verifiable against a major.
-  it("pins posthog-js to an exact 1.410.x release (no caret)", () => {
+  // PostHog SDK Health flags 1.410.x as outdated; keep exact pin on current 1.417.x
+  // (newest allowed by root .npmrc min-release-age=7).
+  it("pins posthog-js to an exact 1.417.x release (no caret)", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
     const version = packageJson.dependencies?.["posthog-js"] ?? "";
-    expect(version).toMatch(/^1\.410\.\d+$/);
+    expect(version).toMatch(/^1\.417\.\d+$/);
     expect(version.startsWith("^")).toBe(false);
     expect(version.startsWith("~")).toBe(false);
   });
