@@ -96,6 +96,14 @@ describe("saveAdminAppOpenPopups", () => {
     // Sending [] is how the set is cleared — the API defines it that way.
     expect(JSON.parse(init.body)).toEqual({ popups: [] });
   });
+
+  it("scopes a compiled launch market on the query and omits TH", async () => {
+    request.mockResolvedValue({ popups: [] });
+    await saveAdminAppOpenPopups(client, [], "VN");
+    expect(request.mock.calls[0][0]).toBe("/admin/app-open-popups?market=VN");
+    await saveAdminAppOpenPopups(client, [], "TH");
+    expect(request.mock.calls[1][0]).toBe("/admin/app-open-popups");
+  });
 });
 
 describe("AppOpenPopupSettingsScreen", () => {
@@ -178,5 +186,26 @@ describe("AppOpenPopupSettingsScreen", () => {
       .getAllByRole("button")
       .find((b) => b.textContent === "Review changes")!;
     expect((save as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("cancels a pending replace-set when the market tab changes", async () => {
+    request.mockResolvedValue({
+      popups: [popup({ id: "a" }), popup({ id: "b", order: 2 })],
+    });
+    render(<AppOpenPopupSettingsScreen now={() => NOW} />);
+    await waitFor(() => expect(screen.getAllByText("Remove")).toHaveLength(2));
+    press("Remove");
+    press("Review changes");
+    await waitFor(() =>
+      expect(
+        screen.getByText(/Deletes 1 popup that is saved now/),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "VN" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Deletes 1 popup that is saved now/),
+      ).toBeNull(),
+    );
   });
 });

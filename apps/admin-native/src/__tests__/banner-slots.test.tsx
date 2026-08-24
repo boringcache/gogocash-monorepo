@@ -10,11 +10,12 @@ vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
 }));
 let writesEnabled = true;
+let countrySet: "all" | readonly string[] | undefined = "all";
 vi.mock("@admin/auth/AdminSessionProvider", () => ({
   useSharedAdminSession: () => ({
     state: {
       status: "signed-in",
-      identity: { _id: "a1", role: "superadmin", writesEnabled },
+      identity: { _id: "a1", role: "superadmin", writesEnabled, countrySet },
     },
     signIn: vi.fn(),
     signOut: vi.fn(),
@@ -41,7 +42,11 @@ const slot = (over: Partial<BannerSlot> = {}): BannerSlot => ({
   ...over,
 });
 
-beforeEach(() => request.mockReset());
+beforeEach(() => {
+  request.mockReset();
+  writesEnabled = true;
+  countrySet = "all";
+});
 
 describe("readSlots", () => {
   it("projects the suffixed object into five slots", () => {
@@ -97,6 +102,14 @@ describe("saveBannerSlot", () => {
     expect(request.mock.calls[0][0]).toBe(
       "/admin/banner-specific-page/all-brands",
     );
+  });
+
+  it("scopes a compiled launch market on the query and omits TH", async () => {
+    request.mockResolvedValue({});
+    await saveBannerSlot(client, "home", slot(), "VN");
+    expect(request.mock.calls[0][0]).toBe("/admin/banner-home?market=VN");
+    await saveBannerSlot(client, "home", slot(), "TH");
+    expect(request.mock.calls[1][0]).toBe("/admin/banner-home");
   });
 });
 
@@ -184,6 +197,31 @@ describe("BannerSlotsScreen", () => {
       expect(request.mock.calls.some(([, i]) => i?.method === "POST")).toBe(
         true,
       ),
+    );
+  });
+
+  it("does not fetch CMS for an empty country assignment", async () => {
+    countrySet = [];
+    render(<BannerSlotsScreen surface="home" />);
+    await waitFor(() =>
+      expect(screen.getByText("Home page banner")).toBeTruthy(),
+    );
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("cancels a pending write when the market tab changes", async () => {
+    request.mockResolvedValue({ enabled_1: true, link_1: "x" });
+    render(<BannerSlotsScreen surface="home" />);
+    await waitFor(() =>
+      expect(screen.getAllByText("Take down").length).toBeGreaterThan(0),
+    );
+    press("Take down");
+    await waitFor(() =>
+      expect(screen.getByText(/Take slot 1 off/)).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "VN" }));
+    await waitFor(() =>
+      expect(screen.queryByText(/Take slot 1 off/)).toBeNull(),
     );
   });
 });

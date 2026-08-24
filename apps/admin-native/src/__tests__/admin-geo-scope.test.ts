@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cmsMarketsForCountrySet,
+  defaultCmsMarket,
+  resolveAdminCmsMarket,
+  withAdminCmsMarket,
+} from "@admin/api/adminCmsMarket";
+import {
   canFetchForCountrySet,
   clampedListMarket,
   filterBrandCountries,
@@ -57,5 +63,40 @@ describe("adminGeoScope", () => {
         "TH",
       ]),
     ).toEqual(["Thailand"]);
+  });
+});
+
+describe("adminCmsMarket", () => {
+  it("omits TH from the query and appends other compiled markets", () => {
+    expect(withAdminCmsMarket("/admin/banner-home")).toBe("/admin/banner-home");
+    expect(withAdminCmsMarket("/admin/banner-home", "TH")).toBe(
+      "/admin/banner-home",
+    );
+    expect(withAdminCmsMarket("/admin/banner-home", "PH")).toBe(
+      "/admin/banner-home?market=PH",
+    );
+    expect(withAdminCmsMarket("/admin/banner-home?foo=1", "VN")).toBe(
+      "/admin/banner-home?foo=1&market=VN",
+    );
+    expect(withAdminCmsMarket("/admin/banner-home", "SG")).toBe(
+      "/admin/banner-home",
+    );
+  });
+
+  it("restricts chips to the assigned compiled markets", () => {
+    expect(cmsMarketsForCountrySet("all")).toEqual(["TH", "VN", "PH", "LA"]);
+    expect(cmsMarketsForCountrySet(["VN"])).toEqual(["VN"]);
+    expect(cmsMarketsForCountrySet([])).toEqual([]);
+    expect(defaultCmsMarket(["VN"])).toBe("VN");
+    expect(defaultCmsMarket("all")).toBe("TH");
+  });
+
+  it("does not fold an empty assignment into Thailand", () => {
+    expect(resolveAdminCmsMarket([])).toBeNull();
+    expect(resolveAdminCmsMarket([], "TH")).toBeNull();
+    expect(resolveAdminCmsMarket(["SG"])).toBeNull();
+    expect(resolveAdminCmsMarket(["VN"], "TH")).toBe("VN");
+    expect(resolveAdminCmsMarket("all", "VN")).toBe("VN");
+    expect(resolveAdminCmsMarket(["TH", "VN"])).toBe("TH");
   });
 });

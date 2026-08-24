@@ -18,6 +18,7 @@ import type {
   AppOpenPopupSetResponse,
 } from "@gogocash/contracts";
 
+import { withAdminCmsMarket } from "./adminCmsMarket";
 import type { AdminApiClient } from "./client";
 
 export const ADMIN_APP_OPEN_POPUPS_PATH = "/admin/app-open-popups";
@@ -25,9 +26,10 @@ export const ADMIN_APP_OPEN_POPUPS_PATH = "/admin/app-open-popups";
 /** The WHOLE admin set — including disabled and expired popups. */
 export async function fetchAdminAppOpenPopups(
   client: AdminApiClient,
+  market?: string,
 ): Promise<AppOpenPopup[]> {
   const body = await client.request<AppOpenPopupSetResponse>(
-    ADMIN_APP_OPEN_POPUPS_PATH,
+    withAdminCmsMarket(ADMIN_APP_OPEN_POPUPS_PATH, market),
   );
   // The envelope is { popups }, not { data } — this endpoint predates the
   // list conventions the other admin routes follow.
@@ -43,9 +45,10 @@ export async function fetchAdminAppOpenPopups(
 export async function saveAdminAppOpenPopups(
   client: AdminApiClient,
   popups: readonly AppOpenPopupInput[],
+  market?: string,
 ): Promise<AppOpenPopup[]> {
   const body = await client.request<AppOpenPopupSetResponse>(
-    ADMIN_APP_OPEN_POPUPS_PATH,
+    withAdminCmsMarket(ADMIN_APP_OPEN_POPUPS_PATH, market),
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },

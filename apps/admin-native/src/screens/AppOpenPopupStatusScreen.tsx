@@ -25,10 +25,12 @@ import {
 
 import {
   type AppOpenPopup,
+  countryTimezone,
   getAppOpenPopupUiStatus,
   listInactiveBannerSlots,
 } from "@gogocash/contracts";
 
+import { resolveAdminCmsMarket } from "@admin/api/adminCmsMarket";
 import { fetchAdminAppOpenPopups } from "@admin/api/appOpenPopupApi";
 import {
   BANNER_SURFACES,
@@ -37,6 +39,8 @@ import {
   fetchBannerSurfaceData,
 } from "@admin/api/bannerSlotApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
+import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
+import { CmsMarketBar, initialCmsMarket } from "@admin/screens/CmsMarketBar";
 import {
   buttonStyle,
   buttonTextStyle,
@@ -54,10 +58,11 @@ const SURFACE_ORDER = Object.keys(BANNER_SURFACES) as BannerSurfaceId[];
 export function summarizeAppOpenPopupStatuses(
   popups: readonly AppOpenPopup[],
   now: Date,
+  timezone?: string,
 ): { active: number; needsImage: number; scheduled: number } {
   return popups.reduce(
     (summary, popup) => {
-      const status = getAppOpenPopupUiStatus(popup, now);
+      const status = getAppOpenPopupUiStatus(popup, now, timezone);
       if (status === "Active") summary.active += 1;
       if (status === "Needs image") summary.needsImage += 1;
       if (status === "Scheduled") summary.scheduled += 1;
@@ -73,6 +78,14 @@ export function AppOpenPopupStatusScreen({
   now?: () => Date;
 }) {
   const styles = useThemedStyles(createPopupStatusStyles);
+  const { state: sessionState } = useSharedAdminSession();
+  const countrySet =
+    sessionState.status === "signed-in"
+      ? sessionState.identity.countrySet
+      : undefined;
+  const [market, setMarket] = useState(() => initialCmsMarket(countrySet));
+  const scopedMarket = resolveAdminCmsMarket(countrySet, market);
+  const timezone = countryTimezone(scopedMarket ?? undefined);
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -82,9 +95,20 @@ export function AppOpenPopupStatusScreen({
   const [slotsError, setSlotsError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!scopedMarket) {
+      setPopups([]);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
-      setPopups(await fetchAdminAppOpenPopups(await getSharedAdminApiClient()));
+      setPopups(
+        await fetchAdminAppOpenPopups(
+          await getSharedAdminApiClient(),
+          scopedMarket,
+        ),
+      );
       setError(null);
     } catch (caught) {
       // Rows are NOT cleared. "Could not load" and "there are no popups" are
@@ -93,16 +117,25 @@ export function AppOpenPopupStatusScreen({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [scopedMarket]);
 
   // Raw data in state, derivation at render: the inactive list depends on
   // `now`, and putting `now` in a fetch callback would refetch every render.
   const loadSlots = useCallback(async () => {
+    if (!scopedMarket) {
+      setSurfaceData({});
+      setSlotsError(null);
+      return;
+    }
     try {
       const client = await getSharedAdminApiClient();
       const entries = await Promise.all(
         SURFACE_ORDER.map(async (surface) => {
-          const data = await fetchBannerSurfaceData(client, surface);
+          const data = await fetchBannerSurfaceData(
+            client,
+            surface,
+            scopedMarket,
+          );
           return [surface, data] as const;
         }),
       );
@@ -115,7 +148,7 @@ export function AppOpenPopupStatusScreen({
         caught instanceof Error ? caught.message : "Could not load.",
       );
     }
-  }, []);
+  }, [scopedMarket]);
 
   useEffect(() => {
     void load();
@@ -123,7 +156,7 @@ export function AppOpenPopupStatusScreen({
   }, [load, loadSlots]);
 
   const at = now();
-  const summary = summarizeAppOpenPopupStatuses(popups, at);
+  const summary = summarizeAppOpenPopupStatuses(popups, at, timezone);
   const inactiveSections = SURFACE_ORDER.map((surface) => {
     const { title, managedSlots } = BANNER_SURFACES[surface];
     const rows = surfaceData?.[surface]
@@ -142,6 +175,12 @@ export function AppOpenPopupStatusScreen({
   return (
     <View style={styles.container} testID="popup-status-screen">
       <Text style={styles.heading}>Popup status · read only</Text>
+      <CmsMarketBar
+        countrySet={countrySet}
+        market={market}
+        onChange={setMarket}
+      />
+      <Text style={styles.summary}>{timezone}</Text>
       <Text style={styles.summary}>
         {summary.active} active · {summary.scheduled} scheduled ·{" "}
         {summary.needsImage} need an image
@@ -174,7 +213,7 @@ export function AppOpenPopupStatusScreen({
             {/* Contracts derives the label so this screen, the web admin and
                 the public feed cannot disagree about what "Active" means. */}
             <Text style={styles.status}>
-              {getAppOpenPopupUiStatus(item, at)}
+              {getAppOpenPopupUiStatus(item, at, timezone)}
             </Text>
           </View>
         )}

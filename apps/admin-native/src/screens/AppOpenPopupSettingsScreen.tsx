@@ -19,9 +19,11 @@ import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import {
   type AppOpenPopup,
   type AppOpenPopupInput,
+  countryTimezone,
   getAppOpenPopupUiStatus,
 } from "@gogocash/contracts";
 
+import { resolveAdminCmsMarket } from "@admin/api/adminCmsMarket";
 import {
   describePopupSetSave,
   fetchAdminAppOpenPopups,
@@ -29,6 +31,7 @@ import {
 } from "@admin/api/appOpenPopupApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
+import { CmsMarketBar, initialCmsMarket } from "@admin/screens/CmsMarketBar";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 import {
@@ -55,15 +58,30 @@ export function AppOpenPopupSettingsScreen({
   now?: () => Date;
 }) {
   const styles = useThemedStyles(createPopupSettingsStyles);
+  const { state: sessionState } = useSharedAdminSession();
+  const countrySet =
+    sessionState.status === "signed-in"
+      ? sessionState.identity.countrySet
+      : undefined;
+  const [market, setMarket] = useState(() => initialCmsMarket(countrySet));
+  const scopedMarket = resolveAdminCmsMarket(countrySet, market);
   /** Server truth, as last read. The baseline the removal count is against. */
   const [saved, setSaved] = useState<readonly AppOpenPopup[]>([]);
   const [draft, setDraft] = useState<readonly AppOpenPopup[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const timezone = countryTimezone(scopedMarket ?? undefined);
 
   const load = useCallback(async () => {
+    if (!scopedMarket) {
+      setSaved([]);
+      setDraft([]);
+      setLoadError(null);
+      return;
+    }
     try {
       const rows = await fetchAdminAppOpenPopups(
         await getSharedAdminApiClient(),
+        scopedMarket,
       );
       setSaved(rows);
       setDraft(rows);
@@ -73,22 +91,25 @@ export function AppOpenPopupSettingsScreen({
         caught instanceof Error ? caught.message : "Could not load.",
       );
     }
-  }, []);
+  }, [scopedMarket]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const run = useCallback(async () => {
+    if (!scopedMarket) return;
     const client = await getSharedAdminApiClient();
-    const rows = await saveAdminAppOpenPopups(client, draft.map(toInput));
+    const rows = await saveAdminAppOpenPopups(
+      client,
+      draft.map(toInput),
+      scopedMarket,
+    );
     // Adopt the SERVER's set, not the draft. Order is server-assigned, so the
     // draft is not what now exists even on success.
     setSaved(rows);
     setDraft(rows);
-  }, [draft]);
-
-  const { state: sessionState } = useSharedAdminSession();
+  }, [draft, scopedMarket]);
 
   // Default deny: the server has to say yes, and it re-says it every refresh.
 
@@ -123,6 +144,15 @@ export function AppOpenPopupSettingsScreen({
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>App-open popups</Text>
+      <CmsMarketBar
+        countrySet={countrySet}
+        market={market}
+        onChange={(next) => {
+          mutation.cancel();
+          setMarket(next);
+        }}
+      />
+      <Text style={styles.status}>{timezone}</Text>
 
       {loadError ? (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -142,7 +172,7 @@ export function AppOpenPopupSettingsScreen({
               {item.order}. {item.link.trim() || "No link"}
             </Text>
             <Text style={styles.status}>
-              {getAppOpenPopupUiStatus(item, at)}
+              {getAppOpenPopupUiStatus(item, at, timezone)}
             </Text>
             <View style={styles.actions}>
               <Pressable
