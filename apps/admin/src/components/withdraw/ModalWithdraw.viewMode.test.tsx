@@ -146,7 +146,7 @@ describe("withdraw modal > version 2: already decided", () => {
       />,
     );
 
-    expect(body()).toMatch(/Total Payout/);
+    expect(body()).toMatch(/Amount to transfer/);
     expect(screen.getByTestId("slip-image")).toBeInTheDocument();
     expect(body()).toMatch(/Status/);
     expect(body()).toMatch(/Approved/i);
@@ -163,7 +163,7 @@ describe("withdraw modal > version 2: already decided", () => {
       />,
     );
 
-    expect(body()).toMatch(/Total Payout/);
+    expect(body()).toMatch(/Amount to transfer/);
     expect(body()).toMatch(/Status/);
     expect(body()).toMatch(/Rejected/i);
     expect(body()).toMatch(/Account name does not match\./);
@@ -183,7 +183,7 @@ describe("withdraw modal > version 2: already decided", () => {
 
     expect(statusSelect()).toBeNull();
     expect(saveButton()).toBeNull();
-    expect(body()).toMatch(/Total Payout/);
+    expect(body()).toMatch(/Amount to transfer/);
     expect(body()).toMatch(/Paid/i);
   });
 

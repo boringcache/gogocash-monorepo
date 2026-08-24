@@ -226,6 +226,16 @@ describe("withdraw screen > the two tables", () => {
     expect(queue.queryByText(/Conversion IDs:|No Conversion IDs/)).toBeNull();
     // Age is what the queue is triaged on, so it must survive the trim.
     expect(queue.getByText(/^Created At:/)).toBeInTheDocument();
+    // Transfer sum = bank send amount (wallet − fee), not wallet deduction.
+    expect(
+      queue.getByText((_, el) =>
+        Boolean(
+          el?.tagName === "P" &&
+            /To transfer:/.test(el.textContent ?? "") &&
+            /480\.00 THB/.test(el.textContent ?? ""),
+        ),
+      ),
+    ).toBeInTheDocument();
 
     const handled = within(handledTable());
     expect(handled.getByText(/^Currency:/)).toBeInTheDocument();
@@ -257,7 +267,7 @@ describe("withdraw screen > the two tables", () => {
       "#",
       "Detail",
       "Method",
-      "Amount",
+      "Amount / transfer",
       "User",
       "Status",
       "Actions",
