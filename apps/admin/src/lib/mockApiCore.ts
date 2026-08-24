@@ -77,7 +77,7 @@ import {
   HOME_MARKET_ALWAYS_LAUNCHED_MESSAGE,
   MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
   MAX_APP_OPEN_POPUPS,
-  COMPILED_COUNTRIES,
+  SEEDED_COUNTRIES,
   SEEDED_COUNTRY_CODES,
   isCompleteHomeLayout,
   resolveAppChromeMatrix,
@@ -3887,7 +3887,7 @@ function mockAppChromeView() {
   };
 }
 
-const mockCountries: CountryRecord[] = COMPILED_COUNTRIES.map((row) => ({
+const mockCountries: CountryRecord[] = SEEDED_COUNTRIES.map((row) => ({
   ...row,
 }));
 
@@ -3917,8 +3917,6 @@ function mockMarketAvailabilityView() {
     mockCountryCodes(),
   );
 
-  // PH deliberately reports a MISSING fee rule: that is the real outstanding
-  // #1898 item, and it is what makes the readiness warning visible locally.
   const readiness = mockCountries.map((country) => {
     if (country.iso2 === "TH") {
       return {
@@ -3927,18 +3925,11 @@ function mockMarketAvailabilityView() {
         legalVariants: 0,
       };
     }
-    if (country.iso2 === "VN") {
-      return {
-        market: "VN",
-        feeRule: "ready" as const,
-        feeRuleCurrency: "USD",
-        legalVariants: 1,
-      };
-    }
     return {
       market: country.iso2,
-      feeRule: "missing" as const,
-      legalVariants: 0,
+      feeRule: "ready" as const,
+      feeRuleCurrency: "USD",
+      legalVariants: country.iso2 === "VN" ? 1 : 0,
     };
   });
 
@@ -4040,7 +4031,7 @@ async function handleMockPATCH(
       const feeRule = mockMarketAvailabilityView().readiness.find(
         (row) => row.market === market,
       )?.feeRule;
-      if (feeRule === "missing") {
+      if (feeRule !== "ready" && feeRule !== "not-required") {
         return jsonErr(409, {
           message: MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
         });

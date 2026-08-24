@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { WithdrawService } from './withdraw.service';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
@@ -129,6 +130,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
   controllers: [WithdrawController],
   providers: [
     WithdrawService,
+    StablecoinWithdrawFeeSeed,
     UserContactOtpService,
     JwtService,
     TasksService,

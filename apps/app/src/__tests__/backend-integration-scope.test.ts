@@ -297,6 +297,11 @@ describe("backendIntegrationScope", () => {
     expect(resolvePayoutMethodTabs("fixtures", { market: "PH" })).toEqual([
       "crypto",
     ]);
+    for (const market of ["LA", "ID", "SG", "MY", "MM"] as const) {
+      expect(resolvePayoutMethodTabs("backend", { market })).toEqual([
+        "crypto",
+      ]);
+    }
     // TH keeps the historical MiniPay-runtime-only gate; an absent or
     // unknown market behaves like TH.
     expect(resolvePayoutMethodTabs("backend", { market: "TH" })).toEqual([

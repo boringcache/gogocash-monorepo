@@ -19,10 +19,10 @@
  */
 
 import {
-  COMPILED_COUNTRIES,
   COMPILED_COUNTRY_CODES,
   countryByIso2,
   parseIso2,
+  SEEDED_COUNTRIES,
   type CountryPayoutRail,
   type CountryRecord,
 } from "./country-registry.ts";
@@ -40,6 +40,22 @@ export type WithdrawMarket = string;
  * folded here — read paths fail closed instead.
  */
 export const DEFAULT_WITHDRAW_MARKET: WithdrawMarket = "TH";
+
+/**
+ * Shared USDT/USDC intake numbers for every USD-lane market (VN/PH/LA/ID/SG/MY/MM).
+ * HQ still Resume-withdrawals from Availability. Seed skips a country that
+ * already has a USD region row so an operator edit is not undone on boot.
+ */
+export const STABLECOIN_WITHDRAW_FEE_USD = 1;
+export const STABLECOIN_MINIMUM_WITHDRAW_USD = 5;
+
+export function usdLaneCountryCodes(
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
+): readonly string[] {
+  return countries
+    .filter((country) => country.fee_lane === "USD")
+    .map((country) => country.iso2);
+}
 
 export type PayoutRail = CountryPayoutRail;
 
@@ -59,12 +75,12 @@ export function toWithdrawMarket(value: unknown): WithdrawMarket {
  * Payout rails a market may use.
  *
  * Absent/malformed market → compiled Thailand rails (legacy accounts).
- * A recognised ISO-2 not in the country list → no rails (fail-closed).
+ * A recognised ISO-2 not in the seeded country list → no rails (fail-closed).
  * Never inherit Thailand's bank/PromptPay because the code was unknown.
  */
 export function allowedPayoutRailsForMarket(
   market: unknown,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): readonly PayoutRail[] {
   const iso2 = parseIso2(market);
   if (!iso2) {
@@ -79,7 +95,7 @@ export function allowedPayoutRailsForMarket(
 export function isPayoutRailAllowedForMarket(
   market: unknown,
   rail: PayoutRail,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): boolean {
   return allowedPayoutRailsForMarket(market, countries).includes(rail);
 }
@@ -87,7 +103,7 @@ export function isPayoutRailAllowedForMarket(
 /** True when a market has no fiat rail at all, so stablecoin is its only payout. */
 export function isStablecoinOnlyMarket(
   market: unknown,
-  countries: readonly CountryRecord[] = COMPILED_COUNTRIES,
+  countries: readonly CountryRecord[] = SEEDED_COUNTRIES,
 ): boolean {
   const rails = allowedPayoutRailsForMarket(market, countries);
   return !rails.includes("bank") && !rails.includes("promptpay");

@@ -163,6 +163,25 @@ describe('resolveBaseWithdrawFee', () => {
     });
   });
 
+  it('resolveBaseWithdrawFee > given the shared USD 1 / min 5 crypto lane > then quotes it for MM', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      ...feeRate,
+      withdraw_regions: [
+        {
+          countryCode: 'MM',
+          currency: 'USD',
+          feeWithdraw: 1,
+          minimumWithdraw: 5,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'MM')).toEqual({
+      baseFee: 1,
+      minWithdraw: 5,
+      currency: 'USD',
+    });
+  });
+
   it('resolveBaseWithdrawFee > given a market with no matching rule > then falls back to the scalar lane', () => {
     const withRegions: WithdrawFeeRateLike = {
       ...feeRate,

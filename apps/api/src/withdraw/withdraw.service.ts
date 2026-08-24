@@ -50,7 +50,7 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
-import { COMPILED_COUNTRIES } from '@gogocash/contracts';
+import { SEEDED_COUNTRIES } from '@gogocash/contracts';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -419,14 +419,14 @@ export class WithdrawService {
 
   /**
    * Runtime payout rails. Missing CountriesService (unit tests that
-   * construct this class by hand) falls back to the compiled seed.
-   * Production always injects the registry so Create country can open
-   * crypto for a new ISO-2 without a binary bump.
+   * construct this class by hand) falls back to the seeded merchandising
+   * tenants. Production always injects the registry so Create country can
+   * open crypto for a new ISO-2 without a binary bump.
    */
   private async payoutRailCountries() {
     return this.countries
       ? (await this.countries.list()).countries
-      : COMPILED_COUNTRIES;
+      : SEEDED_COUNTRIES;
   }
 
   /**
