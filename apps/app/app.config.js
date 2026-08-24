@@ -19,6 +19,16 @@ const appIdentity = {
   androidPackage: "co.gogocash.app",
 };
 
+// Sign In with Apple entitlement for the App Store profile.
+// false = Option B store IPA (matches public 1.0: phone + email only). Required
+// while GOGO HOLDING org enrollment is still processing and Identifiers cannot
+// enable Sign In with Apple — `usesAppleSignIn: true` fails signing
+// (`com.apple.developer.applesignin` missing from the App Store profile).
+// Flip to true only after Apple Developer → Identifiers → co.gogocash.app →
+// Sign In with Apple is enabled and `eas credentials -p ios` has refreshed the
+// profile (Option A).
+const appleSignInEntitlementEnabled = false;
+
 const workspaceRoot =
   process.env.GITHUB_WORKSPACE || process.cwd().replace(/\/apps\/app$/, "");
 
@@ -271,7 +281,7 @@ const mobileExpoConfig = ({ config }) => ({
     // in the Apple Developer console. If it is not, the entitlement in the binary
     // does not match the provisioning profile and the build fails to SIGN, which
     // is a confusing place to discover a console setting.
-    usesAppleSignIn: true,
+    usesAppleSignIn: appleSignInEntitlementEnabled,
     // Standard HTTPS / OS crypto only — export-compliance boolean for ASC.
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
@@ -497,6 +507,11 @@ const mobileExpoConfig = ({ config }) => ({
       process.env.EXPO_PUBLIC_FRONTEND_URL ?? envDefaults.frontendUrl,
     googleWebClientId,
     googleIosClientId,
+    // Mirrors `ios.usesAppleSignIn`. JS reads this so iOS never advertises
+    // Apple/Google when the entitlement is off (`isAvailableAsync` only checks
+    // the OS, not the app entitlement — without this, Option B would flash a
+    // 4.8-illegal Google-alone path).
+    appleSignInEntitlementEnabled,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST ?? "",
     posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY ?? "",
     gaMeasurementId: process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID ?? "",

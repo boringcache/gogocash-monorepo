@@ -1,14 +1,32 @@
+import Constants from "expo-constants";
 import { useEffect, useState } from "react";
 import { Platform } from "react-native";
+
+/**
+ * Whether this binary was built with the Sign In with Apple entitlement
+ * (`ios.usesAppleSignIn` / `extra.appleSignInEntitlementEnabled`).
+ *
+ * `expo-apple-authentication`'s `isAvailableAsync()` only answers "does this OS
+ * support Apple Sign In?" — not "does this IPA have the entitlement?". Option B
+ * store builds ship with the entitlement off so signing succeeds while Apple
+ * Developer enrollment is pending; without this compile-time gate, the probe
+ * would default-advertise Apple+Google and risk Guideline 4.8 (Google alone).
+ */
+export function isAppleSignInEntitlementEnabled(): boolean {
+  const extra = Constants.expoConfig?.extra as
+    | { appleSignInEntitlementEnabled?: unknown }
+    | undefined;
+  return extra?.appleSignInEntitlementEnabled === true;
+}
 
 /**
  * Whether this binary can offer Sign in with Apple, for gating what the sign-in
  * screen advertises.
  *
- * Mirrors `useNativeFirebaseAuthAvailable`: defaults to `true` on iOS and flips
- * false only on a PROVEN failure. The reasoning is stronger here than for Google
- * — App Review Guideline 4.8 *requires* the button to be present, and the
- * `version` bump that ships the native module guarantees it is in the binary, so
+ * Defaults to `true` on iOS only when the entitlement is compiled in, and flips
+ * false on a PROVEN probe failure. App Review Guideline 4.8 *requires* the
+ * button when third-party login is offered; the `version` bump that ships the
+ * native module guarantees it is in the binary when the entitlement is on, so
  * a button that blinks out on a healthy launch is the worse error by a distance.
  *
  * Never true off iOS: `expo-apple-authentication` has no Android implementation,
@@ -17,10 +35,14 @@ import { Platform } from "react-native";
  * bundle just to answer "no".
  */
 export function useNativeAppleSignInAvailable(): boolean {
-  const [available, setAvailable] = useState(Platform.OS === "ios");
+  const entitlementOn = isAppleSignInEntitlementEnabled();
+  const [available, setAvailable] = useState(
+    Platform.OS === "ios" && entitlementOn,
+  );
 
   useEffect(() => {
-    if (Platform.OS !== "ios") {
+    if (Platform.OS !== "ios" || !entitlementOn) {
+      setAvailable(false);
       return;
     }
     let active = true;
@@ -42,7 +64,7 @@ export function useNativeAppleSignInAvailable(): boolean {
     return () => {
       active = false;
     };
-  }, []);
+  }, [entitlementOn]);
 
   return available;
 }

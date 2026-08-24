@@ -3,8 +3,9 @@
 This runbook prepares iOS releases. **iOS 1.0 is already public** on the App
 Store (App Store Connect: **Ready for Distribution**, founder receipt
 2026-08-24). Use [knowledge/delivery/app-store-review.md](../knowledge/delivery/app-store-review.md)
-for live status. Further IPAs are normal updates — still blocked on Sign in
-with Apple capability before any Apple/Google restore build.
+for live status. Further IPAs that restore Apple/Google stay blocked until org
+enrollment finishes and Sign in with Apple is enabled on the App ID. **Option B**
+store updates (entitlement off, phone + email only) can ship meanwhile.
 
 ## Source contract
 
