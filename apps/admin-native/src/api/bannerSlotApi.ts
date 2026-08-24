@@ -13,6 +13,7 @@
  * without a file picker: the phone job is taking a slot down or changing its
  * schedule, not replacing artwork.
  */
+import { withAdminCmsMarket } from "./adminCmsMarket";
 import type { AdminApiClient } from "./client";
 
 export const BANNER_SLOT_IDS = [1, 2, 3, 4, 5] as const;
@@ -97,8 +98,11 @@ export function readSlots(data: BannerData | null | undefined): BannerSlot[] {
 export async function fetchBannerSurface(
   client: AdminApiClient,
   surface: BannerSurfaceId,
+  market?: string,
 ): Promise<BannerSlot[]> {
-  const body = await client.request<BannerData>(BANNER_SURFACES[surface].path);
+  const body = await client.request<BannerData>(
+    withAdminCmsMarket(BANNER_SURFACES[surface].path, market),
+  );
   return readSlots(body);
 }
 
@@ -109,8 +113,11 @@ export async function fetchBannerSurface(
 export async function fetchBannerSurfaceData(
   client: AdminApiClient,
   surface: BannerSurfaceId,
+  market?: string,
 ): Promise<BannerData> {
-  return client.request<BannerData>(BANNER_SURFACES[surface].path);
+  return client.request<BannerData>(
+    withAdminCmsMarket(BANNER_SURFACES[surface].path, market),
+  );
 }
 
 /**
@@ -125,6 +132,7 @@ export async function saveBannerSlot(
   client: AdminApiClient,
   surface: BannerSurfaceId,
   slot: BannerSlot,
+  market?: string,
 ): Promise<void> {
   const form = new URLSearchParams();
   form.set(`link_${slot.slot}`, slot.link);
@@ -132,11 +140,14 @@ export async function saveBannerSlot(
   form.set(`start_date_${slot.slot}`, slot.startDate);
   form.set(`end_date_${slot.slot}`, slot.endDate);
 
-  await client.request(BANNER_SURFACES[surface].path, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: form.toString(),
-  });
+  await client.request(
+    withAdminCmsMarket(BANNER_SURFACES[surface].path, market),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+    },
+  );
 }
 
 /** What the confirmation says. Exported so the wording is test-pinned. */

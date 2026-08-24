@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { resolveAdminCmsMarket } from "@admin/api/adminCmsMarket";
 import {
   type BannerSlot,
   type BannerSurfaceId,
@@ -23,6 +24,7 @@ import {
 } from "@admin/api/bannerSlotApi";
 import { getSharedAdminApiClient } from "@admin/api/sharedClient";
 import { useSharedAdminSession } from "@admin/auth/AdminSessionProvider";
+import { CmsMarketBar, initialCmsMarket } from "@admin/screens/CmsMarketBar";
 import { ConfirmWriteSheet } from "@admin/mutations/ConfirmWriteSheet";
 import { useConfirmedMutation } from "@admin/mutations/useConfirmedMutation";
 import {
@@ -39,33 +41,52 @@ import {
 
 export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
   const styles = useThemedStyles(createBannerSlotsStyles);
+  const { state: sessionState } = useSharedAdminSession();
+  const countrySet =
+    sessionState.status === "signed-in"
+      ? sessionState.identity.countrySet
+      : undefined;
+  const [market, setMarket] = useState(() => initialCmsMarket(countrySet));
+  const scopedMarket = resolveAdminCmsMarket(countrySet, market);
   const [slots, setSlots] = useState<readonly BannerSlot[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<BannerSlot | null>(null);
 
   const load = useCallback(async () => {
+    if (!scopedMarket) {
+      setSlots([]);
+      setError(null);
+      return;
+    }
     try {
       setSlots(
-        await fetchBannerSurface(await getSharedAdminApiClient(), surface),
+        await fetchBannerSurface(
+          await getSharedAdminApiClient(),
+          surface,
+          scopedMarket,
+        ),
       );
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not load.");
     }
-  }, [surface]);
+  }, [surface, scopedMarket]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   const run = useCallback(async () => {
-    if (!target) return;
-    await saveBannerSlot(await getSharedAdminApiClient(), surface, target);
+    if (!target || !scopedMarket) return;
+    await saveBannerSlot(
+      await getSharedAdminApiClient(),
+      surface,
+      target,
+      scopedMarket,
+    );
     // Re-read: the server owns what a slot looks like after a write.
     await load();
-  }, [target, surface, load]);
-
-  const { state: sessionState } = useSharedAdminSession();
+  }, [target, surface, load, scopedMarket]);
 
   // Default deny: the server has to say yes, and it re-says it every refresh.
 
@@ -84,6 +105,15 @@ export function BannerSlotsScreen({ surface }: { surface: BannerSurfaceId }) {
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>{BANNER_SURFACES[surface].title}</Text>
+      <CmsMarketBar
+        countrySet={countrySet}
+        market={market}
+        onChange={(next) => {
+          mutation.cancel();
+          setTarget(null);
+          setMarket(next);
+        }}
+      />
 
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>

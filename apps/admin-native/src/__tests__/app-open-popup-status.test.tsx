@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 // Themed components need a provider: useThemedStyles throws without one so
 // that unstyled UI fails loudly rather than silently.
 import { renderWithTheme as render } from "@admin/test-support/renderWithTheme";
@@ -10,6 +10,16 @@ import type { AppOpenPopup } from "@gogocash/contracts";
 const request = vi.fn();
 vi.mock("@admin/api/sharedClient", () => ({
   getSharedAdminApiClient: async () => ({ request }),
+}));
+vi.mock("@admin/auth/AdminSessionProvider", () => ({
+  useSharedAdminSession: () => ({
+    state: {
+      status: "signed-in",
+      identity: { _id: "a1", role: "superadmin", writesEnabled: true },
+    },
+    signIn: vi.fn(),
+    signOut: vi.fn(),
+  }),
 }));
 
 beforeEach(() => {
@@ -27,12 +37,13 @@ function mockApiByPath({
   popupsError = null as Error | null,
 }) {
   request.mockImplementation((path: string) => {
-    if (path === "/admin/app-open-popups") {
+    const route = path.split("?")[0];
+    if (route === "/admin/app-open-popups") {
       return popupsError
         ? Promise.reject(popupsError)
         : Promise.resolve({ popups });
     }
-    const surface = surfaces[path];
+    const surface = surfaces[route] ?? surfaces[path];
     if (surface instanceof Error) return Promise.reject(surface);
     return Promise.resolve(surface ?? {});
   });
@@ -120,6 +131,12 @@ describe("fetchAdminAppOpenPopups", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it("scopes a compiled launch market on the query", async () => {
+    request.mockResolvedValueOnce({ popups: [] });
+    await fetchAdminAppOpenPopups({ request } as never, "PH");
+    expect(request).toHaveBeenCalledWith("/admin/app-open-popups?market=PH");
+  });
+
   it("returns an empty list rather than throwing on a shape it does not expect", async () => {
     request.mockResolvedValueOnce({ data: [popup()] });
     await expect(
@@ -181,6 +198,22 @@ describe("AppOpenPopupStatusScreen", () => {
     // No save, no reorder, no delete. saveAdminAppOpenPopups is a replace-set
     // write and is deliberately not ported.
     expect(screen.getAllByRole("button")[0].textContent).toBe("Refresh");
+  });
+
+  it("reloads popups for the selected market", async () => {
+    mockApiByPath({ popups: [popup()] });
+    render(<AppOpenPopupStatusScreen now={() => NOW} />);
+    await waitFor(() => expect(screen.getByText("Refresh")).toBeTruthy());
+    request.mockClear();
+    mockApiByPath({ popups: [popup({ link: "https://gogocash.co/vn" })] });
+    fireEvent.click(screen.getByRole("tab", { name: "VN" }));
+    await waitFor(() =>
+      expect(
+        request.mock.calls.some(([path]) =>
+          String(path).includes("market=VN"),
+        ),
+      ).toBe(true),
+    );
   });
 });
 
