@@ -16,7 +16,10 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import { captureHandledException } from "@mobile/observability/client";
-import { classifyClientError } from "@mobile/observability/exceptionIdentity";
+import {
+  classifyClientError,
+  isExpectedClientException,
+} from "@mobile/observability/exceptionIdentity";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { sectionHeaderStyle } from "@mobile/theme/sectionHeader";
 import { radii } from "@mobile/theme/tokens";
@@ -63,10 +66,15 @@ function useAsyncData<T>(load: () => Promise<T>, fallback: T, loaderId: string) 
       // landed in a single unresolvable issue alongside unrelated causes.
       // Naming the loader and the failure class splits them into issues a
       // human can actually close.
-      captureHandledException(err, {
-        surface: "CustomerCatalogScreens",
-        $exception_fingerprint: `catalog_load_failed:${loaderId}:${classifyClientError(err)}`,
-      });
+      //
+      // Offline / expired-session polls are expected on automatic refresh —
+      // keep them on `api_request_failed`, not Error Tracking (#1783).
+      if (!isExpectedClientException(err)) {
+        captureHandledException(err, {
+          surface: "CustomerCatalogScreens",
+          $exception_fingerprint: `catalog_load_failed:${loaderId}:${classifyClientError(err)}`,
+        });
+      }
       setError(userErrorMessageFromUnknown(err, toastErrorMessages.loadCatalogFailed));
     } finally {
       setLoading(false);

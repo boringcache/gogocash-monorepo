@@ -312,7 +312,19 @@ describe("toExpectedPhoneAuthOutcome", () => {
     ).toBeNull();
   });
 
-  it("keeps unexpected Firebase and downstream failures on the exception path", () => {
+  it("treats Play Integrity and SMS rate-limit refusals as expected on send", () => {
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/missing-client-identifier"),
+        "send",
+      ),
+    ).toBe("security-check");
+    expect(
+      toExpectedPhoneAuthOutcome(firebaseError("auth/too-many-requests"), "send"),
+    ).toBe("rate-limit");
+  });
+
+    it("keeps unexpected Firebase and downstream failures on the exception path", () => {
     expect(
       toExpectedPhoneAuthOutcome(
         firebaseError("auth/network-request-failed"),

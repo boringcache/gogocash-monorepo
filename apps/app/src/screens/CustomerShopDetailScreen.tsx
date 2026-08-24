@@ -53,6 +53,7 @@ import {
   mintFallbackFingerprint,
   mintUserTrackingLink,
   registerXtraClick,
+  shouldReportMintFallbackException,
   type MintFallbackDetail,
   type MintFallbackReason,
 } from "@mobile/api/affiliateDeeplink";
@@ -456,19 +457,14 @@ export function CustomerShopDetailScreen({
       failureStage: "mint",
       failureReason: reason,
     });
-    // Restore the error-tracking signal removed in 3707904. Since that commit
-    // made openMerchantUrl fail-closed, a failed mint now BLOCKS the core
-    // click-out (the "Cashback tracking unavailable" wall) instead of silently
-    // opening the raw link — so it must reach error tracking, not only the
-    // analytics funnel. Without this a production 503 on /involve/create-affiliate
-    // (#1215) was invisible to alerting and surfaced only as a hand-filed bug.
-    // Every reason minifies to a byte-identical frame, so without an explicit
-    // key PostHog collapses them into one issue and a lone 429 reopens an
-    // already-resolved provider outage (#1236). mintFallbackFingerprint owns
-    // the whole grouping rule — the rate_limited origin split (#1243) and the
-    // server_error status split (#1262) included — and is unit-tested there
-    // rather than through this screen. captureHandledException forwards the key
-    // plus the offerId/merchantId/status/code context to the PH adapter.
+    // Restore the error-tracking signal removed in 3707904 for provider/server
+    // faults. Fail-closed click-out still always emits affiliate_link_failed.
+    // Member/device outcomes (offline, timeout, Terms, unsigned-in, our own
+    // rate limit) stay off Error Tracking — they have no stack to fix.
+    // shouldReportMintFallbackException owns that split (unit-tested).
+    if (!shouldReportMintFallbackException(reason, detail)) {
+      return;
+    }
     const fingerprint = mintFallbackFingerprint(reason, detail);
     captureHandledException(new Error(fingerprint), {
       offerId: shop.offerId,

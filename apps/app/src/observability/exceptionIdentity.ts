@@ -6,7 +6,8 @@
  * unrelated causes — offline, 401, parse failure, client-unavailable — in one
  * PostHog issue that can never be resolved and reopens on every release.
  *
- * This module only NAMES failures. It never decides whether to report one.
+ * Naming stays here. Expected-outcome filtering for Error Tracking lives in
+ * `isExpectedClientException` so poll/loader call sites share one rule.
  */
 
 import { ApiError } from "@mobile/api/client";
@@ -42,4 +43,26 @@ export function classifyClientError(error: unknown): string {
   if (status >= 500) return `server:${status}`;
   if (status >= 400) return "client";
   return "unknown";
+}
+
+/**
+ * Handled transport / session outcomes that must stay OUT of PostHog Error
+ * Tracking on automatic poll and list-loader paths (#1783 extended).
+ *
+ * Offline (status 0), expired session (401 / NO_SESSION / SESSION_CHANGED) and
+ * client timeouts are already measured via `api_request_failed` and UX copy.
+ * Reporting them as `$exception` auto-files unresolved issues titled
+ * "Network request failed" / "Missing token" with no stack to fix.
+ *
+ * Keep 403/429/5xx/parse on the exception path — those name server or client
+ * defects that stay independently fingerprintable.
+ */
+export function isExpectedClientException(error: unknown): boolean {
+  const failureClass = classifyClientError(error);
+  return (
+    failureClass === "network" ||
+    failureClass === "unauthorized" ||
+    failureClass === "session" ||
+    failureClass === "timeout"
+  );
 }
