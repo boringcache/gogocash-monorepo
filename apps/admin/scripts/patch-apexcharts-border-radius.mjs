@@ -53,10 +53,7 @@ function patchReadableBundle(relativePath) {
   if (!fs.existsSync(bundlePath)) return;
 
   const source = fs.readFileSync(bundlePath, "utf8");
-  if (
-    source.includes(READABLE_MARKER) ||
-    source.includes(READABLE_MARKER_W2)
-  ) {
+  if (source.includes(READABLE_MARKER) || source.includes(READABLE_MARKER_W2)) {
     return;
   }
 
@@ -110,7 +107,9 @@ function patchMinifiedBundle(relativePath) {
 
   // 6.8: const s=this.w,i=...
   // 6.9: var e;const i=this.w,s=...
-  const is69 = source.includes("createBorderRadiusArr(t){var e;const i=this.w,");
+  const is69 = source.includes(
+    "createBorderRadiusArr(t){var e;const i=this.w,",
+  );
 
   const patched = is69
     ? replaceFunction(
