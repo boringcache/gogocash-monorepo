@@ -386,10 +386,11 @@ const mobileExpoConfig = ({ config }) => ({
     "@react-native-community/datetimepicker",
     "expo-image",
     "expo-localization",
-    // Listed explicitly even though autolinking would apply it, matching how the
-    // rest of this array reads. It is what writes the Sign in with Apple
-    // entitlement from `ios.usesAppleSignIn` above.
-    "expo-apple-authentication",
+    // Option B omits the vendor plugin — it ALWAYS writes
+    // `com.apple.developer.applesignin` regardless of `ios.usesAppleSignIn`
+    // (expo/expo#12927). Residual entitlement is stripped at the end of this
+    // array via withOptionalAppleSignInEntitlement.
+    ...(appleSignInEntitlementEnabled ? ["expo-apple-authentication"] : []),
     // #1870 — the options form ONLY to replace the vendor's default Face ID
     // string. Listing the plugin bare still writes NSFaceIDUsageDescription
     // into every IPA (withSecureStore.js hardcodes "Allow $(PRODUCT_NAME) to
@@ -496,6 +497,11 @@ const mobileExpoConfig = ({ config }) => ({
     // disabled. Force-remove them from every merged Android manifest; Login
     // needs neither ads nor audience APIs, and initialization is user-driven.
     "./plugins/withFacebookStorePrivacy",
+    // LAST: strip or keep applesignin after any vendor/autolinked plugin.
+    [
+      "./plugins/withOptionalAppleSignInEntitlement",
+      { enabled: appleSignInEntitlementEnabled },
+    ],
   ],
   extra: {
     accountDataSource:

@@ -65,9 +65,19 @@ describe("app.config Option B entitlement", () => {
     }) => {
       ios?: { usesAppleSignIn?: boolean };
       extra?: { appleSignInEntitlementEnabled?: boolean };
+      plugins?: unknown[];
     };
     const config = loadConfig({ config: {} });
     expect(config.ios?.usesAppleSignIn).toBe(false);
     expect(config.extra?.appleSignInEntitlementEnabled).toBe(false);
+    expect(config.plugins).not.toContain("expo-apple-authentication");
+    expect(config.plugins).toEqual(
+      expect.arrayContaining([
+        [
+          "./plugins/withOptionalAppleSignInEntitlement",
+          { enabled: false },
+        ],
+      ]),
+    );
   });
 });
