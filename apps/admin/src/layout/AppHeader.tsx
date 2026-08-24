@@ -4,8 +4,10 @@ import { ThemeToggleButton } from "@/components/common/ThemeToggleButton";
 import { GlobalSearchForm } from "@/components/header/GlobalSearchForm";
 import NotificationDropdown from "@/components/header/NotificationDropdown";
 import UserDropdown from "@/components/header/UserDropdown";
+import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isAdminOverlayNav, useSidebar } from "@/context/SidebarContext";
 import { useApi } from "@/hooks/useApi";
+import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
 import type { DataWithdrawsList, RegularUser, Offer } from "@/types/api";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -32,6 +34,7 @@ const AppHeader: React.FC = () => {
     withdraws: DataWithdrawsList[];
   }>({ users: [], offers: [], withdraws: [] });
   const searchBoundaryRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const previewOpenRef = useRef(previewOpen);
   const { getUsers, getOffers, getWithdraws } = useApi();
   const apiRef = useRef({ getUsers, getOffers, getWithdraws });
@@ -45,6 +48,23 @@ const AppHeader: React.FC = () => {
     previewOpenRef.current = previewOpen;
   }, [previewOpen]);
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar } = useSidebar();
+
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el) return;
+    const publish = () => publishAdminHeaderBottom(el);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    window.addEventListener("resize", publish);
+    window.addEventListener("scroll", publish, { passive: true });
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", publish);
+      window.removeEventListener("scroll", publish);
+      publishAdminHeaderBottom(null);
+    };
+  }, [isApplicationMenuOpen]);
 
   const handleToggle = () => {
     if (isAdminOverlayNav(window.innerWidth)) {
@@ -163,7 +183,10 @@ const AppHeader: React.FC = () => {
   );
 
   return (
-    <header className="sticky top-0 z-50 flex w-full shrink-0 border-b border-gray-200 bg-white pt-[env(safe-area-inset-top,0px)] shadow-sm dark:border-gray-800 dark:bg-gray-900">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-50 flex w-full shrink-0 border-b border-gray-200 bg-white pt-[env(safe-area-inset-top,0px)] shadow-sm dark:border-gray-800 dark:bg-gray-900"
+    >
       <div className="flex grow flex-col items-center justify-between lg:flex-row lg:px-6">
         <div
           ref={searchBoundaryRef}
@@ -209,10 +232,12 @@ const AppHeader: React.FC = () => {
               )}
             </button>
 
-            <Link href="/dashboard" className="lg:hidden">
-              <span className="text-lg font-semibold tracking-tight whitespace-nowrap text-gray-900 dark:text-white">
-                GoGoCash Admin
-              </span>
+            <Link
+              href="/dashboard"
+              className="min-w-0 lg:hidden"
+              aria-label="GoGoCash Admin"
+            >
+              <AdminBrandMark />
             </Link>
 
             <button

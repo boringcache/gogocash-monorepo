@@ -13,6 +13,7 @@ import {
   safeAppPathFromCallback,
 } from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
+import { GO_BW_SRC } from "@/components/common/AdminBrandMark";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { signInAdmin } from "@/lib/adminSignIn";
@@ -126,11 +127,11 @@ export default function SignInForm() {
                 next/image asks for — an inline `height: auto` here would beat
                 the classes on specificity and render the logo full-size. */}
             <Image
-              src="/images/logo/gogocash-logo.png"
+              src={GO_BW_SRC}
               alt="GoGoCash"
               width={128}
               height={128}
-              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14"
+              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14 dark:invert"
               priority
             />
           </div>

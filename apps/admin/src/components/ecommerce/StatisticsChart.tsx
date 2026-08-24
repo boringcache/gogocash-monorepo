@@ -398,8 +398,8 @@ function StatisticsChartContent({
         <div
           className={`w-full min-w-0 ${
             timeRange === "day"
-              ? "min-w-[1400px] xl:min-w-full"
-              : "min-w-[1000px] xl:min-w-full"
+              ? "min-w-[720px] md:min-w-[1400px] xl:min-w-full"
+              : "min-w-0 md:min-w-[640px] xl:min-w-full"
           }`}
         >
           <div className="w-full min-w-0 rounded-xl bg-slate-50/90 p-2 ring-1 ring-slate-200/80 dark:bg-gray-900/40 dark:ring-gray-700/80">

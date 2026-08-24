@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  ADMIN_SUBNAV_SCROLL_CLASS,
+  ADMIN_SUBNAV_TAB_CLASS,
+  scrollAdminSubnavTabIntoView,
+} from "@/lib/adminResponsive";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
@@ -47,7 +52,7 @@ export function offersManagementTabHref(id: OffersManagementTabId): string {
 }
 
 const tabButtonClass = (selected: boolean) =>
-  `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
+  `inline-flex items-center -mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${ADMIN_SUBNAV_TAB_CLASS} ${
     selected
       ? "border-brand-500 text-brand-600 dark:border-brand-400 dark:text-brand-400"
       : "border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
@@ -67,6 +72,10 @@ export default function OffersManagementTabs() {
   const createShopActive = pathname === "/catalog/shops";
   const createProductActive = pathname === "/catalog/products";
 
+  const tabRef = (selected: boolean) => (node: HTMLAnchorElement | null) => {
+    if (selected) scrollAdminSubnavTabIntoView(node);
+  };
+
   const renderQueryTab = (t: (typeof OFFERS_MANAGEMENT_TABS)[number]) => {
     const selected =
       onBrandsListWithTabs && !createBrandActive && queryActiveTab === t.id;
@@ -77,6 +86,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={selected}
         className={tabButtonClass(selected)}
+        ref={tabRef(selected)}
       >
         {t.label}
       </Link>
@@ -85,7 +95,7 @@ export default function OffersManagementTabs() {
 
   return (
     <div
-      className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-800"
+      className={ADMIN_SUBNAV_SCROLL_CLASS}
       role="tablist"
       aria-label="Brands management sections"
     >
@@ -94,6 +104,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={createBrandActive}
         className={tabButtonClass(createBrandActive)}
+        ref={tabRef(createBrandActive)}
       >
         Create brand
       </Link>
@@ -102,6 +113,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={createShopActive}
         className={tabButtonClass(createShopActive)}
+        ref={tabRef(createShopActive)}
       >
         Create shop
       </Link>
@@ -110,6 +122,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={createProductActive}
         className={tabButtonClass(createProductActive)}
+        ref={tabRef(createProductActive)}
       >
         Create Product
       </Link>
@@ -119,6 +132,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={missingOrdersActive}
         className={tabButtonClass(missingOrdersActive)}
+        ref={tabRef(missingOrdersActive)}
       >
         Missing conversions
       </Link>
@@ -127,6 +141,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={searchConfigActive}
         className={tabButtonClass(searchConfigActive)}
+        ref={tabRef(searchConfigActive)}
       >
         Search Management
       </Link>
@@ -135,6 +150,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={categoryActive}
         className={tabButtonClass(categoryActive)}
+        ref={tabRef(categoryActive)}
       >
         Category
       </Link>
@@ -143,6 +159,7 @@ export default function OffersManagementTabs() {
         role="tab"
         aria-selected={discoverActive}
         className={tabButtonClass(discoverActive)}
+        ref={tabRef(discoverActive)}
       >
         Discover
       </Link>

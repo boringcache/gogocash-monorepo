@@ -4,6 +4,7 @@ import Label from "@/components/form/Label";
 import Link from "next/link";
 import Image from "next/image";
 import React, { useState } from "react";
+import { GO_BW_SRC } from "@/components/common/AdminBrandMark";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 
@@ -109,11 +110,11 @@ export function AuthShell({
                 classes on specificity and renders the 1024x1024 source at its
                 intrinsic size. */}
             <Image
-              src="/images/logo/gogocash-logo.png"
+              src={GO_BW_SRC}
               alt="GoGoCash"
               width={128}
               height={128}
-              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14"
+              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14 dark:invert"
               priority
             />
           </div>

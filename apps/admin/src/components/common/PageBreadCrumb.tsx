@@ -40,7 +40,7 @@ const PageBreadcrumb: React.FC<BreadcrumbProps> = ({ pageTitle, items }) => {
       : [{ label: "Home", href: "/" as string }, { label: pageTitle }];
 
   return (
-    <div className="mb-6 flex min-w-0 flex-wrap items-center justify-between gap-3">
+    <div className="mb-6 flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
       <h2
         className="min-w-0 truncate text-xl font-semibold text-gray-800 dark:text-white/90"
         x-text="pageName"

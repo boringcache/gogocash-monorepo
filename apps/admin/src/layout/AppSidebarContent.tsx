@@ -35,6 +35,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
 import { filterHiddenAdminItems } from "@/config/featureFlags";
+import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { ADMIN_OVERLAY_GAP_CLASS } from "@/lib/adminResponsive";
 
 export type NavItem = {
@@ -698,7 +699,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
 
   return (
     <aside
-      className={`fixed left-0 z-50 flex h-auto flex-col border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:bottom-auto lg:mt-0 lg:h-screen dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
+      className={`fixed left-0 z-50 flex h-auto flex-col overflow-hidden border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:top-0 lg:bottom-auto lg:mt-0 lg:h-screen lg:overflow-visible dark:border-gray-800 dark:bg-gray-900 dark:text-white ${ADMIN_OVERLAY_GAP_CLASS} ${
         isExpanded || isMobileOpen
           ? "w-[290px]"
           : isHovered
@@ -709,27 +710,20 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
       onMouseLeave={() => setIsHovered(false)}
     >
       <div
-        className={`flex py-8 ${
+        className={`hidden py-8 lg:flex ${
           !isExpanded && !isHovered ? "lg:justify-center" : "justify-start"
         }`}
       >
         <Link
           href="/dashboard"
-          className="flex items-center transition-opacity duration-200 ease-out hover:opacity-90"
+          className="flex min-w-0 items-center transition-opacity duration-200 ease-out hover:opacity-90"
           onClick={closeMobileSidebar}
+          aria-label="GoGoCash Admin"
         >
-          {isExpanded || isHovered || isMobileOpen ? (
-            <span className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
-              GoGoCash Admin
-            </span>
-          ) : (
-            <span className="text-center text-sm font-semibold text-gray-900 dark:text-white">
-              GoGoCash
-            </span>
-          )}
+          <AdminBrandMark compact={!isExpanded && !isHovered} />
         </Link>
       </div>
-      <div className="no-scrollbar flex flex-col overflow-y-auto duration-300 ease-linear">
+      <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto pt-3 duration-300 ease-linear lg:pt-0">
         <nav className="mb-6">
           <div className="flex flex-col gap-4">
             <div>
