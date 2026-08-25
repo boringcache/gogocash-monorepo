@@ -83,7 +83,9 @@ describe("ProfileSubPageFrame (shared Profile sub-page layout)", () => {
     // `contentStyle ?? styles.defaultContent`, an either/or that let every page restate
     // its own gap and padding, and six pages drifted to five different answers.
     // `subpage-content-rhythm` owns that rule; this assertion only pins the ordering.
-    expect(frameFile).toMatch(/const PROFILE_CONTENT_BOTTOM_GAP\s*=\s*96/);
+    expect(frameFile).toMatch(
+      /const PROFILE_CONTENT_BOTTOM_GAP\s*=\s*mobileShellLayout\.bottomNavClearance\s*\+\s*18/,
+    );
     expect(frameFile).toMatch(
       /\[\s*styles\.defaultContent\s*,\s*contentStyle\s*,\s*styles\.contentBottomClearance\s*,?\s*\]/,
     );

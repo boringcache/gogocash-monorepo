@@ -106,6 +106,27 @@ describe("wallet hero text — deep green on light, unchanged on dark", () => {
   });
 });
 
+describe("wallet hero panel — sits inside the mint bezel, not over it", () => {
+  it("shares the green band's 14pt inset so the 20pt corners pocket the band", () => {
+    expect(shell).toMatch(/const WALLET_HERO_BEZEL_INSET\s*=\s*14/);
+    expect(styleBlock("walletHeroTopBand")).toContain(
+      "margin: WALLET_HERO_BEZEL_INSET",
+    );
+    const panel = styleBlock("walletHeroPanel");
+    expect(panel).toContain("marginTop: -28");
+    expect(panel).toContain("marginHorizontal: WALLET_HERO_BEZEL_INSET");
+    expect(panel).toContain("marginBottom: WALLET_HERO_BEZEL_INSET");
+  });
+
+  it("rounds the inset panel's bottom so the bezel stays a frame", () => {
+    const body = styleBlock("walletHeroPanelBody");
+    expect(body).toContain("borderBottomLeftRadius: 16");
+    expect(body).toContain("borderBottomRightRadius: 16");
+    expect(body).toContain("borderTopLeftRadius: 20");
+    expect(body).toContain("borderTopRightRadius: 20");
+  });
+});
+
 describe("wallet hero — what Option B must NOT change", () => {
   it("keeps the ENG.svg green band, mint id and Withdraw pill in both themes", () => {
     expect(shell).toContain("webProfileWalletHeroSurface.headerColor");
