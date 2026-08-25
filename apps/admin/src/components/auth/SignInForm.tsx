@@ -4,7 +4,6 @@ import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import { EyeCloseIcon, EyeIcon } from "@/icons";
 import Link from "next/link";
-import Image from "next/image";
 import React, { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
@@ -13,7 +12,7 @@ import {
   safeAppPathFromCallback,
 } from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
-import { GO_BW_SRC } from "@/components/common/AdminBrandMark";
+import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { isAdminDirectApiEnabled } from "@/lib/adminDirectApi";
 import { signInAdmin } from "@/lib/adminSignIn";
@@ -122,17 +121,10 @@ export default function SignInForm() {
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
-            {/* The source is a 1024x1024 square. Height comes from the utility
-                classes and `w-auto` keeps the aspect ratio, which is what
-                next/image asks for — an inline `height: auto` here would beat
-                the classes on specificity and render the logo full-size. */}
-            <Image
-              src={GO_BW_SRC}
-              alt="GoGoCash"
-              width={128}
-              height={128}
-              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14 dark:invert"
-              priority
+            <AdminBrandMark
+              showLabel={false}
+              markAlt="GoGoCash"
+              markClassName="h-12 w-12 sm:h-14 sm:w-14"
             />
           </div>
           <div className="mb-5 sm:mb-8">

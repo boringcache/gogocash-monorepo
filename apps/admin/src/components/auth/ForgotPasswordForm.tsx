@@ -2,9 +2,8 @@
 import Input from "@/components/form/input/InputField";
 import Label from "@/components/form/Label";
 import Link from "next/link";
-import Image from "next/image";
 import React, { useState } from "react";
-import { GO_BW_SRC } from "@/components/common/AdminBrandMark";
+import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { apiClient } from "@/lib/api";
 import { devError } from "@/lib/devConsole";
 
@@ -106,16 +105,10 @@ export function AuthShell({
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
-            {/* See SignInForm: an inline `height: auto` beats the h-12/sm:h-14
-                classes on specificity and renders the 1024x1024 source at its
-                intrinsic size. */}
-            <Image
-              src={GO_BW_SRC}
-              alt="GoGoCash"
-              width={128}
-              height={128}
-              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14 dark:invert"
-              priority
+            <AdminBrandMark
+              showLabel={false}
+              markAlt="GoGoCash"
+              markClassName="h-12 w-12 sm:h-14 sm:w-14"
             />
           </div>
           <div className="mb-6 sm:mb-8">

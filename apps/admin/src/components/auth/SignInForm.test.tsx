@@ -17,21 +17,6 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("callbackUrl=%2Fquest"),
 }));
 
-vi.mock("next/image", () => ({
-  default: ({
-    alt,
-    priority: _priority,
-    src,
-    ...props
-  }: {
-    alt: string;
-    priority?: boolean;
-    src: string;
-  } & Record<string, unknown>) => (
-    <span aria-label={alt} data-src={src} role="img" {...props} />
-  ),
-}));
-
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -83,12 +68,15 @@ describe("SignInForm", () => {
     render(<SignInForm />);
 
     const logo = screen.getByRole("img", { name: "GoGoCash" });
-
-    // The source is a 1024x1024 square. Height is constrained by a utility
-    // class, so an inline `height` would win on specificity and let the logo
-    // render full-size, pushing the form below the fold.
-    expect(logo.style.height).toBe("");
-    expect(logo.getAttribute("class")).toMatch(/(^|\s)h-\d/);
+    const mark = logo.querySelector("img");
+    expect(mark).not.toBeNull();
+    // CSS square (not w-auto + next/image) so Safari does not decode a 1x WebP
+    // or honor an inline height that expands the 1024 source.
+    expect(mark?.style.height).toBe("");
+    expect(mark?.getAttribute("class")).toMatch(/(^|\s)h-12(\s|$)/);
+    expect(mark?.getAttribute("class")).toMatch(/(^|\s)w-12(\s|$)/);
+    expect(mark?.getAttribute("src")).toBe("/images/logo/go-bw.png");
+    expect(mark?.getAttribute("src")).not.toMatch(/_next\/image/);
   });
 
   it("given quick access is clicked > then it submits local mock credentials", async () => {
