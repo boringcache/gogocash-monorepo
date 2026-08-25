@@ -1084,7 +1084,14 @@ export class ConversionIngestService {
           outcome.outcome === 'applied' || outcome.outcome === 'legacy_applied',
         );
       }
-      if (outcome.outcome !== 'quarantined') {
+      // #2066 — only a first durable write credits quest score. `duplicate` /
+      // `stale` / `excluded_synthetic` leave the conversion row unchanged;
+      // enqueueing them let a provider retry double-score the same vendor id.
+      // Same predicate as conversion_recorded above.
+      if (
+        outcome.outcome === 'applied' ||
+        outcome.outcome === 'legacy_applied'
+      ) {
         await this.enqueueProvisionalScore(priced, {
           authoritative: lifecycleOptions.authoritative === true,
           transitionVersion: outcome.transition_version,
