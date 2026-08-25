@@ -16,6 +16,7 @@ import {
   isCorsOriginAllowed,
 } from './common/cors-origins';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
+import { apiHelmetCspDirectives } from './common/api-csp';
 import { shouldExposeApiDocs } from './common/api-docs-exposure';
 import { runBootstrapPreflight } from './common/bootstrap-preflight';
 import {
@@ -41,22 +42,17 @@ async function bootstrap() {
       next();
     });
   }
-  // Security headers. CSP allows Swagger UI and the Telegram verify page inline
-  // scripts; JSON API responses are unaffected.
-  app.use(
+  // #2070 — JSON routes get script-src 'self' only. Swagger and the local
+  // Telegram verify HTML still need 'unsafe-inline'; that is scoped to those
+  // paths in apiHelmetCspDirectives, not granted to /health or money JSON.
+  app.use((req: Request, res: Response, next: NextFunction) => {
     helmet({
       contentSecurityPolicy: {
         useDefaults: true,
-        directives: {
-          defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", "'unsafe-inline'"],
-          styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
-          imgSrc: ["'self'", 'data:', 'https:'],
-          connectSrc: ["'self'"],
-        },
+        directives: apiHelmetCspDirectives(req.path),
       },
-    }),
-  );
+    })(req, res, next);
+  });
   // Body size limits — defends against memory-exhaustion DoS via huge JSON.
   // File uploads use Multer (multipart) which is unaffected by these caps.
   registerApiBodyParsers(app);
