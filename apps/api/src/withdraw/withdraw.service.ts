@@ -50,7 +50,14 @@ import {
   REVENUECAT_OPTIONS,
   type RevenueCatOptions,
 } from 'src/customer-billing/revenuecat.types';
-import { SEEDED_COUNTRIES } from '@gogocash/contracts';
+import {
+  evaluatePayoutIdentifier,
+  normalizePayoutDigits,
+  SEEDED_COUNTRIES,
+} from '@gogocash/contracts';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
+import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
+import { normalizePayoutCorrectionFields } from './payout-detail-correction';
 import { CountriesService } from 'src/countries/countries.service';
 import { MarketAvailabilityService } from 'src/market-availability/market-availability.service';
 import {
@@ -66,8 +73,9 @@ import {
 import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { isBoundedAdminMoneyAmount } from 'src/common/admin-money-amount';
 import {
-  isPendingWithdrawStatus,
+  AWAITING_PAYOUT_DETAILS,
   isSettledWithdrawStatus,
+  isUnsentReservedWithdrawStatus,
   reservedWithdrawStatusMongoMatch,
   settledWithdrawStatusMongoMatch,
 } from './withdraw-status';
@@ -81,7 +89,6 @@ import {
   resolveWithdrawFeePreview,
   type WithdrawFeeCouponLike,
 } from './resolve-withdraw-fee';
-import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { ethers, keccak256, solidityPacked } from 'ethers';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { User, UserDocument } from 'src/user/schemas/user.schema';
@@ -2412,7 +2419,7 @@ export class WithdrawService {
     // ' Pending ' row rendered as pending to the customer but contributed 0 to
     // this total.
     const withdrawSumByCurrencyPending = withdrawList
-      .filter((item) => isPendingWithdrawStatus(item.status))
+      .filter((item) => isUnsentReservedWithdrawStatus(item.status))
       .reduce(
         (acc, withdraw) => {
           // Uppercase the group key: the branches below match 'USD' | 'USDT' |
@@ -5360,6 +5367,198 @@ export class WithdrawService {
       data: updated,
       status: 'success',
     };
+  }
+
+  /**
+   * Member correction of reserved bank-transfer snapshots that are waiting
+   * on updated payout identifiers. Amounts are CAS-matched and never written.
+   * Staff cannot type the replacement number; only the signed-in owner can.
+   */
+  async correctPayoutDetails(
+    userId: string | undefined,
+    body: CorrectWithdrawPayoutDetailsDto,
+  ) {
+    if (!userId) {
+      throw new UnauthorizedException({ message: 'User not found' });
+    }
+    const ownerId = requireObjectId(userId, 'user id');
+    const accountNumber = normalizePayoutDigits(
+      requireTrimmedString(body.account_number, 20, 'account number'),
+    );
+    const accountName = requireTrimmedString(
+      body.account_name,
+      160,
+      'account name',
+    );
+    const bankName = requireTrimmedString(body.bank_name, 160, 'bank name');
+    const bankCodeRaw = body.bank_code;
+    const bankCode =
+      typeof bankCodeRaw === 'string' && bankCodeRaw.trim()
+        ? requireTrimmedString(bankCodeRaw, 8, 'bank code')
+        : undefined;
+    const identifier = evaluatePayoutIdentifier({
+      accountName,
+      bankName,
+      accountNumber,
+      bankCode,
+    });
+    if (identifier.ok !== true) {
+      throw new BadRequestException(identifier.message);
+    }
+    const methodIdRaw = body.method_id;
+    const methodId =
+      typeof methodIdRaw === 'string' && methodIdRaw.trim()
+        ? requireObjectId(methodIdRaw, 'method id')
+        : undefined;
+
+    let session: ClientSession | undefined;
+    try {
+      session = await this.connection.startSession();
+      let outcome = {
+        updatedIds: [] as string[],
+        methodUpdated: false,
+      };
+      await session.withTransaction(async () => {
+        const rows = await this.withdrawModel
+          .find({
+            user_id: ownerId,
+            method: 'bank_transfer',
+            status: AWAITING_PAYOUT_DETAILS,
+          })
+          .session(session)
+          .exec();
+        if (!rows.length) {
+          throw new NotFoundException(
+            'No withdrawal is waiting for updated bank details.',
+          );
+        }
+
+        const previousAccountNumbers = new Set<string>();
+        const updatedIds: string[] = [];
+        for (const row of rows) {
+          const flagged = normalizePayoutCorrectionFields(
+            row.payout_correction_fields,
+          );
+          const previousNumber = String(row.account_number ?? '');
+          const previousName = String(row.account_name ?? '');
+          const previousBank = String(row.bank_name ?? '');
+          const mustChange =
+            flagged.length > 0 ? flagged : (['account_number'] as const);
+          for (const field of mustChange) {
+            const next =
+              field === 'account_number'
+                ? accountNumber
+                : field === 'account_name'
+                  ? accountName
+                  : bankName;
+            const prev =
+              field === 'account_number'
+                ? previousNumber
+                : field === 'account_name'
+                  ? previousName
+                  : previousBank;
+            if (next === prev) {
+              throw new BadRequestException(
+                'Correct the flagged payout details. The new value must be different.',
+              );
+            }
+          }
+
+          const nextRow = await this.withdrawModel
+            .findOneAndUpdate(
+              mongoFilter({
+                _id: row._id,
+                user_id: ownerId,
+                method: 'bank_transfer',
+                status: AWAITING_PAYOUT_DETAILS,
+                amount_net: row.amount_net,
+                amount_total: row.amount_total,
+              }),
+              mongoSetUpdate({
+                account_number: accountNumber,
+                account_name: accountName,
+                bank_name: bankName,
+                status: 'pending',
+                payout_correction_corrected_at: new Date(),
+                payout_correction_previous_account_number: previousNumber,
+                payout_correction_previous_account_name: previousName,
+                payout_correction_previous_bank_name: previousBank,
+              }),
+              { returnDocument: 'after', session },
+            )
+            .exec();
+          if (!nextRow) {
+            throw new ConflictException(
+              'The withdrawal changed while you were editing. Refresh and try again.',
+            );
+          }
+          updatedIds.push(String(nextRow._id));
+          if (previousNumber) previousAccountNumbers.add(previousNumber);
+        }
+
+        const methodPatch: Record<string, string> = {
+          account_no: accountNumber,
+          account_name: accountName,
+          bank_name: bankName,
+        };
+        if (bankCode) methodPatch.bank_code = bankCode;
+
+        let methodUpdated = false;
+        if (methodId) {
+          let updatedMethod: unknown;
+          try {
+            updatedMethod = await this.withdrawMethodModel.findOneAndUpdate(
+              mongoFilter({
+                _id: methodId,
+                user_id: ownerId,
+              }),
+              mongoSetUpdate(methodPatch),
+              { returnDocument: 'after', session },
+            );
+          } catch (error) {
+            if (isMongoDuplicateKeyError(error)) {
+              throw withdrawMethodDuplicateConflict();
+            }
+            throw error;
+          }
+          if (!updatedMethod) {
+            throw new NotFoundException('Withdraw method not found');
+          }
+          methodUpdated = true;
+        } else if (previousAccountNumbers.size > 0) {
+          try {
+            const result = await this.withdrawMethodModel.updateMany(
+              mongoFilter({
+                user_id: ownerId,
+                account_no: { $in: [...previousAccountNumbers] },
+              }),
+              mongoSetUpdate(methodPatch),
+              { session },
+            );
+            methodUpdated = (result.modifiedCount ?? 0) > 0;
+          } catch (error) {
+            if (isMongoDuplicateKeyError(error)) {
+              throw withdrawMethodDuplicateConflict();
+            }
+            throw error;
+          }
+        }
+
+        outcome = { updatedIds, methodUpdated };
+      });
+
+      return {
+        message: 'Payout details updated',
+        data: {
+          updated: outcome.updatedIds.length,
+          withdraw_ids: outcome.updatedIds,
+          method_updated: outcome.methodUpdated,
+        },
+        status: 'success',
+      };
+    } finally {
+      await session?.endSession();
+    }
   }
 
   private async assertLegacyRankPayoutWinner(

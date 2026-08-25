@@ -67,6 +67,7 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     getMethodList: jest.fn().mockResolvedValue([{ _id: 'm1' }]),
     deleteMethodData: jest.fn().mockReturnValue({ deleted: true }),
     updateMethodData: jest.fn().mockReturnValue({ updated: true }),
+    correctPayoutDetails: jest.fn().mockResolvedValue({ updated: 1 }),
     adminAddRewardConversionForQuest: jest.fn().mockResolvedValue({ ok: true }),
     createRewardList: jest.fn().mockResolvedValue({ created: 1 }),
     createConversionReward: jest.fn().mockResolvedValue({ created: true }),
@@ -651,6 +652,21 @@ describe('WithdrawController', () => {
 
       expect(service.updateMethodData).toHaveBeenCalledWith(
         'm-1',
+        'owner-1',
+        body,
+      );
+    });
+
+    it('correctPayoutDetails > given a body > then service.correctPayoutDetails is scoped to (caller sub, body) — IDOR guard', () => {
+      const body = {
+        account_number: '1234567890',
+        account_name: 'Somchai',
+        bank_name: 'Krungthai',
+      };
+
+      controller.correctPayoutDetails(body as never, reqWithUser('owner-1'));
+
+      expect(service.correctPayoutDetails).toHaveBeenCalledWith(
         'owner-1',
         body,
       );

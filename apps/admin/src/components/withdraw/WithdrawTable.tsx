@@ -345,6 +345,8 @@ export default function WithdrawTable() {
       return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200";
     if (s === "pending")
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200";
+    if (s === "awaiting_payout_details")
+      return "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200";
     if (s === "rejected")
       return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
     // Genuinely unrecognised values keep the neutral badge: an unknown status
@@ -364,6 +366,8 @@ export default function WithdrawTable() {
       file: null,
       status: list.status,
       rejection_reason: "",
+      payout_correction_fields: list.payout_correction_fields ?? [],
+      payout_correction_note: list.payout_correction_note ?? "",
     });
   };
 
@@ -413,7 +417,10 @@ export default function WithdrawTable() {
             }}
             className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
           >
-            {list.status === "pending" ? "Update" : "View"}
+            {list.status === "pending" ||
+            list.status === "awaiting_payout_details"
+              ? "Update"
+              : "View"}
           </button>
           <button
             type="button"

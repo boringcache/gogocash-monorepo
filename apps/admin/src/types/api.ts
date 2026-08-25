@@ -1212,6 +1212,8 @@ export interface DataWithdrawsList {
   updatedAt: Date;
   __v: number;
   slip_file: string;
+  payout_correction_fields?: string[];
+  payout_correction_note?: string;
   /** "auto" — user signed on-chain; "manual" — MiniPay request, admin pays. */
   withdraw_mode?: "auto" | "manual";
   chain?: string;

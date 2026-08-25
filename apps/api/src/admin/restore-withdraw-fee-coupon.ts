@@ -23,7 +23,11 @@ const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
   WithdrawKnownStatus,
   readonly WithdrawAdminStatus[]
 > = {
-  pending: ['pending', 'approved', 'rejected'],
+  pending: ['pending', 'approved', 'rejected', 'awaiting_payout_details'],
+  // Identifier hold: money stays reserved. The member's correction returns
+  // the row to `pending`; staff may undo the ask or reject. Approve is
+  // forbidden until the snapshot is corrected — that is the whole point.
+  awaiting_payout_details: ['awaiting_payout_details', 'pending', 'rejected'],
   // In the bank-transfer workflow "approved" means the payout was confirmed.
   // Releasing its reservation requires a separate compensating workflow, not
   // a direct status flip that would make already-paid funds withdrawable again.

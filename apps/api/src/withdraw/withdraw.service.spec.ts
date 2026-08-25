@@ -4229,6 +4229,115 @@ describe('WithdrawService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
+    describe('correctPayoutDetails', () => {
+      const AWAITING_ID = new Types.ObjectId().toString();
+      const awaitingRow = {
+        _id: new Types.ObjectId(AWAITING_ID),
+        user_id: new Types.ObjectId(VALID_USER_ID),
+        method: 'bank_transfer',
+        status: 'awaiting_payout_details',
+        account_number: '0000000001',
+        account_name: 'mr.kanapuchr',
+        bank_name: 'Krungthai',
+        amount_net: 97.87,
+        amount_total: 100,
+        payout_correction_fields: ['account_number'],
+      };
+
+      const correctionBody = {
+        account_number: '1234567890',
+        account_name: 'Kanapuchr',
+        bank_name: 'Krungthai',
+      };
+
+      const chainFind = (rows: unknown[]) => {
+        const query: Record<string, jest.Mock> = {};
+        query.session = jest.fn().mockReturnValue(query);
+        query.exec = jest.fn().mockResolvedValue(rows);
+        mocks.withdrawModel.find.mockReturnValue(query);
+      };
+
+      it('correctPayoutDetails > given awaiting rows > then rewrites the snapshot, keeps amounts, and returns to pending', async () => {
+        chainFind([awaitingRow]);
+        mocks.withdrawModel.findOneAndUpdate.mockReturnValue({
+          exec: jest.fn().mockResolvedValue({
+            ...awaitingRow,
+            status: 'pending',
+            account_number: '1234567890',
+          }),
+        });
+        mocks.withdrawMethodModel.updateMany.mockResolvedValue({
+          modifiedCount: 1,
+        });
+
+        const result = await mocks.service.correctPayoutDetails(
+          VALID_USER_ID,
+          correctionBody as never,
+        );
+
+        expect(result.data.updated).toBe(1);
+        const [filter, update] =
+          mocks.withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(filter.status).toBe('awaiting_payout_details');
+        expect(filter.amount_net).toBe(97.87);
+        expect(filter.amount_total).toBe(100);
+        expect(filter.user_id.toString()).toBe(VALID_USER_ID);
+        expect(update.$set.status).toBe('pending');
+        expect(update.$set.account_number).toBe('1234567890');
+        expect(update.$set).not.toHaveProperty('amount_net');
+        expect(update.$set).not.toHaveProperty('amount_total');
+        expect(update.$set.payout_correction_previous_account_number).toBe(
+          '0000000001',
+        );
+      });
+
+      it('correctPayoutDetails > given a different caller > then the query is scoped to that caller', async () => {
+        chainFind([]);
+
+        await expect(
+          mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          ),
+        ).rejects.toBeInstanceOf(NotFoundException);
+
+        expect(mocks.withdrawModel.find).toHaveBeenCalledWith(
+          expect.objectContaining({
+            user_id: expect.any(Types.ObjectId),
+            status: 'awaiting_payout_details',
+            method: 'bank_transfer',
+          }),
+        );
+        expect(
+          mocks.withdrawModel.find.mock.calls[0][0].user_id.toString(),
+        ).toBe(VALID_USER_ID);
+      });
+
+      it('correctPayoutDetails > given the same flagged account number > then it is refused', async () => {
+        chainFind([awaitingRow]);
+
+        await expect(
+          mocks.service.correctPayoutDetails(VALID_USER_ID, {
+            ...correctionBody,
+            account_number: '0000000001',
+          } as never),
+        ).rejects.toBeInstanceOf(BadRequestException);
+
+        expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('correctPayoutDetails > given no awaiting rows > then it is not found rather than a silent no-op', async () => {
+        chainFind([]);
+
+        await expect(
+          mocks.service.correctPayoutDetails(
+            VALID_USER_ID,
+            correctionBody as never,
+          ),
+        ).rejects.toBeInstanceOf(NotFoundException);
+      });
+    });
+
     it('updateMethodData > given a duplicate-key race > then returns the stable duplicate conflict', async () => {
       mocks.withdrawMethodModel.findOneAndUpdate.mockRejectedValue({
         code: 11000,

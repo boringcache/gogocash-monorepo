@@ -344,6 +344,7 @@ describe("mapListCheckToWalletTxRows", () => {
       ["  PAID  ", "success"],
       ["pending", "pending"],
       [" Pending ", "pending"],
+      ["awaiting_payout_details", "pending"],
       ["rejected", "failed"],
     ])(
       "mapListCheckToWalletTxRows > given a withdrawal stored as %s > then the wallet row reads %s",
@@ -356,6 +357,15 @@ describe("mapListCheckToWalletTxRows", () => {
         expect(row.status).toBe(expected);
       },
     );
+
+    it("mapListCheckToWalletTxRows > given awaiting_payout_details > then the pill asks the member to update bank details", () => {
+      const [row] = mapListCheckToWalletTxRows({
+        allConversions: [],
+        withdrawList: [wd({ status: "awaiting_payout_details" })],
+      });
+      expect(row.status).toBe("pending");
+      expect(row.statusLabel).toBe("Update bank details");
+    });
 
     it("mapListCheckToWalletTxRows > given an unrecognised withdrawal status > then it stays pending rather than claiming success", () => {
       // The safe default direction: never tell a customer money arrived on the

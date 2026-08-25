@@ -121,6 +121,13 @@ describe("withdraw modal > version 1: pending", () => {
     expect(saveButton()).toBeTruthy();
     expect(closeButton()).toBeTruthy();
   });
+
+  it("an awaiting-details request stays editable so staff can reject or undo", () => {
+    render(<Harness row={rowWith({ status: "awaiting_payout_details" })} />);
+
+    expect(statusSelect()).toBeTruthy();
+    expect(saveButton()).toBeTruthy();
+  });
 });
 
 describe("withdraw modal > version 2: already decided", () => {

@@ -23,6 +23,7 @@ import {
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
 import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
+import { CorrectWithdrawPayoutDetailsDto } from './dto/correct-withdraw-payout-details.dto';
 import {
   SendUserContactOtpDto,
   UpdateWithdrawUserDto,
@@ -474,6 +475,20 @@ export class WithdrawController {
     // another user's bank details (payout redirect) by guessing its _id.
     const userId = (req.user as { sub?: string } | undefined)?.sub;
     return this.withdrawService.updateMethodData(id, userId, body);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiBody({ type: CorrectWithdrawPayoutDetailsDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Patch('payout-details')
+  correctPayoutDetails(
+    @Body() body: CorrectWithdrawPayoutDetailsDto,
+    @Req() req: Request,
+  ) {
+    const userId = (req.user as { sub?: string } | undefined)?.sub;
+    return this.withdrawService.correctPayoutDetails(userId, body);
   }
 
   // Reward minting is superadmin-only. `AuthAdminGuard` alone authenticates but

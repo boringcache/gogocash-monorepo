@@ -44,6 +44,7 @@ type DashboardWithdrawBuckets = {
 type DashboardWithdrawAggregation = {
   buckets: DashboardWithdrawBuckets;
   unknownCount: number;
+  awaitingPayoutDetailsCount: number;
 };
 
 type ConversionTotals = {
@@ -251,8 +252,17 @@ function aggregateWithdrawBuckets(
 ): DashboardWithdrawAggregation {
   const buckets = emptyWithdrawBuckets();
   let unknownCount = 0;
+  let awaitingPayoutDetailsCount = 0;
   for (const raw of rows) {
     const row = raw as Record<string, unknown>;
+    const stored = String(row._id ?? '')
+      .trim()
+      .toLowerCase();
+    if (stored === 'awaiting_payout_details') {
+      // Reserved identifier hold: not payable, not settled, not unknown.
+      awaitingPayoutDetailsCount += finiteNumber(row.count);
+      continue;
+    }
     const status = normalizeWithdrawStatus(row._id);
     if (!status) {
       unknownCount += finiteNumber(row.count);
@@ -276,7 +286,7 @@ function aggregateWithdrawBuckets(
       }
     }
   }
-  return { buckets, unknownCount };
+  return { buckets, unknownCount, awaitingPayoutDetailsCount };
 }
 
 function withdrawQueueFromRows(rows: unknown[]) {
@@ -1834,6 +1844,18 @@ export class DashboardService {
         href: '/conversion',
         metric: 'unknown_conversion_statuses',
         evidence: `${unknownConversionCount} unmapped conversion status row(s)`,
+      });
+    }
+    if (withdrawAggregation.awaitingPayoutDetailsCount > 0) {
+      alerts.push({
+        id: 'withdraw-awaiting-payout-details',
+        category: 'withdrawals',
+        severity: 'medium',
+        title: 'Withdrawals waiting on member bank details',
+        body: `${withdrawAggregation.awaitingPayoutDetailsCount} request(s) are reserved until the member corrects payout details.`,
+        href: '/withdraw?status=awaiting_payout_details',
+        metric: 'awaiting_payout_details',
+        evidence: `${withdrawAggregation.awaitingPayoutDetailsCount} awaiting-details row(s)`,
       });
     }
     if (withdrawAggregation.unknownCount > 0) {

@@ -50,6 +50,10 @@ describe('isAllowedWithdrawStatusTransition', () => {
   it.each([
     ['pending', 'approved'],
     ['pending', 'rejected'],
+    ['pending', 'awaiting_payout_details'],
+    ['awaiting_payout_details', 'pending'],
+    ['awaiting_payout_details', 'rejected'],
+    ['awaiting_payout_details', 'awaiting_payout_details'],
     ['rejected', 'rejected'],
   ])('allows %s -> %s', (previousStatus, nextStatus) => {
     expect(
@@ -64,6 +68,8 @@ describe('isAllowedWithdrawStatusTransition', () => {
     ['rejected', 'pending'],
     ['rejected', 'approved'],
     ['pending', 'paid'],
+    ['awaiting_payout_details', 'approved'],
+    ['awaiting_payout_details', 'paid'],
     ['approved', 'rejected'],
     ['approved', 'paid'],
     ['paid', 'pending'],

@@ -790,5 +790,14 @@
   "navBarSectionHelper": "เลือก 3 เมนูหรือ 5 เมนู รายการที่ซ่อนยังอยู่ในโปรไฟล์",
   "navBarOptionCountry": "ตามประเทศ",
   "navBarOptionCompact": "3 เมนู",
-  "navBarOptionFull": "5 เมนู"
+  "navBarOptionFull": "5 เมนู",
+  "payoutCorrectionTitle": "อัปเดตข้อมูลบัญชีธนาคาร",
+  "payoutCorrectionBody": "คำขอถอนนี้รออยู่เพราะข้อมูลบัญชีธนาคารไม่ถูกต้อง เงินของคุณยังถูกกันไว้",
+  "payoutCorrectionAccountNumber": "เลขที่บัญชีธนาคาร",
+  "payoutCorrectionAccountName": "ชื่อบัญชีธนาคาร",
+  "payoutCorrectionBankName": "ธนาคาร",
+  "payoutCorrectionSave": "บันทึกข้อมูลบัญชีที่แก้ไข",
+  "payoutCorrectionSuccess": "อัปเดตข้อมูลบัญชีแล้ว เราจะโอนเงินให้ในไม่ช้า",
+  "payoutCorrectionError": "ไม่สามารถอัปเดตข้อมูลบัญชีได้ กรุณาลองใหม่อีกครั้ง",
+  "walletTxUpdateBankDetails": "อัปเดตบัญชีธนาคาร"
 }

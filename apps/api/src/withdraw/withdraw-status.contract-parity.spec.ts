@@ -131,6 +131,21 @@ describe('withdraw status downstream consumers agree with the source of truth', 
     }
   });
 
+  it('isAllowedWithdrawStatusTransition > given an identifier-hold row > then it cannot be approved until corrected', () => {
+    expect(
+      isAllowedWithdrawStatusTransition('awaiting_payout_details', 'pending'),
+    ).toBe(true);
+    expect(
+      isAllowedWithdrawStatusTransition('awaiting_payout_details', 'rejected'),
+    ).toBe(true);
+    expect(
+      isAllowedWithdrawStatusTransition('awaiting_payout_details', 'approved'),
+    ).toBe(false);
+    expect(
+      isAllowedWithdrawStatusTransition('awaiting_payout_details', 'paid'),
+    ).toBe(false);
+  });
+
   it('isAllowedWithdrawStatusTransition > given a legacy completed row > then it may only be normalised to approved, never released', () => {
     // Releasing a settled row to `rejected` would return its reservation to the
     // balance — money that already left, made withdrawable a second time.
@@ -175,6 +190,7 @@ describe('withdraw settled statuses match the shared contract', () => {
       // Settled-adjacent but NOT settled — a regression that folded any of these
       // into the set would make reserved-but-unsent money look paid out.
       'pending',
+      'awaiting_payout_details',
       'rejected',
       // Legacy padding and casing: both sides must trim BEFORE lowercasing.
       '  PAID  ',

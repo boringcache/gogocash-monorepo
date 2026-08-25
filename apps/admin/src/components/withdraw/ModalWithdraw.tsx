@@ -22,6 +22,13 @@ const SETTABLE_STATUS_OPTIONS = [
   { label: "Approve", value: "approved" },
   { label: "Reject", value: "rejected" },
   { label: "Pending", value: "pending" },
+  { label: "Ask member to update details", value: "awaiting_payout_details" },
+] as const;
+
+const PAYOUT_CORRECTION_FIELD_OPTIONS = [
+  { label: "Account number", value: "account_number" },
+  { label: "Account name", value: "account_name" },
+  { label: "Bank name", value: "bank_name" },
 ] as const;
 
 /**
@@ -51,15 +58,19 @@ const SETTABLE_STATUS_OPTIONS = [
 export function withdrawStatusSelectOptions(
   currentStatus: unknown,
 ): { label: string; value: string; disabled?: boolean }[] {
-  const options: { label: string; value: string; disabled?: boolean }[] =
-    SETTABLE_STATUS_OPTIONS.map((option) => ({ ...option }));
-
   // The VALUE must be the raw stored string, because that is what `defaultValue`
   // receives — a legacy `"  Paid  "` row would otherwise still render blank, since
   // a trimmed option value would not match the untrimmed selected value. Only the
   // LABEL is cleaned up for display.
   const raw = typeof currentStatus === "string" ? currentStatus : "";
   const canonical = raw.trim().toLowerCase();
+  const options: { label: string; value: string; disabled?: boolean }[] =
+    SETTABLE_STATUS_OPTIONS.map((option) => ({
+      ...option,
+      // Approve from an identifier hold would pay the uncorrected snapshot.
+      disabled:
+        option.value === "approved" && canonical === "awaiting_payout_details",
+    }));
   if (!canonical) return options;
   if (options.some((option) => option.value === canonical)) return options;
 
@@ -95,10 +106,24 @@ const ModalWithdraw = ({
   const initialSnapshot = {
     status: ((openModal as DataWithdrawsList)?.status as string) ?? "",
     hasFile: false,
+    payout_correction_fields: (
+      (openModal as DataWithdrawsList)?.payout_correction_fields ?? []
+    )
+      .slice()
+      .sort()
+      .join(","),
+    payout_correction_note:
+      ((openModal as DataWithdrawsList)?.payout_correction_note as string) ??
+      "",
   };
   const currentSnapshot = {
     status: form.status,
     hasFile: Boolean(form.file),
+    payout_correction_fields: (form.payout_correction_fields ?? [])
+      .slice()
+      .sort()
+      .join(","),
+    payout_correction_note: form.payout_correction_note ?? "",
   };
   const dirty = isDirty(currentSnapshot, initialSnapshot);
 
@@ -106,6 +131,7 @@ const ModalWithdraw = ({
   // anonymously. The API refuses a reasonless rejection on its own; this only
   // stops the operator discovering that after clicking Save.
   const isRejecting = form.status === "rejected";
+  const isAskingForDetails = form.status === "awaiting_payout_details";
   const rejectionReason = form.rejection_reason ?? "";
   // Trimmed: spaces are not a reason, and the server trims before storing, so
   // accepting them here would just produce a rejected save.
@@ -116,16 +142,20 @@ const ModalWithdraw = ({
    * — not `form.status`, which changes as the operator uses the menu and would
    * flip the whole dialog mid-edit.
    *
-   * Only a pending request is editable. The API's transition table is
-   * `approved -> approved` and `rejected -> rejected`, so a form on a settled
-   * request offers nothing the server will accept: every save is refused with a
-   * 409, and the operator only finds out after clicking. An unknown or blank
-   * status lands here too — those transitions are refused as well.
+   * Pending and awaiting-details requests are editable. The API's transition
+   * table is `approved -> approved` and `rejected -> rejected`, so a form on a
+   * settled request offers nothing the server will accept: every save is
+   * refused with a 409, and the operator only finds out after clicking. An
+   * unknown or blank status lands here too — those transitions are refused as
+   * well.
    */
   const recordStatus = String((openModal as DataWithdrawsList)?.status ?? "")
     .trim()
     .toLowerCase();
-  const viewMode = Boolean(openModal) && recordStatus !== "pending";
+  const viewMode =
+    Boolean(openModal) &&
+    recordStatus !== "pending" &&
+    recordStatus !== "awaiting_payout_details";
   const isRejectedRecord = recordStatus === "rejected";
   const recordedRejectionReason = String(
     (openModal as DataWithdrawsList & { rejection_reason?: string })
@@ -162,7 +192,9 @@ const ModalWithdraw = ({
    * something meaningless to get past the block. A rejection is evidenced by its
    * reason instead.
    */
-  const slipRequired = !isRejecting;
+  const slipRequired = !isRejecting && !isAskingForDetails;
+  const correctionFieldsMissing =
+    isAskingForDetails && !(form.payout_correction_fields ?? []).length;
   const payoutEvidenceMissing = slipRequired && !form.file && !storedSlipFile;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -179,6 +211,14 @@ const ModalWithdraw = ({
     // refused.
     if (form.status === "rejected") {
       formData.append("rejection_reason", (form.rejection_reason ?? "").trim());
+    }
+    if (form.status === "awaiting_payout_details") {
+      formData.append(
+        "payout_correction_fields",
+        (form.payout_correction_fields ?? []).join(","),
+      );
+      const note = (form.payout_correction_note ?? "").trim();
+      if (note) formData.append("payout_correction_note", note);
     }
     if (form.file) {
       formData.append("file", form.file);
@@ -448,7 +488,9 @@ const ModalWithdraw = ({
                 </p>
                 <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
                   {!slipRequired
-                    ? "Not needed for a rejection — no payment was sent."
+                    ? isAskingForDetails
+                      ? "Not needed — this only asks the member to correct bank details. No payment is sent."
+                      : "Not needed for a rejection — no payment was sent."
                     : storedSlipFile
                       ? "Evidence already on file. Attach a new slip only if you need to replace it."
                       : "Required — attach proof that the payout was sent."}
@@ -482,7 +524,7 @@ const ModalWithdraw = ({
                 </p>
                 <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
                   Set the request status: Approve when paid, Reject to decline,
-                  or leave Pending.
+                  ask the member to update bank details, or leave Pending.
                 </p>
                 <Select
                   options={withdrawStatusSelectOptions(
@@ -506,6 +548,71 @@ const ModalWithdraw = ({
               {/* Rejection reason — only for Reject, and required there. Rendered
                 after Status because it is a consequence of that choice; appearing
                 above it would read as a field you must fill before deciding. */}
+              {isAskingForDetails && (
+                <div>
+                  <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    What is wrong{" "}
+                    <span className="text-error-500" aria-hidden>
+                      *
+                    </span>
+                  </p>
+                  <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
+                    The member will correct these fields. You never type their
+                    account number.
+                  </p>
+                  <div className="space-y-2">
+                    {PAYOUT_CORRECTION_FIELD_OPTIONS.map((field) => {
+                      const checked = (
+                        form.payout_correction_fields ?? []
+                      ).includes(field.value);
+                      return (
+                        <label
+                          key={field.value}
+                          className="flex items-center gap-2 text-sm text-gray-800 dark:text-white/90"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setForm((prev) => {
+                                const current =
+                                  prev.payout_correction_fields ?? [];
+                                const next = checked
+                                  ? current.filter(
+                                      (value) => value !== field.value,
+                                    )
+                                  : [...current, field.value];
+                                return {
+                                  ...prev,
+                                  payout_correction_fields: next,
+                                };
+                              });
+                            }}
+                          />
+                          {field.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Note to member
+                  </p>
+                  <textarea
+                    aria-label="Note to member about payout details"
+                    rows={3}
+                    maxLength={500}
+                    value={form.payout_correction_note ?? ""}
+                    onChange={(e) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        payout_correction_note: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Account number must be digits, not a name."
+                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
+                  />
+                </div>
+              )}
               {isRejecting && (
                 <div>
                   <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -563,6 +670,7 @@ const ModalWithdraw = ({
                 isLoading ||
                 !dirty ||
                 rejectionReasonMissing ||
+                correctionFieldsMissing ||
                 payoutEvidenceMissing
               }
               onClick={() => {

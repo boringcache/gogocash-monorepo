@@ -51,6 +51,8 @@ import {
   shouldRestoreWithdrawFeeCoupon,
   WITHDRAW_ADMIN_STATUSES,
 } from './restore-withdraw-fee-coupon';
+import { normalizePayoutCorrectionFields } from 'src/withdraw/payout-detail-correction';
+import { AWAITING_PAYOUT_DETAILS } from 'src/withdraw/withdraw-status';
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
@@ -641,6 +643,26 @@ export class AdminService {
       // free text landing on a money record.
       rejectionReason = requireTrimmedString(raw, 500, 'rejection reason');
     }
+    let payoutCorrectionFields: string[] | undefined;
+    let payoutCorrectionNote: string | undefined;
+    if (nextStatus === AWAITING_PAYOUT_DETAILS) {
+      payoutCorrectionFields = normalizePayoutCorrectionFields(
+        updateRequestWithdrawDto.payout_correction_fields,
+      );
+      if (payoutCorrectionFields.length === 0) {
+        throw new BadRequestException(
+          'Name at least one field the member must correct (account number, account name, or bank name).',
+        );
+      }
+      const rawNote = updateRequestWithdrawDto.payout_correction_note;
+      if (typeof rawNote === 'string' && rawNote.trim()) {
+        payoutCorrectionNote = requireTrimmedString(
+          rawNote,
+          500,
+          'payout correction note',
+        );
+      }
+    }
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,
@@ -754,7 +776,7 @@ export class AdminService {
           }
         }
 
-        if (!statusChanged && !slipFile) {
+        if (!statusChanged && !slipFile && !payoutCorrectionFields) {
           updated = existing;
           return;
         }
@@ -788,6 +810,16 @@ export class AdminService {
               // explains land in the same atomic update — a separate write could
               // leave a rejected request with no reason on it.
               ...(rejectionReason ? { rejection_reason: rejectionReason } : {}),
+              ...(payoutCorrectionFields
+                ? {
+                    payout_correction_fields: payoutCorrectionFields,
+                    payout_correction_requested_at: new Date(),
+                    payout_correction_requested_by: actorId,
+                    ...(payoutCorrectionNote
+                      ? { payout_correction_note: payoutCorrectionNote }
+                      : {}),
+                  }
+                : {}),
             }),
             { returnDocument: 'after', session },
           )
@@ -807,7 +839,19 @@ export class AdminService {
                 method: 'bank_transfer',
                 status: existing.status,
               },
-              mongoSetUpdate({ status: nextStatus }),
+              mongoSetUpdate({
+                status: nextStatus,
+                ...(payoutCorrectionFields
+                  ? {
+                      payout_correction_fields: payoutCorrectionFields,
+                      payout_correction_requested_at: new Date(),
+                      payout_correction_requested_by: actorId,
+                      ...(payoutCorrectionNote
+                        ? { payout_correction_note: payoutCorrectionNote }
+                        : {}),
+                    }
+                  : {}),
+              }),
               { session },
             )
             .exec();
@@ -937,6 +981,9 @@ export class AdminService {
                 coupon_code: updated?.coupon_code,
                 amount_net: updated?.amount_net,
                 companion_status_changes: companionStatusChanges,
+                ...(payoutCorrectionFields
+                  ? { payout_correction_fields: payoutCorrectionFields }
+                  : {}),
               },
             },
             session!,

@@ -12,6 +12,15 @@ describe('admin mutation DTO allowlists', () => {
     await expect(validate(dto)).resolves.toHaveLength(0);
   });
 
+  it('accepts awaiting_payout_details as an admin-settable status', async () => {
+    const dto = plainToInstance(UpdateRequestWithdrawDto, {
+      id: '507f1f77bcf86cd799439011',
+      status: 'awaiting_payout_details',
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
+  });
+
   it('rejects an arbitrary withdrawal status', async () => {
     const dto = plainToInstance(UpdateRequestWithdrawDto, {
       id: '507f1f77bcf86cd799439011',

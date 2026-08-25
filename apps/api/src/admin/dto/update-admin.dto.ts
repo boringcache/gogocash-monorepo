@@ -4,7 +4,7 @@ import {
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { CreateAdminDto } from './create-admin.dto';
 import { AdminGeoScopeDto } from './admin-auth.dto';
 import {
@@ -269,6 +269,24 @@ export class UpdateRequestWithdrawDto {
   @IsOptional()
   @IsString()
   rejection_reason?: string;
+
+  /**
+   * Which snapshot fields the member must correct. Optional HERE and required
+   * in the service when `status === 'awaiting_payout_details'`, matching
+   * `rejection_reason`. Multipart form fields may arrive as a comma-separated
+   * string; the service canonicalises.
+   */
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @Transform(({ value }) =>
+    Array.isArray(value) ? value : typeof value === 'string' ? value : value,
+  )
+  payout_correction_fields?: string[] | string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  payout_correction_note?: string;
 }
 
 export class ProductTypeDto {

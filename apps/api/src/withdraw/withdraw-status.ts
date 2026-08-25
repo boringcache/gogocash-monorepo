@@ -28,6 +28,16 @@
 const PENDING = 'pending' as const;
 
 /**
+ * Reserved hold while the member corrects payout identifiers.
+ *
+ * Not settled: no money has left. Not rejected: the reservation stays in
+ * place so the same cash cannot be withdrawn a second time. Admin cannot
+ * approve from this state; the member's correction returns the row to
+ * `pending` first.
+ */
+export const AWAITING_PAYOUT_DETAILS = 'awaiting_payout_details' as const;
+
+/**
  * Terminal states meaning the payout actually left GoGoCash.
  *
  * Two live spellings, deliberately not folded into one: `approved` is what the
@@ -49,11 +59,13 @@ export const WITHDRAW_SETTLED_STATUSES = [
  *
  * This is the double-spend guard. A status missing here is money the ledger
  * treats as unspent even though the row says otherwise, so the customer can
- * withdraw it a second time. Settled + pending is the whole reserved set;
- * `rejected` is the only status that genuinely releases the reservation.
+ * withdraw it a second time. Settled + pending + awaiting-details is the
+ * whole reserved set; `rejected` is the only status that genuinely releases
+ * the reservation.
  */
 export const WITHDRAW_RESERVED_STATUSES = [
   PENDING,
+  AWAITING_PAYOUT_DETAILS,
   ...WITHDRAW_SETTLED_STATUSES,
 ] as const;
 
@@ -75,6 +87,7 @@ export const WITHDRAW_KNOWN_STATUSES = [
  */
 export const WITHDRAW_ADMIN_SETTABLE_STATUSES = [
   PENDING,
+  AWAITING_PAYOUT_DETAILS,
   'approved',
   'paid',
   'rejected',
@@ -116,6 +129,21 @@ export function isReservedWithdrawStatus(value: unknown): boolean {
 /** True only for the pending (requested, not yet paid) state. */
 export function isPendingWithdrawStatus(value: unknown): boolean {
   return canonicalWithdrawStatus(value) === PENDING;
+}
+
+/** True when admin asked the member to correct payout identifiers. */
+export function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
+  return canonicalWithdrawStatus(value) === AWAITING_PAYOUT_DETAILS;
+}
+
+/**
+ * Reserved but not yet sent: pending requests plus identifier holds.
+ * Used for the customer's "pending withdrawal" total so a correction hold
+ * does not make reserved cash vanish from both available and pending.
+ */
+export function isUnsentReservedWithdrawStatus(value: unknown): boolean {
+  const status = canonicalWithdrawStatus(value);
+  return status === PENDING || status === AWAITING_PAYOUT_DETAILS;
 }
 
 /**

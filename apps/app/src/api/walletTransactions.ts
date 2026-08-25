@@ -119,6 +119,10 @@ function dateLabel(ts: number): string {
 }
 
 // Both conversions and withdrawals use the same status vocabulary.
+function isAwaitingPayoutDetailsStatus(raw: string): boolean {
+  return raw.trim().toLowerCase() === "awaiting_payout_details";
+}
+
 function mapStatus(raw: string): WalletTxStatus {
   // Trim before comparing, mirroring the API canonicaliser: a padded legacy
   // "  PAID  " would otherwise fall through to "pending" and a settled row
@@ -384,7 +388,9 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     infoIsStatusFallback: true,
     kind: "withdraw",
     status,
-    statusLabel: STATUS_LABEL[status],
+    statusLabel: isAwaitingPayoutDetailsStatus(str(w.status))
+      ? "Update bank details"
+      : STATUS_LABEL[status],
     ts,
   };
 }

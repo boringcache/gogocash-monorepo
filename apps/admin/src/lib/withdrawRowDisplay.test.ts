@@ -54,6 +54,13 @@ describe("withdrawStatusTextClass", () => {
     expect(withdrawStatusTextClass(" Pending ")).toBe(PENDING_TONE);
   });
 
+  it("tones awaiting_payout_details as a hold, not settled or rejected", () => {
+    const tone = withdrawStatusTextClass("awaiting_payout_details");
+    expect(tone).toBe("text-orange-600");
+    expect(tone).not.toBe(SETTLED_TONE);
+    expect(tone).not.toBe(ERROR_TONE);
+  });
+
   it("reserves the error tone for an actual rejection", () => {
     expect(withdrawStatusTextClass("rejected")).toBe(ERROR_TONE);
     expect(withdrawStatusTextClass("REJECTED")).toBe(ERROR_TONE);
