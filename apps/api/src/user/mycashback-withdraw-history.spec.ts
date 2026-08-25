@@ -42,6 +42,7 @@ describe('SETTLED_WITHDRAW_STATUSES', () => {
     // amount was offered back to the customer as withdrawable.
     expect([...SETTLED_WITHDRAW_STATUSES].sort()).toEqual([
       'approved',
+      'awaiting_payout_details',
       'completed',
       'paid',
       'pending',
