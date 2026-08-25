@@ -257,7 +257,7 @@ const FormUpdate = ({
       className="max-w-6xl p-0 sm:max-w-6xl"
     >
       <div className="p-5 sm:p-6">
-        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-700">
+        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
           <div className="min-w-0">
             <h4 className="text-title-sm mb-1 font-semibold text-gray-800 dark:text-white/90">
               {slotTitle}
@@ -290,13 +290,13 @@ const FormUpdate = ({
           </div>
         </div>
         {!canManageBanners ? (
-          <p className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+          <p className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
             You have read-only access. Country teams cannot change worldwide
             banners. Ask HQ or a region lead with Banner Management permission.
           </p>
         ) : null}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-          <section className="rounded-2xl border border-gray-200 bg-gray-50 p-4 sm:p-5 dark:border-gray-700 dark:bg-white/[0.03]">
+          <section className="rounded-2xl border border-gray-200 bg-gray-50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.03]">
             <h5 className="text-base font-semibold text-gray-900 dark:text-white">
               Creative
             </h5>
@@ -338,7 +338,7 @@ const FormUpdate = ({
           </section>
 
           <div className="space-y-5">
-            <section className="rounded-2xl border border-gray-200 p-4 sm:p-5 dark:border-gray-700">
+            <section className="rounded-2xl border border-gray-200 p-4 sm:p-5 dark:border-gray-800">
               <h5 className="text-base font-semibold text-gray-900 dark:text-white">
                 Destination
               </h5>
@@ -389,7 +389,7 @@ const FormUpdate = ({
                     <select
                       name={`link_${form.id}`}
                       disabled={!canManageBanners}
-                      className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-700 dark:text-white/90"
+                      className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-600 dark:text-white/90"
                       onChange={(event) =>
                         setSlotField(
                           `link_${form.id}` as keyof BannerRequestForm,
@@ -455,7 +455,7 @@ const FormUpdate = ({
               </div>
             </section>
 
-            <section className="rounded-2xl border border-gray-200 p-4 sm:p-5 dark:border-gray-700">
+            <section className="rounded-2xl border border-gray-200 p-4 sm:p-5 dark:border-gray-800">
               <h5 className="text-base font-semibold text-gray-900 dark:text-white">
                 Visibility &amp; schedule
               </h5>
@@ -512,7 +512,7 @@ const FormUpdate = ({
                                 new Date().toISOString().slice(0, 10),
                         );
                       }}
-                      className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                      className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                     />
                     Forever (no end date)
                   </label>

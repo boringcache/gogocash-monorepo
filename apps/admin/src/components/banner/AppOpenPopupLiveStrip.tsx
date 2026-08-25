@@ -149,7 +149,7 @@ export default function AppOpenPopupLiveStrip() {
             return (
               <li
                 key={popup.id}
-                className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 dark:border-gray-700 dark:bg-gray-900/60"
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white px-3 py-2.5 dark:border-gray-800 dark:bg-white/[0.03]"
               >
                 {thumb ? (
                   <RemoteOrBlobImage

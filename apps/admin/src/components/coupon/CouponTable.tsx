@@ -208,7 +208,7 @@ export default function CouponTable() {
 
         {isLoadingCoupon && (
           <div className="flex items-center justify-center py-8">
-            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-700"></div>
+            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-800"></div>
             <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">
               Loading coupons...
             </span>
@@ -274,7 +274,7 @@ export default function CouponTable() {
                           </button>
                           {openActionsId === list._id && (
                             <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
                               role="menu"
                             >
                               <Link
@@ -328,7 +328,7 @@ export default function CouponTable() {
                 className={`-mx-4 w-full sm:mx-0 ${ADMIN_TABLE_SCROLL_CLASS}`}
               >
                 <table className="w-full min-w-[1080px] divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
                         #
@@ -454,7 +454,7 @@ export default function CouponTable() {
                               </button>
                               {openActionsId === list._id && (
                                 <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
                                   role="menu"
                                 >
                                   <Link
@@ -516,7 +516,7 @@ export default function CouponTable() {
                     type="button"
                     onClick={() => handlePageChange(page - 1)}
                     disabled={!hasPrevPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Previous
                   </button>
@@ -551,7 +551,7 @@ export default function CouponTable() {
                           type="button"
                           key={p}
                           onClick={() => handlePageChange(p)}
-                          className={`min-w-[2rem] rounded border px-2.5 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 ${
+                          className={`inline-flex h-9 min-w-[2rem] items-center justify-center rounded border px-2.5 text-sm hover:bg-gray-50 lg:h-7 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/[0.03] ${
                             p === current
                               ? "border-brand-500 bg-brand-50 text-brand-600 dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-400 font-medium"
                               : "border-gray-300 dark:border-gray-600"
@@ -566,7 +566,7 @@ export default function CouponTable() {
                     type="button"
                     onClick={() => handlePageChange(page + 1)}
                     disabled={!hasNextPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Next
                   </button>

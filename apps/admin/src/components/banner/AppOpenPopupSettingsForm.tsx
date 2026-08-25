@@ -371,7 +371,7 @@ export default function AppOpenPopupSettingsForm({
 
   return (
     <div className={className}>
-      <div className="mb-6 rounded-xl border border-gray-200 bg-gradient-to-br from-gray-50 to-white p-4 sm:p-5 dark:border-gray-700 dark:from-gray-900/80 dark:to-gray-900">
+      <div className="mb-6 rounded-xl border border-gray-200 bg-gradient-to-br from-gray-50 to-white p-4 sm:p-5 dark:border-gray-800 dark:from-gray-900/80 dark:to-gray-900">
         <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
           Modal popups on app open
         </h4>
@@ -387,7 +387,7 @@ export default function AppOpenPopupSettingsForm({
           Schedule days are calendar days in {popupTimezoneLabel(timezone)}.
         </p>
         {!mayMutateGlobal ? (
-          <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+          <p className="mt-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
             Country teams cannot change worldwide app-open popups.
           </p>
         ) : null}
@@ -416,7 +416,7 @@ export default function AppOpenPopupSettingsForm({
           return (
             <div
               key={item.key}
-              className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-gray-800/40"
+              className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-white/[0.02]"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <span className="flex flex-wrap items-center gap-2">
@@ -528,7 +528,7 @@ export default function AppOpenPopupSettingsForm({
                           onChange={() =>
                             updateItem(item.key, { duration: value })
                           }
-                          className="text-brand-500 h-3.5 w-3.5 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                          className="text-brand-500 h-3.5 w-3.5 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                         />
                         <span className="text-gray-700 dark:text-gray-200">
                           {DURATION_LABELS[value]}
@@ -553,7 +553,7 @@ export default function AppOpenPopupSettingsForm({
                       onChange={(e) =>
                         updateItem(item.key, { startDate: e.target.value })
                       }
-                      className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                      className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                     />
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                       Optional. First {timezone} day this popup may show
@@ -579,7 +579,7 @@ export default function AppOpenPopupSettingsForm({
                                 todayIsoDate(timezone),
                           });
                         }}
-                        className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                       />
                       No end date (forever)
                     </label>
@@ -593,7 +593,7 @@ export default function AppOpenPopupSettingsForm({
                           onChange={(e) =>
                             updateItem(item.key, { endDate: e.target.value })
                           }
-                          className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                          className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                         />
                         <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                           Last {timezone} day this popup may show (inclusive).
@@ -618,7 +618,7 @@ export default function AppOpenPopupSettingsForm({
                       updateItem(item.key, { link: e.target.value })
                     }
                     placeholder="https://app.gogocash.co/offer/… or https://…"
-                    className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:outline-none lg:h-9 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                   />
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                     Absolute URL opened when the user taps this popup. Leave
@@ -633,7 +633,7 @@ export default function AppOpenPopupSettingsForm({
                     onChange={(e) =>
                       updateItem(item.key, { enabled: e.target.checked })
                     }
-                    className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                    className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                   />
                   Enabled
                 </label>
@@ -648,7 +648,7 @@ export default function AppOpenPopupSettingsForm({
           type="button"
           onClick={addItem}
           disabled={!canAdd || loading || !mayMutateGlobal}
-          className="hover:border-brand-500 hover:text-brand-600 dark:hover:border-brand-400 dark:hover:text-brand-400 inline-flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
+          className="hover:border-brand-500 hover:text-brand-600 dark:hover:border-brand-400 dark:hover:text-brand-400 inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-4 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 lg:h-9 dark:border-gray-600 dark:bg-white/[0.03]"
         >
           <svg
             className="h-5 w-5"

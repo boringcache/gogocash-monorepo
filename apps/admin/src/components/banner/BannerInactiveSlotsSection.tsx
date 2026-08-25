@@ -95,13 +95,13 @@ export default function BannerInactiveSlotsSection() {
               </p>
             ) : (
               <div
-                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-700`}
+                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
               >
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                   <caption className="sr-only">
                     Inactive slots for {surface.listTitle}
                   </caption>
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th
                         scope="col"
