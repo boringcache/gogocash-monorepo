@@ -1,8 +1,13 @@
-import { createRevenueCatOptions } from './revenuecat.options';
+import {
+  createRevenueCatOptions,
+  GOGOPASS_LAUNCH_PRODUCT_IDS,
+  GOGOPASS_REQUIRED_V2_PRODUCT_IDS,
+} from './revenuecat.options';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 describe('createRevenueCatOptions', () => {
+  const launchProductIds = GOGOPASS_LAUNCH_PRODUCT_IDS.join(',');
   const complete = {
     REVENUECAT_ENTITLEMENTS_ENABLED: 'true',
     REVENUECAT_SECRET_API_KEY: 'rc-secret-test-only',
@@ -11,7 +16,7 @@ describe('createRevenueCatOptions', () => {
     REVENUECAT_GOGOPASS_TIER_ID: '65f0c0ffee1234567890abcd',
     REVENUECAT_GOGOPASS_PILOT_USER_IDS:
       '65f0c0ffee1234567890abce,65f0c0ffee1234567890abcf',
-    REVENUECAT_GOGOPASS_PRODUCT_IDS: 'gogopass_monthly_thb,gogopass_annual_thb',
+    REVENUECAT_GOGOPASS_PRODUCT_IDS: launchProductIds,
     REVENUECAT_ACCEPTED_ENVIRONMENT: 'production',
     REVENUECAT_RESTORE_BEHAVIOR: 'keep_original',
   };
@@ -62,12 +67,11 @@ describe('createRevenueCatOptions', () => {
     },
   );
 
-  it('normalizes a complete production configuration and product allowlist', () => {
+  it('normalizes a complete production configuration and launch product allowlist', () => {
     expect(
       createRevenueCatOptions({
         ...complete,
-        REVENUECAT_GOGOPASS_PRODUCT_IDS:
-          ' gogopass_monthly_thb, gogopass_annual_thb, gogopass_monthly_thb ',
+        REVENUECAT_GOGOPASS_PRODUCT_IDS: ` ${launchProductIds}, gogopass_monthly_thb_v2 `,
       }),
     ).toEqual({
       acceptedEnvironment: 'production',
@@ -76,12 +80,22 @@ describe('createRevenueCatOptions', () => {
       enabled: true,
       entitlementId: 'gogopass',
       pilotUserIds: ['65f0c0ffee1234567890abce', '65f0c0ffee1234567890abcf'],
-      productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+      productIds: [...GOGOPASS_LAUNCH_PRODUCT_IDS].sort(),
       restoreBehavior: 'keep_original',
       tierId: '65f0c0ffee1234567890abcd',
       webhookAuthorization: `Bearer ${'a'.repeat(64)}`,
       webhookHmacSecret: 'b'.repeat(64),
     });
+  });
+
+  it('rejects an enabled allowlist that omits launch v2 products', () => {
+    expect(() =>
+      createRevenueCatOptions({
+        ...complete,
+        REVENUECAT_GOGOPASS_PRODUCT_IDS:
+          'gogopass_monthly_thb,gogopass_annual_thb',
+      }),
+    ).toThrow('gogopass_monthly_thb_v2');
   });
 
   it('rejects sandbox entitlement truth in a production API', () => {
@@ -163,5 +177,23 @@ describe('createRevenueCatOptions', () => {
         REVENUECAT_WEBHOOK_AUTHORIZATION: 'b'.repeat(64),
       }),
     ).toThrow('must differ');
+  });
+
+  it('documents launch v2 SKUs in .env.example and the Railway env matrix', () => {
+    const envExample = readFileSync(
+      resolve(__dirname, '../../.env.example'),
+      'utf8',
+    );
+    const railwayMatrix = readFileSync(
+      resolve(__dirname, '../../../../docs/railway-env-matrix.md'),
+      'utf8',
+    );
+
+    for (const productId of GOGOPASS_REQUIRED_V2_PRODUCT_IDS) {
+      expect(envExample).toContain(productId);
+      expect(railwayMatrix).toContain(productId);
+    }
+    expect(railwayMatrix).toContain('REVENUECAT_ENTITLEMENTS_ENABLED=false');
+    expect(railwayMatrix).toContain('EXPO_PUBLIC_ENABLE_GOGOPASS=0');
   });
 });
