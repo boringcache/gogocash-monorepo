@@ -24,7 +24,7 @@ export default async function TransactionsPage(props: DefaultAppPageProps) {
         <Suspense
           fallback={
             <div
-              className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800"
+              className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.02]"
               aria-hidden
             />
           }

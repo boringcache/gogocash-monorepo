@@ -11,7 +11,7 @@ import {
   putTransactionFlag,
 } from "@/lib/api/adminModulesApi";
 import type { Transaction } from "@/types/adminModules";
-import Button from "@/components/ui/button/Button";
+import { ControlButton } from "@/components/ui/control/Control";
 import { Modal } from "@/components/ui/modal";
 import { AdminPaginationBar } from "@/components/common/AdminPaginationBar";
 import { AdminQueryError } from "@/components/common/AdminQueryError";
@@ -85,9 +85,9 @@ export default function TransactionsManagement() {
   return (
     <div className="space-y-6">
       <div className="flex justify-end">
-        <Button size="sm" variant="outline" onClick={() => void exportCsv()}>
+        <ControlButton role="secondary" onClick={() => void exportCsv()}>
           Export CSV
-        </Button>
+        </ControlButton>
       </div>
       {!rows.length ? (
         <p className="text-sm text-gray-500">No transactions.</p>
@@ -112,13 +112,12 @@ export default function TransactionsManagement() {
                   ]}
                   onClick={() => setTxId(t.id)}
                   actions={
-                    <Button
-                      size="sm"
-                      variant="outline"
+                    <ControlButton
+                      role="secondary"
                       onClick={() => setTxId(t.id)}
                     >
                       View
-                    </Button>
+                    </ControlButton>
                   }
                 />
               ))}
@@ -128,7 +127,7 @@ export default function TransactionsManagement() {
               className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]`}
             >
               <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-400">
+                <thead className="border-b border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-400">
                   <tr>
                     <th className="px-3 py-2 font-medium">Tx</th>
                     <th className="px-3 py-2 font-medium">User</th>
@@ -153,13 +152,12 @@ export default function TransactionsManagement() {
                       <td className="px-3 py-2 capitalize">{t.type}</td>
                       <td className="px-3 py-2 capitalize">{t.status}</td>
                       <td className="px-3 py-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <ControlButton
+                          role="secondary"
                           onClick={() => setTxId(t.id)}
                         >
                           View
-                        </Button>
+                        </ControlButton>
                       </td>
                     </tr>
                   ))}
@@ -191,9 +189,8 @@ export default function TransactionsManagement() {
             </h4>
             <p>Amount: {detailQ.data.amount}</p>
             <p>Flagged: {detailQ.data.isFlagged ? "yes" : "no"}</p>
-            <Button
-              size="sm"
-              variant="outline"
+            <ControlButton
+              role="secondary"
               onClick={() => {
                 if (!txId) return;
                 const reason = prompt("Flag reason?") || "review";
@@ -201,7 +198,7 @@ export default function TransactionsManagement() {
               }}
             >
               Flag dispute
-            </Button>
+            </ControlButton>
           </div>
         ) : (
           <p className="text-sm text-gray-500">Loading…</p>

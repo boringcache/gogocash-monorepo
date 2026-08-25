@@ -398,7 +398,7 @@ function CreateRewardFormForOwner({
             <strong>Immediate effect:</strong> this creates an approved
             conversion. It is not a pending request or a scheduled reward.
           </div>
-          <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40">
+          <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
             <Checkbox
               id="reward-review-confirmed"
               checked={reviewConfirmed}
