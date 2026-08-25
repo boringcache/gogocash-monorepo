@@ -51,6 +51,7 @@ import {
   totalTranslationLength,
   type ParsedPolicy,
 } from "@/lib/policyPayload";
+import { ControlButton } from "@/components/ui/control/Control";
 
 /** Per-locale soft cap. Backend enforces the hard cap at 50_000 per locale. */
 const POLICY_MAX_LENGTH = 50000;
@@ -60,7 +61,7 @@ type ContentSource = NonNullable<ParsedPolicy["contentSource"]>;
 /** Empty state shown in a banner preview slot before any file is uploaded. */
 function NoUploadedBanner() {
   return (
-    <div className="flex h-40 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-gray-400 dark:border-gray-600 dark:bg-gray-800/30 dark:text-gray-500">
+    <div className="flex h-40 w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50 text-gray-400 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-500">
       <svg
         className="h-8 w-8"
         viewBox="0 0 24 24"
@@ -228,7 +229,7 @@ function renderPolicyLocalePreview(
   );
   if (populated.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-center text-sm text-gray-500 dark:border-gray-600 dark:bg-gray-800/30 dark:text-gray-400">
+      <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4 text-center text-sm text-gray-500 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-400">
         {emptyHint}
       </div>
     );
@@ -241,7 +242,7 @@ function renderPolicyLocalePreview(
             {l.label}
             {l.value === primary ? " (primary)" : null}
           </p>
-          <div className="max-h-40 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-xs leading-relaxed whitespace-pre-wrap text-gray-700 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-300">
+          <div className="max-h-40 overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-xs leading-relaxed whitespace-pre-wrap text-gray-700 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-300">
             {byLocale[l.value]}
           </div>
         </div>
@@ -311,7 +312,7 @@ function PolicyBannerTextEditor(cfg: PolicyBannerTextEditorConfig) {
               <select
                 value={cfg.primaryLocale}
                 onChange={(e) => cfg.setPrimaryLocale(e.target.value)}
-                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800"
+                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-white/[0.03]"
               >
                 {POLICY_TRANSLATION_LOCALES.map((l) => (
                   <option key={l.value} value={l.value}>
@@ -322,7 +323,7 @@ function PolicyBannerTextEditor(cfg: PolicyBannerTextEditorConfig) {
             </div>
 
             <div
-              className="mt-3 flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-700"
+              className="mt-3 flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-800"
               role="tablist"
               aria-label="Banner translation locale"
             >
@@ -378,7 +379,7 @@ function PolicyBannerTextEditor(cfg: PolicyBannerTextEditorConfig) {
                   ? "เช่น โปรโมชั่นพิเศษเดือนนี้ — รับแคชแบ็กเพิ่ม 5%..."
                   : "e.g. Special promotion this month — extra 5% cashback..."
               }
-              className="focus:border-brand-500 focus:ring-brand-500/20 mt-2 min-h-[80px] w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:ring-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
+              className="focus:border-brand-500 focus:ring-brand-500/20 mt-2 min-h-[80px] w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:ring-2 dark:border-gray-600 dark:bg-white/[0.03] dark:text-white dark:placeholder:text-gray-400"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
               {
@@ -1320,7 +1321,7 @@ export default function PolicyTable() {
                       aria-invalid={Boolean(categoryNameError)}
                       aria-describedby="category-name-error"
                       autoFocus
-                      className="focus:border-brand-400 focus:ring-brand-500/20 h-9 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-xl font-semibold text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                      className="focus:border-brand-400 focus:ring-brand-500/20 h-9 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-xl font-semibold text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-white/[0.03] dark:text-white"
                     />
                     <button
                       type="button"
@@ -1475,7 +1476,7 @@ export default function PolicyTable() {
                       onChange={(e) =>
                         handleTemplateSelectChange(e.target.value)
                       }
-                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-white/[0.03] dark:text-white"
                     >
                       <option value="">— Select a template —</option>
                       {DEFAULT_POLICY_TEMPLATES.map((t) => (
@@ -1500,7 +1501,7 @@ export default function PolicyTable() {
                       <select
                         value={primaryLocale}
                         onChange={(e) => setPrimaryLocale(e.target.value)}
-                        className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800"
+                        className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-white/[0.03]"
                       >
                         {POLICY_TRANSLATION_LOCALES.map((l) => (
                           <option key={l.value} value={l.value}>
@@ -1518,7 +1519,7 @@ export default function PolicyTable() {
                     The bullet on each tab indicates whether that locale has
                     any non-empty content authored. */}
                     <div
-                      className="flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-700"
+                      className="flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-800"
                       role="tablist"
                       aria-label="Translation locale"
                     >
@@ -1608,7 +1609,7 @@ export default function PolicyTable() {
                           ? "ป้อนข้อกำหนดและเงื่อนไข (ข้อความล้วน)..."
                           : "Enter terms and conditions (plain text)..."
                       }
-                      className="focus:border-brand-500 focus:ring-brand-500/20 mt-1 min-h-[200px] w-full resize-y rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:ring-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:placeholder:text-gray-400"
+                      className="focus:border-brand-500 focus:ring-brand-500/20 mt-1 min-h-[200px] w-full resize-y rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm text-gray-900 placeholder:text-gray-400 focus:ring-2 dark:border-gray-600 dark:bg-white/[0.03] dark:text-white dark:placeholder:text-gray-400"
                     />
                     <div className="mt-2 flex items-center justify-between text-xs">
                       <p
@@ -1640,7 +1641,7 @@ export default function PolicyTable() {
               )}
 
               <div className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-800">
-                <section className="rounded-xl border border-gray-200 p-4 dark:border-gray-700 dark:bg-gray-900/20">
+                <section className="rounded-xl border border-gray-200 p-4 dark:border-gray-800 dark:bg-white/[0.03]">
                   {/* Default banner — preset preview, replaced by an uploaded file. */}
                   <div className="min-w-0">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1740,7 +1741,7 @@ export default function PolicyTable() {
             </div>
           </div>
 
-          <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-700 dark:bg-white/[0.02]">
+          <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <input
                 type="search"
@@ -1765,7 +1766,7 @@ export default function PolicyTable() {
             </div>
             {loadingCategories || loadingPolicies ? (
               <div className="flex items-center justify-center py-8">
-                <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-700" />
+                <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-800" />
                 <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">
                   Loading...
                 </span>
@@ -1785,7 +1786,7 @@ export default function PolicyTable() {
                               className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
                                 isSet
                                   ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                  : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+                                  : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-400"
                               }`}
                             >
                               {isSet ? "Set" : "Not set"}
@@ -1809,7 +1810,7 @@ export default function PolicyTable() {
                 ) : (
                   <div className={ADMIN_TABLE_SCROLL_CLASS}>
                     <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                      <thead className="bg-gray-50 dark:bg-gray-800">
+                      <thead className="bg-gray-50 dark:bg-white/[0.02]">
                         <tr>
                           <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                             #
@@ -1864,7 +1865,7 @@ export default function PolicyTable() {
                                   className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ${
                                     isSet
                                       ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
-                                      : "bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400"
+                                      : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-400"
                                   }`}
                                 >
                                   {isSet ? "Set" : "Not set"}
@@ -1959,7 +1960,7 @@ export default function PolicyTable() {
             aria-labelledby="policy-lifecycle-dialog-title"
             aria-describedby="policy-lifecycle-dialog-description"
             onKeyDown={trapLifecycleDialogFocus}
-            className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-700 dark:bg-gray-900"
+            className="w-full max-w-lg rounded-2xl border border-gray-200 bg-white p-6 shadow-xl dark:border-gray-800 dark:bg-gray-900"
           >
             <h2
               id="policy-lifecycle-dialog-title"
@@ -2047,31 +2048,27 @@ export default function PolicyTable() {
             ) : null}
 
             <div className="mt-6 flex flex-wrap justify-end gap-3">
-              <button
-                type="button"
+              <ControlButton
+                role="secondary"
                 onClick={closeLifecycleDialog}
                 disabled={lifecycleBusy}
-                className="inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 bg-white px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-gray-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
               >
                 Cancel
-              </button>
+              </ControlButton>
               {lifecycleDialog.revisionConflict ? (
-                <button
+                <ControlButton
                   ref={lifecycleConfirmRef}
-                  type="button"
                   onClick={() => void reloadLifecycleData()}
                   disabled={lifecycleBusy}
-                  className="bg-brand-600 hover:bg-brand-700 focus-visible:ring-brand-400 inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium text-white focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {lifecycleBusy ? "Reloading…" : "Reload category data"}
-                </button>
+                </ControlButton>
               ) : (
-                <button
+                <ControlButton
                   ref={lifecycleConfirmRef}
-                  type="button"
+                  role="danger"
                   onClick={() => void submitLifecycleAction()}
                   disabled={lifecycleBusy}
-                  className="inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-red-400 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {lifecycleBusy
                     ? lifecycleDialog.action === "retire"
@@ -2080,7 +2077,7 @@ export default function PolicyTable() {
                     : lifecycleDialog.action === "retire"
                       ? "Retire category"
                       : "Delete content"}
-                </button>
+                </ControlButton>
               )}
             </div>
           </div>

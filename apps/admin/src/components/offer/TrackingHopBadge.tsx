@@ -24,11 +24,13 @@ const COPY: Record<
   },
   unknown: {
     label: "Unknown hop",
-    className: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+    className:
+      "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
   },
   never_probed: {
     label: "Never probed",
-    className: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+    className:
+      "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-400",
   },
 };
 

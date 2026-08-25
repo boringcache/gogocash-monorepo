@@ -27,7 +27,7 @@ export default function PrimaryButton({
   return (
     <button
       type={type}
-      className={`inline-flex h-11 items-center justify-center gap-1 rounded-lg px-4 text-sm font-medium ${PRIMARY_BUTTON_VARIANTS[variant]} ${className}`}
+      className={`inline-flex h-11 items-center justify-center gap-1 rounded-lg px-4 text-sm font-medium lg:h-9 ${PRIMARY_BUTTON_VARIANTS[variant]} ${className}`}
       {...props}
     />
   );

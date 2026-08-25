@@ -65,17 +65,17 @@ function SlotChip({
       onDrop={canEdit ? onDrop : undefined}
       className={`flex min-w-0 items-center gap-1.5 rounded-lg border bg-white px-2 py-1.5 text-xs transition-[opacity,box-shadow] dark:bg-gray-900 ${
         isDragging
-          ? "cursor-grabbing border-gray-200 opacity-60 dark:border-gray-700"
+          ? "cursor-grabbing border-gray-200 opacity-60 dark:border-gray-800"
           : canEdit
-            ? "cursor-grab border-gray-200 dark:border-gray-700"
-            : "border-gray-200 dark:border-gray-700"
+            ? "cursor-grab border-gray-200 dark:border-gray-800"
+            : "border-gray-200 dark:border-gray-800"
       } ${
         isDropTarget
           ? "border-brand-400 ring-brand-400/40 dark:border-brand-500 ring-2"
           : ""
       }`}
     >
-      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+      <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-gray-100 text-[10px] font-semibold text-gray-500 dark:bg-white/[0.02] dark:text-gray-400">
         {position}
       </span>
       <span className="min-w-0 flex-1 truncate text-gray-700 dark:text-gray-200">
@@ -191,7 +191,7 @@ export default function TopBrandLandingPreview({
   return (
     <div
       data-testid="top-brand-landing-preview"
-      className="mt-8 space-y-4 border-t border-gray-200 pt-6 dark:border-gray-700"
+      className="mt-8 space-y-4 border-t border-gray-200 pt-6 dark:border-gray-800"
     >
       <div>
         <h3 className="text-sm font-semibold text-gray-800 dark:text-gray-200">

@@ -329,7 +329,7 @@ export default function CommissionManagementClient({
             ) : null}
           </div>
 
-          <details className="open:shadow-theme-xs rounded-xl border border-gray-200 bg-gray-50/90 dark:border-gray-700 dark:bg-gray-800/40">
+          <details className="open:shadow-theme-xs rounded-xl border border-gray-200 bg-gray-50/90 dark:border-gray-800 dark:bg-white/[0.02]">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-gray-800 dark:text-gray-200 [&::-webkit-details-marker]:hidden">
               <span>
                 Connected affiliate networks
@@ -346,7 +346,7 @@ export default function CommissionManagementClient({
                 &#9662;
               </span>
             </summary>
-            <div className="border-t border-gray-200 px-4 py-3 dark:border-gray-700">
+            <div className="border-t border-gray-200 px-4 py-3 dark:border-gray-800">
               {networksLoading ? (
                 <p className="text-sm text-gray-500 dark:text-gray-400">
                   Loading networks…
@@ -360,7 +360,7 @@ export default function CommissionManagementClient({
                   {networks.map((n) => (
                     <li
                       key={n.id}
-                      className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-200/80 pb-2 last:border-0 last:pb-0 dark:border-gray-700/80"
+                      className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-200/80 pb-2 last:border-0 last:pb-0 dark:border-gray-800/80"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-gray-900 dark:text-white">
@@ -374,7 +374,7 @@ export default function CommissionManagementClient({
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                           n.connected
                             ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-400"
-                            : "bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+                            : "bg-gray-200 text-gray-600 dark:bg-white/[0.03] dark:text-gray-300"
                         }`}
                       >
                         {n.connected ? "Connected" : "Offline"}
@@ -487,7 +487,7 @@ export default function CommissionManagementClient({
                   </p>
                 </div>
               </div>
-              <dl className="grid gap-3 rounded-xl border border-gray-100 bg-gray-50/80 p-4 text-sm sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-800/40">
+              <dl className="grid gap-3 rounded-xl border border-gray-100 bg-gray-50/80 p-4 text-sm sm:grid-cols-2 dark:border-gray-800 dark:bg-white/[0.02]">
                 <div>
                   <dt className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                     Affiliate network
@@ -543,7 +543,7 @@ export default function CommissionManagementClient({
                 Latest optimization · {lastFetch.offerName}
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-gray-900/40">
+                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-white/[0.03]">
                   <p className="text-brand-800 dark:text-brand-300 text-[10px] font-semibold tracking-wide uppercase">
                     Best cashback
                   </p>
@@ -554,7 +554,7 @@ export default function CommissionManagementClient({
                     </span>
                   </p>
                 </div>
-                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-gray-900/40">
+                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-white/[0.03]">
                   <p className="text-brand-800 dark:text-brand-300 text-[10px] font-semibold tracking-wide uppercase">
                     Partner max cap
                   </p>
@@ -565,7 +565,7 @@ export default function CommissionManagementClient({
                     )}
                   </p>
                 </div>
-                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-gray-900/40">
+                <div className="border-brand-200/60 dark:border-brand-800/40 rounded-lg border bg-white/80 p-3 dark:bg-white/[0.03]">
                   <p className="text-brand-800 dark:text-brand-300 text-[10px] font-semibold tracking-wide uppercase">
                     Admin max cap
                   </p>

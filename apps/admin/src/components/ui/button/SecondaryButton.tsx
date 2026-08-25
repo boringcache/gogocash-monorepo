@@ -28,7 +28,7 @@ export default function SecondaryButton({
   return (
     <button
       type={type}
-      className={`inline-flex h-9 items-center justify-center rounded-lg px-3 text-sm font-medium shadow-sm transition disabled:cursor-not-allowed ${SECONDARY_BUTTON_VARIANTS[variant]} ${className}`}
+      className={`inline-flex h-11 items-center justify-center rounded-lg px-3 text-sm font-medium shadow-sm transition disabled:cursor-not-allowed lg:h-9 ${SECONDARY_BUTTON_VARIANTS[variant]} ${className}`}
       {...props}
     />
   );

@@ -302,7 +302,7 @@ export default function SearchConfigManagement() {
                     ariaLabel="Filter brands by country"
                   />
                   {countryOpen && (
-                    <ul className="absolute top-full right-0 left-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-700 dark:bg-gray-900">
+                    <ul className="absolute top-full right-0 left-0 z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg dark:border-gray-800 dark:bg-gray-900">
                       {countryQuery.trim() === "" && (
                         <li>
                           <button
@@ -337,7 +337,7 @@ export default function SearchConfigManagement() {
               </div>
               {/* 2. Select shops — click to add (more than one) */}
               {pickerActive && (
-                <ul className="mt-2 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 sm:w-[428px] dark:border-gray-700">
+                <ul className="mt-2 max-h-56 w-full overflow-y-auto rounded-lg border border-gray-200 sm:w-[428px] dark:border-gray-800">
                   {pickerResults.length === 0 ? (
                     <li className="px-3 py-2 text-sm text-gray-500 dark:text-gray-400">
                       No matches.
@@ -367,10 +367,10 @@ export default function SearchConfigManagement() {
                 Selected Brands
               </p>
               <div
-                className={`${ADMIN_TABLE_SCROLL_CLASS} w-full max-w-2xl rounded-xl border border-gray-200 dark:border-gray-700`}
+                className={`${ADMIN_TABLE_SCROLL_CLASS} w-full max-w-2xl rounded-xl border border-gray-200 dark:border-gray-800`}
               >
                 <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800/50">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th
                         scope="col"

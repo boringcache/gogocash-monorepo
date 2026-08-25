@@ -676,7 +676,7 @@ export default function CreateBrandForm() {
         affiliate URL on save.
       </p>
       {!canManageBrands ? (
-        <p className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+        <p className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
           You do not have permission to create brands. Ask an admin with Brands
           Management access to create or update offers.
         </p>
@@ -692,7 +692,7 @@ export default function CreateBrandForm() {
                 link.id !== "create-brand-section-product" || !allProductTypes,
             )}
             ariaLabel="Jump to create brand sections"
-            className="border-b border-gray-200/90 pb-3 dark:border-gray-700/90"
+            className="border-b border-gray-200/90 pb-3 dark:border-gray-800/90"
           />
 
           <section
@@ -785,7 +785,7 @@ export default function CreateBrandForm() {
               <p className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                 GoGoCash app tracking link
               </p>
-              <p className="mt-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
+              <p className="mt-1.5 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 py-2.5 text-xs text-gray-500 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-400">
                 Auto-generated from the affiliate tracking URL on save — no
                 manual entry needed. (Replaces the old manually-mapped app
                 tracking link.)
@@ -812,7 +812,7 @@ export default function CreateBrandForm() {
             </div>
 
             {/* Brand visibility — controls whether this brand is shown to customers in other countries. */}
-            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
+            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
               <FieldLabel
                 label="Availability"
                 description="Country-specific brands are hidden from customers in other countries. Global brands appear worldwide; customers without a dedicated country variant always fall back to the Thailand tracking link."
@@ -856,7 +856,7 @@ export default function CreateBrandForm() {
                         {countries.map((c) => (
                           <span
                             key={c}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-xs font-medium text-gray-800 dark:bg-gray-700 dark:text-gray-100"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-gray-200 py-1 pr-1 pl-3 text-xs font-medium text-gray-800 dark:bg-white/[0.03] dark:text-gray-100"
                           >
                             {c}
                             <button
@@ -918,7 +918,7 @@ export default function CreateBrandForm() {
 
             {/* Brand type — single brand vs marketplace/platform. Drives the
               brand-detail related-suggestions rail (#503). */}
-            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/40">
+            <div className="rounded-lg border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
               <FieldLabel
                 label="Brand type"
                 description="Platform brands are marketplaces (Shopee, Lazada, TikTok Shop) whose related suggestions show the platform's own shops and products. Single brands suggest similar brands instead."
@@ -1023,11 +1023,11 @@ export default function CreateBrandForm() {
                 className="mt-1 text-xs text-gray-500 dark:text-gray-400"
               >
                 With the default option on, the slug stays{" "}
-                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-white/[0.02]">
                   brandname_in
                 </code>{" "}
                 (lowercase, non-alphanumeric → underscore, international{" "}
-                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-white/[0.02]">
                   _in
                 </code>{" "}
                 suffix) and updates when the brand name changes.
@@ -1252,7 +1252,7 @@ export default function CreateBrandForm() {
                   return (
                     <li
                       key={i}
-                      className="flex flex-col gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:flex-row sm:items-stretch sm:gap-3 sm:p-3 dark:border-gray-700 dark:bg-gray-800/30"
+                      className="flex flex-col gap-4 rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:flex-row sm:items-stretch sm:gap-3 sm:p-3 dark:border-gray-800 dark:bg-white/[0.02]"
                     >
                       <div className="min-w-0 flex-1">
                         <label
@@ -1680,7 +1680,7 @@ export default function CreateBrandForm() {
 
           <section
             id="create-brand-section-policy"
-            className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
+            className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-white/[0.02] ${SCROLL_CLASS}`}
           >
             <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
               Terms &amp; conditions (policy)
@@ -1774,7 +1774,7 @@ export default function CreateBrandForm() {
 
           <section
             id="create-brand-section-tracking-period"
-            className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${SCROLL_CLASS}`}
+            className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-white/[0.02] ${SCROLL_CLASS}`}
           >
             <div>
               <h2 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
@@ -1867,13 +1867,13 @@ export default function CreateBrandForm() {
               );
             })()}
 
-            <div className="space-y-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <div className="space-y-4 border-t border-gray-200 pt-4 dark:border-gray-800">
               <div className="flex flex-wrap gap-4">
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-700 dark:text-gray-200">
                   <input
                     type="radio"
                     name="create-brand-tracking-period-mode"
-                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                     checked={trackingPeriodMode === "auto"}
                     onChange={() => setTrackingPeriodMode("auto")}
                   />
@@ -1883,7 +1883,7 @@ export default function CreateBrandForm() {
                   <input
                     type="radio"
                     name="create-brand-tracking-period-mode"
-                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                    className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                     checked={trackingPeriodMode === "manual"}
                     onChange={() => setTrackingPeriodMode("manual")}
                   />
@@ -1998,7 +1998,7 @@ export default function CreateBrandForm() {
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
           <label
             htmlFor="create-brand-add-another"
-            className="mr-auto flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+            className="mr-auto flex cursor-pointer items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-200"
             title="After saving, keep brand-level fields (name, logo, availability) and clear the country/tracking inputs so you can add another country variant of this brand quickly."
           >
             <input
@@ -2019,7 +2019,7 @@ export default function CreateBrandForm() {
           </label>
           <Link
             href="/brands"
-            className="inline-flex items-center justify-center rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="inline-flex items-center justify-center rounded-full border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
           >
             Cancel
           </Link>

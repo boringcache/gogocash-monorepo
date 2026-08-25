@@ -150,15 +150,15 @@ export default function SearchRulesSummary({
       </div>
 
       {rules.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+        <div className="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400">
           No search rules configured yet.
         </div>
       ) : (
         <div
-          className={`${ADMIN_TABLE_SCROLL_CLASS} w-full rounded-xl border border-gray-200 dark:border-gray-700`}
+          className={`${ADMIN_TABLE_SCROLL_CLASS} w-full rounded-xl border border-gray-200 dark:border-gray-800`}
         >
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-            <thead className="bg-gray-50 dark:bg-gray-800/50">
+            <thead className="bg-gray-50 dark:bg-white/[0.02]">
               <tr>
                 {[
                   "Brand",
@@ -204,7 +204,7 @@ export default function SearchRulesSummary({
                                   : draft,
                               )
                             }
-                            className="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                            className="mt-1 h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                           >
                             {SEARCH_RULE_TREATMENTS.map((treatment) => (
                               <option
@@ -303,7 +303,7 @@ export default function SearchRulesSummary({
                           {rule.keywords.map((keyword) => (
                             <span
                               key={keyword}
-                              className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300"
+                              className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                             >
                               {keyword}
                             </span>
@@ -321,7 +321,7 @@ export default function SearchRulesSummary({
                         className={
                           rule.is_active
                             ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300"
-                            : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                            : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                         }
                       >
                         {rule.is_active ? "Active" : "Inactive"}

@@ -139,8 +139,8 @@ export default function CategoryIconPicker({
         </span>
       ) : null}
 
-      <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-700 dark:bg-gray-900/40">
-        <span className="text-brand-600 dark:text-brand-300 inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm dark:bg-gray-800">
+      <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 dark:border-gray-800 dark:bg-white/[0.02]">
+        <span className="text-brand-600 dark:text-brand-300 inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-white shadow-sm dark:bg-white/[0.03]">
           {previewCustomSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -197,7 +197,7 @@ export default function CategoryIconPicker({
               className={`focus-visible:ring-brand-500 flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 dark:focus-visible:ring-offset-gray-900 ${
                 checked
                   ? "border-brand-500 bg-brand-50 text-brand-800 ring-brand-500 dark:border-brand-400 dark:bg-brand-500/10 dark:text-brand-200 ring-1"
-                  : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-gray-600"
+                  : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:border-gray-600"
               }`}
             >
               <span
@@ -220,7 +220,7 @@ export default function CategoryIconPicker({
       </div>
 
       {onCustomIconChange ? (
-        <div className="rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 dark:border-gray-600 dark:bg-gray-900/30">
+        <div className="rounded-xl border border-dashed border-gray-300 bg-white px-3 py-3 dark:border-gray-600 dark:bg-white/[0.03]">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-gray-800 dark:text-gray-100">
@@ -234,7 +234,7 @@ export default function CategoryIconPicker({
             <div className="flex items-center gap-2">
               <label
                 htmlFor={fileInputId}
-                className={`inline-flex cursor-pointer items-center rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700 ${
+                className={`inline-flex cursor-pointer items-center rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-white/[0.03] ${
                   disabled ? "pointer-events-none opacity-50" : ""
                 }`}
               >

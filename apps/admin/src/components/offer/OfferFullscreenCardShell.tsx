@@ -46,7 +46,7 @@ export function OfferFullscreenCardShell({
   return (
     <div className="flex w-full min-w-0 flex-col overflow-clip rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
       <OfferFormScrollToSectionContext.Provider value={scrollToSection}>
-        <div className="border-b border-gray-200 bg-white px-4 pt-4 pb-4 sm:px-6 sm:pt-6 md:px-8 dark:border-gray-700 dark:bg-gray-900">
+        <div className="border-b border-gray-200 bg-white px-4 pt-4 pb-4 sm:px-6 sm:pt-6 md:px-8 dark:border-gray-800 dark:bg-gray-900">
           {header}
           {afterHeader ? (
             <div className="mt-3 min-w-0">{afterHeader}</div>

@@ -28,7 +28,7 @@ type TrackingPeriodManualEditorProps = {
 };
 
 const INPUT_CLASS =
-  "h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-white";
+  "h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 dark:border-gray-600 dark:bg-white/[0.03] dark:text-white";
 const LABEL_CLASS =
   "mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400";
 

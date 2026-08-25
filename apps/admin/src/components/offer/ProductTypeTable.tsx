@@ -83,10 +83,10 @@ export default function ProductTypeTable({
         {title}
       </h5>
       <div
-        className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-700`}
+        className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-200 dark:border-gray-800`}
       >
         <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-          <thead className="bg-gray-50 dark:bg-gray-800/50">
+          <thead className="bg-gray-50 dark:bg-white/[0.02]">
             <tr>
               <th scope="col" className="w-8 px-2 py-2.5">
                 <span className="sr-only">Reorder</span>
@@ -158,7 +158,7 @@ export default function ProductTypeTable({
                         : isDragTarget
                           ? "bg-brand-50 dark:bg-brand-500/10"
                           : row.is_tagline
-                            ? "bg-gray-100/70 dark:bg-gray-800/60"
+                            ? "bg-gray-100/70 dark:bg-white/[0.02]"
                             : "bg-white dark:bg-gray-900"
                   }`}
                 >
@@ -208,7 +208,7 @@ export default function ProductTypeTable({
                         ) : null}
                       </td>
                       <td className="w-32 px-4 py-2.5">
-                        <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                        <span className="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600 dark:bg-white/[0.02] dark:text-gray-300">
                           {isCash ? "Cash" : "Cashback %"}
                         </span>
                       </td>
@@ -274,7 +274,7 @@ export default function ProductTypeTable({
                                 right: menuAnchor.right,
                                 zIndex: 100002,
                               }}
-                              className="min-w-[8rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              className="min-w-[8rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
                               role="menu"
                             >
                               <button
