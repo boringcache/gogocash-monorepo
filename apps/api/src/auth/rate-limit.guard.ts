@@ -9,11 +9,16 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
+import {
+  isThenable,
+  rateLimitStoreFor,
+  type RateLimitHitStore,
+} from './rate-limit.store';
+
 /**
- * Minimal per-IP rate limiter for MVP use. The in-memory store is shared by
- * every guard instance in one Nest application, but not across replicas. If
- * the API is horizontally scaled, swap to a Redis-backed implementation before
- * this becomes the primary abuse defense.
+ * Per-IP rate limiter. Default storage is in-memory per Nest application
+ * (isolated in tests via the Reflector identity). Production installs
+ * MongoRateLimitHitStore (#2068) so API replicas share one budget.
  *
  * Applied via `@RateLimit({ windowMs, max })` on a route; falls back to the
  * defaults below when the decorator is omitted.
@@ -51,41 +56,22 @@ export interface RateLimitOptions {
 
 const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
 
-/**
- * Longest window this guard is expected to enforce across any route. Used
- * only for the opportunistic Map-cleanup threshold — not for rate-limit
- * decisions themselves. Entries older than this can safely be pruned even
- * for routes we haven't seen yet, because no live window could still be
- * referencing them.
- */
-const MAX_TRACKED_WINDOW_MS = 60 * 60_000; // 1 h
-
-/**
- * Nest can construct the same guard in several feature modules. All of those
- * instances receive the application's shared Reflector, so key their hit store
- * by that object: one app gets one budget while isolated test applications stay
- * independent.
- */
-const HITS_BY_APPLICATION = new WeakMap<object, Map<string, number[]>>();
-
-function hitsForApplication(reflector: Reflector): Map<string, number[]> {
-  const existing = HITS_BY_APPLICATION.get(reflector);
-  if (existing) return existing;
-  const created = new Map<string, number[]>();
-  HITS_BY_APPLICATION.set(reflector, created);
-  return created;
-}
-
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   private readonly logger = new Logger(RateLimitGuard.name);
-  private readonly hits: Map<string, number[]>;
 
-  constructor(private readonly reflector: Reflector) {
-    this.hits = hitsForApplication(reflector);
+  constructor(private readonly reflector: Reflector) {}
+
+  /**
+   * Live lookup. Do not cache in the constructor: the Mongo store is
+   * installed in RateLimitSharedModule.onModuleInit, after Nest has already
+   * constructed every RateLimitGuard.
+   */
+  private store(): RateLimitHitStore {
+    return rateLimitStoreFor(this.reflector);
   }
 
-  canActivate(context: ExecutionContext): boolean {
+  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
     // Local E2E only — never honor this bypass in production even if mis-set.
     if (
       process.env.NODE_ENV !== 'production' &&
@@ -124,7 +110,6 @@ export class RateLimitGuard implements CanActivate {
     const clientKind = (base: string): string =>
       edgeUnverified ? `${base}:edge-unverified` : base;
     const now = Date.now();
-    const windowCutoff = now - opts.windowMs;
     const principal = this.resolveAuthenticatedPrincipal(req);
     const configuredClientMax =
       opts.authenticatedPrincipal?.maxPerClient ?? Number.NaN;
@@ -158,15 +143,12 @@ export class RateLimitGuard implements CanActivate {
             ),
           },
         ];
-    const states = buckets.map((bucket) => ({
-      ...bucket,
-      recent: (this.hits.get(bucket.key) ?? []).filter(
-        (ts) => ts > windowCutoff,
-      ),
-    }));
-    const blocked = states.find((state) => state.recent.length >= state.max);
-
-    if (blocked) {
+    const reject = (blocked: {
+      key: string;
+      max: number;
+      kind: string;
+      recent: number[];
+    }): never => {
       const retryAfterSeconds = Math.max(
         1,
         Math.ceil(((blocked.recent[0] ?? now) + opts.windowMs - now) / 1000),
@@ -174,9 +156,6 @@ export class RateLimitGuard implements CanActivate {
       this.logger.warn(
         `rate-limit hit ${blocked.key} (${blocked.recent.length}/${blocked.max}) bucket=${blocked.kind}`,
       );
-      // Standard header for proxies/clients that honor it; the JSON body is the
-      // load-bearing signal the mobile client actually reads. `getResponse` is
-      // optional-called so a minimal test double without one can't crash the guard.
       const res = context.switchToHttp().getResponse?.<{
         setHeader?: (name: string, value: string | number) => void;
       }>();
@@ -187,39 +166,41 @@ export class RateLimitGuard implements CanActivate {
           message:
             "You're making requests too quickly. Please wait a moment and try again.",
           retry_after_seconds: retryAfterSeconds,
-          // Which bucket rejected: `principal` (per-member), `client` (per
-          // edge/IP ceiling), or `client-fallback` (all members collapsed into
-          // one bucket because the principal was absent). A `:edge-unverified`
-          // suffix means the client key itself collapsed. This is what makes a
-          // self-inflicted 429 decidable instead of a hypothesis (#1244).
           bucket: blocked.kind,
         },
         429,
       );
-    }
+    };
 
-    // Commit both counters only after every dimension passes. A request rejected
-    // by the principal budget must not consume the wider client/edge ceiling.
-    for (const state of states) {
-      state.recent.push(now);
-      this.hits.set(state.key, state.recent);
-    }
-
-    // Opportunistic cleanup so the Map does not grow unbounded. Uses the
-    // global MAX_TRACKED_WINDOW_MS (not `opts.windowMs`) as the cutoff so a
-    // short-window route can't evict entries belonging to a longer-window
-    // route that is still enforcing its limit.
-    if (this.hits.size > 10_000) {
-      const pruneCutoff = now - MAX_TRACKED_WINDOW_MS;
-      for (const [k, arr] of this.hits.entries()) {
-        const lastHit = arr[arr.length - 1];
-        if (lastHit !== undefined && lastHit < pruneCutoff) {
-          this.hits.delete(k);
-        }
+    // Peek every dimension first, then record only if all pass. A request
+    // rejected by the principal budget must not consume the wider client
+    // ceiling, and a client-ceiling reject must not consume the principal.
+    const store = this.store();
+    const decide = (recents: number[][]): boolean | Promise<boolean> => {
+      const states = buckets.map((bucket, i) => ({
+        ...bucket,
+        recent: recents[i] ?? [],
+      }));
+      const blocked = states.find((state) => state.recent.length >= state.max);
+      if (blocked) {
+        reject(blocked);
       }
-    }
+      const recorded = states.map((state) =>
+        store.record(state.key, now, opts.windowMs),
+      );
+      if (recorded.some((value) => isThenable(value))) {
+        return Promise.all(recorded).then(() => true);
+      }
+      return true;
+    };
 
-    return true;
+    const peeks = buckets.map((bucket) =>
+      store.peek(bucket.key, now, opts.windowMs),
+    );
+    if (peeks.some((value) => isThenable(value))) {
+      return Promise.all(peeks).then(decide);
+    }
+    return decide(peeks as number[][]);
   }
 
   private resolveAuthenticatedPrincipal(req: {
