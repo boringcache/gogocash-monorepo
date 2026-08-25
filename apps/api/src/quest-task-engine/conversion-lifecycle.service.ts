@@ -508,10 +508,23 @@ export class QuestConversionLifecycleService {
           }
         }
       }
-      const legacyOutcome: ConversionLifecycleOutcome = {
-        outcome: 'legacy_applied',
-      };
-      if (options.afterApplyInTransaction) {
+      // #2066 — production is still this pre-v2 path. An identical provider
+      // retry finds `existing` and $sets the same status; that must not look
+      // like a first write to ingest (quest-score enqueue keys off
+      // `legacy_applied`). A real status change (pending → approved) is still
+      // `legacy_applied` so the one transition can credit once.
+      const fromStatus = existing
+        ? status(existing.conversion_status)
+        : undefined;
+      const toStatus = status(canonicalConversion.conversion_status);
+      const legacyOutcome: ConversionLifecycleOutcome =
+        existing && fromStatus === toStatus
+          ? { outcome: 'duplicate' }
+          : { outcome: 'legacy_applied' };
+      if (
+        options.afterApplyInTransaction &&
+        legacyOutcome.outcome === 'legacy_applied'
+      ) {
         // Only reachable with allowNonTransactionalAudit, and deliberately
         // AFTER the row moved: on a database with no transaction there is no
         // rollback, so the choice is which record can be missing. A status

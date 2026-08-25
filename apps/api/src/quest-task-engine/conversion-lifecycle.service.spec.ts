@@ -535,13 +535,42 @@ describe('QuestConversionLifecycleService', () => {
     );
   });
 
+  it('treats a same-status provider retry as duplicate on the legacy path (#2066)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'approved',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'duplicate' });
+    expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalled();
+  });
+
+  it('still reports legacy_applied when a legacy row changes status', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+  });
+
   it('atomically backfills first manual attribution on a legacy conversion', async () => {
     const mocks = makeService(current());
     mocks.transactions.durableJournalRequired.mockResolvedValue(false);
 
     await expect(
       mocks.service.ingest(conversion(manualAttribution)),
-    ).resolves.toEqual({ outcome: 'legacy_applied' });
+    ).resolves.toEqual({ outcome: 'duplicate' });
 
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
