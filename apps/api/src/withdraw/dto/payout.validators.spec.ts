@@ -7,6 +7,10 @@ import {
   describePayoutValidationMode,
   isPayoutValidationEnforced,
 } from './payout.validators';
+import {
+  MemoryPayoutShadowHistogramStore,
+  setPayoutShadowHistogramStore,
+} from '../payout-shadow-histogram.store';
 
 async function errorsFor(
   cls: new () => object,
@@ -221,6 +225,55 @@ describe('payout identifier validation gate', () => {
           'account_number',
         ]);
       });
+    });
+  });
+
+  describe('durable shadow histogram', () => {
+    const store = new MemoryPayoutShadowHistogramStore();
+
+    beforeEach(() => {
+      store.counts.clear();
+      setPayoutShadowHistogramStore(store);
+    });
+
+    afterEach(() => {
+      setPayoutShadowHistogramStore(undefined);
+    });
+
+    it('increments field+reason on shadow reject and never stores the value', async () => {
+      const secretNumber = '88';
+      await withMode(undefined, async () => {
+        expect(
+          await errorsFor(CreateWithdrawDto, {
+            account_name: 'Somchai Jaidee',
+            bank_name: 'Kasikorn Bank',
+            account_number: secretNumber,
+          }),
+        ).toEqual([]);
+      });
+      expect(store.histogram()).toEqual([
+        {
+          field: 'account_number',
+          reason: 'account_number_length',
+          count: 1,
+        },
+      ]);
+      expect(JSON.stringify([...store.counts.entries()])).not.toContain(
+        secretNumber,
+      );
+    });
+
+    it('does not increment when enforce rejects', async () => {
+      await withMode('enforce', async () => {
+        expect(
+          await errorsFor(CreateWithdrawDto, {
+            account_name: 'Somchai Jaidee',
+            bank_name: 'Kasikorn Bank',
+            account_number: '12',
+          }),
+        ).toEqual(['account_number']);
+      });
+      expect(store.counts.size).toBe(0);
     });
   });
 });
