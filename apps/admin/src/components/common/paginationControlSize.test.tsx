@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminPaginationBar } from "./AdminPaginationBar";
 import { TablePagination } from "./TablePagination";
+import PrimaryButton from "../ui/button/PrimaryButton";
+import SecondaryButton from "../ui/button/SecondaryButton";
 import { controlSystemViolations } from "../../../scripts/control-system.mjs";
 
 afterEach(cleanup);
@@ -115,4 +117,28 @@ describe("AdminPaginationBar sits on the size ladder", () => {
       expect(h.guarded).toEqual([LADDER_S.guarded]);
     },
   );
+});
+
+/**
+ * The legacy primitives, which most unconverted screens still use.
+ *
+ * Each carried a BARE height the gate accepts — `h-11` and `h-9` are both
+ * on-ladder rungs — while meaning one fixed size at every width. PrimaryButton
+ * was 44px on a desktop where L is 36px; SecondaryButton was 36px on a phone
+ * where L steps up to 44px. Putting the ladder in the shared primitive means
+ * every call site not yet converted inherits the right sizes.
+ */
+describe("the legacy primitives carry the L ladder", () => {
+  it.each([
+    ["PrimaryButton", <PrimaryButton key="p">Create</PrimaryButton>],
+    ["SecondaryButton", <SecondaryButton key="s">Edit</SecondaryButton>],
+  ])("given a %s > then it is 44px on touch and 36px from lg up", (_n, el) => {
+    render(el);
+
+    const cls = String(screen.getByRole("button").className);
+    expect(cls.split(/\s+/).filter((c) => /^h-\d+$/.test(c))).toEqual(["h-11"]);
+    expect(cls.split(/\s+/).filter((c) => /^lg:h-\d+$/.test(c))).toEqual([
+      "lg:h-9",
+    ]);
+  });
 });

@@ -104,7 +104,7 @@ export default function DiscoverManagement() {
   return (
     <div className="space-y-6">
       {!mayMutateGlobal ? (
-        <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+        <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
           You have read-only access. Country teams cannot change worldwide
           Discover sections. Ask HQ or a region lead with Brands Management
           permission.
@@ -119,7 +119,7 @@ export default function DiscoverManagement() {
             className={`shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap ${
               tab === t
                 ? "bg-brand-500 text-white"
-                : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300"
             }`}
           >
             {t.replace(/_/g, " ")}

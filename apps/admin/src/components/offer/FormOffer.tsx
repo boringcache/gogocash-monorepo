@@ -106,6 +106,37 @@ import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
 import MintabilityBadge from "./MintabilityBadge";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 
+import {
+  CONTROL_BASE,
+  controlHeight,
+  controlPadding,
+  controlRole,
+  controlText,
+} from "@/components/ui/control/controlTokens";
+
+/**
+ * The Cancel / Save pair that appears in six section headers of this form.
+ * Composed from the control tokens rather than restated inline: the six copies
+ * were byte-identical, the save side used `bg-brand-600` (the hover step as a
+ * resting fill), and both built their height from `py-1.5`, which the lint gate
+ * cannot see. See docs/CONTROL_SYSTEM_CLEANUP_PLAN.md.
+ */
+const SAVE_ACTION_CLASS = [
+  CONTROL_BASE,
+  controlHeight("L"),
+  controlPadding("L"),
+  controlText("L"),
+  controlRole("primary"),
+].join(" ");
+
+const CANCEL_ACTION_CLASS = [
+  CONTROL_BASE,
+  controlHeight("L"),
+  controlPadding("L"),
+  controlText("L"),
+  controlRole("secondary"),
+].join(" ");
+
 function formatPartnerMaxCap(offer: Offer | null): string {
   const raw = offer?.partner_max_cap;
   if (raw === undefined || raw === null || raw === "") return "—";
@@ -324,7 +355,7 @@ function FormOfferBrandReferenceStrip({
             return (
               <div
                 key={label}
-                className="min-w-0 rounded-lg border border-gray-200/80 bg-white/60 px-3 py-2.5 dark:border-gray-600/60 dark:bg-gray-900/40"
+                className="min-w-0 rounded-lg border border-gray-200/80 bg-white/60 px-3 py-2.5 dark:border-gray-600/60 dark:bg-white/[0.03]"
               >
                 <dt className="text-[11px] font-medium text-gray-500 dark:text-gray-400">
                   {label}
@@ -1894,7 +1925,7 @@ const FormOffer = ({
         </span>
       </div>
       <div
-        className={`${heightClass} overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-xs leading-relaxed whitespace-pre-line text-gray-600 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400`}
+        className={`${heightClass} overflow-y-auto rounded-lg border border-gray-200 bg-white p-3 text-xs leading-relaxed whitespace-pre-line text-gray-600 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-400`}
       >
         {content}
       </div>
@@ -1999,7 +2030,7 @@ const FormOffer = ({
                       offer.offer_name ||
                       offer._id}
                   </h3>
-                  <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
+                  <span className="rounded-full border border-gray-200 bg-gray-50 px-3 py-0.5 text-base font-medium text-gray-800 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200">
                     Edit offer
                   </span>
                 </>
@@ -2050,7 +2081,7 @@ const FormOffer = ({
 
         <section
           id="offer-section-brand"
-          className={`relative space-y-8 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-700 dark:bg-gray-800/30 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={`relative space-y-8 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
         >
           {brandSaveError && (
             <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
@@ -2074,7 +2105,7 @@ const FormOffer = ({
                       type="button"
                       onClick={cancelEditBrand}
                       disabled={savingBrand}
-                      className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                      className={CANCEL_ACTION_CLASS}
                     >
                       Cancel
                     </button>
@@ -2082,7 +2113,7 @@ const FormOffer = ({
                       type="button"
                       onClick={() => void saveBrandEdit()}
                       disabled={savingBrand || !brandDirty}
-                      className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      className={SAVE_ACTION_CLASS}
                     >
                       {savingBrand
                         ? "Saving…"
@@ -2205,7 +2236,7 @@ const FormOffer = ({
                       className="mt-0.5 text-xs text-gray-500 dark:text-gray-400"
                     >
                       With the default option on, the slug stays{" "}
-                      <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-gray-800">
+                      <code className="rounded bg-gray-100 px-1 py-0.5 text-[0.7rem] dark:bg-white/[0.02]">
                         brandname_countrycode
                       </code>{" "}
                       (lowercase, non-alphanumeric → underscore) and updates
@@ -2227,7 +2258,7 @@ const FormOffer = ({
                         ? 'Uncheck "Default: brand + country" to edit manually'
                         : undefined
                     }
-                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 read-only:bg-gray-50 read-only:text-gray-700 focus:ring-3 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:read-only:bg-gray-800 dark:read-only:text-gray-200"
+                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm text-gray-800 read-only:bg-gray-50 read-only:text-gray-700 focus:ring-3 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90 dark:read-only:bg-gray-800 dark:read-only:text-gray-200"
                     placeholder="my_brand_th — used in app open URLs"
                   />
                   <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -2386,7 +2417,7 @@ const FormOffer = ({
                     <span
                       className={`${STATUS_BADGE_BASE} ${
                         form.disabled
-                          ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                          ? "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                           : "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
                       }`}
                     >
@@ -2643,7 +2674,7 @@ const FormOffer = ({
                     type="button"
                     onClick={cancelEditCashback}
                     disabled={savingCashback}
-                    className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                    className={CANCEL_ACTION_CLASS}
                   >
                     Cancel
                   </button>
@@ -2651,7 +2682,7 @@ const FormOffer = ({
                     type="button"
                     onClick={() => void saveCashbackEdit()}
                     disabled={savingCashback || !cashbackDirty}
-                    className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    className={SAVE_ACTION_CLASS}
                   >
                     {savingCashback
                       ? "Saving…"
@@ -3151,7 +3182,7 @@ const FormOffer = ({
                                       disabled={isLoading}
                                       aria-label="Currency"
                                       title="Currency"
-                                      className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                                      className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                                     >
                                       <option value="THB">THB</option>
                                       <option value="USD">USD</option>
@@ -3248,7 +3279,7 @@ const FormOffer = ({
                   type="button"
                   onClick={cancelEditUpsize}
                   disabled={savingUpsize}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  className={CANCEL_ACTION_CLASS}
                 >
                   Cancel
                 </button>
@@ -3256,7 +3287,7 @@ const FormOffer = ({
                   type="button"
                   onClick={() => void saveUpsizeEdit()}
                   disabled={savingUpsize || !upsizeDirty}
-                  className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className={SAVE_ACTION_CLASS}
                 >
                   {savingUpsize
                     ? "Saving…"
@@ -3303,7 +3334,7 @@ const FormOffer = ({
                         />
                       </div>
                     ) : (
-                      <div className="mt-3 space-y-2 rounded-xl border border-gray-300 bg-white/70 p-4 dark:border-gray-600 dark:bg-gray-900/40">
+                      <div className="mt-3 space-y-2 rounded-xl border border-gray-300 bg-white/70 p-4 dark:border-gray-600 dark:bg-white/[0.03]">
                         <p className={CASHBACK_READONLY_VALUE}>
                           Upsize commission:{" "}
                           {form.upsize_special_commission != null
@@ -3487,7 +3518,7 @@ const FormOffer = ({
                               </p>
                             )}
                           </div>
-                          <div className="mt-3 flex flex-col gap-4 rounded-xl border border-gray-300 bg-gray-50/50 p-4 dark:border-gray-600 dark:bg-gray-800/30">
+                          <div className="mt-3 flex flex-col gap-4 rounded-xl border border-gray-300 bg-gray-50/50 p-4 dark:border-gray-600 dark:bg-white/[0.02]">
                             {!form.upsize_all_product_types ? (
                               <>
                                 <ul className="space-y-4">
@@ -3840,7 +3871,7 @@ const FormOffer = ({
                                                         }
                                                         disabled={isLoading}
                                                         aria-label={`Currency for ${row.name.trim()}`}
-                                                        className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                                                        className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                                                       >
                                                         <option value="THB">
                                                           THB
@@ -4104,7 +4135,7 @@ const FormOffer = ({
         {/* Logos & media */}
         <section
           id="offer-section-media"
-          className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-700 dark:bg-gray-800/30 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={`space-y-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
@@ -4230,7 +4261,7 @@ const FormOffer = ({
         {/* Brand-level partner tracking (#1203/#1204) */}
         <div
           id="offer-section-tracking"
-          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-700 dark:bg-gray-800/30 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
         >
           {/* Section actions — pinned top-right, out of normal flow (ignores auto layout) */}
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
@@ -4244,7 +4275,7 @@ const FormOffer = ({
                   type="button"
                   onClick={cancelEditTracking}
                   disabled={savingTracking}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  className={CANCEL_ACTION_CLASS}
                 >
                   Cancel
                 </button>
@@ -4252,7 +4283,7 @@ const FormOffer = ({
                   type="button"
                   onClick={() => void saveTrackingEdit()}
                   disabled={savingTracking}
-                  className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className={SAVE_ACTION_CLASS}
                 >
                   {savingTracking ? "Saving…" : "Save changes"}
                 </button>
@@ -4285,7 +4316,7 @@ const FormOffer = ({
             </p>
           )}
           {/* Commission info from partner — read-only partner/network feed (moved from the tags card) */}
-          <div className="mt-5 border-y border-gray-200 py-5 dark:border-gray-700">
+          <div className="mt-5 border-y border-gray-200 py-5 dark:border-gray-800">
             <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
               Commission info from partner
             </h4>
@@ -4554,7 +4585,7 @@ const FormOffer = ({
                     value={partnerPreviewDeeplink}
                     readOnly
                     aria-label="GoGoCash app tracking link (auto-generated)"
-                    className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                    className="shadow-theme-xs w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2.5 text-sm break-all text-gray-700 read-only:cursor-default dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200"
                     autoComplete="off"
                   />
                 </div>
@@ -4635,7 +4666,7 @@ const FormOffer = ({
 
         <div
           id="offer-section-tracking-period"
-          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-700 dark:bg-gray-800/30 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={`relative rounded-xl border border-gray-200 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
         >
           <div className="absolute top-4 right-4 z-10 sm:top-5 sm:right-5">
             {!editingTrackingPeriod ? (
@@ -4651,7 +4682,7 @@ const FormOffer = ({
                   type="button"
                   onClick={cancelEditTrackingPeriod}
                   disabled={savingTrackingPeriod}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  className={CANCEL_ACTION_CLASS}
                 >
                   Cancel
                 </button>
@@ -4659,7 +4690,7 @@ const FormOffer = ({
                   type="button"
                   onClick={() => void saveTrackingPeriodEdit()}
                   disabled={savingTrackingPeriod}
-                  className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className={SAVE_ACTION_CLASS}
                 >
                   {savingTrackingPeriod ? "Saving…" : "Save changes"}
                 </button>
@@ -4780,7 +4811,7 @@ const FormOffer = ({
             );
           })()}
           {editingTrackingPeriod && (
-            <div className="mt-4 space-y-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <div className="mt-4 space-y-4 border-t border-gray-200 pt-4 dark:border-gray-800">
               {/* One control per window. Each mirrors its own partner field in
                   Auto (Tracking <- validation terms, Confirm <- payment terms),
                   so pinning one leaves the other following the feed. Two-step
@@ -4796,7 +4827,7 @@ const FormOffer = ({
                         <input
                           type="radio"
                           name="tracking_mode"
-                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                           checked={form.tracking_mode === "auto"}
                           onChange={() =>
                             setForm((prev) => ({
@@ -4811,7 +4842,7 @@ const FormOffer = ({
                         <input
                           type="radio"
                           name="tracking_mode"
-                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                          className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                           checked={form.tracking_mode === "manual"}
                           onChange={() =>
                             setForm((prev) => ({
@@ -4836,7 +4867,7 @@ const FormOffer = ({
                       <input
                         type="radio"
                         name="confirm_mode"
-                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                         checked={form.confirm_mode === "auto"}
                         onChange={() =>
                           setForm((prev) => ({ ...prev, confirm_mode: "auto" }))
@@ -4848,7 +4879,7 @@ const FormOffer = ({
                       <input
                         type="radio"
                         name="confirm_mode"
-                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                        className="text-brand-600 focus:ring-brand-500 h-4 w-4 border-gray-300 dark:border-gray-600 dark:bg-white/[0.03]"
                         checked={form.confirm_mode === "manual"}
                         onChange={() =>
                           setForm((prev) => ({
@@ -4900,7 +4931,7 @@ const FormOffer = ({
         {/* Policy (T&C source) — read-only by default; per-section Edit/Save. */}
         <section
           id="offer-section-policy"
-          className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-700 dark:bg-gray-800/40 ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
+          className={`space-y-3 rounded-xl border border-gray-200 bg-gray-50/80 p-4 dark:border-gray-800 dark:bg-white/[0.02] ${OFFER_FORM_SECTION_SCROLL_CLASS}`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h4 className="text-lg font-semibold tracking-tight text-gray-900 dark:text-white">
@@ -4916,7 +4947,7 @@ const FormOffer = ({
                   type="button"
                   onClick={cancelEditPolicy}
                   disabled={savingPolicy}
-                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                  className={CANCEL_ACTION_CLASS}
                 >
                   Cancel
                 </button>
@@ -4924,7 +4955,7 @@ const FormOffer = ({
                   type="button"
                   onClick={() => void savePolicyEdit()}
                   disabled={savingPolicy}
-                  className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className={SAVE_ACTION_CLASS}
                 >
                   {savingPolicy ? "Saving…" : "Save changes"}
                 </button>

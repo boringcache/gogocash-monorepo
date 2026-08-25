@@ -123,7 +123,7 @@ const FormCategory = ({
       className="p-0"
     >
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5 sm:p-6 md:p-8 lg:p-10">
-        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-700">
+        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
           <div className="min-w-0">
             <h4 className="text-title-sm mb-1 font-semibold text-gray-800 dark:text-white/90">
               Category icon &amp; banner
@@ -159,7 +159,7 @@ const FormCategory = ({
         </div>
         <div className="min-h-0 flex-1 space-y-8 overflow-y-auto pb-4">
           {!mayMutateGlobal ? (
-            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">
+            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300">
               You have read-only access. Country teams cannot change worldwide
               categories. Ask HQ or a region lead with Brands Management
               permission.

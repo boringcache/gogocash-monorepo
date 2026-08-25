@@ -50,11 +50,11 @@ const LandingRailsManagementPanel = dynamic(
 function TabPanelSkeleton() {
   return (
     <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="h-7 w-56 rounded-lg bg-gray-200 dark:bg-gray-700" />
+      <div className="h-7 w-56 rounded-lg bg-gray-200 dark:bg-white/[0.03]" />
       <div className="mt-6 space-y-3">
-        <div className="h-10 w-full rounded-lg bg-gray-100 dark:bg-gray-800" />
-        <div className="h-32 w-full rounded-xl bg-gray-100 dark:bg-gray-800" />
-        <div className="h-32 w-full rounded-xl bg-gray-100 dark:bg-gray-800" />
+        <div className="h-10 w-full rounded-lg bg-gray-100 dark:bg-white/[0.02]" />
+        <div className="h-32 w-full rounded-xl bg-gray-100 dark:bg-white/[0.02]" />
+        <div className="h-32 w-full rounded-xl bg-gray-100 dark:bg-white/[0.02]" />
       </div>
     </div>
   );

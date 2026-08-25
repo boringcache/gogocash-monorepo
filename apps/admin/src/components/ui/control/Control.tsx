@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { forwardRef } from "react";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -53,36 +54,47 @@ export type ControlButtonProps = CommonProps &
  * `type` defaults to "button". A bare `<button>` inside a form defaults to
  * "submit", which is how a filter control ends up posting the form it happens
  * to sit in.
+ *
+ * Forwards its ref, because a dialog that opens has to be able to focus its own
+ * confirm button. `PolicyTable`'s lifecycle dialog does exactly that, and
+ * without this the ref would silently land on nothing and the dialog would open
+ * with focus left behind — a regression no type error and no lint rule reports.
  */
-export function ControlButton({
-  size = "L",
-  role = "primary",
-  startIcon,
-  endIcon,
-  className,
-  children,
-  type = "button",
-  ...rest
-}: ControlButtonProps) {
-  return (
-    <button
-      type={type}
-      className={classes(
-        CONTROL_BASE,
-        controlHeight(size),
-        controlPadding(size),
-        controlText(size),
-        controlRole(role),
-        className,
-      )}
-      {...rest}
-    >
-      {startIcon}
-      {children}
-      {endIcon}
-    </button>
-  );
-}
+export const ControlButton = forwardRef<HTMLButtonElement, ControlButtonProps>(
+  function ControlButton(
+    {
+      size = "L",
+      role = "primary",
+      startIcon,
+      endIcon,
+      className,
+      children,
+      type = "button",
+      ...rest
+    },
+    ref,
+  ) {
+    return (
+      <button
+        ref={ref}
+        type={type}
+        className={classes(
+          CONTROL_BASE,
+          controlHeight(size),
+          controlPadding(size),
+          controlText(size),
+          controlRole(role),
+          className,
+        )}
+        {...rest}
+      >
+        {startIcon}
+        {children}
+        {endIcon}
+      </button>
+    );
+  },
+);
 
 export type ControlIconButtonProps = CommonProps &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {

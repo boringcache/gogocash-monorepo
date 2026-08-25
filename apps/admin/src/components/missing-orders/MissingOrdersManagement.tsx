@@ -81,7 +81,7 @@ const CLAIM_STATUS_COLORS: Record<string, string> = {
 function claimStatusColor(status: string): string {
   return (
     CLAIM_STATUS_COLORS[status] ??
-    "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+    "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
   );
 }
 
@@ -438,7 +438,7 @@ export default function MissingOrdersManagement() {
                               key={i}
                               src={privateEvidenceUrl(src)}
                               alt=""
-                              className="h-24 rounded border border-gray-200 dark:border-gray-700"
+                              className="h-24 rounded border border-gray-200 dark:border-gray-800"
                             />
                           ))}
                         </div>
@@ -469,7 +469,7 @@ export default function MissingOrdersManagement() {
                           {detailQ.data.notes.map((n, i) => (
                             <li
                               key={i}
-                              className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800/40"
+                              className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-800 dark:bg-white/[0.02]"
                             >
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
@@ -695,7 +695,7 @@ export default function MissingOrdersManagement() {
                           </button>
                           {openActionsId === c.id && (
                             <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
                               role="menu"
                             >
                               <button
@@ -758,7 +758,7 @@ export default function MissingOrdersManagement() {
                   className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]`}
                 >
                   <table className="w-full min-w-[720px] divide-y divide-gray-200 text-left text-sm dark:divide-gray-700">
-                    <thead className="bg-gray-50 dark:bg-gray-800">
+                    <thead className="bg-gray-50 dark:bg-white/[0.02]">
                       <tr>
                         <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
                           User
@@ -867,7 +867,7 @@ export default function MissingOrdersManagement() {
                               </button>
                               {openActionsId === c.id && (
                                 <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
                                   role="menu"
                                 >
                                   <button

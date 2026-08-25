@@ -124,8 +124,8 @@ export default function PendingOfferReviewRouteClient({
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-8 w-64 animate-pulse rounded-lg bg-gray-100 dark:bg-gray-800" />
-        <div className="h-96 animate-pulse rounded-2xl bg-gray-100 dark:bg-gray-800" />
+        <div className="h-8 w-64 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.02]" />
+        <div className="h-96 animate-pulse rounded-2xl bg-gray-100 dark:bg-white/[0.02]" />
       </div>
     );
   }
@@ -164,7 +164,7 @@ export default function PendingOfferReviewRouteClient({
             { label: "Not found" },
           ]}
         />
-        <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50/80 p-8 text-center dark:border-gray-700 dark:bg-white/[0.02]">
+        <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50/80 p-8 text-center dark:border-gray-800 dark:bg-white/[0.02]">
           <p className="text-sm text-gray-700 dark:text-gray-300">
             This pending submission is no longer in the queue, or the link is
             invalid.

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -255,4 +256,29 @@ describe("surfaces match the design system", () => {
       expect(controlSystemViolations(surface(kind))).toEqual([]);
     },
   );
+});
+
+/**
+ * A dialog that opens has to focus its own confirm button, so the primitive has
+ * to accept a ref. `PolicyTable`'s lifecycle dialog does exactly that, and a
+ * dropped ref is a regression neither the type checker nor any lint rule
+ * reports — it simply lands on nothing and focus stays behind.
+ */
+describe("ref forwarding", () => {
+  it("given a ref > then it reaches the underlying button", () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<ControlButton ref={ref}>Confirm</ControlButton>);
+
+    expect(ref.current).toBe(screen.getByRole("button", { name: "Confirm" }));
+  });
+
+  it("given a forwarded ref > then focus() actually moves focus", () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<ControlButton ref={ref}>Confirm</ControlButton>);
+
+    ref.current?.focus();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Confirm" }),
+    );
+  });
 });

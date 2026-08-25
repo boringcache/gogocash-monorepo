@@ -265,7 +265,7 @@ export default function TrackingLivenessClient() {
         ].map(([label, count]) => (
           <span
             key={String(label)}
-            className="rounded-full bg-gray-100 px-3 py-1 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200"
+            className="rounded-full bg-gray-100 px-3 py-1 font-medium text-gray-700 dark:bg-white/[0.02] dark:text-gray-200"
           >
             {label}: {count}
           </span>

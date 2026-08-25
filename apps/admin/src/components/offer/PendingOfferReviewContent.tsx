@@ -15,6 +15,7 @@ import { pathImage } from "@/utils/helper";
 import { hasNonEmptyString, OFFER_REVIEW_MEDIA_SIZES } from "./offerMedia";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
+import { ControlButton } from "@/components/ui/control/Control";
 
 const PENDING_OFFER_JUMP_LINKS = [
   { id: "pending-offer-section-basic", label: "Basic info" },
@@ -65,7 +66,7 @@ function FieldLabel({
 
 function ReadOnlyValue({ children }: { children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-100">
+    <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-100">
       {children}
     </div>
   );
@@ -142,14 +143,14 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
         <h4 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Media
         </h4>
-        <div className="flex flex-wrap gap-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-700 dark:bg-gray-800/30">
+        <div className="flex flex-wrap gap-4 rounded-xl border border-gray-200 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
           <div className="flex flex-col items-center gap-2">
             <span className="text-xs text-gray-500 dark:text-gray-400">
               Main logo
             </span>
             {/* dark-ok: merchant logos are commonly dark ink on transparency,
                 so the plate behind them stays white in both themes. */}
-            <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700">
+            <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800">
               {offer.logo ? (
                 <RemoteOrBlobImage
                   className="h-full w-full object-contain p-1"
@@ -181,7 +182,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
                 {label}
               </span>
               {/* dark-ok: same white plate rationale as the main logo above. */}
-              <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700">
+              <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-800">
                 {hasNonEmptyString(src) ? (
                   <RemoteOrBlobImage
                     className="h-full w-full object-cover"
@@ -296,7 +297,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
         <h4 className="text-sm font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Admin &amp; coverage (submission)
         </h4>
-        <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white p-4 sm:px-5 dark:divide-gray-800 dark:border-gray-700 dark:bg-gray-900/40">
+        <div className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white p-4 sm:px-5 dark:divide-gray-800 dark:border-gray-800 dark:bg-white/[0.03]">
           <DetailRow label="Countries">
             {offer.countries
               ? offer.countries
@@ -404,7 +405,7 @@ export function PendingOfferReviewPage({
         />
       }
       header={
-        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-700">
+        <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
           <div className="min-w-0">
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
               Review new offer
@@ -426,13 +427,9 @@ export function PendingOfferReviewPage({
             >
               Reject
             </button>
-            <button
-              type="button"
-              onClick={() => onApprove(offer)}
-              className="shadow-theme-xs inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-3 text-sm font-medium text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600"
-            >
+            <ControlButton onClick={() => onApprove(offer)}>
               Approve
-            </button>
+            </ControlButton>
           </div>
         </div>
       }
