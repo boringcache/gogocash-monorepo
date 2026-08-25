@@ -41,16 +41,19 @@ async function main(): Promise<void> {
   try {
     const rows = await mongoose.connection.db
       .collection<ShadowDoc>(PAYOUT_SHADOW_COLLECTION)
-      .aggregate<{ _id: { field: string; reason: string }; count: number }>([
-        { $match: { day: { $gte: from } } },
-        {
-          $group: {
-            _id: { field: '$field', reason: '$reason' },
-            count: { $sum: '$count' },
+      .aggregate<{ _id: { field: string; reason: string }; count: number }>(
+        [
+          { $match: { day: { $gte: from } } },
+          {
+            $group: {
+              _id: { field: '$field', reason: '$reason' },
+              count: { $sum: '$count' },
+            },
           },
-        },
-        { $sort: { count: -1 } },
-      ])
+          { $sort: { count: -1 } },
+        ],
+        { maxTimeMS: 10_000 },
+      )
       .toArray();
 
     const by_reason: Record<string, number> = {};
@@ -78,4 +81,7 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'audit failed');
+  process.exit(1);
+});

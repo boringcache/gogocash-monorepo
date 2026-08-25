@@ -56,7 +56,7 @@ export class MongoPayoutShadowHistogramStore implements PayoutShadowHistogramSto
           reason: hit.reason,
         },
       },
-      { upsert: true },
+      { maxTimeMS: 2_000, upsert: true },
     );
   }
 

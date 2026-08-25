@@ -73,6 +73,11 @@ describe('payout shadow histogram store (#2065)', () => {
       field: 'account_no' as never,
       reason: 'too_long',
     });
+    store.record({
+      dto: 'NotADto',
+      field: 'bank_name',
+      reason: 'too_long',
+    });
     expect(store.counts.size).toBe(0);
   });
 
@@ -88,7 +93,10 @@ describe('payout shadow histogram store (#2065)', () => {
               $inc: { count: number };
               $setOnInsert: { dto: string };
             },
+            options?: { maxTimeMS?: number; upsert?: boolean },
           ) => {
+            expect(options?.maxTimeMS).toBe(2_000);
+            expect(options?.upsert).toBe(true);
             const existing = docs.get(_id);
             docs.set(_id, {
               count: (existing?.count ?? 0) + update.$inc.count,

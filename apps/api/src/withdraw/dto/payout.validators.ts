@@ -99,19 +99,27 @@ function reportShadowRejection(
   });
   const store = payoutShadowHistogramStore();
   if (!store) return;
-  void Promise.resolve(
-    store.record({
-      dto: dtoName,
-      field: result.field,
-      reason: result.reason,
-    }),
-  ).catch((error: unknown) => {
+  try {
+    void Promise.resolve(
+      store.record({
+        dto: dtoName,
+        field: result.field,
+        reason: result.reason,
+      }),
+    ).catch((error: unknown) => {
+      payoutValidationLogger.warn(
+        `payout-shadow histogram persist skipped: ${
+          error instanceof Error ? error.name : 'unknown'
+        }`,
+      );
+    });
+  } catch (error: unknown) {
     payoutValidationLogger.warn(
       `payout-shadow histogram persist skipped: ${
         error instanceof Error ? error.name : 'unknown'
       }`,
     );
-  });
+  }
 }
 
 /** Failure message, or `undefined` when the value passed. */

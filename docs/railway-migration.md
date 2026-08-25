@@ -72,8 +72,9 @@ Create the services from the GitHub repo. For each set **Root Directory = `/`** 
 > variable-copy carries the api's `false` values across). Even after the split, bump `api` replicas only
 > with an explicit replica-count decision. HTTP rate-limit hits share Mongo
 > `rate_limit_hits` across replicas (`auth/mongo-rate-limit.store.ts`, #2068).
-> Each consume is a conditional `findOneAndUpdate`; a duplicate-key upsert
-> race retries. Dual-bucket routes consume principal then client, so a
+> Each consume is a conditional `findOneAndUpdate` **without** upsert — Atlas
+> rejects `$expr` in an upsert predicate and 500'd first-bucket hits (#2083).
+> A missing doc is `insertOne`; a duplicate-key race retries. Dual-bucket routes consume principal then client, so a
 > client-ceiling reject can spend one principal slot. The remaining replica=1
 > pin is operational (worker split, drain, cost), not the limiter.
 

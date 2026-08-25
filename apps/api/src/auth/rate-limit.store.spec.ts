@@ -137,7 +137,8 @@ describe('MongoRateLimitHitStore', () => {
         }
       ).$filter.cond.$gt[1];
       const existing = docs.get(id);
-      const recent = (existing?.hits ?? []).filter((ts) => ts > windowCutoff);
+      if (!existing) return null;
+      const recent = existing.hits.filter((ts) => ts > windowCutoff);
       if (recent.length >= max) return null;
       const next: HitDoc = {
         _id: id,
@@ -147,12 +148,35 @@ describe('MongoRateLimitHitStore', () => {
       docs.set(id, next);
       return next;
     };
+    const duplicateKey = () =>
+      Object.assign(new Error('E11000 duplicate key'), { code: 11000 });
     const col = {
       findOne: async ({ _id }: { _id: string }) => docs.get(_id) ?? null,
+      insertOne: async (doc: HitDoc) => {
+        if (docs.has(doc._id)) throw duplicateKey();
+        docs.set(doc._id, {
+          _id: doc._id,
+          hits: [...doc.hits],
+          expiresAt: doc.expiresAt,
+        });
+        return { acknowledged: true };
+      },
       findOneAndUpdate: async (
         filter: ConsumeFilter,
         pipeline: ConsumePipeline,
-      ) => applyUpdate(filter, pipeline),
+        options?: { upsert?: boolean },
+      ) => {
+        // Atlas / Mongo 8 — the production failure behind #2083.
+        if (options?.upsert && filter.$expr) {
+          throw Object.assign(
+            new Error(
+              '$expr is not allowed in the query predicate for an upsert',
+            ),
+            { name: 'MongoServerError' },
+          );
+        }
+        return applyUpdate(filter, pipeline);
+      },
       createIndex: async () => 'expiresAt_1',
     };
     return {
@@ -194,10 +218,23 @@ describe('MongoRateLimitHitStore', () => {
         expect(name).toBe(RATE_LIMIT_HITS_COLLECTION);
         return {
           findOne: async ({ _id }: { _id: string }) => docs.get(_id) ?? null,
+          insertOne: async (doc: HitDoc) => {
+            docs.set(doc._id, doc);
+            return { acknowledged: true };
+          },
           findOneAndUpdate: async (
             filter: ConsumeFilter,
             pipeline: ConsumePipeline,
+            options?: { upsert?: boolean },
           ) => {
+            if (options?.upsert && filter.$expr) {
+              throw Object.assign(
+                new Error(
+                  '$expr is not allowed in the query predicate for an upsert',
+                ),
+                { name: 'MongoServerError' },
+              );
+            }
             const now = pipeline[0].$set.hits.$concatArrays[1][0];
             const next: HitDoc = {
               _id: filter._id,
@@ -213,6 +250,23 @@ describe('MongoRateLimitHitStore', () => {
     const store = new MongoRateLimitHitStore(connection as never);
     await store.tryConsume('k', 1, 60_000, 5);
     expect(docs.has('k')).toBe(true);
+  });
+
+  it('never upserts a $expr predicate (Atlas rejects that and 500s the route)', async () => {
+    const { connection } = fakeConnection();
+    const store = new MongoRateLimitHitStore(connection as never);
+    await expect(
+      store.tryConsume('consent', 1_000_000, 60_000, 20),
+    ).resolves.toEqual({
+      allowed: true,
+      recent: [1_000_000],
+    });
+    await expect(
+      store.tryConsume('consent', 1_000_001, 60_000, 20),
+    ).resolves.toEqual({
+      allowed: true,
+      recent: [1_000_000, 1_000_001],
+    });
   });
 });
 

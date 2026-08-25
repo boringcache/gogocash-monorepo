@@ -240,6 +240,23 @@ describe('payout identifier validation gate', () => {
       setPayoutShadowHistogramStore(undefined);
     });
 
+    it('given a throwing histogram store > then shadow validation still passes', async () => {
+      setPayoutShadowHistogramStore({
+        record: () => {
+          throw new Error('persist boom');
+        },
+      });
+      await withMode(undefined, async () => {
+        expect(
+          await errorsFor(CreateWithdrawDto, {
+            account_name: 'Somchai Jaidee',
+            bank_name: 'Kasikorn Bank',
+            account_number: '12',
+          }),
+        ).toEqual([]);
+      });
+    });
+
     it('increments field+reason on shadow reject and never stores the value', async () => {
       const secretNumber = '88';
       await withMode(undefined, async () => {
