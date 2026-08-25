@@ -179,7 +179,8 @@ needed: `.githooks/pre-push` reaches it indirectly through
 
 ### Phase 3 — Convert, screen by screen
 
-Roughly ten PRs, ordered by how many eyes are on the screen:
+Roughly ten PRs. The shared group below is listed last but should run first;
+the screen order is otherwise by how many eyes are on the screen:
 
 1. Quest, Reward, Points
 2. Withdraw, Transactions — money path, most scrutinised
@@ -189,11 +190,20 @@ Roughly ten PRs, ordered by how many eyes are on the screen:
 6. Banner/CMS, Catalog
 7. Dashboard, Executive, Activity
 8. Admin users, Roles, Legal, remainder
-9. **The app shell** — sidebar, header, market switcher, theme toggle, avatar.
-   Added after the Transactions conversion, where the only off-system tokens
-   left on a fully converted page turned out to be the chrome around it. The
-   shell belongs to no screen, so an ordering by screen misses it entirely, and
-   it is on every page — which makes it the most visible group, not the least.
+   **Do this one FIRST, ahead of the screens above.** Shared chrome and shared
+   components — the sidebar and header (market switcher, theme toggle, avatar,
+   notification dropdown) plus `components/common/` (pagination bars, table
+   skeletons, empty states, confirm dialogs) and the legacy button primitives.
+
+It was added after the Transactions and Users conversions, where the only
+off-system tokens left on a fully converted page turned out to be the furniture
+around it: the chrome, then a pagination input. These belong to no screen, so an
+ordering by screen misses them entirely, and they render on every page.
+
+It is **25 findings** against 486 for all the remaining screens combined, which
+makes it the cheapest group and the most visible one. Converting it first also
+shrinks every later screen PR, because a converted screen stops being polluted
+by furniture it does not own.
 
 ### Phase 4 — Close it out
 

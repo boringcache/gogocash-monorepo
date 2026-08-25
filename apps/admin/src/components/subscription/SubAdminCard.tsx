@@ -17,7 +17,7 @@ const PLAN_STATUS_BADGE: Record<SubscriptionPlan["status"], string> = {
   active:
     "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
   draft: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-  archived: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+  archived: "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300",
 };
 
 /** Per-cycle unit word for the price line ("149 THB / month"). */

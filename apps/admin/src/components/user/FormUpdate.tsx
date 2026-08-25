@@ -1,8 +1,8 @@
 import { Modal } from "../ui/modal";
+import { ControlButton } from "@/components/ui/control/Control";
 import Input from "../form/input/InputField";
 import client from "@/lib/axios/client";
 import toast from "react-hot-toast";
-import Button from "../ui/button/Button";
 import { Offer } from "@/types/api";
 import { UserForm } from "@/types/user";
 import { validatePhone } from "@/utils/helper";
@@ -155,7 +155,7 @@ const FormUpdate = ({
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           <div className="space-y-8">
-            <section className="rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-gray-900/40">
+            <section className="rounded-xl border border-gray-100 bg-gray-50/50 p-4 sm:p-5 dark:border-gray-800 dark:bg-white/[0.02]">
               <SectionTitle
                 title="Sign-in & display"
                 description="How the user appears in the app and receives account email."
@@ -424,23 +424,21 @@ const FormUpdate = ({
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-center text-xs text-gray-500 sm:text-left dark:text-gray-400">
               Press{" "}
-              <kbd className="rounded border border-gray-300 bg-gray-100 px-1 font-mono text-[10px] dark:border-gray-600 dark:bg-gray-800">
+              <kbd className="rounded border border-gray-300 bg-gray-100 px-1 font-mono text-[10px] dark:border-gray-600 dark:bg-white/[0.02]">
                 Esc
               </kbd>{" "}
               to close without saving.
             </p>
             <div className="flex justify-stretch gap-2 sm:justify-end">
-              <Button
-                size="sm"
-                variant="outline"
+              <ControlButton
+                role="secondary"
                 onClick={handleRequestClose}
                 disabled={isLoading}
                 className="flex-1 sm:flex-none"
               >
                 Cancel
-              </Button>
-              <Button
-                size="sm"
+              </ControlButton>
+              <ControlButton
                 disabled={isLoading}
                 onClick={handleSave}
                 className="flex-1 sm:flex-none"
@@ -451,7 +449,7 @@ const FormUpdate = ({
                 }
               >
                 Save changes
-              </Button>
+              </ControlButton>
             </div>
           </div>
         </div>

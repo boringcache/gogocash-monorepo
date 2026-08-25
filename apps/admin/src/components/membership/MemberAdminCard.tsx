@@ -30,7 +30,7 @@ export default function MemberAdminCard({
           </p>
         </div>
         <span
-          className={`${STATUS_BADGE_BASE} ${tier.isActive ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200" : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"}`}
+          className={`${STATUS_BADGE_BASE} ${tier.isActive ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200" : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"}`}
         >
           {tier.isActive ? "Active" : "Inactive"}
         </span>

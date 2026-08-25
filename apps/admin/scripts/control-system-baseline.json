@@ -906,66 +906,6 @@
       "token": "dark:border-gray-700"
     },
     {
-      "file": "src/components/credit-score/CreditScoreManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/credit-score/CreditScoreManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-900/40"
-    },
-    {
-      "file": "src/components/credit-score/CreditScoreManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/credit-score/ScoringConfigQuickView.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-900/40"
-    },
-    {
-      "file": "src/components/credit-score/ScoringConfigQuickView.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-900/40"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-900/40"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/credit-score/UserScoringPanel.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
       "file": "src/components/deeplink/DeeplinkTable.tsx",
       "rule": "off-system-surface",
       "token": "dark:bg-gray-800"
@@ -1599,31 +1539,6 @@
       "file": "src/components/legal/LegalMarkdownPreview.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/membership/MemberAdminCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/membership/MembershipManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/membership/MembershipManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/membership/MembershipManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/membership/MembershipManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
     },
     {
       "file": "src/components/missing-orders/MissingOrdersManagement.tsx",
@@ -2416,16 +2331,6 @@
       "token": "dark:border-gray-700"
     },
     {
-      "file": "src/components/referral/ReferralManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/referral/ReferralManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
       "file": "src/components/search-config/SearchConfigManagement.tsx",
       "rule": "off-system-surface",
       "token": "dark:bg-gray-800/50"
@@ -2474,21 +2379,6 @@
       "file": "src/components/search-config/SearchRulesSummary.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/subscription/SubAdminCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/subscription/SubscriptionManagement.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
     },
     {
       "file": "src/components/ui/button/Button.tsx",
@@ -2602,71 +2492,6 @@
     },
     {
       "file": "src/components/user-profile/UserMetaCard.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user/FormUpdate.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/FormUpdate.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-900/40"
-    },
-    {
-      "file": "src/components/user/MyCashbackUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/MyCashbackUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/MyCashbackUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/MyCashbackUsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:border-gray-700"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-700"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-700"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
-      "rule": "off-system-surface",
-      "token": "dark:bg-gray-800"
-    },
-    {
-      "file": "src/components/user/UsersTable.tsx",
       "rule": "off-system-surface",
       "token": "dark:border-gray-700"
     },

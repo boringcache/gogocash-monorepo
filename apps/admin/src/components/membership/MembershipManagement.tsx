@@ -15,7 +15,7 @@ import {
 import type { MembershipTier, UserMembership } from "@/types/adminModules";
 import { formatDate } from "@/lib/dateFormat";
 import StatusTag from "@/components/ui/StatusTag";
-import Button from "@/components/ui/button/Button";
+import { ControlButton } from "@/components/ui/control/Control";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import SearchBar from "@/components/ui/button/SearchBar";
@@ -330,7 +330,7 @@ export default function MembershipManagement() {
                               ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                               : u.status === "cancelled"
                                 ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                                : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                                : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                         }
                       >
                         {u.status}
@@ -356,7 +356,7 @@ export default function MembershipManagement() {
             ) : (
               <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         User
@@ -392,7 +392,7 @@ export default function MembershipManagement() {
                             className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
                               u.tierName === "GoGoPass Plus"
                                 ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                                : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                                : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300"
                             }`}
                           >
                             {u.tierName}
@@ -423,7 +423,7 @@ export default function MembershipManagement() {
                                   ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                                   : u.status === "cancelled"
                                     ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                                    : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                             }
                           >
                             {u.status}
@@ -552,12 +552,12 @@ export default function MembershipManagement() {
             />
             Active
           </label>
-          <Button
+          <ControlButton
             onClick={() => void saveTier.mutateAsync()}
             disabled={saveTier.isPending}
           >
             Save
-          </Button>
+          </ControlButton>
         </div>
       </Modal>
     </div>
