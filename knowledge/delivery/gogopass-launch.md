@@ -8,9 +8,11 @@ timestamp: 2026-08-10T00:00:00+07:00
 
 # GoGoPass launch and rollback
 
-**Current posture:** code-ready candidate, customer rollout **off**. This file is
-a receipt checklist; a checked code test is not evidence that a RevenueCat,
-Apple, Google, Stripe, Railway, or customer flow is configured or accepted.
+**Current posture:** production-ready **code/catalog candidate**; customer
+rollout **off** until enablement order (§6) and post–quest sandbox gate (§7)
+are signed off. This file is a receipt checklist; a checked code test is not
+evidence that a RevenueCat, Apple, Google, Stripe, Railway, or customer flow is
+configured or accepted.
 
 ## Authority and data flow
 

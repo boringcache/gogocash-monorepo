@@ -66,6 +66,22 @@ railway variables --set 'OPTIMISE_API_BASE=https://api.optimisemedia.com' --serv
 railway variables --set 'STRIPE_BILLING_ENABLED=false' --service gogocash-api
 railway variables --set 'CUSTOMER_FRONTEND_URL=https://app-staging.gogocash.co' --service gogocash-api
 
+# GoGoPass / RevenueCat (RUNTIME-LAZY — fail-closed until ENABLED=true).
+# Keep DISABLED until knowledge/delivery/gogopass-launch.md §6–§7 are signed off.
+# When enabling: every var below (except optional API_BASE_URL) must be valid or boot refuses.
+railway variables --set 'REVENUECAT_ENTITLEMENTS_ENABLED=false' --service gogocash-api
+railway variables --set 'REVENUECAT_ENTITLEMENT_ID=gogopass' --service gogocash-api
+# Staging/preview may use sandbox; Railway production must be production.
+railway variables --set 'REVENUECAT_ACCEPTED_ENVIRONMENT=sandbox' --service gogocash-api
+railway variables --set 'REVENUECAT_RESTORE_BEHAVIOR=keep_original' --service gogocash-api
+# Launch allowlist: both v2 (฿49/฿490 + P3M) required when ENABLED; keep legacy until drained.
+# railway variables --set 'REVENUECAT_GOGOPASS_PRODUCT_IDS=gogopass_annual_thb_v2,gogopass_monthly_thb_v2,gogopass_annual_thb,gogopass_monthly_thb' --service gogocash-api
+# railway variables --set 'REVENUECAT_GOGOPASS_TIER_ID=<SET_ME: MembershipTier ObjectId>' --service gogocash-api
+# railway variables --set 'REVENUECAT_GOGOPASS_PILOT_USER_IDS=<SET_ME: comma ObjectIds, max 100>' --service gogocash-api
+# railway variables --set 'REVENUECAT_SECRET_API_KEY=<SET_ME: secret — never commit>' --service gogocash-api
+# railway variables --set 'REVENUECAT_WEBHOOK_AUTHORIZATION=<SET_ME: 32+ bytes entropy>' --service gogocash-api
+# railway variables --set 'REVENUECAT_WEBHOOK_HMAC_SECRET=<SET_ME: 64 hex chars from RC>' --service gogocash-api
+
 # secrets for full functionality (user-entered)
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
 railway variables --set 'INVOLVE_SECRET=<SET_ME>' --service gogocash-api
@@ -311,6 +327,12 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 # Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
 # railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
 # railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
+
+# GoGoPass customer visibility (BUILD-TIME). Pin 0 until gogopass-launch §6 sign-off.
+# Fail-open: unset ≠ "0" reveals membership UI — always set explicitly.
+railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
+# Web Billing public key (rcb_…). Never bake test_ keys into production images.
+# railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```
 
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.
