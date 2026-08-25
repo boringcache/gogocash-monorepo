@@ -8,7 +8,7 @@ import {
   getCreditScoreDetail,
   putCreditScoreOverride,
 } from "@/lib/api/adminModulesApi";
-import Button from "@/components/ui/button/Button";
+import { ControlButton } from "@/components/ui/control/Control";
 import Input from "@/components/form/input/InputField";
 import toast from "react-hot-toast";
 import { validateBoundedAmount } from "@/lib/formValidation";
@@ -102,7 +102,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-[245.33px_245.33px]">
-        <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900/40">
+        <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03]">
           <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">
             Credit score
           </div>
@@ -110,7 +110,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
             {detail.currentScore ?? 0}
           </p>
         </div>
-        <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900/40">
+        <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-white/[0.03]">
           <div className="flex items-center gap-1.5 text-xs font-medium text-gray-600 dark:text-gray-300">
             Tier
           </div>
@@ -190,7 +190,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                     </span>
                   </span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-white/[0.02]">
                   <div
                     className="bg-brand-500 h-full rounded-full"
                     style={{
@@ -205,7 +205,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
           <NoData>No score factors recorded for this user.</NoData>
         )}
       </div>
-      <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+      <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
         <p className="font-medium text-gray-900 dark:text-white">
           Manual override
         </p>
@@ -235,9 +235,8 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
             onChange={(e) => setCustomReason(e.target.value)}
           />
         )}
-        <Button
+        <ControlButton
           className="mt-3"
-          size="sm"
           onClick={submitOverride}
           disabled={
             !overrideScore ||
@@ -245,7 +244,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
           }
         >
           Apply override
-        </Button>
+        </ControlButton>
       </div>
       <div>
         <p className="font-medium text-gray-900 dark:text-white">Audit</p>
@@ -255,7 +254,7 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
           ) : (
             <div className={ADMIN_TABLE_SCROLL_CLASS}>
               <table className="min-w-full text-left text-sm">
-                <thead className="bg-gray-50 dark:bg-gray-800">
+                <thead className="bg-gray-50 dark:bg-white/[0.02]">
                   <tr>
                     <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                       Date

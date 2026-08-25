@@ -321,7 +321,7 @@ export default function ReferralManagement() {
       </button>
       {openActionsId === r.id && (
         <div
-          className="absolute top-full right-0 left-auto z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+          className="absolute top-full right-0 left-auto z-50 mt-1 min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
           role="menu"
         >
           <button
@@ -445,7 +445,7 @@ export default function ReferralManagement() {
         ) : (
           <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
             <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-50 dark:bg-gray-800">
+              <thead className="bg-gray-50 dark:bg-white/[0.02]">
                 <tr>
                   <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                     Referrer

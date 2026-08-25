@@ -17,7 +17,7 @@ import { formatDate } from "@/lib/dateFormat";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { STATUS_BADGE_BASE } from "@/lib/statusBadge";
 import { isDirty } from "@/lib/isDirty";
-import Button from "@/components/ui/button/Button";
+import { ControlButton } from "@/components/ui/control/Control";
 import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import { Modal } from "@/components/ui/modal";
 import Input from "@/components/form/input/InputField";
@@ -36,7 +36,7 @@ const SUB_STATUS_BADGE: Record<Subscription["status"], string> = {
   active:
     "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
   trialing: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
-  past_due: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+  past_due: "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300",
   cancelled: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
   paused:
     "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
@@ -373,7 +373,7 @@ export default function SubscriptionManagement() {
             ) : (
               <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         User
@@ -515,6 +515,7 @@ export default function SubscriptionManagement() {
             />
           </div>
           <select
+            aria-label="Plan status"
             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
             value={draft.status}
             onChange={(e) =>
@@ -528,21 +529,12 @@ export default function SubscriptionManagement() {
             <option value="active">active</option>
             <option value="archived">archived</option>
           </select>
-          <div className="flex gap-2">
-            <Button
-              disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
-              onClick={() => void savePlan.mutateAsync()}
-            >
-              Save
-            </Button>
-            <Button
-              variant="outline"
-              disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
-              onClick={() => void savePlan.mutateAsync()}
-            >
-              Publish
-            </Button>
-          </div>
+          <ControlButton
+            disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
+            onClick={() => void savePlan.mutateAsync()}
+          >
+            Save
+          </ControlButton>
         </div>
       </Modal>
     </div>

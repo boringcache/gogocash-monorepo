@@ -34,7 +34,7 @@ const SCORE_INPUT =
 
 // WithdrawDetail-style sub-card (read-only info / editable form share the frame).
 const INFO_CARD =
-  "rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-700 dark:bg-gray-900/40";
+  "rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-800 dark:bg-white/[0.03]";
 const CARD_HEADING =
   "mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400";
 
@@ -407,7 +407,7 @@ export default function CreditScoreManagement() {
             ) : (
               <div className={`${ADMIN_TABLE_SCROLL_CLASS} mt-4`}>
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         User

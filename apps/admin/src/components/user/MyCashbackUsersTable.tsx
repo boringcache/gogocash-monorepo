@@ -205,7 +205,7 @@ export default function MyCashbackUsersTable() {
         </div>
       </div>
 
-      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-700 dark:bg-white/[0.02]">
+      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
         {listError && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {listError}
@@ -255,7 +255,7 @@ export default function MyCashbackUsersTable() {
             {!cardList ? (
               <div className={ADMIN_TABLE_SCROLL_CLASS}>
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         User
@@ -345,7 +345,7 @@ export default function MyCashbackUsersTable() {
                                 Linked
                               </StatusTag>
                             ) : (
-                              <StatusTag className="bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                              <StatusTag className="bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300">
                                 Unlinked
                               </StatusTag>
                             )}
@@ -357,7 +357,7 @@ export default function MyCashbackUsersTable() {
                                 e.stopPropagation();
                                 navigateToWithdrawDetail(u);
                               }}
-                              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
                             >
                               View info
                             </button>

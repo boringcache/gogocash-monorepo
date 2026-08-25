@@ -7,7 +7,7 @@ import PrimaryButton from "@/components/ui/button/PrimaryButton";
 import { Modal } from "@/components/ui/modal";
 
 const INFO_CARD =
-  "rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-700 dark:bg-gray-900/40";
+  "rounded-lg border border-gray-200 bg-white/80 p-4 dark:border-gray-800 dark:bg-white/[0.03]";
 const CARD_HEADING =
   "mb-3 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400";
 const ROW = "flex items-center justify-between gap-2";

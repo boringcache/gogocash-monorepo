@@ -354,7 +354,7 @@ export default function UsersTable() {
       </div>
 
       {/* Content */}
-      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-700 dark:bg-white/[0.02]">
+      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {error}
@@ -420,7 +420,7 @@ export default function UsersTable() {
                         </span>
                       }
                       leading={
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
                           <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
                             {user?.username &&
                               user.username.charAt(0).toUpperCase()}
@@ -467,7 +467,7 @@ export default function UsersTable() {
                           </button>
                           {openActionsId === user._id && (
                             <div
-                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                              className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
                               role="menu"
                             >
                               <button
@@ -506,7 +506,7 @@ export default function UsersTable() {
             {!cardList ? (
               <div className={ADMIN_TABLE_SCROLL_CLASS}>
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         User
@@ -551,7 +551,7 @@ export default function UsersTable() {
                           <td className="px-6 py-4 whitespace-nowrap">
                             <div className="flex items-center">
                               <div className="h-10 w-10 flex-shrink-0">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-white/[0.03]">
                                   <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
                                     {user?.username &&
                                       user.username.charAt(0).toUpperCase()}
@@ -617,7 +617,7 @@ export default function UsersTable() {
                                 className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
                                   user.membershipTier === "GoGoPass Plus"
                                     ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                                    : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                                    : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300"
                                 }`}
                               >
                                 {user.membershipTier ?? "—"}
@@ -679,7 +679,7 @@ export default function UsersTable() {
                               </button>
                               {openActionsId === user._id && (
                                 <div
-                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                  className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
                                   role="menu"
                                 >
                                   <button
