@@ -105,7 +105,7 @@ export default function SubUserCard({
                 : subscription.status === "trialing"
                   ? "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200"
                   : subscription.status === "past_due"
-                    ? "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                    ? "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
                     : subscription.status === "cancelled"
                       ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
                       : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
@@ -167,7 +167,7 @@ export default function SubUserCard({
           </div>
           {plan && (
             <>
-              <div className="border-t border-gray-100 pt-1.5 dark:border-gray-700" />
+              <div className="border-t border-gray-100 pt-1.5 dark:border-gray-800" />
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-gray-500 dark:text-gray-400">Trial</dt>
                 <dd className="font-medium text-gray-800 dark:text-gray-200">

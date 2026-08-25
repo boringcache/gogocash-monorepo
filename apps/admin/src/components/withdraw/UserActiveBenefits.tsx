@@ -125,7 +125,7 @@ export default function UserActiveBenefits({
       benefitBadge:
         userMembership?.tierName === "GoGoPass Plus"
           ? "bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-200"
-          : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+          : "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
     })),
     ...subscriptionBilling.map((b) => ({
       ...b,
@@ -177,7 +177,7 @@ export default function UserActiveBenefits({
       <div
         ref={scoringRef}
         id="scoring"
-        className="mt-8 scroll-mt-28 border-t border-gray-200 pt-8 dark:border-gray-700"
+        className="mt-8 scroll-mt-28 border-t border-gray-200 pt-8 dark:border-gray-800"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex flex-wrap items-baseline gap-2 text-lg font-semibold text-gray-900 dark:text-white">

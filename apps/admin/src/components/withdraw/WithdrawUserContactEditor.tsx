@@ -167,7 +167,7 @@ export default function WithdrawUserContactEditor({
 
   return (
     <>
-      <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:col-span-2 dark:border-gray-700 dark:bg-gray-900/50">
+      <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:col-span-2 dark:border-gray-800 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <Label className="mb-0">Email addresses</Label>
           <span className="text-xs text-gray-500 dark:text-gray-400">
@@ -187,7 +187,7 @@ export default function WithdrawUserContactEditor({
             return (
               <div
                 key={row.clientId}
-                className="space-y-2 rounded-md border border-gray-100 p-2 dark:border-gray-700/60"
+                className="space-y-2 rounded-md border border-gray-100 p-2 dark:border-gray-800/60"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -273,7 +273,7 @@ export default function WithdrawUserContactEditor({
                             row.otpInput,
                           )
                         }
-                        className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                        className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200 dark:hover:bg-gray-700"
                       >
                         {row.otpBusy === "verifying" ? "Verifying…" : "Verify"}
                       </button>
@@ -308,7 +308,7 @@ export default function WithdrawUserContactEditor({
         </TextButton>
       </div>
 
-      <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:col-span-2 dark:border-gray-700 dark:bg-gray-900/50">
+      <div className="space-y-3 rounded-lg border border-gray-200 bg-white p-4 sm:col-span-2 dark:border-gray-800 dark:bg-white/[0.03]">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <Label className="mb-0">Phone numbers</Label>
           <span className="text-xs text-gray-500 dark:text-gray-400">
@@ -328,7 +328,7 @@ export default function WithdrawUserContactEditor({
             return (
               <div
                 key={row.clientId}
-                className="space-y-2 rounded-md border border-gray-100 p-2 dark:border-gray-700/60"
+                className="space-y-2 rounded-md border border-gray-100 p-2 dark:border-gray-800/60"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -416,7 +416,7 @@ export default function WithdrawUserContactEditor({
                             row.otpInput,
                           )
                         }
-                        className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                        className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200 dark:hover:bg-gray-700"
                       >
                         {row.otpBusy === "verifying" ? "Verifying…" : "Verify"}
                       </button>

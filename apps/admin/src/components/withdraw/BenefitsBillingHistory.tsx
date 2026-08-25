@@ -119,7 +119,7 @@ export default function BenefitsBillingHistory({
       {visibleBilling.length > 0 ? (
         <div className={ADMIN_TABLE_SCROLL_CLASS}>
           <table className="min-w-full text-left text-sm">
-            <thead className="bg-gray-50 dark:bg-gray-800">
+            <thead className="bg-gray-50 dark:bg-white/[0.02]">
               <tr>
                 <th className="px-3 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                   Date

@@ -57,12 +57,12 @@ export default function MyCashbackProfileSection({
 }: MyCashbackProfileSectionProps) {
   if (loading) {
     return (
-      <div className="rounded-lg border border-dashed border-gray-300 bg-white/60 p-4 dark:border-gray-600 dark:bg-gray-900/40">
-        <div className="mb-2 h-4 w-40 animate-pulse rounded bg-gray-200 dark:bg-gray-700" />
+      <div className="rounded-lg border border-dashed border-gray-300 bg-white/60 p-4 dark:border-gray-600 dark:bg-white/[0.03]">
+        <div className="mb-2 h-4 w-40 animate-pulse rounded bg-gray-200 dark:bg-white/[0.03]" />
         <div className="space-y-2">
-          <div className="h-3 w-full animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-          <div className="h-3 w-3/4 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-          <div className="h-3 w-4/6 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
+          <div className="h-3 w-full animate-pulse rounded bg-gray-100 dark:bg-white/[0.02]" />
+          <div className="h-3 w-3/4 animate-pulse rounded bg-gray-100 dark:bg-white/[0.02]" />
+          <div className="h-3 w-4/6 animate-pulse rounded bg-gray-100 dark:bg-white/[0.02]" />
         </div>
       </div>
     );
@@ -88,13 +88,13 @@ export default function MyCashbackProfileSection({
       : token || "—";
 
   return (
-    <div className="rounded-lg border border-gray-200 bg-white/90 p-4 dark:border-gray-700 dark:bg-gray-900/50">
+    <div className="rounded-lg border border-gray-200 bg-white/90 p-4 dark:border-gray-800 dark:bg-white/[0.03]">
       <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
         MyCashBack profile
       </h3>
       <p className="mb-4 text-xs text-gray-500 dark:text-gray-500">
         Sourced from{" "}
-        <code className="rounded bg-gray-100 px-1 dark:bg-gray-800">
+        <code className="rounded bg-gray-100 px-1 dark:bg-white/[0.02]">
           /admin/get-mycashback-user
         </code>
       </p>
@@ -193,7 +193,7 @@ export default function MyCashbackProfileSection({
         </div>
       </div>
 
-      <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-700">
+      <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800">
         <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Bonuses & metadata
         </h4>
@@ -227,7 +227,7 @@ export default function MyCashbackProfileSection({
         </div>
       </div>
 
-      <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-700">
+      <div className="mt-4 border-t border-gray-100 pt-4 dark:border-gray-800">
         <h4 className="mb-2 text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
           Balances
         </h4>
@@ -235,10 +235,10 @@ export default function MyCashbackProfileSection({
           <NoData>No balance rows</NoData>
         ) : (
           <div
-            className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-700`}
+            className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-lg border border-gray-200 dark:border-gray-800`}
           >
             <table className="min-w-full text-sm">
-              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+              <thead className="bg-gray-50 text-left text-xs font-medium text-gray-600 dark:bg-white/[0.02] dark:text-gray-400">
                 <tr>
                   <th className="px-3 py-2">Amount</th>
                   <th className="px-3 py-2">Currency</th>
@@ -248,7 +248,7 @@ export default function MyCashbackProfileSection({
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
                 {user.balance.map((b) => (
-                  <tr key={b._id} className="bg-white dark:bg-gray-900/40">
+                  <tr key={b._id} className="bg-white dark:bg-white/[0.03]">
                     <td className="px-3 py-2 font-mono tabular-nums">
                       {b.amount}
                     </td>
