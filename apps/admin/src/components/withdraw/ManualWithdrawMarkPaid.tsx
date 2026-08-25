@@ -150,13 +150,13 @@ export function ManualWithdrawMarkPaid({ withdraw, onMarkedPaid }: Props) {
               onChange={(e) => setTxHash(e.target.value)}
               placeholder="0x…"
               autoFocus
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/30 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-100"
             />
             {error ? (
               <span className="text-xs font-medium text-red-600">{error}</span>
             ) : null}
           </label>
-          <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-white/70 p-3 text-sm text-gray-900 dark:border-amber-400/40 dark:bg-gray-900/40 dark:text-gray-100">
+          <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-white/70 p-3 text-sm text-gray-900 dark:border-amber-400/40 dark:bg-white/[0.03] dark:text-gray-100">
             <input
               type="checkbox"
               checked={acknowledged}
@@ -186,7 +186,7 @@ export function ManualWithdrawMarkPaid({ withdraw, onMarkedPaid }: Props) {
                 setAcknowledged(false);
               }}
               disabled={submitting}
-              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-70 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+              className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-70 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200"
             >
               Cancel
             </button>

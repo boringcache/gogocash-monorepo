@@ -38,7 +38,7 @@ export function QuestTaskTypeSelect({
             onChange(event.currentTarget.value as QuestTaskType);
           }
         }}
-        className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+        className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
       >
         <option value="">Choose task type</option>
         {TASK_TYPE_OPTIONS.map((option) => (

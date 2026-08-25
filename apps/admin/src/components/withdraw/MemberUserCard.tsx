@@ -101,7 +101,7 @@ export default function MemberUserCard({
                   ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
                   : membership.status === "cancelled"
                     ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"
-                    : "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300"
+                    : "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-300"
             }`}
           >
             {membership.status}
@@ -162,7 +162,7 @@ export default function MemberUserCard({
           </div>
           {tier && (
             <>
-              <div className="border-t border-gray-100 pt-1.5 dark:border-gray-700" />
+              <div className="border-t border-gray-100 pt-1.5 dark:border-gray-800" />
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-gray-500 dark:text-gray-400">Cashback</dt>
                 <dd className="font-medium text-gray-800 dark:text-gray-200">

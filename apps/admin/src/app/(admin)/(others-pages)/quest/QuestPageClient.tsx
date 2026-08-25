@@ -5,7 +5,7 @@ import type { QuestTableView } from "@/components/quest/QuestTable";
 
 const QuestTable = dynamic(() => import("@/components/quest/QuestTable"), {
   loading: () => (
-    <div className="h-96 w-full animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800" />
+    <div className="h-96 w-full animate-pulse rounded-xl bg-gray-100 dark:bg-white/[0.02]" />
   ),
 });
 

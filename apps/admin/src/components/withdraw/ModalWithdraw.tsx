@@ -266,7 +266,7 @@ const ModalWithdraw = ({
     >
       <div className="flex flex-col p-5 sm:p-6">
         {/* Header is title only — the actions moved to a footer below. */}
-        <div className="mb-4 w-full shrink-0 border-b border-gray-200 pb-4 dark:border-gray-700">
+        <div className="mb-4 w-full shrink-0 border-b border-gray-200 pb-4 dark:border-gray-800">
           <div className="min-w-0">
             <h4 className="text-title-sm mb-1 font-semibold text-gray-800 dark:text-white/90">
               Check Request Withdraw
@@ -427,7 +427,7 @@ const ModalWithdraw = ({
                     <p className="mb-1 text-sm font-medium text-gray-700 dark:text-gray-300">
                       Reason for rejection
                     </p>
-                    <p className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-gray-700 dark:border-gray-700 dark:bg-gray-800/40 dark:text-gray-300">
+                    <p className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-2.5 text-sm break-words whitespace-pre-wrap text-gray-700 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
                       {recordedRejectionReason || "No reason recorded."}
                     </p>
                   </div>
@@ -451,7 +451,7 @@ const ModalWithdraw = ({
                       /* Absence must be visible: on a settled payout, "no proof
                        was attached" and "I have not scrolled to it" must not
                        look the same. */
-                      <p className="rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                      <p className="rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 dark:border-gray-600 dark:text-gray-400">
                         No payment slip attached.
                       </p>
                     )}
@@ -609,7 +609,7 @@ const ModalWithdraw = ({
                       }))
                     }
                     placeholder="e.g. Account number must be digits, not a name."
-                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
+                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
                   />
                 </div>
               )}
@@ -638,7 +638,7 @@ const ModalWithdraw = ({
                       }))
                     }
                     placeholder="e.g. Account name does not match the member's verified name."
-                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
+                    className="shadow-theme-xs focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-3 focus:outline-hidden dark:border-gray-600 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
                   />
                 </div>
               )}
@@ -651,7 +651,7 @@ const ModalWithdraw = ({
             Save last in reading order so it lands under the thumb on the right.
             Order in the DOM is Close-then-Save for the same reason: tabbing
             forward reaches Cancel before Confirm. */}
-        <div className="mt-6 flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+        <div className="mt-6 flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-800">
           <Button
             size="sm"
             variant="outline"
