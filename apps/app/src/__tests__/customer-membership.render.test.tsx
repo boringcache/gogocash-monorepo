@@ -119,6 +119,11 @@ describe("CustomerMembershipScreen (render)", () => {
     expect(
       screen.getByText("Go premium for less than a coffee a week."),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "New members get 3 months free, then ฿49/month or ฿490/year:",
+      ),
+    ).toBeTruthy();
     expect(screen.getByText("Monthly")).toBeTruthy();
     expect(screen.getByText("Annual")).toBeTruthy();
     // Annual is selected by default → annual CTA label.

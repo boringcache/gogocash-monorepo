@@ -64,15 +64,18 @@ Never paste keys or webhook secrets into a ticket or this repository.
 - [ ] Entitlement identifier is exactly `gogopass`.
 - [ ] The current offering contains only the approved monthly and annual
       GoGoPass packages; record every exact product ID for the API allowlist.
-- [ ] Monthly price is THB 49 and annual price is THB 490 on each launch
+- [x] Monthly price is THB 49 and annual price is THB 490 on each launch
       platform. Resolve store-localisation/tax differences before enabling.
       Web Billing prices are immutable after create — wrong THB means new
       products, offering package swap, and `REVENUECAT_GOGOPASS_PRODUCT_IDS`
-      update together.
-- [ ] New-member free trial is exactly 3 months (`P3M`, eligibility
+      update together. **Receipt:** RC v2 `gogopass_*_thb_v2` + offering swap
+      (issue #1867, 2026-08-24).
+- [x] New-member free trial is exactly 3 months (`P3M`, eligibility
       `never_subscribed`) on both monthly and annual Web Billing products.
-- [ ] Customer paywall/checkout discloses trial length and post-trial THB
-      price before purchase (branded checkout + i18n EN/TH/VI).
+      **Receipt:** RC v2 products (issue #1867, 2026-08-24).
+- [x] Customer paywall/checkout discloses trial length and post-trial THB
+      price before purchase (branded checkout hero + plan cards + CTA; i18n
+      EN/TH/VI). **Receipt:** PR #2056 + hero alignment PR.
 - [ ] Project restore behaviour is **Keep with original App User ID**. Record
       the dashboard receipt; `REVENUECAT_RESTORE_BEHAVIOR=keep_original` is an
       operator attestation and cannot configure the dashboard.
@@ -185,6 +188,49 @@ timestamps, and redacted screenshots for each receipt.
 7. Observe webhook failures, refresh age, pilot permits, benefit redemptions,
    Quest bonus/reversal rows, cancellations, and support contacts during the
    bounded rollout.
+
+## 7. Post–quest-window sandbox gate (#1867)
+
+Queued after the live August quest window closes (**2026-08-31 23:59
+Asia/Bangkok**). Do not enable sandbox purchase or flip customer visibility
+until then — `canPurchase` stays blocked with `quest_incompatible` while the
+quest is live and `QUEST_TASK_V2_ENABLED=false`.
+
+### Preconditions (day-of)
+
+- [ ] Quest window ended; no overlapping live quest blocks GoGoPass purchase.
+- [ ] `QUEST_TASK_V2_ENABLED=true` on the intended API runtime (preview first,
+      then production only after acceptance).
+- [ ] Pilot user on `REVENUECAT_GOGOPASS_PILOT_USER_IDS`; cohort not full.
+- [ ] RC v2 products (`gogopass_*_thb_v2`) on offering `default`; API allowlist
+      includes v2 + legacy ids.
+
+### Build and surface
+
+- [ ] EAS profile **`staging-gogopass`** (`EXPO_PUBLIC_ENABLE_GOGOPASS=1`,
+      staging API). Native store binaries still required for iOS/Android RC SDK.
+- [ ] Authed test account opens `/membership` (or membership entry from profile).
+
+### Sandbox proof (device — never fake)
+
+Record app build id, API revision, RC sandbox transaction id, local membership
+projection id, UTC timestamps, and redacted EN + TH screenshots.
+
+- [ ] Hero shows **3 months free** + post-trial **฿49 / ฿490** pricing.
+- [ ] Branded checkout plan cards + CTA match hero (trial disclosure AC #6).
+- [ ] **Monthly** sandbox purchase → active `gogopass` entitlement → benefits
+      surface as active (or explicit stale/verify state if webhook delayed).
+- [ ] **Restore purchases** from the paywall succeeds for the same GoGoCash
+      account after reinstall or second session.
+- [ ] Optional for broader launch: **annual** purchase + second-device restore
+      (Android); web monthly/annual via RC Web Billing sandbox.
+
+### Close #1867
+
+- [ ] Attach receipts to issue #1867 (screenshots + sandbox transaction ids).
+- [ ] Mark `docs/releases/v0.7.0.md` sandbox-purchase row done when proof exists.
+- [ ] Keep production `EXPO_PUBLIC_ENABLE_GOGOPASS=0` until section 6
+      enablement owners sign off — sandbox proof ≠ production rollout.
 
 ## Rollback
 

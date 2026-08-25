@@ -50,11 +50,11 @@ async function loadNativeRevenueCatSdk(): Promise<NativePurchasesSdk> {
 }
 
 /**
- * The in-app language choice, for the hosted paywall (#1867).
+ * The in-app language choice, for RevenueCat-managed surfaces (#1867).
  *
- * RevenueCat renders the paywall itself, so it follows the DEVICE locale and is
- * blind to our language picker — leaving a Thai-reading member on an English
- * phone looking at an English paywall on the one screen that asks for money.
+ * Branded checkout is first-party, but the SDK still owns store sheets and
+ * Customer Center. Those surfaces follow the DEVICE locale and ignore our
+ * language picker unless we pass `preferredUILocaleOverride` at configure time.
  *
  * Read synchronously and React-free on purpose: this client is not a component
  * and cannot call `useLocale()`. Returning null means "no in-app preference",
