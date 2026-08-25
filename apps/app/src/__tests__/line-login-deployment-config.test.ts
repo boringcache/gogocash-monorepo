@@ -25,6 +25,19 @@ describe("LINE Login staging deployment config", () => {
     expect(envMatrix).toContain("docs/line-login-channel.md");
   });
 
+  it("gives app-web a drain window so LINE Mini App is not a Railway 404 mid-restart", () => {
+    for (const file of [
+      "apps/app/railway.json",
+      "apps/app/railway.preview.json",
+    ]) {
+      const config = JSON.parse(readRepoFile(file)) as {
+        deploy?: { drainingSeconds?: number };
+      };
+      expect(typeof config.deploy?.drainingSeconds).toBe("number");
+      expect(config.deploy?.drainingSeconds).toBeGreaterThan(0);
+    }
+  });
+
   it("documents LINE Developing-channel publish steps for issue #382", () => {
     const runbook = readRepoFile("docs/line-login-channel.md");
     expect(runbook).toContain("developing status");

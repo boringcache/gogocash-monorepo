@@ -79,10 +79,14 @@ Create the services from the GitHub repo. For each set **Root Directory = `/`** 
 
 > **Drain window.** Railway's `drainingSeconds` (SIGTERM → SIGKILL buffer) **defaults to 0**,
 > which would kill a container before its shutdown hooks run — dropping the PostHog flush, the
-> GA4 buffer, the OTLP drain telemetry, and any in-flight worker cron. Both `apps/api/railway.json`
-> and `apps/api/railway.worker.json` set `"drainingSeconds": 30` (a number — the Railway docs
-> example showing a quoted string is a docs typo and fails schema validation). Pinned by
-> `apps/api/src/analytics/railway-start-command.spec.ts`.
+> GA4 buffer, the OTLP drain telemetry, and any in-flight worker cron. Custom domains also
+> return Railway's train 404 ("The train has not arrived at the station") while the only
+> replica is gone, which is what LINE Mini App showed on `app.gogocash.co`. `apps/api/railway.json`,
+> `apps/api/railway.worker.json`, `apps/app/railway.json`, and `apps/app/railway.preview.json`
+> set `"drainingSeconds": 30` (a number — the Railway docs example showing a quoted string is
+> a docs typo and fails schema validation). Pinned by
+> `apps/api/src/analytics/railway-start-command.spec.ts` and
+> `apps/app/src/__tests__/line-login-deployment-config.test.ts`.
 
 The Dockerfile path is read from each `railway.json` (`build.dockerfilePath`). If you prefer
 the variable form, set `RAILWAY_DOCKERFILE_PATH` per service instead
