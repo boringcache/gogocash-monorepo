@@ -2,6 +2,7 @@ import {
   PHONE_OTP_NO_CREDENTIAL_MESSAGE,
   type PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
+import { isOtpCodeExpiredError } from "@mobile/auth/authSendErrorKind";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import { loadNativeFirebaseAuth } from "@mobile/auth/nativeFirebaseAuthModule";
 
@@ -65,7 +66,8 @@ async function sendNativePhoneOtpOnce(
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
 
   try {
-    return await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
+    const confirmation = await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
+    return Object.assign(confirmation, { phoneE164 });
   } catch (error) {
     if (!isPlayIntegrityPhoneAuthFailure(error)) {
       throw error;
@@ -78,11 +80,49 @@ async function sendNativePhoneOtpOnce(
     };
     settings.forceRecaptchaFlowForTesting = true;
     try {
-      return await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
+      const confirmation = await rnfbAuth.signInWithPhoneNumber(
+        auth,
+        phoneE164,
+      );
+      return Object.assign(confirmation, { phoneE164 });
     } finally {
       settings.forceRecaptchaFlowForTesting = false;
     }
   }
+}
+
+function e164Digits(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+function samePhoneE164(left: string, right: string): boolean {
+  const a = e164Digits(left);
+  const b = e164Digits(right);
+  return a.length >= 8 && a === b;
+}
+
+async function idTokenIfCurrentUserMatchesPhone(
+  auth: {
+    currentUser?: {
+      phoneNumber?: string | null;
+      getIdToken?: () => Promise<string>;
+    } | null;
+  },
+  expectedE164: string | null | undefined,
+): Promise<string | null> {
+  if (typeof expectedE164 !== "string" || expectedE164.trim().length === 0) {
+    return null;
+  }
+  const user = auth.currentUser;
+  const signedPhone =
+    typeof user?.phoneNumber === "string" ? user.phoneNumber : "";
+  if (!user || !samePhoneE164(signedPhone, expectedE164)) {
+    return null;
+  }
+  if (typeof user.getIdToken !== "function") {
+    return null;
+  }
+  return user.getIdToken();
 }
 
 /**
@@ -92,6 +132,11 @@ async function sendNativePhoneOtpOnce(
  * `confirmationResultConfirm` rebuilds the credential from NSUserDefaults
  * (`authVerificationID`) instead of the JS verificationId. When that key is
  * missing, ObjC can hard-crash outside the JS try/catch (app dies after OTP).
+ *
+ * Android Play Services can Instant-Verify / SMS-Retrieve and
+ * `signInWithCredential` inside RNFB *before* JS runs confirm. A second
+ * confirm then throws `auth/session-expired` (#2083). If currentUser is
+ * already that same E.164, reuse its ID token.
  */
 export function confirmNativePhoneOtp(
   confirmation: PhoneOtpConfirmation,
@@ -115,22 +160,42 @@ async function confirmNativePhoneOtpOnce(
   }
 
   const { rnfbAuth, auth } = await loadNativeFirebaseAuth();
+  const already = await idTokenIfCurrentUserMatchesPhone(
+    auth,
+    confirmation.phoneE164,
+  );
+  if (already) {
+    return { idToken: already };
+  }
 
   const phoneCredential = rnfbAuth.PhoneAuthProvider.credential(
     verificationId,
     code,
   );
-  const userCredential = await rnfbAuth.signInWithCredential(
-    auth,
-    phoneCredential,
-  );
-  if (
-    !userCredential?.user ||
-    typeof userCredential.user.getIdToken !== "function"
-  ) {
-    throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
-  }
+  try {
+    const userCredential = await rnfbAuth.signInWithCredential(
+      auth,
+      phoneCredential,
+    );
+    if (
+      !userCredential?.user ||
+      typeof userCredential.user.getIdToken !== "function"
+    ) {
+      throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
+    }
 
-  const idToken = await userCredential.user.getIdToken();
-  return { idToken };
+    const idToken = await userCredential.user.getIdToken();
+    return { idToken };
+  } catch (error) {
+    if (isOtpCodeExpiredError(error)) {
+      const recovered = await idTokenIfCurrentUserMatchesPhone(
+        auth,
+        confirmation.phoneE164,
+      );
+      if (recovered) {
+        return { idToken: recovered };
+      }
+    }
+    throw error;
+  }
 }
