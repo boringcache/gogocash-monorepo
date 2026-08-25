@@ -32,6 +32,12 @@ export type PhoneOtpConfirmation = {
    * can hard-crash when that key is missing even though JS still has this id.
    */
   verificationId?: string | null;
+  /**
+   * E.164 we asked Firebase to SMS. Native Android auto-verify can sign that
+   * number in before JS confirm; matching against this value is what stops a
+   * leftover Google/other-phone session from being treated as this OTP.
+   */
+  phoneE164?: string | null;
 };
 
 // Phone OTP via Firebase. Web uses the SDK's invisible verifier so normal,
