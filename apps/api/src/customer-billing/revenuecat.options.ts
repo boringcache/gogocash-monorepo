@@ -7,6 +7,23 @@ import { isEnabledFlag } from './gogopass-quest-compatibility';
 
 const DEFAULT_API_BASE_URL = 'https://api.revenuecat.com/v1';
 
+/**
+ * Launch allowlist for THB 49/490 + P3M trial (Web Billing v2) plus legacy
+ * ฿39/฿390 SKUs kept until no active memberships remain. Enabling
+ * REVENUECAT_ENTITLEMENTS_ENABLED without both v2 ids fails closed.
+ */
+export const GOGOPASS_LAUNCH_PRODUCT_IDS = [
+  'gogopass_annual_thb_v2',
+  'gogopass_monthly_thb_v2',
+  'gogopass_annual_thb',
+  'gogopass_monthly_thb',
+] as const;
+
+export const GOGOPASS_REQUIRED_V2_PRODUCT_IDS = [
+  'gogopass_annual_thb_v2',
+  'gogopass_monthly_thb_v2',
+] as const;
+
 function value(env: Record<string, string | undefined>, name: string): string {
   const result = env[name]?.trim();
   return result && result !== 'undefined' && result !== 'null' ? result : '';
@@ -118,6 +135,14 @@ export function createRevenueCatOptions(
   if (productIds.length === 0) {
     throw new Error(
       'REVENUECAT_GOGOPASS_PRODUCT_IDS must contain at least one product.',
+    );
+  }
+  const missingLaunchSkus = GOGOPASS_REQUIRED_V2_PRODUCT_IDS.filter(
+    (productId) => !productIds.includes(productId),
+  );
+  if (missingLaunchSkus.length > 0) {
+    throw new Error(
+      `REVENUECAT_GOGOPASS_PRODUCT_IDS must include launch v2 products (${missingLaunchSkus.join(', ')}).`,
     );
   }
   const environment = required(env, 'REVENUECAT_ACCEPTED_ENVIRONMENT');

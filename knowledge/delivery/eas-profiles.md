@@ -21,6 +21,8 @@ Android compute on Depot uses `eas build --local` — see
 | `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
 | `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
 | `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
+| `staging-gogopass`  | extends `closedtest`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` for post–quest sandbox / pilot devices    |
+| `production-gogopass` | extends `production`; `EXPO_PUBLIC_ENABLE_GOGOPASS=1` only after launch §6 sign-off            |
 
 Submit-only (no matching build profile):
 
@@ -29,12 +31,21 @@ Submit-only (no matching build profile):
 | `production-closed` | `alpha` (Closed testing / GoGoCash Alpha) | `completed` | Default closed cohort |
 | `production-open` | `beta` (Open testing) | `draft` | Same production-closed AAB; Play Console “Open testing”. Version codes already ingested cannot be re-uploaded — **Add from library** |
 | `production` | `production` | `draft` | Public listing. Executable gate still `gated` until a dated Play grant. Console may still accept a human draft — see [play-production-access](./play-production-access.md) |
+| `production-gogopass` | `production` | `draft` | Same as production submit after GoGoPass binary is ready |
+| `staging-gogopass` | `internal` | `completed` | Internal Play track for staging GoGoPass builds |
 
 Do not reuse submit profile `beta` for Open testing. That entry still targets closed `alpha` for the legacy staging-API lane.
 
 The `beta` **build** profile exists only for rollback/reproduction of the former lane.
 New closed-track and store submissions use `production-closed` or `production`;
 production output must never contain a `*-beta` hostname.
+
+Public store profiles (`production`, `beta`, `closedtest`, `production-closed`)
+keep `EXPO_PUBLIC_ENABLE_GOGOPASS=0`. Use `staging-gogopass` for device sandbox
+after the quest window (§7 in [gogopass-launch](./gogopass-launch.md)); use
+`production-gogopass` only after named owners sign off §6. RevenueCat public
+keys (`appl_` / `goog_` / `rcb_`) come from EAS environment secrets — never
+inline them in `eas.json`.
 
 ## Android build perf (#1131)
 
