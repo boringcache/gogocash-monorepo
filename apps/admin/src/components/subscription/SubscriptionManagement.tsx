@@ -515,6 +515,7 @@ export default function SubscriptionManagement() {
             />
           </div>
           <select
+            aria-label="Plan status"
             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white"
             value={draft.status}
             onChange={(e) =>
@@ -528,21 +529,12 @@ export default function SubscriptionManagement() {
             <option value="active">active</option>
             <option value="archived">archived</option>
           </select>
-          <div className="flex gap-2">
-            <ControlButton
-              disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
-              onClick={() => void savePlan.mutateAsync()}
-            >
-              Save
-            </ControlButton>
-            <ControlButton
-              role="secondary"
-              disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
-              onClick={() => void savePlan.mutateAsync()}
-            >
-              Publish
-            </ControlButton>
-          </div>
+          <ControlButton
+            disabled={savePlan.isPending || !isDirty(draft, initialDraft)}
+            onClick={() => void savePlan.mutateAsync()}
+          >
+            Save
+          </ControlButton>
         </div>
       </Modal>
     </div>
