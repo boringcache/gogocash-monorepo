@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { TelegramCompleteLoginDto } from './telegram-complete-login.dto';
-import { LoginType, TelegramBotService } from './telegram-bot.service';
+import { TelegramBotService } from './telegram-bot.service';
 import { escapeJsStringLiteral, requireOneOf } from 'src/common/mongo-query';
 
 const TELEGRAM_SESSION_ID_RE = /^[a-f0-9-]{8,128}$/i;
