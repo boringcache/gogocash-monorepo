@@ -129,15 +129,14 @@ import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
 import QuestStepRail from "./QuestStepRail";
 import { isQuestStepperEnabled } from "./questStepperFlag";
+import { questScheduleAdvisory } from "./questScheduleAdvisory";
 import { questStepStates, type QuestStepId } from "./questStepState";
 import {
-  bannerOnlyCampaignInput,
   buildQuestCampaignFormData,
-  clearedQuestBanners,
-  hasPendingQuestBanner,
   hasCompleteQuestBannerSet,
   nextQuestCampaignRequest,
   questCampaignFingerprint,
+  questRequiredBannerPresence,
   sanitizeQuestCampaignText,
   validateQuestCreateSchedule,
   type QuestCampaignRequest,
@@ -835,10 +834,6 @@ export default function QuestTable({
     stepperEnabled ? "general" : "tasks",
   );
   const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
-  // A separate key series from `campaignRequestRef`: a banner-only save and a
-  // full save are different requests, and sharing one key would let the
-  // idempotency check treat them as a retry of each other.
-  const bannerRequestRef = useRef<QuestCampaignRequest | null>(null);
   const revisionRequestRef = useRef<IdempotentQuestCommand | null>(null);
   const publishRequestRef = useRef<IdempotentQuestCommand | null>(null);
   const committedCampaignRef = useRef<{
@@ -1065,16 +1060,19 @@ export default function QuestTable({
       questStepStates({
         startDate: campaignDraft.startDate,
         endDate: campaignDraft.endDate,
-        banners: {
-          mainEn: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
-          mainTh: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
-          subLeftEn: creatingNew
-            ? hasCompleteQuestBannerSet(campaignDraft)
-            : true,
-          subLeftTh: creatingNew
-            ? hasCompleteQuestBannerSet(campaignDraft)
-            : true,
-        },
+        // Creating asks whether files have been picked; editing asks whether
+        // the quest will have artwork once saved. Passing `true` on edit — the
+        // shape this replaced — meant step 1 reported artwork it never read,
+        // which is how GGQ June 2026 shows "Dates and artwork set" above four
+        // empty slots.
+        banners: creatingNew
+          ? {
+              mainEn: hasCompleteQuestBannerSet(campaignDraft),
+              mainTh: hasCompleteQuestBannerSet(campaignDraft),
+              subLeftEn: hasCompleteQuestBannerSet(campaignDraft),
+              subLeftTh: hasCompleteQuestBannerSet(campaignDraft),
+            }
+          : questRequiredBannerPresence(selectedQuest, campaignDraft),
         rewardTierCount: rewardDrafts.length,
         // sumRewardTotal formats for display; readiness needs the number.
         rewardTotalTHB: rewardsPayload.rewards.reduce(
@@ -1083,7 +1081,14 @@ export default function QuestTable({
         ),
         taskCount: taskDrafts.length,
       }),
-    [campaignDraft, creatingNew, rewardDrafts, rewardsPayload, taskDrafts],
+    [
+      campaignDraft,
+      creatingNew,
+      rewardDrafts,
+      rewardsPayload,
+      selectedQuest,
+      taskDrafts,
+    ],
   );
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
@@ -1094,6 +1099,10 @@ export default function QuestTable({
           bangkokDateTimeInputToISOString(campaignDraft.endDate),
         )
       : "scheduled";
+  const scheduleAdvisory = questScheduleAdvisory({
+    status: derivedCampaignStatus,
+    creatingNew,
+  });
 
   const saveAllMutation = useMutation({
     mutationFn: async () => {
@@ -1307,67 +1316,6 @@ export default function QuestTable({
       void queryClient.invalidateQueries({
         queryKey: questLeaderboardQueryKey(quest._id),
       });
-    },
-    onError: (error) => {
-      setSaveError(questTaskSaveErrorMessage(error));
-    },
-  });
-
-  /**
-   * Save the banners and nothing else.
-   *
-   * Deliberately its own mutation rather than a flag on `saveAllMutation`:
-   * that one exists to sequence campaign → tasks → rewards with committed
-   * fingerprints between the stages, and a "skip everything after stage one"
-   * condition threaded through it would be far easier to get wrong than a
-   * separate call to the same endpoint.
-   *
-   * The request still carries the schedule and social links — `questPatch`
-   * `$set`s them unconditionally — but takes them from the saved quest, so
-   * they round-trip unchanged. See `bannerOnlyCampaignInput`.
-   */
-  const saveBannersMutation = useMutation({
-    mutationFn: async () => {
-      if (!selectedQuest) {
-        throw new Error("Select a Quest before saving its banners.");
-      }
-      const banners = bannerOnlyCampaignInput(campaignBaseline, campaignDraft);
-      const input = {
-        ...banners,
-        startDate: bangkokDateTimeInputToISOString(banners.startDate),
-        endDate: bangkokDateTimeInputToISOString(banners.endDate),
-        questId: selectedQuest._id,
-        campaignRevision: Number(selectedQuest.campaign_revision ?? 0),
-        configRevision: Number(selectedQuest.config_revision ?? 0),
-      };
-      bannerRequestRef.current = nextQuestCampaignRequest(
-        bannerRequestRef.current,
-        questCampaignFingerprint(input),
-      );
-      return saveQuestCampaign(
-        buildQuestCampaignFormData({
-          ...input,
-          requestKey: bannerRequestRef.current.requestKey,
-        }),
-      );
-    },
-    onSuccess: (quest) => {
-      queryClient.setQueryData<ResponseQuestDate[]>(
-        questListQueryKey,
-        (current = []) => [
-          quest,
-          ...current.filter((item) => item._id !== quest._id),
-        ],
-      );
-      // The pending files are the saved image now; leaving them selected would
-      // re-upload them on the next save.
-      setCampaignDraft((draft) => ({ ...draft, ...clearedQuestBanners() }));
-      // This save advanced campaign_revision, which invalidates the identity a
-      // partially-completed `saveAllMutation` parked here. Left in place, the
-      // next full save would CAS against the revision this one superseded.
-      committedCampaignRef.current = null;
-      setSaveError(null);
-      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
     },
     onError: (error) => {
       setSaveError(questTaskSaveErrorMessage(error));
@@ -2026,10 +1974,15 @@ export default function QuestTable({
     mutationCapabilities?.can_edit_task_economics_live !== true;
 
   /*
-    One button, rendered in one of two places. Under the stepper it takes the
-    Next slot on the final step, so the last thing an operator clicks sits
-    where every earlier step trained them to look. With the flag off it stays
-    in its own block below the panel, exactly as before.
+    One button, rendered wherever the flow expects to commit.
+
+    Creating under the stepper: the Next slot on the final step, so the last
+    thing an operator clicks sits where every earlier step trained them to
+    look. Editing under the stepper: the header action cluster and the foot of
+    the open step, because an edit is an errand that can finish on any step and
+    tucking the only save behind two Next clicks is what sent an operator
+    hunting for it. With the flag off: its own block below the panel, exactly
+    as before.
   */
   const launchButton = (
     <Button
@@ -2078,19 +2031,34 @@ export default function QuestTable({
       <div className="border-t border-gray-100 dark:border-gray-700">
         <div data-testid="quest-detail-editor" className="min-w-0 p-4 sm:p-6">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
+            {/*
+              The heading block takes the leftover width and the action cluster
+              keeps its natural one. Without `min-w-0 flex-1` here and
+              `shrink-0` opposite, flex splits the row by content and the
+              shorter side loses: "Back to quest list" was wrapping onto three
+              lines against a subtitle that had room to spare.
+            */}
+            <div className="min-w-0 flex-1">
               <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
                 {creatingNew ? "Create quest" : selectedQuestLabel}
               </h4>
+              {/*
+                Creating is a setup job and editing is an errand, so they do
+                not get the same sentence. "Configure the campaign, tasks and
+                rewards" describes building one from nothing; someone here to
+                move a date needs to know where the change goes and what will
+                refuse it.
+              */}
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Configure the campaign, tasks, and rewards. Server capabilities
-                lock economic fields when a Quest is no longer safe to change.
+                {creatingNew
+                  ? "Configure the campaign, tasks, and rewards. Server capabilities lock economic fields when a Quest is no longer safe to change."
+                  : "Pick a step to change it, then save — every step saves together. Server capabilities lock economic fields when a Quest is no longer safe to change."}
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Link
                 href="/quest"
-                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-900"
+                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-900"
               >
                 Back to quest list
               </Link>
@@ -2272,31 +2240,34 @@ export default function QuestTable({
                     setup on the spot. The server guard that now refuses that is
                     silent until you hit it; saying so here turns a refused save
                     into something visible while there is still time to fix it.
+
+                    What is worth saying depends on whether the operator can
+                    still act on it, so the wording lives in
+                    `questScheduleAdvisory` — a finished quest gets nothing
+                    rather than being told to pick a later start.
                   */}
                   {stepperEnabled &&
                   !scheduleValidationError &&
                   campaignDraft.startDate &&
-                  campaignDraft.endDate ? (
+                  campaignDraft.endDate &&
+                  scheduleAdvisory ? (
                     <div className="md:col-span-2">
-                      {derivedCampaignStatus === "scheduled" ? (
+                      {scheduleAdvisory.tone === "success" ? (
                         <div className="border-success-200 border-l-success-500 bg-success-50 dark:border-success-800 dark:border-l-success-500 dark:bg-success-500/10 rounded-lg border border-l-4 px-4 py-3 text-sm">
                           <p className="text-success-800 dark:text-success-300 font-semibold">
-                            Starts in the future — everything stays editable.
+                            {scheduleAdvisory.title}
                           </p>
                           <p className="text-success-700 dark:text-success-400 mt-0.5">
-                            Prizes and tasks can be changed freely until the
-                            start time. After that the campaign window locks,
-                            because entrants have already joined under it.
+                            {scheduleAdvisory.body}
                           </p>
                         </div>
                       ) : (
                         <div className="border-warning-200 border-l-warning-500 bg-warning-50 dark:border-warning-800 dark:border-l-warning-500 dark:bg-warning-500/10 rounded-lg border border-l-4 px-4 py-3 text-sm">
                           <p className="text-warning-800 dark:text-warning-300 font-semibold">
-                            This start time is not in the future.
+                            {scheduleAdvisory.title}
                           </p>
                           <p className="text-warning-700 dark:text-warning-400 mt-0.5">
-                            A quest that begins already-running locks its own
-                            campaign window immediately. Choose a later start.
+                            {scheduleAdvisory.body}
                           </p>
                         </div>
                       )}
@@ -2506,29 +2477,6 @@ export default function QuestTable({
                   >
                     {bannerValidationError}
                   </p>
-                ) : null}
-                {!creatingNew && selectedQuest ? (
-                  <div className="mt-3 flex items-center gap-3">
-                    <button
-                      type="button"
-                      disabled={
-                        !canEditPresentation ||
-                        !hasPendingQuestBanner(campaignDraft) ||
-                        saveBannersMutation.isPending
-                      }
-                      onClick={() => saveBannersMutation.mutate()}
-                      className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {saveBannersMutation.isPending
-                        ? "Saving banners…"
-                        : "Save banners only"}
-                    </button>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Uploads the images above. The schedule and links keep
-                      their saved values, so unsaved edits elsewhere are not
-                      committed.
-                    </p>
-                  </div>
                 ) : null}
               </section>
 
@@ -4218,13 +4166,13 @@ export default function QuestTable({
             unguided one. Neither control is ever disabled on the strength of
             an incomplete step; only "back" from step 1 has nowhere to go.
           */}
-          {stepperEnabled ? (
+          {stepperEnabled && creatingNew ? (
             <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 {STEPPER_ORDER.indexOf(stepperStepId) + 1 > 0
                   ? `Step ${STEPPER_ORDER.indexOf(stepperStepId) + 1} of 3`
                   : "Leaderboard"}
-                {creatingNew ? " · nothing is live yet" : ""}
+                {" · nothing is live yet"}
               </p>
               <div className="ml-auto flex gap-2">
                 <Button
@@ -4264,9 +4212,66 @@ export default function QuestTable({
           ) : null}
 
           {/*
+            Editing ends every step the same way: Go back, Next, Save. Creating
+            commits once at the end, but an edit is an errand that can finish
+            wherever the operator happens to be, so the commit sits beside the
+            navigation on all three steps rather than only under the last one.
+
+            Back and Next stay present at the ends and go disabled instead of
+            disappearing, so the row does not reshuffle under the pointer.
+          */}
+          {stepperEnabled && !creatingNew ? (
+            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                One action saves the campaign, tasks, and rewards together. If a
+                stage fails, review the error before retrying.
+              </p>
+              <div className="ml-auto flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={STEPPER_ORDER.indexOf(stepperStepId) <= 0}
+                  onClick={() =>
+                    setActiveDetailTab(
+                      STEPPER_ORDER[
+                        Math.max(0, STEPPER_ORDER.indexOf(stepperStepId) - 1)
+                      ],
+                    )
+                  }
+                >
+                  Go back
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={
+                    STEPPER_ORDER.indexOf(stepperStepId) >=
+                    STEPPER_ORDER.length - 1
+                  }
+                  onClick={() =>
+                    setActiveDetailTab(
+                      STEPPER_ORDER[
+                        Math.min(
+                          STEPPER_ORDER.length - 1,
+                          STEPPER_ORDER.indexOf(stepperStepId) + 1,
+                        )
+                      ],
+                    )
+                  }
+                >
+                  Next
+                </Button>
+                {launchButton}
+              </div>
+            </div>
+          ) : null}
+
+          {/*
             The flag-off layout keeps its own save block. Under the stepper the
-            same button lives in the step bar above, so this renders nothing
-            rather than showing it twice.
+            same button lives in the header and step foot above, so this renders
+            nothing rather than showing it a third time.
           */}
           {stepperEnabled ? null : (
             <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">

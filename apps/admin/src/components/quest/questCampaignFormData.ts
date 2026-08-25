@@ -129,6 +129,53 @@ export function hasCompleteQuestBannerSet(
   );
 }
 
+/** The saved artwork URLs a quest response carries for its required slots. */
+export type QuestSavedBannerUrls = {
+  banner_en?: string | null;
+  banner_th?: string | null;
+  sub_banner_en?: string | null;
+  sub_banner_th?: string | null;
+};
+
+/**
+ * Whether each required banner slot will hold artwork once this draft saves —
+ * an image already on the quest, or a file picked to replace it.
+ *
+ * `hasCompleteQuestBannerSet` above asks a different question: has the operator
+ * selected files in this session. That is the right question while creating and
+ * the wrong one the moment a quest exists, because someone editing June's dates
+ * has picked nothing and would read as having no artwork at all. The editor
+ * used to dodge that by passing a hardcoded `true` for every slot on edit,
+ * which meant step 1 reported artwork it had never looked at: GGQ June 2026
+ * reads "Dates and artwork set" with four empty slots underneath it.
+ *
+ * A blank or whitespace-only URL is absence. The API returns "" for an unset
+ * slot rather than omitting the key, so a truthiness check alone would count
+ * the empty string as an image.
+ */
+export function questRequiredBannerPresence(
+  saved: QuestSavedBannerUrls | null | undefined,
+  draft: QuestCampaignBannerDraft,
+): {
+  mainEn: boolean;
+  mainTh: boolean;
+  subLeftEn: boolean;
+  subLeftTh: boolean;
+} {
+  const present = (
+    url: string | null | undefined,
+    draftKey: CampaignBannerDraftKey,
+  ): boolean =>
+    Boolean(url && url.trim().length > 0) || isBrowserFile(draft[draftKey]);
+
+  return {
+    mainEn: present(saved?.banner_en, "bannerEn"),
+    mainTh: present(saved?.banner_th, "bannerTh"),
+    subLeftEn: present(saved?.sub_banner_en, "subBannerEn"),
+    subLeftTh: present(saved?.sub_banner_th, "subBannerTh"),
+  };
+}
+
 /**
  * A new campaign must open in the future. The API freezes task and reward
  * economics the moment a quest starts, so a campaign created on or after its

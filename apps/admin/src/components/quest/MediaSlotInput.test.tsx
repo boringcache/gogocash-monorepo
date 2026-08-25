@@ -184,3 +184,77 @@ describe("MediaSlotInput", () => {
     });
   });
 });
+
+/**
+ * Banner previews size to the image, not to the slot spec.
+ *
+ * Every preview used to carry `aspect-ratio: width / height` from the registry
+ * plus `object-cover`, which meant an image of any other shape was silently
+ * cropped to fit. The section promises "uploaded artwork shows here so you can
+ * check it before launch", and the dimension warning below it says in as many
+ * words that an off-spec image "will still upload, but may crop" — so the one
+ * preview an operator has to judge it by must not be the cropped version.
+ */
+describe("preview height", () => {
+  const anyImageUrl = "https://cdn.example.com/hero.png";
+
+  it("given a saved image > then its height is not pinned to the slot spec", () => {
+    renderSlot({ currentUrl: anyImageUrl });
+
+    const img = screen.getByAltText(`Current ${heroField.label}`);
+    expect(img.style.aspectRatio).toBe("");
+  });
+
+  it("given a saved image > then it is shown whole rather than cropped to fit", () => {
+    renderSlot({ currentUrl: anyImageUrl });
+
+    const img = screen.getByAltText(`Current ${heroField.label}`);
+    expect(img.className).toContain("object-contain");
+    expect(img.className).not.toContain("object-cover");
+  });
+
+  it("given a pending file > then its height is not pinned to the slot spec", () => {
+    renderSlot({ currentUrl: null, file: new File(["x"], "new.png") });
+
+    const img = screen.getByAltText(`New ${heroField.label}`);
+    expect(img.style.aspectRatio).toBe("");
+    expect(img.className).not.toContain("object-cover");
+  });
+
+  /**
+   * The two halves of the rule, stated together:
+   *
+   *   empty slot   -> the slot spec's shape, as a default
+   *   after upload -> the image's own height
+   *
+   * There is no image to take a height from before one is chosen, and the
+   * dashed box is deliberately shaped like the thing it will hold so four
+   * missing banners stay countable at a glance.
+   */
+  it("given an empty slot > then the dashed placeholder holds the slot spec's exact ratio", () => {
+    const { container } = renderSlot({
+      currentUrl: null,
+      provenance: undefined,
+    });
+
+    const placeholder = container.querySelector<HTMLElement>(
+      "div[style*='aspect-ratio']",
+    );
+    expect(placeholder?.style.aspectRatio).toBe(
+      `${heroField.width} / ${heroField.height}`,
+    );
+  });
+
+  it("given a file is chosen for an empty slot > then the spec-shaped placeholder gives way to the image", () => {
+    const { container } = renderSlot({
+      currentUrl: null,
+      provenance: undefined,
+      file: new File(["x"], "new.png"),
+    });
+
+    expect(container.querySelector("div[style*='aspect-ratio']")).toBeNull();
+    expect(
+      screen.getByAltText(`New ${heroField.label}`).style.aspectRatio,
+    ).toBe("");
+  });
+});
