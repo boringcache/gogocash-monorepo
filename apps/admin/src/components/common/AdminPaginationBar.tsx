@@ -70,7 +70,7 @@ export function AdminPaginationBar({
               value={limit}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               aria-label="Rows per page"
-              className="rounded border border-gray-300 px-1.5 py-1 text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300"
+              className="rounded border border-gray-300 px-1.5 py-1 text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300"
             >
               {pageSizeOptions.map((n) => (
                 <option key={n} value={n}>
@@ -116,7 +116,7 @@ export function AdminPaginationBar({
               commitPageInput();
             }}
             aria-label="Jump to page"
-            className="w-14 rounded border border-gray-300 px-2 py-1 text-center text-sm text-gray-700 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300"
+            className="w-14 rounded border border-gray-300 px-2 py-1 text-center text-sm text-gray-700 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300"
           />
           of {lastPage}
         </span>

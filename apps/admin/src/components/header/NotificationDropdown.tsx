@@ -116,7 +116,7 @@ function InboxRow({
         </span>
       </span>
       {item.read ? (
-        <span className="shrink-0 self-start rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-gray-500 uppercase dark:bg-gray-800 dark:text-gray-400">
+        <span className="shrink-0 self-start rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-gray-500 uppercase dark:bg-white/[0.02] dark:text-gray-400">
           Read
         </span>
       ) : null}
@@ -267,7 +267,7 @@ export default function NotificationDropdown() {
         onClose={closeDropdown}
         className="shadow-theme-lg dark:bg-gray-dark absolute -right-[240px] mt-[17px] flex h-[480px] min-h-0 w-[350px] flex-col rounded-2xl border border-gray-200 bg-white p-3 sm:w-[361px] lg:right-0 dark:border-gray-800"
       >
-        <div className="mb-3 shrink-0 border-b border-gray-100 pb-3 dark:border-gray-700">
+        <div className="mb-3 shrink-0 border-b border-gray-100 pb-3 dark:border-gray-800">
           <div className="flex items-center justify-between gap-2">
             <h5 className="text-lg font-semibold text-gray-800 dark:text-gray-200">
               Notification
@@ -320,7 +320,7 @@ export default function NotificationDropdown() {
                 aria-pressed={inboxFilter === value}
                 className={`text-theme-xs rounded-md px-2.5 py-1 font-medium capitalize transition ${
                   inboxFilter === value
-                    ? "bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-white"
+                    ? "bg-gray-200 text-gray-900 dark:bg-white/[0.03] dark:text-white"
                     : "text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
                 }`}
               >
@@ -410,14 +410,14 @@ export default function NotificationDropdown() {
         <div className="mt-3 flex shrink-0 flex-col gap-2">
           <Link
             href="/withdraw"
-            className="block rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+            className="block rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400 dark:hover:bg-gray-700"
             onClick={closeDropdown}
           >
             View Withdrawal Management
           </Link>
           <Link
             href="/brands"
-            className="block rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:hover:bg-gray-700"
+            className="block rounded-lg border border-gray-300 bg-white px-4 py-2 text-center text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-400 dark:hover:bg-gray-700"
             onClick={closeDropdown}
           >
             View Brands

@@ -200,7 +200,12 @@ off-system tokens left on a fully converted page turned out to be the furniture
 around it: the chrome, then a pagination input. These belong to no screen, so an
 ordering by screen misses them entirely, and they render on every page.
 
-It is **25 findings** against 486 for all the remaining screens combined, which
+Group membership is by FUNCTION, not by directory. `AdminScopeChip` lives in
+`components/admin/` but renders in the header on every page, so it belongs
+here and not with the Admin Management screens. Sorting by path would have left
+it behind.
+
+It is **26 findings** against 485 for all the remaining screens combined, which
 makes it the cheapest group and the most visible one. Converting it first also
 shrinks every later screen PR, because a converted screen stops being polluted
 by furniture it does not own.
@@ -219,6 +224,22 @@ When the allowlist is empty, delete it and make the gate absolute.
   previous PR.
 - Existing suites plus `lint:ci`.
 - Before/after screenshots at desktop and at 375px.
+
+## Known blind spot: padding-derived heights
+
+The gate judges heights by class (`h-8`, `h-10`, `h-12` and their `min-`/`max-`
+forms). It cannot see a height produced by padding, and the shared pagination
+sits squarely in that gap: `TablePagination`'s page buttons are
+`px-2.5 py-1.5`, which measures **34px** on every table in the admin. The gate
+reports those files clean and they are, by its rule — but 34px is a third size
+next to 36 and 28.
+
+Converting the two pagination components (`TablePagination`,
+`AdminPaginationBar`) to `ControlButton size="S"` is the fix, and it is worth
+its own small PR: they are shared, so the change is visible on every table, and
+it wants its own before/after rather than riding along with something else.
+
+Measured on `/brands` after the shared-component conversion.
 
 ## Risks
 

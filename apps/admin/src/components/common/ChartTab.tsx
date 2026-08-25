@@ -40,9 +40,9 @@ const ChartTab: React.FC<ChartTabProps> = ({
           key={tab.id}
           type="button"
           onClick={() => setSelected(tab.id)}
-          className={`text-theme-sm min-h-10 rounded-md px-2 py-2 font-medium whitespace-nowrap transition-all duration-200 ease-out active:scale-[0.97] sm:min-h-0 sm:px-3 ${
+          className={`text-theme-sm min-h-9 rounded-md px-2 py-2 font-medium whitespace-nowrap transition-all duration-200 ease-out active:scale-[0.97] sm:min-h-0 sm:px-3 ${
             selected === tab.id
-              ? "shadow-theme-xs bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+              ? "shadow-theme-xs bg-white text-gray-900 dark:bg-white/[0.03] dark:text-white"
               : "text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
           }`}
         >

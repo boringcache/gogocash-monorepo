@@ -33,7 +33,7 @@ export function TablePagination({
   if (totalPages <= 1) return null;
 
   const stepClass =
-    "rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40";
+    "rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40";
 
   return (
     <nav
@@ -68,7 +68,7 @@ export function TablePagination({
               aria-label={`Page ${entry}`}
               aria-current={entry === page ? "page" : undefined}
               onClick={() => onPageChange(entry)}
-              className={`min-w-[2rem] rounded border px-2.5 py-1.5 text-sm hover:bg-gray-50 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 ${
+              className={`min-w-[2rem] rounded border px-2.5 py-1.5 text-sm hover:bg-gray-50 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/[0.03] ${
                 entry === page
                   ? "border-brand-500 bg-brand-50 text-brand-600 dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-400 font-medium"
                   : "border-gray-300 dark:border-gray-600"

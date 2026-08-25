@@ -9,7 +9,7 @@ export default function AdminScopeChip() {
 
   return (
     <span
-      className="hidden max-w-[16rem] truncate rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600 sm:inline-flex dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300"
+      className="hidden max-w-[16rem] truncate rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600 sm:inline-flex dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300"
       title={label}
     >
       {label}
