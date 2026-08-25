@@ -355,9 +355,9 @@ describe('HTTP postback retries share the ingest credit fence (#2066)', () => {
       expect(retry.status).toBeLessThan(300);
       expect(retry.text).toBe('OK');
       expect(lifecycle.ingest).toHaveBeenCalledTimes(2);
-      expect(
-        provisionalScore.enqueuePersistedConversion,
-      ).toHaveBeenCalledTimes(1);
+      expect(provisionalScore.enqueuePersistedConversion).toHaveBeenCalledTimes(
+        1,
+      );
       expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     },
   );
