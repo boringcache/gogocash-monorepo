@@ -89,6 +89,10 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/screens/CustomerMissingOrdersScreen.tsx",
     styles: ["inputBox"],
   },
+  {
+    file: "src/components/PayoutDetailCorrectionPanel.tsx",
+    styles: ["input"],
+  },
 ];
 
 /**

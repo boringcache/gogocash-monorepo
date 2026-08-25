@@ -191,12 +191,12 @@ function createStyles(colors: ThemeColors) {
     input: {
       backgroundColor: colors.field,
       borderColor: colors.border,
-      borderRadius: radii.sm,
-      borderWidth: 1,
+      borderRadius: 16,
+      borderWidth: 1.5,
       color: colors.ink,
       fontSize: typography.body,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
+      minHeight: 44,
+      paddingHorizontal: 16,
     },
     error: {
       color: colors.danger,
