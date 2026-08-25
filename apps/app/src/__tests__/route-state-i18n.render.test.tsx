@@ -126,6 +126,18 @@ describe("CustomerAccountResourceState i18n (render, th)", () => {
     expect(screen.queryByText("We could not load profile")).toBeNull();
   });
 
+  it("localizes the homepage catalog error without leaking the English word catalog (#2083)", () => {
+    renderTh(
+      createElement(CustomerAccountResourceState, {
+        resource: resourceOf("error"),
+        resourceLabel: "catalog",
+      }),
+    );
+    expect(screen.getAllByText(/แคตตาล็อก/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText(/โหลดcatalog/)).toBeNull();
+    expect(screen.queryByText("We could not load catalog")).toBeNull();
+  });
+
   it("localizes the offline state with the {label} for offers", () => {
     renderTh(
       createElement(CustomerAccountResourceState, {

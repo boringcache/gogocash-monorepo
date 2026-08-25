@@ -38,10 +38,13 @@ function filteredHits(cutoff: number) {
 /**
  * #2068 — shared sliding-window store for API replicas.
  *
- * Consume is one `findOneAndUpdate` with `$expr: size < max` and a pipeline
- * `$concatArrays` append. Concurrent callers serialize on the document: one
- * increments, the rest are denied. A first-doc upsert race retries on
- * duplicate key (E11000). That is not × replica count and not last-write-wins.
+ * Consume is `$expr: size < max` plus a pipeline `$concatArrays` append, with
+ * no upsert. Atlas rejects `$expr` in an upsert predicate (`$expr is not
+ * allowed in the query predicate for an upsert`) — that 500'd every
+ * first-bucket hit on production after #2068 (#2083: consent, register,
+ * refresh, tracking-link). A missing doc is `insertOne`; an E11000 race
+ * retries the `$expr` update. Concurrent callers still serialize on the
+ * document. That is not × replica count and not last-write-wins.
  *
  * Mongo errors propagate: rate-limited routes already need Mongo for the
  * handler (login, mint, postback), so a 500 here is fail-closed vs an
@@ -77,13 +80,26 @@ export class MongoRateLimitHitStore implements RateLimitHitStore {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
         const updated = await this.col().findOneAndUpdate(filter, pipeline, {
-          upsert: attempt === 0,
           returnDocument: 'after',
         });
         if (updated) {
           return { allowed: true, recent: updated.hits ?? [] };
         }
-        const recent = await this.peek(key, now, windowMs);
+        const existing = await this.col().findOne({ _id: key });
+        if (!existing) {
+          try {
+            await this.col().insertOne({
+              _id: key,
+              hits: [now],
+              expiresAt: new Date(now + RATE_LIMIT_MAX_TRACKED_WINDOW_MS),
+            });
+            return { allowed: true, recent: [now] };
+          } catch (error) {
+            if (!isDuplicateKey(error)) throw error;
+            continue;
+          }
+        }
+        const recent = (existing.hits ?? []).filter((ts) => ts > cutoff);
         if (recent.length >= max) {
           return { allowed: false, recent };
         }

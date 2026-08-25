@@ -68,6 +68,7 @@ describe("Thai locale sweep — catalog coverage", () => {
       "Other ways to sign in",
       "Other ways to sign up",
       "Could not save GoGoTrack settings. Please try again.",
+      "We could not save your choice. Check your connection and try again.",
       // Search screen layout/copy must remain localized in the compact mobile presentation.
       "Search brands",
       "Trending searches",

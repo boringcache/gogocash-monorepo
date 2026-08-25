@@ -26,6 +26,11 @@ function isTermsRequiredError(error: unknown): boolean {
 // no-IntlProvider path. Unknown labels fall back to the raw value verbatim.
 const RESOURCE_LABEL_MESSAGES: Record<string, MessageDescriptor> = {
   billing: { defaultMessage: "billing", id: "mobileResourceLabelBilling" },
+  catalog: { defaultMessage: "catalog", id: "mobileResourceLabelCatalog" },
+  "merchant catalog": {
+    defaultMessage: "merchant catalog",
+    id: "mobileResourceLabelMerchantCatalog",
+  },
   "merchant details": {
     defaultMessage: "merchant details",
     id: "mobileResourceLabelMerchantDetails",
@@ -37,6 +42,10 @@ const RESOURCE_LABEL_MESSAGES: Record<string, MessageDescriptor> = {
     id: "mobileResourceLabelReferralActivity",
   },
   wallet: { defaultMessage: "wallet", id: "mobileResourceLabelWallet" },
+  "wallet transactions": {
+    defaultMessage: "wallet transactions",
+    id: "mobileResourceLabelWalletTransactions",
+  },
 };
 
 // Substitute the single {label} ICU placeholder for the no-IntlProvider fallback path. react-intl

@@ -49,6 +49,11 @@ const ALLOWED_REASONS: ReadonlySet<string> = new Set([
   'bank_code_shape',
 ]);
 
+const ALLOWED_DTOS: ReadonlySet<string> = new Set([
+  'CreateWithdrawDto',
+  'CreateWithdrawMethod',
+]);
+
 export function utcDay(at: Date): string {
   return at.toISOString().slice(0, 10);
 }
@@ -57,10 +62,7 @@ export function isPersistableShadowHit(hit: PayoutShadowRejectionHit): boolean {
   return (
     ALLOWED_FIELDS.has(hit.field) &&
     ALLOWED_REASONS.has(hit.reason) &&
-    typeof hit.dto === 'string' &&
-    hit.dto.length > 0 &&
-    hit.dto.length <= 80 &&
-    /^[A-Za-z0-9_]+$/.test(hit.dto)
+    ALLOWED_DTOS.has(hit.dto)
   );
 }
 
