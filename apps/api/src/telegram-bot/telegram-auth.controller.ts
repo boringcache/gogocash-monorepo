@@ -9,7 +9,8 @@ import {
   Body,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { LoginType, TelegramBotService } from './telegram-bot.service';
+import { TelegramCompleteLoginDto } from './telegram-complete-login.dto';
+import { TelegramBotService } from './telegram-bot.service';
 import { escapeJsStringLiteral, requireOneOf } from 'src/common/mongo-query';
 
 const TELEGRAM_SESSION_ID_RE = /^[a-f0-9-]{8,128}$/i;
@@ -235,7 +236,7 @@ export class TelegramAuthController {
    */
   @Post('complete')
   async completeLogin(
-    @Body() body: { sessionId: string; type: LoginType },
+    @Body() body: TelegramCompleteLoginDto,
     @Res() res: Response,
   ): Promise<any> {
     // SECURITY (prod-readiness F4): this is an unfinished MOCK endpoint that

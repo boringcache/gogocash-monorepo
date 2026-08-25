@@ -1437,7 +1437,7 @@ export class OfferService implements OnApplicationBootstrap {
   }
 
   async createAdminOffer(
-    body: Record<string, any>,
+    body: Record<string, any>, // CreateAdminOfferDto at the HTTP boundary; parsers still accept stringly multipart.
     files: {
       banner_mobile?: Express.Multer.File[];
       logo_desktop?: Express.Multer.File[];

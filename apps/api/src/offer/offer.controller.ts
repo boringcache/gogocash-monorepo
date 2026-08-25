@@ -15,6 +15,7 @@ import {
 import { OfferService } from './offer.service';
 import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
+import { CreateAdminOfferDto } from './dto/create-admin-offer.dto';
 import {
   GetMissingOrderDto,
   GetMyOfferDto,
@@ -155,7 +156,7 @@ export class OfferController {
   @ApiBearerAuth()
   @Post()
   createOffer(
-    @Body() body: Record<string, any>,
+    @Body() body: CreateAdminOfferDto,
     @UploadedFiles()
     files: {
       banner_mobile?: Express.Multer.File[];
