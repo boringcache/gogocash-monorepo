@@ -74,6 +74,7 @@ import { CountriesModule } from 'src/countries/countries.module';
 import { MarketAvailabilityModule } from 'src/market-availability/market-availability.module';
 import { AdminRoleModule } from 'src/admin/roles/admin-role.module';
 import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
+import { PayoutShadowHistogramModule } from './payout-shadow-histogram.module';
 
 @Module({
   imports: [
@@ -92,6 +93,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     AdminActivityModule,
     AdminRoleModule,
     AdminScopeModule,
+    PayoutShadowHistogramModule,
     EmailModule,
     NotificationModule,
     OpsAlertModule,

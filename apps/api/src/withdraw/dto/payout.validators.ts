@@ -17,6 +17,8 @@ import {
   type PayoutIdentifierResult,
 } from '@gogocash/contracts';
 
+import { payoutShadowHistogramStore } from '../payout-shadow-histogram.store';
+
 const payoutValidationLogger = new Logger('WithdrawPayoutValidation');
 
 /**
@@ -94,6 +96,21 @@ function reportShadowRejection(
     event: 'withdraw_payout_identifier_rejected',
     field: result.field,
     reason: result.reason,
+  });
+  const store = payoutShadowHistogramStore();
+  if (!store) return;
+  void Promise.resolve(
+    store.record({
+      dto: dtoName,
+      field: result.field,
+      reason: result.reason,
+    }),
+  ).catch((error: unknown) => {
+    payoutValidationLogger.warn(
+      `payout-shadow histogram persist skipped: ${
+        error instanceof Error ? error.name : 'unknown'
+      }`,
+    );
   });
 }
 
