@@ -37,7 +37,7 @@ const navItems: Array<{
 ];
 
 const statusClass = {
-  draft: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
+  draft: "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-200",
   published:
     "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
   archived: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300",
@@ -48,7 +48,8 @@ const statusClass = {
     "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300",
   fulfilled:
     "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300",
-  cancelled: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200",
+  cancelled:
+    "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-200",
   refunded:
     "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
 };
@@ -71,7 +72,7 @@ function StatusPill({ status }: { status: keyof typeof statusClass }) {
 
 function EmptyState({ label }: { label: string }) {
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
+    <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-10 text-center text-sm text-gray-500 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-400">
       No {label} yet.
     </div>
   );
@@ -199,7 +200,7 @@ export default function CatalogManagementClient({ section }: Props) {
             className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
               item.section === section
                 ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-200"
-                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
             }`}
           >
             {item.label}
@@ -364,7 +365,7 @@ function InlineCreate(props: {
         value={props.value}
         onChange={(event) => props.onChange(event.target.value)}
         placeholder={props.placeholder}
-        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
       />
       <button
         type="button"
@@ -393,7 +394,7 @@ function ShopCreate(props: {
         value={props.brandId}
         onChange={(event) => props.onBrandChange(event.target.value)}
         aria-label="Brand"
-        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
       >
         <option value="">Select brand…</option>
         {props.brands.map((brand) => (
@@ -407,7 +408,7 @@ function ShopCreate(props: {
         onChange={(event) => props.onSlugChange(event.target.value)}
         placeholder="Shop slug"
         aria-label="Shop slug"
-        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+        className="focus:border-brand-500 focus:ring-brand-500/10 h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:ring-2 dark:border-gray-800 dark:bg-gray-900 dark:text-white"
       />
       <button
         type="button"

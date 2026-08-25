@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AdminPaginationBar } from "./AdminPaginationBar";
 import { TablePagination } from "./TablePagination";
+import Button from "../ui/button/Button";
 import PrimaryButton from "../ui/button/PrimaryButton";
 import SecondaryButton from "../ui/button/SecondaryButton";
 import { controlSystemViolations } from "../../../scripts/control-system.mjs";
@@ -141,4 +142,30 @@ describe("the legacy primitives carry the L ladder", () => {
       "lg:h-9",
     ]);
   });
+});
+
+/**
+ * The generic `Button`, the most-used legacy primitive at 30 files.
+ *
+ * Both of its sizes were padding-derived — `py-3` measured 44px and `py-3.5`
+ * 46px — with no height class at all, which is exactly what the gate cannot
+ * see. Under two sizes both are L, so they share the ladder and differ only in
+ * horizontal padding.
+ */
+describe("the generic Button carries the L ladder", () => {
+  it.each(["sm", "md"] as const)(
+    "given size %s > then it is 44px on touch and 36px from lg up",
+    (size) => {
+      render(<Button size={size}>Save</Button>);
+
+      const cls = String(screen.getByRole("button").className);
+      expect(cls.split(/\s+/).filter((c) => /^h-\d+$/.test(c))).toEqual([
+        "h-11",
+      ]);
+      expect(cls.split(/\s+/).filter((c) => /^lg:h-\d+$/.test(c))).toEqual([
+        "lg:h-9",
+      ]);
+      expect(cls.split(/\s+/).filter((c) => c.startsWith("py-"))).toEqual([]);
+    },
+  );
 });

@@ -53,7 +53,7 @@ export function getWithdrawFeeCouponStatus(
 const STATUS_CLASSES: Record<WithdrawFeeCouponStatus, string> = {
   Active:
     "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400",
-  Disabled: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+  Disabled: "bg-gray-100 text-gray-700 dark:bg-white/[0.02] dark:text-gray-300",
   Exhausted:
     "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400",
   Expired:
@@ -241,7 +241,7 @@ export default function WithdrawFeeCouponTable() {
         </span>
         <input
           aria-label="Search fee coupons"
-          className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Code or coupon name"
           role="searchbox"
@@ -269,7 +269,7 @@ export default function WithdrawFeeCouponTable() {
                 Code
               </span>
               <input
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.code}
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -284,7 +284,7 @@ export default function WithdrawFeeCouponTable() {
                 Name
               </span>
               <input
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.name}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, name: e.target.value }))
@@ -296,7 +296,7 @@ export default function WithdrawFeeCouponTable() {
                 Discount mode
               </span>
               <select
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.discount_mode}
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -318,7 +318,7 @@ export default function WithdrawFeeCouponTable() {
                 <input
                   type="number"
                   min={0}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                   value={form.discount_value}
                   onChange={(e) =>
                     setForm((prev) => ({
@@ -335,7 +335,7 @@ export default function WithdrawFeeCouponTable() {
               </span>
               <input
                 type="date"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.start_at}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, start_at: e.target.value }))
@@ -348,7 +348,7 @@ export default function WithdrawFeeCouponTable() {
               </span>
               <input
                 type="date"
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.end_at}
                 onChange={(e) =>
                   setForm((prev) => ({ ...prev, end_at: e.target.value }))
@@ -362,7 +362,7 @@ export default function WithdrawFeeCouponTable() {
               <input
                 type="number"
                 min={1}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                 value={form.usage_per_user}
                 onChange={(e) =>
                   setForm((prev) => ({
@@ -393,7 +393,7 @@ export default function WithdrawFeeCouponTable() {
                 <input
                   type="number"
                   min={1}
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900"
+                  className="w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-900"
                   value={form.quantity}
                   onChange={(e) =>
                     setForm((prev) => ({ ...prev, quantity: e.target.value }))
@@ -416,7 +416,7 @@ export default function WithdrawFeeCouponTable() {
             </button>
             <button
               type="button"
-              className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-700"
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600"
               onClick={() => setFormOpen(false)}
             >
               Cancel

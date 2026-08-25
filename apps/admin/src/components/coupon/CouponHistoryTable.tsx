@@ -118,7 +118,7 @@ function CouponInsightTabs({
   return (
     <div
       aria-label="Coupon insight sections"
-      className="flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900/80"
+      className="flex shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-gray-800 dark:bg-white/[0.02]"
       role="tablist"
     >
       {(
@@ -134,7 +134,7 @@ function CouponInsightTabs({
             aria-selected={selected}
             className={`focus-visible:ring-brand-500 rounded-lg px-4 py-2 text-sm font-medium transition focus-visible:ring-2 focus-visible:outline-none ${
               selected
-                ? "bg-white text-gray-900 shadow-sm dark:bg-gray-800 dark:text-white"
+                ? "bg-white text-gray-900 shadow-sm dark:bg-white/[0.03] dark:text-white"
                 : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white"
             }`}
             id={`coupon-insight-tab-${value}`}
@@ -213,7 +213,7 @@ function RedemptionPanel({
       {rows.length > 0 && !cardList ? (
         <div className={ADMIN_TABLE_SCROLL_CLASS}>
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-            <thead className="bg-gray-50 dark:bg-gray-800">
+            <thead className="bg-gray-50 dark:bg-white/[0.02]">
               <tr>
                 {["#", "Reference", "Used at", "Status"].map((label) => (
                   <th
@@ -302,7 +302,7 @@ function RecordRedemptionForm({
     : "";
 
   return (
-    <details className="mb-6 rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-700 dark:bg-gray-900/50">
+    <details className="mb-6 rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-800 dark:bg-white/[0.02]">
       <summary className="cursor-pointer text-sm font-semibold text-gray-900 dark:text-white">
         Record confirmed redemption
       </summary>
@@ -319,7 +319,7 @@ function RecordRedemptionForm({
           Reference ID
           <input
             autoComplete="off"
-            className="focus:border-brand-500 focus:ring-brand-500/20 mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+            className="focus:border-brand-500 focus:ring-brand-500/20 mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
             maxLength={128}
             onBlur={() => setReferenceId(normalizedReferenceId)}
             onChange={(event) => setReferenceId(event.target.value)}
@@ -449,7 +449,7 @@ function InsightPanel({
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <div
-            className="rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-4 dark:border-gray-700 dark:bg-gray-900/50"
+            className="rounded-xl border border-gray-200 bg-gray-50/80 px-4 py-4 dark:border-gray-800 dark:bg-white/[0.02]"
             key={card.label}
           >
             <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
@@ -477,9 +477,9 @@ function InsightPanel({
 function CouponInsightLoading() {
   return (
     <div className="animate-pulse space-y-5 rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="h-6 w-52 rounded bg-gray-200 dark:bg-gray-700" />
-      <div className="h-4 w-80 max-w-full rounded bg-gray-100 dark:bg-gray-800" />
-      <div className="h-56 rounded-xl bg-gray-100 dark:bg-gray-800" />
+      <div className="h-6 w-52 rounded bg-gray-200 dark:bg-white/[0.03]" />
+      <div className="h-4 w-80 max-w-full rounded bg-gray-100 dark:bg-white/[0.02]" />
+      <div className="h-56 rounded-xl bg-gray-100 dark:bg-white/[0.02]" />
     </div>
   );
 }
