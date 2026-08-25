@@ -5,7 +5,6 @@ import {
   WITHDRAW_RESERVED_STATUSES,
   WITHDRAW_SETTLED_STATUSES,
   canonicalWithdrawStatus,
-  isAwaitingPayoutDetailsStatus,
   isReservedWithdrawStatus,
   isSettledWithdrawStatus,
   isUnsentReservedWithdrawStatus,
@@ -93,14 +92,6 @@ describe('withdraw status vocabularies', () => {
     expect([...WITHDRAW_RESERVED_STATUSES].sort()).toEqual(
       [...WITHDRAW_SETTLED_STATUSES, 'pending', AWAITING_PAYOUT_DETAILS].sort(),
     );
-  });
-
-  it('isAwaitingPayoutDetailsStatus > given the identifier-hold spelling > then true', () => {
-    expect(isAwaitingPayoutDetailsStatus(AWAITING_PAYOUT_DETAILS)).toBe(true);
-    expect(isAwaitingPayoutDetailsStatus('  Awaiting_Payout_Details ')).toBe(
-      true,
-    );
-    expect(isAwaitingPayoutDetailsStatus('pending')).toBe(false);
   });
 
   it('isUnsentReservedWithdrawStatus > given pending or awaiting-details > then true, settled false', () => {

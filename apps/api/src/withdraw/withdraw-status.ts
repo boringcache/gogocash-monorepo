@@ -127,12 +127,12 @@ export function isReservedWithdrawStatus(value: unknown): boolean {
 }
 
 /** True only for the pending (requested, not yet paid) state. */
-export function isPendingWithdrawStatus(value: unknown): boolean {
+function isPendingWithdrawStatus(value: unknown): boolean {
   return canonicalWithdrawStatus(value) === PENDING;
 }
 
 /** True when admin asked the member to correct payout identifiers. */
-export function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
+function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
   return canonicalWithdrawStatus(value) === AWAITING_PAYOUT_DETAILS;
 }
 
@@ -142,8 +142,7 @@ export function isAwaitingPayoutDetailsStatus(value: unknown): boolean {
  * does not make reserved cash vanish from both available and pending.
  */
 export function isUnsentReservedWithdrawStatus(value: unknown): boolean {
-  const status = canonicalWithdrawStatus(value);
-  return status === PENDING || status === AWAITING_PAYOUT_DETAILS;
+  return isPendingWithdrawStatus(value) || isAwaitingPayoutDetailsStatus(value);
 }
 
 /**
