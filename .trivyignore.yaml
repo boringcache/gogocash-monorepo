@@ -2,49 +2,53 @@ vulnerabilities:
   - id: CVE-2025-71329
     purls:
       - "pkg:npm/image-size@1.2.1"
-    expired_at: 2026-09-08
+    expired_at: 2026-10-08
     statement: >-
-      Security/CTO reviewed exception for GHSA-5p2g-fcmc-qvqq: the JXL parser
-      can fail to advance on a zero-sized stream and exhaust a build worker.
-      There is no fixed image-size release; the advisory covers every
-      published version, the upstream repository is archived, and current
-      metro releases still depend on image-size ^1.0.2.
+      Security/CTO re-reviewed 2026-08-25 (#2067) for GHSA-5p2g-fcmc-qvqq: the
+      JXL parser can fail to advance on a zero-sized stream and exhaust a
+      build worker. There is still no fixed 1.x image-size release; 2.0.2 is
+      published but the advisory range still covers every release through
+      2.0.2, the upstream repository is archived, and metro@0.84.4 (and
+      metro@0.87.0 latest) still depend on image-size ^1.0.2.
 
-      Reachability is bounded to trusted build input. This exact 1.2.1 copy is
-      reached through apps/app -> expo -> @expo/metro -> metro during Expo web
-      export. The deployed app-web runtime is nginx with no Node process, and
-      the copy is absent from the API and admin runtime dependency trees under
-      the repository's enforced legacy-peer-deps install policy. The
-      repository-owned image assets are guarded by
-      scripts/image-asset-magic-bytes.test.mjs before Metro parses them.
+      Reachability re-derived from package-lock.json: the only lockfile copy
+      is pkg:npm/image-size@1.2.1, reached at Expo/Metro *build* time through
+      apps/app and apps/admin-native via @expo/metro and
+      @react-native/community-cli-plugin. apps/api and apps/admin do not
+      declare image-size. The copy stays out of API/admin runtime images only
+      while .npmrc and both Dockerfiles keep --legacy-peer-deps. Deployed
+      app-web is nginx with no Node process. Repository-owned assets are
+      still guarded by scripts/image-asset-magic-bytes.test.mjs. Mechanical
+      lockfile/policy pins live in
+      scripts/image-size-reachability.test.mjs.
 
       Residual risk accepted: a contributor with repository write access could
-      commit a crafted image that causes denial-of-service on a CI build worker. Member
-      traffic and money-path input cannot reach this parser. Re-review by
-      2026-09-08, or immediately if metro/image-size versions, the install
+      commit a crafted image that causes denial-of-service on a CI build worker.
+      Member traffic and money-path input cannot reach this parser. Re-review
+      by 2026-10-08, or immediately if metro/image-size versions, the install
       policy, or the asset guard change. Remove the entry when Metro replaces
       the dependency; do not extend it without re-deriving reachability.
 
   - id: CVE-2025-71330
     purls:
       - "pkg:npm/image-size@1.2.1"
-    expired_at: 2026-09-08
+    expired_at: 2026-10-08
     statement: >-
-      Security/CTO reviewed exception for GHSA-w3rx-r6r6-pgpr: the ICNS parser
-      can loop on a zero-length entry and exhaust a build worker. There is no
-      fixed image-size release; the advisory covers every published version,
-      the upstream repository is archived, and current metro releases still
-      depend on image-size ^1.0.2.
+      Security/CTO re-reviewed 2026-08-25 (#2067) for GHSA-w3rx-r6r6-pgpr: the
+      ICNS parser can loop on a zero-length entry and exhaust a build worker.
+      There is still no fixed 1.x image-size release; the advisory covers
+      every published version through 2.0.2, upstream is archived, and
+      metro@0.84.4 still depends on image-size ^1.0.2.
 
       Reachability and controls are the same exact-version build-time boundary
-      as CVE-2025-71329 above: apps/app -> expo -> @expo/metro -> metro, trusted
-      repository assets guarded by scripts/image-asset-magic-bytes.test.mjs,
+      as CVE-2025-71329 above, re-derived the same day: lockfile copy 1.2.1
+      only, Metro/Expo web export plus admin-native, magic-byte asset guard,
       nginx-only app-web runtime, and no member or money-path input reaching
-      the parser.
+      the parser. See scripts/image-size-reachability.test.mjs.
 
       Residual risk accepted: a contributor with repository write access could
       commit a crafted image that causes denial-of-service on a CI build worker.
-      Re-review by 2026-09-08, or immediately if metro/image-size versions, the
+      Re-review by 2026-10-08, or immediately if metro/image-size versions, the
       install policy, or the asset guard change. Remove the entry when Metro
       replaces the dependency; do not extend it without re-deriving
       reachability.

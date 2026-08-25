@@ -92,6 +92,17 @@ lockfile follows, and the `pkg:npm/nanoid@3.3.17` exception was deleted from
 exactly as its own statement instructed and as js-yaml 4.3.1 was handled on
 2026-08-07. Two no-fix image-size acceptances remain.
 
+**Re-review, 2026-08-25 (#2067).** image-size is still 1.2.1. metro is still
+0.84.4 with `image-size ^1.0.2` (metro@0.87.0 latest still the same range).
+image-size 2.0.2 exists; the advisory range still covers every published
+release through 2.0.2, so there is still no pin to land. Next moved
+16.2.12 → 16.3.1; the vendored `next/dist/compiled/image-size` copy is still
+present and still has no `version` field. Lockfile parents now include
+`apps/app` and `apps/admin-native` `@react-native/community-cli-plugin` as
+well as `@expo/metro`. `.trivyignore.yaml` expiry moved to 2026-10-08 with
+a new reachability paragraph; `scripts/image-size-reachability.test.mjs`
+makes the lockfile/policy pins fail CI if they drift.
+
 Worth keeping: this advisory was retired twice. The first retirement
 (2026-08-12, after 3.3.17 landed) was correct on the evidence available and
 still went stale two days later, when the advisory moved the fixed version to
@@ -157,15 +168,18 @@ it. `nanoid` is pulled by `expo-router` and `postcss`; the advisory needs a
 by `posthog-js` and is genuinely browser-side, which is why it is the one worth
 landing promptly — it is also the only one with an available patch.
 
-### image-size: reviewed 2026-08-08, not exploitable, accepted
+### image-size: reviewed 2026-08-08, re-reviewed 2026-08-25, not exploitable, accepted
 
-Reviewed against `image-size@1.2.1` / `metro@0.84.4` / `next@16.2.12`. Dependabot
-dismissals never expire, so treat this dated line as the expiry: re-derive if any
-of those three versions move.
+Reviewed against `image-size@1.2.1` / `metro@0.84.4` / `next@16.3.1` (Next
+moved from 16.2.12 at the 2026-08-25 re-review; image-size and metro did not).
+Dependabot dismissals never expire, so treat `.trivyignore.yaml` `expired_at`
+(currently 2026-10-08) as the next calendar: re-derive if any of those three
+versions move.
 
-**Not reachable from any deployed runtime.** `image-size` is reachable from
-exactly one workspace — `apps/app > expo > @expo/metro > metro > image-size` —
-and from neither `apps/api`, `apps/admin`, nor any `packages/*`. Neither
+**Not reachable from any deployed customer/API runtime.** The lockfile copy is
+reachable at *build* time from `apps/app` and `apps/admin-native` through
+`@expo/metro` and `@react-native/community-cli-plugin` into `metro > image-size`.
+`apps/api` and `apps/admin` do not declare image-size. Neither
 `apps/api/Dockerfile` nor `apps/admin/Dockerfile` copies `apps/app/package.json`
 into the build context before `npm ci`, and `apps/app`'s own web runtime is
 `nginx:alpine` (`Dockerfile.web.railway`) with no Node at all.
@@ -213,11 +227,13 @@ knowing it is there before concluding "one copy, one dependent".
 
 **Trivy exception policy changed with the DB evidence.** The fresh 2026-08-08 DB
 now reports both CVEs, so `.trivyignore.yaml` contains exact
-`pkg:npm/image-size@1.2.1` entries expiring 2026-09-08. Expiry means re-run this
-reachability review and check whether Metro replaced the dependency; there is
-no version pin to land while every published image-size release remains
-affected. The contract in `scripts/ci-workflows.test.mjs` pins both CVE IDs and
-their exact purl scope so a waiver cannot silently widen.
+`pkg:npm/image-size@1.2.1` entries. The 2026-08-25 re-review (#2067) kept the
+same purl and moved `expired_at` to 2026-10-08 rather than inventing a pin:
+every published image-size release through 2.0.2 remains affected, and Metro
+still depends on `^1.0.2`. Expiry means re-run this reachability review.
+`scripts/ci-workflows.test.mjs` still pins both CVE IDs and their exact purl
+scope; `scripts/image-size-reachability.test.mjs` pins the lockfile copy,
+Metro range, and `--legacy-peer-deps` install policy.
 
 ## Related
 
