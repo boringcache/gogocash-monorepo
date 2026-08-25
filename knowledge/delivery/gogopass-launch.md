@@ -189,6 +189,49 @@ timestamps, and redacted screenshots for each receipt.
    Quest bonus/reversal rows, cancellations, and support contacts during the
    bounded rollout.
 
+## 7. Post–quest-window sandbox gate (#1867)
+
+Queued after the live August quest window closes (**2026-08-31 23:59
+Asia/Bangkok**). Do not enable sandbox purchase or flip customer visibility
+until then — `canPurchase` stays blocked with `quest_incompatible` while the
+quest is live and `QUEST_TASK_V2_ENABLED=false`.
+
+### Preconditions (day-of)
+
+- [ ] Quest window ended; no overlapping live quest blocks GoGoPass purchase.
+- [ ] `QUEST_TASK_V2_ENABLED=true` on the intended API runtime (preview first,
+      then production only after acceptance).
+- [ ] Pilot user on `REVENUECAT_GOGOPASS_PILOT_USER_IDS`; cohort not full.
+- [ ] RC v2 products (`gogopass_*_thb_v2`) on offering `default`; API allowlist
+      includes v2 + legacy ids.
+
+### Build and surface
+
+- [ ] EAS profile **`staging-gogopass`** (`EXPO_PUBLIC_ENABLE_GOGOPASS=1`,
+      staging API). Native store binaries still required for iOS/Android RC SDK.
+- [ ] Authed test account opens `/membership` (or membership entry from profile).
+
+### Sandbox proof (device — never fake)
+
+Record app build id, API revision, RC sandbox transaction id, local membership
+projection id, UTC timestamps, and redacted EN + TH screenshots.
+
+- [ ] Hero shows **3 months free** + post-trial **฿49 / ฿490** pricing.
+- [ ] Branded checkout plan cards + CTA match hero (trial disclosure AC #6).
+- [ ] **Monthly** sandbox purchase → active `gogopass` entitlement → benefits
+      surface as active (or explicit stale/verify state if webhook delayed).
+- [ ] **Restore purchases** from the paywall succeeds for the same GoGoCash
+      account after reinstall or second session.
+- [ ] Optional for broader launch: **annual** purchase + second-device restore
+      (Android); web monthly/annual via RC Web Billing sandbox.
+
+### Close #1867
+
+- [ ] Attach receipts to issue #1867 (screenshots + sandbox transaction ids).
+- [ ] Mark `docs/releases/v0.7.0.md` sandbox-purchase row done when proof exists.
+- [ ] Keep production `EXPO_PUBLIC_ENABLE_GOGOPASS=0` until section 6
+      enablement owners sign off — sandbox proof ≠ production rollout.
+
 ## Rollback
 
 1. Stop new visibility: set hosted web builds to
