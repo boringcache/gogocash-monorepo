@@ -41,7 +41,7 @@ const STATE_LABEL: Record<MediaSlotState, string> = {
 const STATE_STYLE: Record<MediaSlotState, string> = {
   set: "bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-400",
   legacy: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400",
-  unset: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
+  unset: "bg-gray-100 text-gray-600 dark:bg-white/[0.02] dark:text-gray-400",
 };
 
 function formatUploadedAt(value: Date | string | undefined): string | null {
@@ -146,7 +146,7 @@ export function MediaSlotInput({
             <img
               src={currentUrl}
               alt={`Current ${field.label}`}
-              className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-700"
+              className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-800"
             />
             <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
               {provenanceCaption(state, provenance)}
@@ -184,7 +184,7 @@ export function MediaSlotInput({
       {state === "unset" && !previewUrl ? (
         <div
           style={{ aspectRatio: `${field.width} / ${field.height}` }}
-          className="mb-2 grid w-full place-items-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 text-center dark:border-gray-700 dark:bg-gray-900/40"
+          className="mb-2 grid w-full place-items-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 text-center dark:border-gray-600 dark:bg-white/[0.02]"
         >
           <span className="text-xs text-gray-500 dark:text-gray-400">
             {provenanceCaption(state, provenance)}
@@ -201,7 +201,7 @@ export function MediaSlotInput({
         required={creatingNew && field.required}
         disabled={disabled}
         onChange={(event) => onSelect(event.target.files?.[0] ?? null)}
-        className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+        className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
       />
 
       {/*

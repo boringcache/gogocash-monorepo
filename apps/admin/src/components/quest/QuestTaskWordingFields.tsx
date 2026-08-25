@@ -157,7 +157,7 @@ function BrandMark({ logo }: { logo?: string }) {
           onError={() => setFailedLogo(logo)}
         />
       ) : (
-        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-gray-300 text-center text-[9px] leading-tight text-gray-400 dark:border-gray-700 dark:text-gray-600">
+        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-dashed border-gray-300 text-center text-[9px] leading-tight text-gray-400 dark:border-gray-600 dark:text-gray-600">
           no
           <br />
           logo

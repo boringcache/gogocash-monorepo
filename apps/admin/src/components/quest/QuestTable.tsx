@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import Badge from "@/components/ui/badge/Badge";
-import Button from "@/components/ui/button/Button";
+import { ControlButton, ControlLink } from "@/components/ui/control/Control";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import DatePicker from "@/components/form/date-picker";
@@ -285,7 +285,7 @@ function QuestStepHeader({
 function detailTabButtonClass(active: boolean): string {
   return `min-w-[150px] rounded-lg px-4 py-3 text-left text-sm font-semibold transition ${
     active
-      ? "bg-white text-gray-900 shadow-theme-xs dark:bg-gray-800 dark:text-white"
+      ? "bg-white text-gray-900 shadow-theme-xs dark:bg-white/[0.03] dark:text-white"
       : "text-gray-500 hover:bg-white/70 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800/70 dark:hover:text-white"
   }`;
 }
@@ -1724,7 +1724,7 @@ export default function QuestTable({
           ) : (
             <>
               <Table className="min-w-[760px]">
-                <TableHeader className="bg-gray-50 dark:bg-gray-800">
+                <TableHeader className="bg-gray-50 dark:bg-white/[0.02]">
                   <TableRow>
                     <TableCell isHeader className={QUEST_LIST_HEADER_CLASS}>
                       #
@@ -1985,10 +1985,7 @@ export default function QuestTable({
     as before.
   */
   const launchButton = (
-    <Button
-      type="button"
-      size="sm"
-      variant="primary"
+    <ControlButton
       disabled={
         !canEditCampaign ||
         !canEditTasks ||
@@ -2023,12 +2020,12 @@ export default function QuestTable({
             ? "Launch quest"
             : "Save and create quest"
           : "Save quest changes"}
-    </Button>
+    </ControlButton>
   );
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="border-t border-gray-100 dark:border-gray-700">
+      <div className="border-t border-gray-100 dark:border-gray-800">
         <div data-testid="quest-detail-editor" className="min-w-0 p-4 sm:p-6">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             {/*
@@ -2056,21 +2053,14 @@ export default function QuestTable({
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
-              <Link
-                href="/quest"
-                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium whitespace-nowrap text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-900"
-              >
-                Back to quest list
-              </Link>
+              <ControlLink href="/quest">Back to quest list</ControlLink>
               {selectedQuest && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
+                <ControlButton
+                  role="secondary"
                   onClick={() => setDetailsOpen(true)}
                 >
                   Preview
-                </Button>
+                </ControlButton>
               )}
             </div>
           </div>
@@ -2277,7 +2267,7 @@ export default function QuestTable({
                     <Label>Status derived from schedule</Label>
                     <div
                       aria-label="Derived quest status"
-                      className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
+                      className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-800 dark:bg-gray-900"
                     >
                       <Badge
                         size="sm"
@@ -2483,7 +2473,7 @@ export default function QuestTable({
               {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
                 <section
                   aria-labelledby="quest-revision-heading"
-                  className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
+                  className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
                 >
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
@@ -2513,7 +2503,7 @@ export default function QuestTable({
 
                   {isRevisionDraft ? (
                     <div className="mt-4 space-y-4">
-                      <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
+                      <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-800 dark:bg-gray-900">
                         <div>
                           <dt className="text-gray-500 dark:text-gray-400">
                             Revision
@@ -2576,7 +2566,7 @@ export default function QuestTable({
                         revisionWorkflow.blockers.length > 0 ? (
                           <div
                             role="status"
-                            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200"
                           >
                             <p className="font-semibold">
                               Publication readiness
@@ -2618,10 +2608,7 @@ export default function QuestTable({
                           {publishError}
                         </p>
                       ) : null}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="primary"
+                      <ControlButton
                         disabled={
                           !canPublishRevision ||
                           publishRevisionMutation.isPending ||
@@ -2632,7 +2619,7 @@ export default function QuestTable({
                         {publishRevisionMutation.isPending
                           ? "Publishing revision…"
                           : "Publish revision"}
-                      </Button>
+                      </ControlButton>
                     </div>
                   ) : (
                     <div className="mt-4">
@@ -2695,7 +2682,7 @@ export default function QuestTable({
                                 reason: value,
                               }));
                             }}
-                            className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
+                            className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:text-white/90"
                           />
                           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                             Explain why this future revision is needed. The
@@ -2712,7 +2699,7 @@ export default function QuestTable({
                       ) : !revisionWorkflow.workflow_enabled ? (
                         <p
                           role="status"
-                          className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                          className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200"
                         >
                           {revisionBlockerLabel(
                             "QUEST_REVISION_WORKFLOW_DISABLED",
@@ -2733,10 +2720,8 @@ export default function QuestTable({
                         </p>
                       ) : null}
 
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
+                      <ControlButton
+                        role="secondary"
                         className="mt-4"
                         disabled={
                           !canCreateRevision || createRevisionMutation.isPending
@@ -2746,7 +2731,7 @@ export default function QuestTable({
                         {createRevisionMutation.isPending
                           ? "Creating future revision…"
                           : "Create future revision"}
-                      </Button>
+                      </ControlButton>
                     </div>
                   )}
                 </section>
@@ -2761,7 +2746,7 @@ export default function QuestTable({
           canInspectEffectiveTasks ? (
             <section
               aria-labelledby="effective-quest-tasks-heading"
-              className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40"
+              className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]"
             >
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -2779,7 +2764,7 @@ export default function QuestTable({
                 </div>
                 {effectiveTaskCatalog ? (
                   <div className="flex shrink-0 flex-wrap gap-2 text-xs">
-                    <span className="rounded-full bg-white px-2.5 py-1 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                    <span className="rounded-full bg-white px-2.5 py-1 font-medium text-gray-700 dark:bg-white/[0.03] dark:text-gray-200">
                       Stored: {effectiveTaskCatalog.stored_task_count}
                     </span>
                     <span className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 rounded-full px-2.5 py-1 font-medium">
@@ -2816,7 +2801,7 @@ export default function QuestTable({
                 <>
                   <div
                     role="note"
-                    className="mt-4 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                    className="mt-4 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
                   >
                     <span className="font-semibold">
                       {
@@ -2872,7 +2857,7 @@ export default function QuestTable({
                         <article
                           key={task.task_key}
                           data-testid="effective-quest-task"
-                          className="grid gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center dark:border-gray-700 dark:bg-gray-900"
+                          className="grid gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center dark:border-gray-800 dark:bg-gray-900"
                         >
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
@@ -2882,7 +2867,7 @@ export default function QuestTable({
                               <span className="text-sm font-semibold text-gray-900 dark:text-white">
                                 {effectiveTaskLabel(task)}
                               </span>
-                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-white/[0.02] dark:text-gray-300">
                                 {EFFECTIVE_TASK_SOURCE_LABELS[task.source]}
                               </span>
                             </div>
@@ -2949,7 +2934,7 @@ export default function QuestTable({
                   >
                     <span className="flex items-center justify-between gap-3">
                       <span>{tab.label}</span>
-                      <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                      <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-white/[0.03] dark:text-gray-300">
                         {count}
                       </span>
                     </span>
@@ -3005,14 +2990,14 @@ export default function QuestTable({
               !effectiveTasksQuery.isLoading ? (
                 <p
                   role="status"
-                  className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                  className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
                 >
                   Economic controls remain disabled until the server confirms
                   this Quest&rsquo;s mutation capabilities.
                 </p>
               ) : null}
 
-              <div className="mb-4 grid gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4 md:grid-cols-2 xl:grid-cols-4 dark:border-gray-700 dark:bg-gray-900/40">
+              <div className="mb-4 grid gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4 md:grid-cols-2 xl:grid-cols-4 dark:border-gray-800 dark:bg-white/[0.02]">
                 <div>
                   <label
                     htmlFor="quest-task-audience"
@@ -3033,7 +3018,7 @@ export default function QuestTable({
                         audienceKind,
                       }));
                     }}
-                    className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                   >
                     <option value="all">All customers</option>
                     <option value="membership_tiers">Membership tiers</option>
@@ -3041,7 +3026,7 @@ export default function QuestTable({
                 </div>
                 {taskConfigDraft.audienceKind === "membership_tiers" && (
                   <fieldset
-                    className="rounded-lg border border-gray-200 bg-white p-3 md:col-span-2 dark:border-gray-700 dark:bg-gray-900"
+                    className="rounded-lg border border-gray-200 bg-white p-3 md:col-span-2 dark:border-gray-800 dark:bg-gray-900"
                     aria-describedby="quest-task-tier-help"
                   >
                     <legend className="px-1 text-xs font-medium text-gray-500 dark:text-gray-400">
@@ -3244,12 +3229,12 @@ export default function QuestTable({
                         setTaskDragFrom(null);
                         setTaskDragOver(null);
                       }}
-                      className={`shadow-theme-xs rounded-xl border bg-white p-4 transition-colors dark:bg-gray-900/40 ${
+                      className={`shadow-theme-xs rounded-xl border bg-white p-4 transition-colors dark:bg-white/[0.03] ${
                         taskDragFrom === index
-                          ? "border-gray-100 opacity-50 dark:border-gray-700"
+                          ? "border-gray-100 opacity-50 dark:border-gray-800"
                           : taskDragFrom !== null && taskDragOver === index
                             ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10"
-                            : "border-gray-100 dark:border-gray-700"
+                            : "border-gray-100 dark:border-gray-800"
                       }`}
                     >
                       {/*
@@ -3353,7 +3338,7 @@ export default function QuestTable({
                                   ),
                                 );
                               }}
-                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                             >
                               <option value="account_created">
                                 Friend creates an account
@@ -3432,7 +3417,7 @@ export default function QuestTable({
                                   ),
                                 );
                               }}
-                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                             />
                           </div>
                         )}
@@ -3464,19 +3449,17 @@ export default function QuestTable({
                                   ),
                                 )
                               }
-                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                             />
                           </div>
                         ) : null}
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
+                        <ControlButton
+                          role="secondary"
                           disabled={!canEditTaskEconomics}
                           onClick={() => removeTask(index)}
                         >
                           Remove
-                        </Button>
+                        </ControlButton>
                       </div>
 
                       {/*
@@ -3535,7 +3518,7 @@ export default function QuestTable({
                               task's saved enabled value rides through the
                               draft untouched in the meantime.
                             */}
-                            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-dashed border-gray-200 pt-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-dashed border-gray-200 pt-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
                               <span>
                                 Generated{" "}
                                 <span className="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
@@ -3603,19 +3586,17 @@ export default function QuestTable({
               </div>
 
               {/* Same placement rule as Add rank reward on step 2. */}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
+              <ControlButton
+                role="secondary"
                 disabled={!canEditTaskEconomics}
                 onClick={addTask}
                 className="mt-3 w-full border-dashed"
               >
                 Add task
-              </Button>
+              </ControlButton>
 
               {taskDrafts.length === 0 && (
-                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-800">
                   <NoData>No quest tasks configured for this campaign.</NoData>
                 </div>
               )}
@@ -3627,7 +3608,7 @@ export default function QuestTable({
                 line the rail turns amber on.
               */}
               {stepperEnabled && taskDrafts.length > 0 ? (
-                <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-700">
+                <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-800">
                   <span className="text-sm text-gray-500 dark:text-gray-400">
                     Brands earning points
                   </span>
@@ -3660,15 +3641,13 @@ export default function QuestTable({
                     rewards.
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
+                <ControlButton
+                  role="secondary"
                   disabled={!selectedQuest || leaderboardQuery.isFetching}
                   onClick={() => leaderboardQuery.refetch()}
                 >
                   Refresh leaderboard
-                </Button>
+                </ControlButton>
               </div>
 
               {isLatestAvailableLeaderboard && (
@@ -3684,7 +3663,7 @@ export default function QuestTable({
               )}
 
               <div
-                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-100 dark:border-gray-700`}
+                className={`${ADMIN_TABLE_SCROLL_CLASS} rounded-xl border border-gray-100 dark:border-gray-800`}
               >
                 {leaderboardQuery.isLoading ? (
                   <div className="p-6 text-sm text-gray-500">
@@ -3793,7 +3772,7 @@ export default function QuestTable({
                 decision that gates setting the amounts, so it reads before
                 the Add button rather than after it.
               */}
-              <article className="mb-4 rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40">
+              <article className="mb-4 rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
                 <div className="grid gap-4">
                   <div>
                     {/*
@@ -3946,7 +3925,7 @@ export default function QuestTable({
                                   delayDays: days,
                                 }));
                               }}
-                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                             />
                             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                               0 pays the moment the quest closes
@@ -3967,7 +3946,7 @@ export default function QuestTable({
                                     rewardDistributionDraft,
                                   ).date
                                 }
-                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-700 dark:bg-gray-950/40 dark:text-gray-300"
+                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300"
                               />
                             </div>
                             <div>
@@ -3984,7 +3963,7 @@ export default function QuestTable({
                                     rewardDistributionDraft,
                                   ).time
                                 }
-                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-700 dark:bg-gray-950/40 dark:text-gray-300"
+                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300"
                               />
                             </div>
                             <p className="col-span-2 mt-1 text-xs text-gray-500 dark:text-gray-400">
@@ -4032,7 +4011,7 @@ export default function QuestTable({
                   return (
                     <article
                       key={reward.clientId}
-                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40"
+                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
                     >
                       <div className="flex flex-wrap items-end gap-3">
                         {/*
@@ -4067,7 +4046,7 @@ export default function QuestTable({
                                 reward: Number(e.target.value),
                               })
                             }
-                            className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white/90"
                           />
                         </div>
                         <div className="w-[110px]">
@@ -4089,15 +4068,13 @@ export default function QuestTable({
                             }
                           />
                         </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
+                        <ControlButton
+                          role="secondary"
                           disabled={!canEditRewards}
                           onClick={() => removeReward(index)}
                         >
                           Remove
-                        </Button>
+                        </ControlButton>
                       </div>
                     </article>
                   );
@@ -4110,19 +4087,17 @@ export default function QuestTable({
                 still reads before the empty state — there is no list for it to
                 sit under, and an empty panel should lead with the action.
               */}
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
+              <ControlButton
+                role="secondary"
                 disabled={!canEditRewards}
                 onClick={addReward}
                 className="mt-3 w-full border-dashed"
               >
                 Add rank reward
-              </Button>
+              </ControlButton>
 
               {rewardDrafts.length === 0 && (
-                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-800">
                   <NoData>No rank rewards configured for this campaign.</NoData>
                 </div>
               )}
@@ -4136,7 +4111,7 @@ export default function QuestTable({
               {stepperEnabled ? (
                 <>
                   {rewardDrafts.length > 0 ? (
-                    <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-700">
+                    <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-800">
                       <span className="text-sm text-gray-500 dark:text-gray-400">
                         Total prize pool
                       </span>
@@ -4167,7 +4142,7 @@ export default function QuestTable({
             an incomplete step; only "back" from step 1 has nowhere to go.
           */}
           {stepperEnabled && creatingNew ? (
-            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
+            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-800">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 {STEPPER_ORDER.indexOf(stepperStepId) + 1 > 0
                   ? `Step ${STEPPER_ORDER.indexOf(stepperStepId) + 1} of 3`
@@ -4175,10 +4150,8 @@ export default function QuestTable({
                 {" · nothing is live yet"}
               </p>
               <div className="ml-auto flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
+                <ControlButton
+                  role="secondary"
                   disabled={STEPPER_ORDER.indexOf(stepperStepId) <= 0}
                   onClick={() =>
                     setActiveDetailTab(
@@ -4189,13 +4162,10 @@ export default function QuestTable({
                   }
                 >
                   Go back
-                </Button>
+                </ControlButton>
                 {STEPPER_ORDER.indexOf(stepperStepId) <
                 STEPPER_ORDER.length - 1 ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
+                  <ControlButton
                     onClick={() =>
                       setActiveDetailTab(
                         STEPPER_ORDER[STEPPER_ORDER.indexOf(stepperStepId) + 1],
@@ -4203,7 +4173,7 @@ export default function QuestTable({
                     }
                   >
                     Next
-                  </Button>
+                  </ControlButton>
                 ) : (
                   launchButton
                 )}
@@ -4221,16 +4191,14 @@ export default function QuestTable({
             disappearing, so the row does not reshuffle under the pointer.
           */}
           {stepperEnabled && !creatingNew ? (
-            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
+            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-800">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 One action saves the campaign, tasks, and rewards together. If a
                 stage fails, review the error before retrying.
               </p>
               <div className="ml-auto flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
+                <ControlButton
+                  role="secondary"
                   disabled={STEPPER_ORDER.indexOf(stepperStepId) <= 0}
                   onClick={() =>
                     setActiveDetailTab(
@@ -4241,11 +4209,9 @@ export default function QuestTable({
                   }
                 >
                   Go back
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
+                </ControlButton>
+                <ControlButton
+                  role="secondary"
                   disabled={
                     STEPPER_ORDER.indexOf(stepperStepId) >=
                     STEPPER_ORDER.length - 1
@@ -4262,7 +4228,7 @@ export default function QuestTable({
                   }
                 >
                   Next
-                </Button>
+                </ControlButton>
                 {launchButton}
               </div>
             </div>
@@ -4274,7 +4240,7 @@ export default function QuestTable({
             nothing rather than showing it a third time.
           */}
           {stepperEnabled ? null : (
-            <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">
+            <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-800">
               {launchButton}
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 One action coordinates campaign, task, and reward settings. If a
@@ -4331,13 +4297,13 @@ export default function QuestTable({
             separately if the figures are printed on the image.
           </p>
           <div className="mt-5 flex justify-end gap-3">
-            <Button
-              variant="outline"
+            <ControlButton
+              role="secondary"
               onClick={() => setLiveRewardPromptOpen(false)}
             >
               Cancel
-            </Button>
-            <Button
+            </ControlButton>
+            <ControlButton
               onClick={() => {
                 liveRewardChangeConfirmedRef.current = true;
                 setLiveRewardPromptOpen(false);
@@ -4345,7 +4311,7 @@ export default function QuestTable({
               }}
             >
               Change prize tiers
-            </Button>
+            </ControlButton>
           </div>
         </div>
       </Modal>
@@ -4407,25 +4373,20 @@ export default function QuestTable({
             editable while it runs.
           </p>
           <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
+            <ControlButton
+              role="secondary"
               onClick={() => setLaunchReviewOpen(false)}
             >
               Keep editing
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
+            </ControlButton>
+            <ControlButton
               onClick={() => {
                 setLaunchReviewOpen(false);
                 runSaveAll();
               }}
             >
               Launch quest
-            </Button>
+            </ControlButton>
           </div>
         </div>
       </Modal>
@@ -4440,7 +4401,7 @@ export default function QuestTable({
               ? effectiveTaskCatalog.tasks.map((task) => (
                   <div
                     key={`preview-effective-${task.task_key}`}
-                    className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-700"
+                    className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-800"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       {task.offer?.logo_uri ? (
@@ -4470,7 +4431,7 @@ export default function QuestTable({
                     return (
                       <div
                         key={`preview-${task.clientId}`}
-                        className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-700"
+                        className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-800"
                       >
                         <div className="flex min-w-0 items-center gap-3">
                           {task.task_type === "brand_purchase" && offer && (

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -115,6 +116,47 @@ export function ControlIconButton({
     >
       {children}
     </button>
+  );
+}
+
+export type ControlLinkProps = CommonProps & {
+  href: string;
+  role?: ControlRole;
+  children?: ReactNode;
+};
+
+/**
+ * A control that navigates. Same two sizes and four roles, rendered as a Next
+ * `Link` so client-side navigation and prefetch still work.
+ *
+ * It exists because a real share of the tree's actions are links wearing button
+ * styling — "Back to quest list" being one — and `SupportButton` already set
+ * the precedent of a design-system control that renders as a `Link`. Without
+ * this, every such site would hand-roll the class string and drift straight
+ * back out of the system.
+ */
+export function ControlLink({
+  size = "L",
+  role = "secondary",
+  href,
+  className,
+  children,
+}: ControlLinkProps) {
+  return (
+    <Link
+      href={href}
+      className={classes(
+        CONTROL_BASE,
+        controlHeight(size),
+        controlPadding(size),
+        controlText(size),
+        controlRole(role),
+        "whitespace-nowrap",
+        className,
+      )}
+    >
+      {children}
+    </Link>
   );
 }
 
