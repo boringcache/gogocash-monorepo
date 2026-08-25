@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { controlRole } from "@/components/ui/control/controlTokens";
 
 import { Modal } from "@/components/ui/modal";
 
@@ -59,10 +60,10 @@ export default function ConfirmDialog({
   }
   const typedGateOpen =
     typedConfirmation === undefined || typedValue === typedConfirmation;
-  const confirmClasses =
-    tone === "danger"
-      ? "bg-red-600 text-white hover:bg-red-700 dark:bg-red-500 dark:hover:bg-red-600"
-      : "bg-brand-500 text-white hover:bg-brand-600";
+  // `tone` maps one-to-one onto the control system's roles, so it reads them
+  // rather than keeping a second, drifting copy of the same two colours. The
+  // danger branch previously used raw `red-600`, which shadows the `error` ramp.
+  const confirmClasses = controlRole(tone === "danger" ? "danger" : "primary");
 
   return (
     <Modal

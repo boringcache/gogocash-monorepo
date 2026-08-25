@@ -21,7 +21,7 @@ export default function NoData({
 }: Props) {
   return (
     <div
-      className={`rounded-lg border border-dashed border-gray-300 bg-gray-50 py-10 text-center dark:border-gray-600 dark:bg-gray-800/50 ${className}`}
+      className={`rounded-lg border border-dashed border-gray-300 bg-gray-50 py-10 text-center dark:border-gray-600 dark:bg-white/[0.02] ${className}`}
     >
       <p className="text-sm font-medium text-gray-600 dark:text-gray-300">
         {title}

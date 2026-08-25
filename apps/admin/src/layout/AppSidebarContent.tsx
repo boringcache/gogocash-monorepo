@@ -763,7 +763,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
             )}
 
             {/* External link: Open Customer App in a new tab */}
-            <div className="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+            <div className="mt-4 border-t border-gray-200 pt-4 dark:border-gray-800">
               <a
                 href={appLinks.home()}
                 target="_blank"
