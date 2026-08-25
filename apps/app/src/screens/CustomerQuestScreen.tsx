@@ -298,7 +298,7 @@ function CustomerQuestMainScreen({
       {/* 1. Quest banner — fills the page content width (homepage gutters). */}
       <Image
         alt={tc("GoGoQuest bonus banner")}
-        resizeMode="cover"
+        resizeMode="contain"
         source={questMedia.hero}
         style={[styles.heroBanner, { height: heroHeight }]}
       />
@@ -1929,7 +1929,12 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     // #1864 — the empty/loading/error lines moved to the shared CustomerRouteState.
     heroBanner: {
+      // Explicit height is required: RN Image otherwise takes the bitmap's
+      // intrinsic height (the bundled banner is 675px tall). contain so an
+      // admin upload that misses 1200x675 is not cover-cropped.
+      backgroundColor: colors.card,
       borderRadius: radii.lg,
+      overflow: "hidden",
       width: "100%",
     },
     // The segmented track (owner-approved 2026-08-06). The active fill is

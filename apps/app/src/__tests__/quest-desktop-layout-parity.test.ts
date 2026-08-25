@@ -52,6 +52,16 @@ describe("Quest desktop two-column layout parity", () => {
     expect(questScreen).not.toContain("hidePromo");
   });
 
+  it("quest hero > given admin-uploaded art > then it contains inside the slot ratio instead of cover-cropping", () => {
+    expect(questScreen).toMatch(
+      /alt=\{tc\("GoGoQuest bonus banner"\)\}[\s\S]{0,80}resizeMode="contain"/,
+    );
+    expect(questScreen).toContain(
+      "const heroHeight = contentWidth / questMediaAspectRatio(\"hero\")",
+    );
+    expect(questScreen).toContain("style={[styles.heroBanner, { height: heroHeight }]}");
+  });
+
   it("quest desktop columns > given equal width split > then gap is 96px and columns can shrink (minWidth:0)", () => {
     expect(questScreen).toContain("QUEST_DESKTOP_COLUMN_GAP = 96");
     expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 1");

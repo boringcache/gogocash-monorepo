@@ -42,8 +42,11 @@ const PROFILE_TOP_BAR_TOP_GAP = 32;
  * Bottom clearance inside the sheet. The frame runs the shell with `contentEdgeToEdge`,
  * which drops the shell's own bottom-nav clearance so the sheet can paint to the screen
  * edge — the content then has to carry it, or the last rows sit under the nav pill.
+ *
+ * Same formula as AccountPageShell's non-edge padding (clearance + 18). A bare 96
+ * left My Wallet's 2x2 tiles under the floating pill (iPhone 2026-08-25).
  */
-const PROFILE_CONTENT_BOTTOM_GAP = 96;
+const PROFILE_CONTENT_BOTTOM_GAP = mobileShellLayout.bottomNavClearance + 18;
 
 /**
  * The shared frame behind every page the Profile menu opens — Personal Information,

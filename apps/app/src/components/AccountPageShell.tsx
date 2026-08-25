@@ -535,6 +535,15 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
  */
 const WALLET_HERO_NOTCH_VIEWBOX = "0 84.297 352.653 12.769";
 const WALLET_HERO_NOTCH_DIP_HEIGHT = 13;
+/**
+ * Mint-bezel inset shared by the green band and the frosted panel.
+ *
+ * The band already sat 14pt inside the card. The panel used to be full card
+ * width, so its 20pt top corners landed in the bezel and read as shoulders
+ * beside the band (iPhone screenshots 2026-08-25). Same inset on both keeps
+ * the pocket overlap on the green, not on the frame.
+ */
+const WALLET_HERO_BEZEL_INSET = 14;
 const WALLET_HERO_NOTCH_PATH =
   "M113.301 84.2969C122.012 84.2969 129.379 91.3678 137.188 95.231C139.562 96.4054 142.235 97.0654 145.063 97.0654H207.589C210.417 97.0654 213.091 96.4053 215.464 95.231C223.273 91.3678 230.64 84.2969 239.352 84.2969L113.301 84.2969Z";
 
@@ -939,7 +948,7 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     flexDirection: "row",
     gap: spacing.md,
     justifyContent: "space-between",
-    margin: 14,
+    margin: WALLET_HERO_BEZEL_INSET,
     marginBottom: 0,
     minHeight: 96,
     padding: 17,
@@ -992,6 +1001,8 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
   walletHeroPanel: {
     // Pull the notch strip up over the green band's skirt; the opaque body
     // below the strip hides the band's straight bottom edge.
+    marginBottom: WALLET_HERO_BEZEL_INSET,
+    marginHorizontal: WALLET_HERO_BEZEL_INSET,
     marginTop: -28,
   },
   walletHeroNotchDip: {
@@ -1005,6 +1016,8 @@ export function createAccountPageShellStyles(colors: ThemeColors, surfaces: Them
     alignItems: "center",
     // Base colour under the Svg fade — if the paint ever fails, the card is still a card.
     backgroundColor: pickThemed(colors, "#E4F1EA", "#EDF3EF"),
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     gap: 5,
