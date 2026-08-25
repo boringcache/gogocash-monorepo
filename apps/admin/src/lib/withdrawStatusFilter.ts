@@ -12,6 +12,7 @@
  */
 export const WITHDRAW_STATUS_FILTERS = [
   "pending",
+  "awaiting_payout_details",
   "approved",
   "paid",
   "rejected",
@@ -21,6 +22,7 @@ export type WithdrawStatusFilter = (typeof WITHDRAW_STATUS_FILTERS)[number];
 
 const STATUS_LABEL: Record<WithdrawStatusFilter, string> = {
   pending: "Pending",
+  awaiting_payout_details: "Awaiting details",
   approved: "Approved",
   paid: "Paid",
   rejected: "Rejected",

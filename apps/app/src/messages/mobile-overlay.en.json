@@ -790,5 +790,14 @@
   "navBarSectionHelper": "Choose 3 tabs or 5. Hidden items stay in Profile.",
   "navBarOptionCountry": "Country default",
   "navBarOptionCompact": "3 tabs",
-  "navBarOptionFull": "5 tabs"
+  "navBarOptionFull": "5 tabs",
+  "payoutCorrectionTitle": "Update your bank details",
+  "payoutCorrectionBody": "This withdrawal is waiting because the bank details look wrong. Your cash stays reserved.",
+  "payoutCorrectionAccountNumber": "Bank account number",
+  "payoutCorrectionAccountName": "Bank account name",
+  "payoutCorrectionBankName": "Bank name",
+  "payoutCorrectionSave": "Save updated bank details",
+  "payoutCorrectionSuccess": "Bank details updated. We will transfer your cash shortly.",
+  "payoutCorrectionError": "Could not update bank details. Please try again.",
+  "walletTxUpdateBankDetails": "Update bank details"
 }

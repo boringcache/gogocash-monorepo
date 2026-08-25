@@ -17,31 +17,41 @@ import { describe, expect, it } from "vitest";
 
 import { withdrawStatusSelectOptions } from "./ModalWithdraw";
 
-const SETTABLE = ["approved", "rejected", "pending"];
+const SETTABLE = ["approved", "rejected", "pending", "awaiting_payout_details"];
 
 describe("withdrawStatusSelectOptions", () => {
-  it("offers exactly the three settable statuses for a pending row", () => {
+  it("offers the settable statuses for a pending row", () => {
     const options = withdrawStatusSelectOptions("pending");
     expect(options.map((o) => o.value)).toEqual(SETTABLE);
     // None of the real choices may be disabled, or the operator cannot act.
     expect(options.every((o) => !o.disabled)).toBe(true);
   });
 
+  it("keeps Approve disabled while details are still waiting", () => {
+    const options = withdrawStatusSelectOptions("awaiting_payout_details");
+    const approve = options.find((option) => option.value === "approved");
+    expect(approve?.disabled).toBe(true);
+    expect(
+      options.find((option) => option.value === "awaiting_payout_details")
+        ?.disabled,
+    ).toBeFalsy();
+  });
+
   it("adds no extra entry when the current status is already offered", () => {
     for (const status of SETTABLE) {
-      expect(withdrawStatusSelectOptions(status)).toHaveLength(3);
+      expect(withdrawStatusSelectOptions(status)).toHaveLength(4);
     }
     // Casing must not produce a duplicate row either.
-    expect(withdrawStatusSelectOptions("APPROVED")).toHaveLength(3);
-    expect(withdrawStatusSelectOptions("  Pending  ")).toHaveLength(3);
+    expect(withdrawStatusSelectOptions("APPROVED")).toHaveLength(4);
+    expect(withdrawStatusSelectOptions("  Pending  ")).toHaveLength(4);
   });
 
   it("shows a paid row's status instead of rendering blank", () => {
     const options = withdrawStatusSelectOptions("paid");
-    expect(options).toHaveLength(4);
-    const current = options[3];
-    expect(current.value).toBe("paid");
-    expect(current.label).toBe("paid (current)");
+    expect(options).toHaveLength(5);
+    const current = options.at(-1);
+    expect(current?.value).toBe("paid");
+    expect(current?.label).toBe("paid (current)");
   });
 
   it("never makes an unsettable status selectable", () => {

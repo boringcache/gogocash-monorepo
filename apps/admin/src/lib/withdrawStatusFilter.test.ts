@@ -17,6 +17,9 @@ describe("parseWithdrawStatusFilter", () => {
     // previously rejected here, so ops could not list the day's manual payouts
     // and the rows carried the unrecognised-status badge.
     expect(parseWithdrawStatusFilter("paid")).toBe("paid");
+    expect(parseWithdrawStatusFilter("awaiting_payout_details")).toBe(
+      "awaiting_payout_details",
+    );
   });
 
   it("rejects unknown or empty values", () => {
@@ -70,6 +73,7 @@ describe("WITHDRAW_STATUS_FILTER_OPTIONS", () => {
     expect(WITHDRAW_STATUS_FILTER_OPTIONS.map((o) => o.value)).toEqual([
       "",
       "pending",
+      "awaiting_payout_details",
       "approved",
       "paid",
       "rejected",

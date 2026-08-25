@@ -1214,6 +1214,95 @@ describe('AdminService', () => {
       expect(storedMediaService.upload).not.toHaveBeenCalled();
     });
 
+    describe('ask member to update payout details', () => {
+      const arrangeAskable = (id: string) => {
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(bankWithdraw({ _id: id, user_id: ownerId })),
+        );
+        withdrawModel.findOneAndUpdate.mockReturnValue(
+          makeQuery(
+            bankWithdraw({
+              _id: id,
+              user_id: ownerId,
+              status: 'awaiting_payout_details',
+            }),
+          ),
+        );
+        withdrawModel.updateMany.mockReturnValue(
+          makeQuery({ acknowledged: true, matchedCount: 0, modifiedCount: 0 }),
+        );
+        return ownerId;
+      };
+
+      it('given pending + flagged fields > then holds the row without releasing the reservation', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeAskable(id);
+
+        await service.updateRequestWithdraw(
+          {
+            id,
+            status: 'awaiting_payout_details',
+            payout_correction_fields: ['account_number'],
+            payout_correction_note: '  Account number is a name, not digits.  ',
+          },
+          undefined as never,
+          { id: 'admin-1', label: 'Reviewer' },
+        );
+
+        const [, update] = withdrawModel.findOneAndUpdate.mock.calls[0];
+        expect(update.$set.status).toBe('awaiting_payout_details');
+        expect(update.$set.payout_correction_fields).toEqual([
+          'account_number',
+        ]);
+        expect(update.$set.payout_correction_note).toBe(
+          'Account number is a name, not digits.',
+        );
+        expect(update.$set).not.toHaveProperty('account_number');
+        expect(userModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given no flagged fields > then it is refused before anything is written', async () => {
+        const id = new Types.ObjectId().toString();
+        arrangeAskable(id);
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'awaiting_payout_details' } as never,
+            undefined as never,
+            { id: 'admin-1', label: 'Reviewer' },
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('given awaiting_payout_details > then it cannot be approved', async () => {
+        const id = new Types.ObjectId().toString();
+        const ownerId = new Types.ObjectId();
+        withdrawModel.findById.mockReturnValue(
+          makeQuery(
+            bankWithdraw({
+              _id: id,
+              user_id: ownerId,
+              status: 'awaiting_payout_details',
+              slip_file: 'stored-evidence',
+            }),
+          ),
+        );
+
+        await expect(
+          service.updateRequestWithdraw(
+            { id, status: 'approved' },
+            undefined as never,
+            { id: 'admin-1', label: 'Approver' },
+          ),
+        ).rejects.toMatchObject({ status: 409 });
+
+        expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+      });
+    });
+
     it('given fresh payout evidence > uploads it and approves the pending bank withdrawal', async () => {
       const id = new Types.ObjectId().toString();
       const ownerId = new Types.ObjectId();

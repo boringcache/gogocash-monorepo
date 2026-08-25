@@ -52,6 +52,23 @@ describe("createWithdrawApi", () => {
     expect(client.get).toHaveBeenCalledWith("/withdraw/methods-list");
   });
 
+  it("correctPayoutDetails > patches /withdraw/payout-details", async () => {
+    const client = createBaseClient();
+    const api = createWithdrawApi(client);
+
+    await api.correctPayoutDetails({
+      account_number: "1234567890",
+      account_name: "Somchai",
+      bank_name: "Krungthai",
+    });
+
+    expect(client.patch).toHaveBeenCalledWith("/withdraw/payout-details", {
+      account_number: "1234567890",
+      account_name: "Somchai",
+      bank_name: "Krungthai",
+    });
+  });
+
   it("pins payout reads, payout writes, and withdrawals to the initiating account", async () => {
     const client = createBaseClient();
     const requestIdentity = {

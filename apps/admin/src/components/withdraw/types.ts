@@ -11,4 +11,6 @@ export interface WithdrawRequestForm {
    * set to `rejected`, where the API requires it. Empty for every other status.
    */
   rejection_reason?: string;
+  payout_correction_fields?: string[];
+  payout_correction_note?: string;
 }

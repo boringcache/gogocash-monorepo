@@ -256,12 +256,15 @@ describe('API route inventory', () => {
     // clients can address a registered market without folding TW/SG to TH.
     // +0 controllers / +1 path / +1 role_gated 2026-08-24: PATCH
     // /admin/offer/{id}/country-membership tags countries_iso without cloning.
+    // +0 controllers / +1 path / +1 authenticated 2026-08-25: PATCH
+    // /withdraw/payout-details. Member-owned correction of reserved bank
+    // snapshots; Firebase + terms + rate-limit. Amounts stay frozen.
     expect(inventory.counts).toEqual({
-      total: 442,
+      total: 443,
       controllers: 66,
-      paths: 383,
+      paths: 384,
       public: 70,
-      authenticated: 96,
+      authenticated: 97,
       role_gated: 269,
       partner_scoped: 1,
       internal: 6,
@@ -358,6 +361,13 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['approver'],
+    });
+    expect(
+      findRoute(inventory, 'PATCH', '/withdraw/payout-details'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
     });
     expect(
       findRoute(

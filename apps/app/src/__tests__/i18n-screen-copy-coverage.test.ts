@@ -65,7 +65,19 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
       // #1874 leftover — quarantined rows render these via tc(statusLabel / earn fallback)
       "On hold",
       "Cashback under review",
+      "Update bank details",
+      "Update your bank details",
+      "This withdrawal is waiting because the bank details look wrong. Your cash stays reserved.",
     ]);
+  });
+
+  it("translates payout-detail correction copy to Thai", () => {
+    expect(translateCopy("Update bank details", "th")).toBe(
+      "อัปเดตบัญชีธนาคาร",
+    );
+    expect(translateCopy("Update your bank details", "th")).toBe(
+      "อัปเดตข้อมูลบัญชีธนาคาร",
+    );
   });
 
   it("keeps every placeholder in the Thai pagination summary (#1420)", () => {

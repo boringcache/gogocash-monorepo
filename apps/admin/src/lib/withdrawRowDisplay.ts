@@ -57,6 +57,7 @@ export function withdrawStatusTextClass(status: unknown): string {
     .trim()
     .toLowerCase();
   if (normalized === "pending") return "text-yellow-600";
+  if (normalized === "awaiting_payout_details") return "text-orange-600";
   if (normalized === "rejected") return "text-red-600";
   return "text-gray-500 dark:text-gray-400";
 }

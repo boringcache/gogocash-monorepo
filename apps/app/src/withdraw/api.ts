@@ -251,6 +251,23 @@ export function createWithdrawApi(
         body,
       );
     },
+    correctPayoutDetails(body: {
+      account_number: string;
+      account_name: string;
+      bank_name: string;
+      bank_code?: string;
+      method_id?: string;
+    }) {
+      return patch<{
+        message: string;
+        data: {
+          updated: number;
+          withdraw_ids: string[];
+          method_updated: boolean;
+        };
+        status: string;
+      }>("/withdraw/payout-details", body);
+    },
     previewFee(body: {
       amount: number;
       currency?: "THB" | "USD";

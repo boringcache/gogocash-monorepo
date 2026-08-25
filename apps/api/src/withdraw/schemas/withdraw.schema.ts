@@ -44,9 +44,10 @@ export class Withdraw {
   percent_fee: number;
 
   /**
-   * `pending | approved | paid | rejected`, plus the legacy `completed` on rows
-   * written years ago. See `withdraw-status.ts` — that module, not this comment,
-   * is the source of truth, and every money-path predicate reads it.
+   * `pending | awaiting_payout_details | approved | paid | rejected`, plus the
+   * legacy `completed` on rows written years ago. See `withdraw-status.ts` —
+   * that module, not this comment, is the source of truth, and every money-path
+   * predicate reads it.
    *
    * This comment used to read "pending, completed, rejected", a vocabulary no
    * runtime path has produced for a long time (#1351). It was not harmless: it
@@ -208,6 +209,38 @@ export class Withdraw {
    */
   @Prop({ type: String, required: false })
   rejection_reason?: string;
+
+  /**
+   * Snapshot fields the member must correct before this reserved row is
+   * payable again. Written only on the transition to
+   * `awaiting_payout_details`. Admin names the fields; they never type the
+   * replacement account number.
+   */
+  @Prop({ type: [String], required: false })
+  payout_correction_fields?: string[];
+
+  /** Customer-visible reason the identifiers need updating. */
+  @Prop({ type: String, required: false })
+  payout_correction_note?: string;
+
+  @Prop({ type: Date, required: false })
+  payout_correction_requested_at?: Date;
+
+  @Prop({ type: String, required: false })
+  payout_correction_requested_by?: string;
+
+  @Prop({ type: Date, required: false })
+  payout_correction_corrected_at?: Date;
+
+  /** Previous snapshot, kept so a correction is auditable. */
+  @Prop({ type: String, required: false })
+  payout_correction_previous_account_number?: string;
+
+  @Prop({ type: String, required: false })
+  payout_correction_previous_account_name?: string;
+
+  @Prop({ type: String, required: false })
+  payout_correction_previous_bank_name?: string;
 
   /**
    * `"auto"` (default) — user signed an on-chain tx themselves; `tx_hash` is

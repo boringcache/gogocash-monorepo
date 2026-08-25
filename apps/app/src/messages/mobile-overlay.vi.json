@@ -718,5 +718,14 @@
   "navBarSectionHelper": "Chọn 3 mục hoặc 5 mục. Mục ẩn vẫn nằm trong Hồ sơ.",
   "navBarOptionCountry": "Theo quốc gia",
   "navBarOptionCompact": "3 mục",
-  "navBarOptionFull": "5 mục"
+  "navBarOptionFull": "5 mục",
+  "payoutCorrectionTitle": "Cập nhật thông tin ngân hàng",
+  "payoutCorrectionBody": "Yêu cầu rút tiền đang chờ vì thông tin ngân hàng chưa đúng. Số tiền của bạn vẫn được giữ.",
+  "payoutCorrectionAccountNumber": "Số tài khoản ngân hàng",
+  "payoutCorrectionAccountName": "Tên tài khoản ngân hàng",
+  "payoutCorrectionBankName": "Tên ngân hàng",
+  "payoutCorrectionSave": "Lưu thông tin ngân hàng đã sửa",
+  "payoutCorrectionSuccess": "Đã cập nhật thông tin ngân hàng. Chúng tôi sẽ chuyển tiền sớm.",
+  "payoutCorrectionError": "Không thể cập nhật thông tin ngân hàng. Vui lòng thử lại.",
+  "walletTxUpdateBankDetails": "Cập nhật tài khoản ngân hàng"
 }

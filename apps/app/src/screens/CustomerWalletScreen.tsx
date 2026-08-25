@@ -69,6 +69,8 @@ import {
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
+import { selectAwaitingPayoutCorrections } from "@mobile/withdraw/payoutDetailCorrection";
+import { PayoutDetailCorrectionPanel } from "@mobile/components/PayoutDetailCorrectionPanel";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import {
   AccountPageShell,
@@ -294,6 +296,9 @@ export function CustomerWalletScreen() {
         compact={!isDesktop}
         liveMetrics={liveMetrics}
         showWithdrawAction={isDesktop}
+      />
+      <PayoutDetailCorrectionPanel
+        rows={selectAwaitingPayoutCorrections(txResource.data)}
       />
       <WalletTransactions pageScrollRef={pageScrollRef} rows={txRows} />
       {/* Owner placement 2026-08-15. Directly under the transaction list on purpose:

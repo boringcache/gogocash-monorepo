@@ -614,11 +614,17 @@ const WithdrawDetail = () => {
                 id: params.row._id,
                 file: null,
                 status: params.row.status,
+                payout_correction_fields:
+                  params.row.payout_correction_fields ?? [],
+                payout_correction_note: params.row.payout_correction_note ?? "",
               });
             }}
             className="text-blue-600 hover:text-blue-900 dark:text-blue-400 dark:hover:text-blue-300"
           >
-            {params.row.status === "pending" ? "Update" : "View"}
+            {params.row.status === "pending" ||
+            params.row.status === "awaiting_payout_details"
+              ? "Update"
+              : "View"}
           </button>
         ),
       },
