@@ -34,6 +34,8 @@ If a Docker `ARG` or EAS `env` entry is **omitted**, the value is `undefined` â†
 4. Source-pin regression test (see `credit-score-flag.test.ts`).
 5. Row in `docs/railway-env-matrix.md`.
 
+`apps/app/src/__tests__/expo-public-enable-flags.test.ts` (#2071) fails CI when a new fail-open `EXPO_PUBLIC_ENABLE_*` is read in `featureFlags.ts` without `ARG â€¦=0` in both web Dockerfiles. Launched fail-open flags (credit-score) are allowlisted and must not gain a `=0` default.
+
 ## Related
 
 [my-rating-score](./my-rating-score.md), [deploy-lanes](../delivery/deploy-lanes.md)
