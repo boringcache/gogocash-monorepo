@@ -131,15 +131,22 @@ export function MediaSlotInput({
         </span>
       </Label>
 
-      <div className="mb-2 flex gap-2">
+      {/*
+        Previews take their height from the image, not from the slot spec.
+        Pinning `aspect-ratio` here and cropping to it with `object-cover` meant
+        an off-spec upload was shown already trimmed to the shape it was being
+        judged against — the one view an operator has to catch a wrong image
+        was the view that hid the problem. The dimension warning below still
+        names the mismatch; this just stops the picture from lying about it.
+      */}
+      <div className="mb-2 flex items-start gap-2">
         {currentUrl ? (
           <figure className="min-w-0 flex-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={currentUrl}
               alt={`Current ${field.label}`}
-              style={{ aspectRatio: `${field.width} / ${field.height}` }}
-              className="w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+              className="h-auto w-full rounded-lg border border-gray-200 object-contain dark:border-gray-700"
             />
             <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
               {provenanceCaption(state, provenance)}
@@ -159,8 +166,7 @@ export function MediaSlotInput({
                   height: event.currentTarget.naturalHeight,
                 })
               }
-              style={{ aspectRatio: `${field.width} / ${field.height}` }}
-              className="border-brand-500 w-full rounded-lg border-2 object-cover"
+              className="border-brand-500 h-auto w-full rounded-lg border-2 object-contain"
             />
             <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
               Replacing on save

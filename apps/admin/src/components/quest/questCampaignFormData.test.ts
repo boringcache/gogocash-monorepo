@@ -9,6 +9,7 @@ import {
   buildQuestCampaignFormData,
   hasPendingQuestBanner,
   hasCompleteQuestBannerSet,
+  questRequiredBannerPresence,
   nextQuestCampaignRequest,
   sanitizeQuestCampaignText,
   validateQuestCreateSchedule,
@@ -521,5 +522,108 @@ describe("banner slots track QUEST_MEDIA_SLOTS", () => {
         [field.draftKey]: "not-a-file",
       }),
     ).toThrow(field.label);
+  });
+});
+
+/**
+ * Readiness for a quest that already exists.
+ *
+ * `hasCompleteQuestBannerSet` only sees files the operator picked in this
+ * session, which is the right question while creating and the wrong one the
+ * moment a quest has saved artwork of its own.
+ */
+describe("questRequiredBannerPresence", () => {
+  const NO_FILES: QuestCampaignBannerDraft = {
+    bannerEn: null,
+    bannerTh: null,
+    subBannerEn: null,
+    subBannerTh: null,
+    subBannerRightEn: null,
+    subBannerRightTh: null,
+  };
+
+  const ALL_SAVED = {
+    banner_en: "https://cdn.example/main-en.png",
+    banner_th: "https://cdn.example/main-th.png",
+    sub_banner_en: "https://cdn.example/left-en.png",
+    sub_banner_th: "https://cdn.example/left-th.png",
+  };
+
+  it("given every required slot saved and nothing picked > then all four read present", () => {
+    expect(questRequiredBannerPresence(ALL_SAVED, NO_FILES)).toEqual({
+      mainEn: true,
+      mainTh: true,
+      subLeftEn: true,
+      subLeftTh: true,
+    });
+  });
+
+  /**
+   * The June 2026 quest. Every required slot is an empty string, the banner
+   * panel says NOT SET four times, and step 1 still read "Dates and artwork
+   * set" because the editor passed a hardcoded true.
+   */
+  it("given a quest saved with empty banner URLs > then none reads present", () => {
+    expect(
+      questRequiredBannerPresence(
+        {
+          banner_en: "",
+          banner_th: "",
+          sub_banner_en: "",
+          sub_banner_th: "",
+        },
+        NO_FILES,
+      ),
+    ).toEqual({
+      mainEn: false,
+      mainTh: false,
+      subLeftEn: false,
+      subLeftTh: false,
+    });
+  });
+
+  it("given a URL of nothing but whitespace > then that slot is not counted as artwork", () => {
+    expect(
+      questRequiredBannerPresence({ ...ALL_SAVED, banner_th: "   " }, NO_FILES)
+        .mainTh,
+    ).toBe(false);
+  });
+
+  it("given a slot missing from the response entirely > then it reads absent rather than throwing", () => {
+    expect(questRequiredBannerPresence({}, NO_FILES)).toEqual({
+      mainEn: false,
+      mainTh: false,
+      subLeftEn: false,
+      subLeftTh: false,
+    });
+    expect(questRequiredBannerPresence(null, NO_FILES).mainEn).toBe(false);
+  });
+
+  /**
+   * A replacement picked but not yet saved still counts: the operator has
+   * supplied the artwork, and telling them it is missing would send them
+   * looking for a file they already chose.
+   */
+  it("given an empty saved slot with a file waiting > then that slot reads present", () => {
+    expect(
+      questRequiredBannerPresence(
+        { ...ALL_SAVED, sub_banner_en: "" },
+        { ...NO_FILES, subBannerEn: file("replacement") },
+      ).subLeftEn,
+    ).toBe(true);
+  });
+
+  it("given only the optional right-hand slots > then required readiness is unaffected", () => {
+    expect(
+      questRequiredBannerPresence(ALL_SAVED, {
+        ...NO_FILES,
+        subBannerRightEn: file("promo-en"),
+      }),
+    ).toEqual({
+      mainEn: true,
+      mainTh: true,
+      subLeftEn: true,
+      subLeftTh: true,
+    });
   });
 });
