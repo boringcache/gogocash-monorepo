@@ -60,8 +60,8 @@ ARG EXPO_PUBLIC_ENABLE_GOGOPASS=0
 # RevenueCat Web Billing public key. The rcb_ value is safe to inline, but must
 # never be replaced with a secret key.
 ARG EXPO_PUBLIC_REVENUECAT_WEB_API_KEY
-ARG EXPO_PUBLIC_ENABLE_GOTOTRACK
-ARG EXPO_PUBLIC_ENABLE_GOLINK
+ARG EXPO_PUBLIC_ENABLE_GOTOTRACK=0
+ARG EXPO_PUBLIC_ENABLE_GOLINK=0
 # GoLink coming-soon flag: DEFAULTS to coming-soon (visible, non-clickable); set
 # EXPO_PUBLIC_GOLINK_COMING_SOON=0 on the Railway service to fully launch GoLink.
 ARG EXPO_PUBLIC_GOLINK_COMING_SOON
@@ -70,7 +70,7 @@ ARG EXPO_PUBLIC_GOLINK_COMING_SOON
 # EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0 on a Railway service to hide again.
 ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
 # Set EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=1 once the ฿20 referral payout is live.
-ARG EXPO_PUBLIC_ENABLE_REFERRAL_REWARD
+ARG EXPO_PUBLIC_ENABLE_REFERRAL_REWARD=0
 # #586 — Involve Commission Xtra shops. Defaults to "0" (dark) so the web build
 # stays off until the Involve Publisher API key (Shopee TH) is approved; set the
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
