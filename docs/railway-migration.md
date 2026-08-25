@@ -70,8 +70,12 @@ Create the services from the GitHub repo. For each set **Root Directory = `/`** 
 > Telegram poller: set `CRON_ENABLED=false` + `TELEGRAM_POLLER_ENABLED=false` on `api`
 > and EXPLICITLY `true`/`true` on the worker (never rely on unset — a Railway
 > variable-copy carries the api's `false` values across). Even after the split, bump `api` replicas only
-> after the in-memory rate limiter moves to a shared store (`auth/rate-limit.guard.ts`)
-> — per-IP/per-principal budgets multiply by replica count until then.
+> with an explicit replica-count decision. HTTP rate-limit hits share Mongo
+> `rate_limit_hits` across replicas (`auth/mongo-rate-limit.store.ts`, #2068).
+> Each consume is a conditional `findOneAndUpdate`; a duplicate-key upsert
+> race retries. Dual-bucket routes consume principal then client, so a
+> client-ceiling reject can spend one principal slot. The remaining replica=1
+> pin is operational (worker split, drain, cost), not the limiter.
 
 > **Drain window.** Railway's `drainingSeconds` (SIGTERM → SIGKILL buffer) **defaults to 0**,
 > which would kill a container before its shutdown hooks run — dropping the PostHog flush, the

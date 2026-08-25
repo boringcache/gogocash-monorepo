@@ -7,6 +7,7 @@ import {
   RateLimitGuard,
   RateLimitOptions,
 } from './rate-limit.guard';
+import { setSharedRateLimitStore } from './rate-limit.store';
 
 /**
  * The guard's bucket key is `${routeKey}::${clientKey}` — two independent
@@ -20,6 +21,10 @@ import {
 // bucket. The guard must only trust client-IP headers when the request carries
 // the Cloudflare-edge shared secret; otherwise all such traffic is pinned to a
 // single bucket so it cannot be spread out.
+afterEach(() => {
+  setSharedRateLimitStore(undefined);
+});
+
 describe('RateLimitGuard edge-trust bucketing', () => {
   const ORIGINAL_SECRET = process.env.CF_EDGE_SECRET;
   const ORIGINAL_ENV = process.env.NODE_ENV;
@@ -344,6 +349,25 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
       });
     }
     expect(spy).toHaveBeenCalledWith('Retry-After', expect.any(Number));
+  });
+
+  it('does not consume the client ceiling when the principal budget rejects', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 2 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    expect(() => guard.canActivate(makeContext('user-a'))).toThrow(
+      HttpException,
+    );
+    // Principal reject must not have incremented the client ceiling, or
+    // user-b's first call would already sit at client=2 and trip maxPerClient.
+    expect(guard.canActivate(makeContext('user-b'))).toBe(true);
   });
 
   it('names client-fallback when the principal is absent so all members share one bucket', () => {
