@@ -236,6 +236,13 @@ Both were found in the shared pagination and fixed: `TablePagination` measured
 a phone as well as a desktop. The gate reported those files clean and was right
 to; the rule simply cannot reach them.
 
+The duplication that made this worse is now gone: `CouponTable` carried a
+hand-rolled copy of the pagination strip, so the S-ladder fix had to be applied
+twice. It uses the shared component as of the coupon refactor, and a test pins
+the shared component's own accessibility markers so a third copy cannot appear
+quietly. Every table in the admin now paginates through either
+`TablePagination` or `AdminPaginationBar`.
+
 The standing mitigation is the one used there: where a shared control's height
 matters, assert the ladder in a unit test
 (`paginationControlSize.test.tsx`) and measure it in a browser. Tightening the

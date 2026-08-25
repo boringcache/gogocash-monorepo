@@ -27,6 +27,7 @@ import { formatDate } from "@/lib/dateFormat";
 import { ADMIN_TABLE_SCROLL_CLASS } from "@/lib/adminResponsive";
 import { AdminListCard } from "@/components/common/AdminListCard";
 import { useAdminCardList } from "@/hooks/useAdminCardList";
+import { TablePagination } from "@/components/common/TablePagination";
 
 export default function CouponTable() {
   const cardList = useAdminCardList();
@@ -101,8 +102,6 @@ export default function CouponTable() {
   const limit = Number(couponData?.limit) || 10;
   const total = couponData?.total ?? 0;
   const totalPages = couponData?.totalPages ?? 1;
-  const hasNextPage = page < totalPages;
-  const hasPrevPage = page > 1;
 
   const openCouponQuickView = (list: CouponData) => {
     const dt = couponDataToForm(list);
@@ -505,74 +504,15 @@ export default function CouponTable() {
               </div>
             ) : null}
 
-            {totalPages > 1 && (
-              <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="text-sm text-gray-500 dark:text-gray-400">
-                  Showing {(page - 1) * limit + 1} to{" "}
-                  {Math.min(page * limit, total)} of {total} results
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(page - 1)}
-                    disabled={!hasPrevPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  {(() => {
-                    const current = page;
-                    const pages: (number | "ellipsis")[] = [];
-                    if (totalPages <= 20) {
-                      for (let i = 1; i <= totalPages; i++) pages.push(i);
-                    } else {
-                      pages.push(1);
-                      if (current > 3) pages.push("ellipsis");
-                      for (
-                        let i = Math.max(2, current - 1);
-                        i <= Math.min(totalPages - 1, current + 1);
-                        i++
-                      ) {
-                        if (!pages.includes(i)) pages.push(i);
-                      }
-                      if (current < totalPages - 2) pages.push("ellipsis");
-                      if (totalPages > 1) pages.push(totalPages);
-                    }
-                    return pages.map((p, idx) =>
-                      p === "ellipsis" ? (
-                        <span
-                          key={`ellipsis-${idx}`}
-                          className="px-1.5 py-1 text-sm text-gray-500 dark:text-gray-400"
-                        >
-                          …
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          key={p}
-                          onClick={() => handlePageChange(p)}
-                          className={`inline-flex h-9 min-w-[2rem] items-center justify-center rounded border px-2.5 text-sm hover:bg-gray-50 lg:h-7 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-white/[0.03] ${
-                            p === current
-                              ? "border-brand-500 bg-brand-50 text-brand-600 dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-400 font-medium"
-                              : "border-gray-300 dark:border-gray-600"
-                          }`}
-                        >
-                          {p}
-                        </button>
-                      ),
-                    );
-                  })()}
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(page + 1)}
-                    disabled={!hasNextPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
+            <TablePagination
+              page={page}
+              totalPages={totalPages}
+              firstShown={(page - 1) * limit + 1}
+              lastShown={Math.min(page * limit, total)}
+              total={total}
+              noun="results"
+              onPageChange={handlePageChange}
+            />
 
             {coupons.length === 0 && !isLoadingCoupon && (
               <NoData>No coupons found</NoData>
