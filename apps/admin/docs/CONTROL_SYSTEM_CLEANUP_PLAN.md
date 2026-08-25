@@ -227,19 +227,20 @@ When the allowlist is empty, delete it and make the gate absolute.
 
 ## Known blind spot: padding-derived heights
 
-The gate judges heights by class (`h-8`, `h-10`, `h-12` and their `min-`/`max-`
-forms). It cannot see a height produced by padding, and the shared pagination
-sits squarely in that gap: `TablePagination`'s page buttons are
-`px-2.5 py-1.5`, which measures **34px** on every table in the admin. The gate
-reports those files clean and they are, by its rule — but 34px is a third size
-next to 36 and 28.
+The gate judges heights **by class**, so it cannot see a height produced by
+padding, and it does not look at hover variants either — `dark:hover:bg-gray-800`
+slips past a rule matching `dark:bg-`.
 
-Converting the two pagination components (`TablePagination`,
-`AdminPaginationBar`) to `ControlButton size="S"` is the fix, and it is worth
-its own small PR: they are shared, so the change is visible on every table, and
-it wants its own before/after rather than riding along with something else.
+Both were found in the shared pagination and fixed: `TablePagination` measured
+34px from `px-3 py-1.5`, and `SUPPORT_BUTTON_CLASS` was a bare `h-7`, so 28px on
+a phone as well as a desktop. The gate reported those files clean and was right
+to; the rule simply cannot reach them.
 
-Measured on `/brands` after the shared-component conversion.
+The standing mitigation is the one used there: where a shared control's height
+matters, assert the ladder in a unit test
+(`paginationControlSize.test.tsx`) and measure it in a browser. Tightening the
+gate to parse padding is not worth it — it would need a box model, and the
+false-positive rate on non-controls would be far worse than the gap.
 
 ## Risks
 

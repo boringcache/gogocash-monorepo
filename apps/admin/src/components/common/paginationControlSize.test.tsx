@@ -1,0 +1,118 @@
+// @vitest-environment happy-dom
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { AdminPaginationBar } from "./AdminPaginationBar";
+import { TablePagination } from "./TablePagination";
+import { controlSystemViolations } from "../../../scripts/control-system.mjs";
+
+afterEach(cleanup);
+
+/**
+ * Pagination is the last shared control off the size ladder.
+ *
+ * The lint gate could not catch it: it judges heights by CLASS, and both of
+ * these produced their height from padding — `px-3 py-1.5` measuring 34px in
+ * TablePagination, and a fixed `h-7` from `SUPPORT_BUTTON_CLASS` in
+ * AdminPaginationBar. The gate reported both files clean and was right to, but
+ * 34px is a third size beside 36 and 28, and a bare `h-7` is 28px on a phone
+ * too, which is below a comfortable tap target.
+ *
+ * These assertions are the gate the linter cannot be. They check the ladder
+ * directly, so a padding-derived height cannot creep back in unnoticed.
+ */
+const LADDER_S = { bare: "h-9", guarded: "lg:h-7" };
+
+function heightClasses(el: Element) {
+  const cls = String(el.className);
+  return {
+    bare: cls.split(/\s+/).filter((c) => /^h-\d+$/.test(c)),
+    guarded: cls.split(/\s+/).filter((c) => /^lg:h-\d+$/.test(c)),
+    verticalPadding: cls.split(/\s+/).filter((c) => c.startsWith("py-")),
+  };
+}
+
+describe("TablePagination sits on the size ladder", () => {
+  function renderIt() {
+    return render(
+      <TablePagination
+        page={2}
+        totalPages={5}
+        firstShown={21}
+        lastShown={40}
+        total={95}
+        noun="offers"
+        onPageChange={vi.fn()}
+      />,
+    );
+  }
+
+  it.each(["Previous", "Next"])(
+    "given the %s step > then it carries the S ladder and no padding height",
+    (label) => {
+      renderIt();
+
+      const h = heightClasses(screen.getByRole("button", { name: label }));
+      expect(h.bare).toEqual([LADDER_S.bare]);
+      expect(h.guarded).toEqual([LADDER_S.guarded]);
+      expect(h.verticalPadding).toEqual([]);
+    },
+  );
+
+  it("given a page number > then it carries the S ladder and no padding height", () => {
+    renderIt();
+
+    const h = heightClasses(screen.getByRole("button", { name: "Page 3" }));
+    expect(h.bare).toEqual([LADDER_S.bare]);
+    expect(h.guarded).toEqual([LADDER_S.guarded]);
+    expect(h.verticalPadding).toEqual([]);
+  });
+
+  /**
+   * The current page keeps its own brand treatment — it is a selected state,
+   * not a role — but it must still be the same height as its neighbours.
+   */
+  it("given the current page > then it is the same height as the others", () => {
+    renderIt();
+
+    const current = screen.getByRole("button", { name: "Page 2" });
+    const other = screen.getByRole("button", { name: "Page 3" });
+    expect(heightClasses(current).bare).toEqual(heightClasses(other).bare);
+    expect(heightClasses(current).guarded).toEqual(
+      heightClasses(other).guarded,
+    );
+  });
+
+  it("given any pagination control > then the lint gate still finds nothing", () => {
+    renderIt();
+
+    for (const button of screen.getAllByRole("button")) {
+      expect(controlSystemViolations(String(button.className))).toEqual([]);
+    }
+  });
+});
+
+describe("AdminPaginationBar sits on the size ladder", () => {
+  function renderIt() {
+    return render(
+      <AdminPaginationBar
+        page={2}
+        totalPages={5}
+        limit={20}
+        total={95}
+        onPageChange={vi.fn()}
+      />,
+    );
+  }
+
+  it.each(["Previous", "Next"])(
+    "given the %s step > then it steps up on touch instead of staying 28px",
+    (label) => {
+      renderIt();
+
+      const h = heightClasses(screen.getByRole("button", { name: label }));
+      expect(h.bare).toEqual([LADDER_S.bare]);
+      expect(h.guarded).toEqual([LADDER_S.guarded]);
+    },
+  );
+});
