@@ -341,7 +341,7 @@ export default function ConversionTable() {
         className="p-0"
       >
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5 sm:p-6 md:p-8">
-          <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-700">
+          <div className="mb-4 flex w-full shrink-0 flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-4 dark:border-gray-800">
             <div className="min-w-0">
               <h4 className="text-base font-semibold text-gray-900 dark:text-white">
                 Conversion & user data
@@ -351,7 +351,7 @@ export default function ConversionTable() {
               <button
                 type="button"
                 onClick={() => setViewConversion(null)}
-                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
               >
                 Close
               </button>
@@ -359,7 +359,7 @@ export default function ConversionTable() {
           </div>
           {viewConversion && (
             <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pb-4">
-              <section className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 dark:border-gray-600 dark:bg-gray-800/40">
+              <section className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 dark:border-gray-600 dark:bg-white/[0.02]">
                 <h5 className="text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Conversion
                 </h5>
@@ -498,7 +498,7 @@ export default function ConversionTable() {
                   )}
                 </dl>
               </section>
-              <section className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 dark:border-gray-600 dark:bg-gray-800/40">
+              <section className="rounded-lg border border-gray-200 bg-gray-50/80 p-3 dark:border-gray-600 dark:bg-white/[0.02]">
                 <h5 className="text-xs font-semibold tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   User
                 </h5>
@@ -590,7 +590,7 @@ export default function ConversionTable() {
             </p>
           </div>
           <div
-            className="flex shrink-0 items-baseline gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 dark:border-gray-700 dark:bg-gray-800/80"
+            className="flex shrink-0 items-baseline gap-2 rounded-xl border border-gray-200 bg-gray-50 px-4 py-2.5 dark:border-gray-800 dark:bg-white/[0.02]"
             title="Rows matching current filters"
           >
             <span className="text-2xl font-semibold text-gray-900 tabular-nums dark:text-white">
@@ -604,7 +604,7 @@ export default function ConversionTable() {
 
         <div className="grid min-w-0 gap-4 lg:grid-cols-2">
           {/* A — Filter (only affects the list below) */}
-          <section className="rounded-xl border border-l-4 border-gray-200 border-l-gray-400 bg-gray-50/90 p-4 pl-5 dark:border-gray-700 dark:border-l-gray-500 dark:bg-gray-900/50">
+          <section className="rounded-xl border border-l-4 border-gray-200 border-l-gray-400 bg-gray-50/90 p-4 pl-5 dark:border-gray-800 dark:border-l-gray-500 dark:bg-white/[0.02]">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
@@ -615,7 +615,7 @@ export default function ConversionTable() {
                   on the right.
                 </p>
               </div>
-              <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold tracking-wider text-gray-500 uppercase ring-1 ring-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-600">
+              <span className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold tracking-wider text-gray-500 uppercase ring-1 ring-gray-200 dark:bg-white/[0.03] dark:text-gray-400 dark:ring-gray-600">
                 List
               </span>
             </div>
@@ -755,7 +755,7 @@ export default function ConversionTable() {
         </div>
       </div>
       {/* Content */}
-      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-700 dark:bg-white/[0.02]">
+      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
         {error && (
           <div className="mb-4 rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {error}
@@ -770,7 +770,7 @@ export default function ConversionTable() {
 
         {loading && (
           <div className="flex items-center justify-center py-8">
-            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-700"></div>
+            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-800"></div>
             <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">
               Loading offers...
             </span>
@@ -831,7 +831,7 @@ export default function ConversionTable() {
                               prev === id ? null : id,
                             );
                           }}
-                          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                          className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
                           aria-expanded={
                             openActionsId === String(list.conversion_id)
                           }
@@ -841,7 +841,7 @@ export default function ConversionTable() {
                         </button>
                         {openActionsId === String(list.conversion_id) && (
                           <div
-                            className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-gray-800"
+                            className="absolute top-full right-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-600 dark:bg-white/[0.03]"
                             role="menu"
                           >
                             <button
@@ -875,7 +875,7 @@ export default function ConversionTable() {
             {!cardList ? (
               <div className={ADMIN_TABLE_SCROLL_CLASS}>
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase dark:text-gray-400">
                         #
@@ -1086,7 +1086,7 @@ export default function ConversionTable() {
                                   prev === id ? null : id,
                                 );
                               }}
-                              className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+                              className="inline-flex min-h-[2rem] items-center justify-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
                               aria-expanded={
                                 openActionsId === String(list.conversion_id)
                               }
@@ -1110,7 +1110,7 @@ export default function ConversionTable() {
                             </button>
                             {openActionsId === String(list.conversion_id) && (
                               <div
-                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
+                                className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-white/[0.03]"
                                 role="menu"
                               >
                                 <button
@@ -1145,7 +1145,7 @@ export default function ConversionTable() {
 
             {/* Tags display for debugging */}
             {Number(lists?.pagination.total) > 0 && lists && (
-              <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-gray-800">
+              <div className="mt-4 rounded-lg bg-gray-50 p-3 dark:bg-white/[0.02]">
                 <div className="text-xs text-gray-600 dark:text-gray-400">
                   {/* Sample tags: {offers.} */}
                 </div>
@@ -1167,7 +1167,7 @@ export default function ConversionTable() {
                   <button
                     onClick={() => handlePageChange(pagination.page - 1)}
                     disabled={!hasPrevPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Previous
                   </button>
@@ -1177,7 +1177,7 @@ export default function ConversionTable() {
                   <button
                     onClick={() => handlePageChange(pagination.page + 1)}
                     disabled={!hasNextPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Next
                   </button>

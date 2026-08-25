@@ -189,6 +189,11 @@ Roughly ten PRs, ordered by how many eyes are on the screen:
 6. Banner/CMS, Catalog
 7. Dashboard, Executive, Activity
 8. Admin users, Roles, Legal, remainder
+9. **The app shell** — sidebar, header, market switcher, theme toggle, avatar.
+   Added after the Transactions conversion, where the only off-system tokens
+   left on a fully converted page turned out to be the chrome around it. The
+   shell belongs to no screen, so an ordering by screen misses it entirely, and
+   it is on every page — which makes it the most visible group, not the least.
 
 ### Phase 4 — Close it out
 

@@ -77,7 +77,7 @@ export default function CreatedConversionTable() {
           Total: {pagination.total}
         </p>
       </div>
-      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-700 dark:bg-white/[0.02]">
+      <div className="border-t border-gray-100 p-4 sm:p-6 dark:border-gray-800 dark:bg-white/[0.02]">
         {error && (
           <div className="mb-4 flex items-center justify-between rounded-lg border border-red-300 bg-red-100 p-3 text-red-700 dark:border-red-700 dark:bg-red-900/20 dark:text-red-400">
             {error}
@@ -91,7 +91,7 @@ export default function CreatedConversionTable() {
         )}
         {loading && (
           <div className="flex items-center justify-center py-8">
-            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-700" />
+            <div className="border-t-brand-500 dark:border-t-brand-400 h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-gray-800" />
             <span className="ml-2 text-sm text-gray-600 dark:text-gray-400">
               Loading…
             </span>
@@ -118,7 +118,7 @@ export default function CreatedConversionTable() {
                                     list.conversion_status,
                                   ) === "rejected"
                                 ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
-                                : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                                : "bg-gray-100 text-gray-800 dark:bg-white/[0.02] dark:text-gray-200"
                         }`}
                       >
                         {list.conversion_status}
@@ -149,7 +149,7 @@ export default function CreatedConversionTable() {
             {!cardList ? (
               <div className={ADMIN_TABLE_SCROLL_CLASS}>
                 <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
+                  <thead className="bg-gray-50 dark:bg-white/[0.02]">
                     <tr>
                       {[
                         "#",
@@ -226,7 +226,7 @@ export default function CreatedConversionTable() {
                                         list.conversion_status,
                                       ) === "rejected"
                                     ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
-                                    : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                                    : "bg-gray-100 text-gray-800 dark:bg-white/[0.02] dark:text-gray-200"
                             }`}
                           >
                             {list.conversion_status}
@@ -253,7 +253,7 @@ export default function CreatedConversionTable() {
                     type="button"
                     onClick={() => fetchList(pagination.page - 1)}
                     disabled={!hasPrevPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Previous
                   </button>
@@ -264,7 +264,7 @@ export default function CreatedConversionTable() {
                     type="button"
                     onClick={() => fetchList(pagination.page + 1)}
                     disabled={!hasNextPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
+                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
                   >
                     Next
                   </button>

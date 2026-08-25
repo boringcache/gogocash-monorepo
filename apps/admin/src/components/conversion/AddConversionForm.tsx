@@ -110,7 +110,7 @@ export default function AddConversionForm() {
             <select
               value={offerId}
               onChange={(e) => setOfferId(e.target.value)}
-              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-800 dark:bg-gray-900 dark:text-white/90"
             >
               {OFFER_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -197,7 +197,7 @@ export default function AddConversionForm() {
             <select
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-800 dark:bg-gray-900 dark:text-white/90"
             >
               <option value="THB">THB</option>
               <option value="USD">USD</option>
@@ -236,7 +236,7 @@ export default function AddConversionForm() {
           <button
             type="button"
             onClick={() => router.push("/conversion")}
-            className="shadow-theme-xs rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="shadow-theme-xs rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-gray-700"
           >
             Cancel
           </button>
