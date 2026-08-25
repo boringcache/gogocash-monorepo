@@ -184,6 +184,50 @@ describe("WithdrawDetail > account metadata", () => {
     });
     expect(await metadataRow("Account created:")).not.toContain("—");
   });
+
+  /**
+   * Production always sends `?from=mycashback` from MyCashbackUsersTable.
+   * #1981's regression used `tab=info` only, so the `|| isMyCashbackContext`
+   * fallback never fired in CI and the linked MyCashback created-date leaked
+   * onto GoGoCash rows that have no timestamps (legacy, pre-`timestamps: true`).
+   */
+  it("given a GoGoCash user with NO timestamps opened FROM the MyCashback list > then the linked dates still do not leak", async () => {
+    mocks.searchParams = new URLSearchParams("from=mycashback&tab=info");
+    mocks.detail = {
+      user: { _id: "u-1", email: "member@example.com", mobile: "+66810000000" },
+      withdrawList: [],
+      withdrawMethods: [],
+      allConversions: [],
+    };
+
+    renderDetail();
+
+    const created = await metadataRow("Account created:");
+    expect(created).toContain("—");
+    expect(created).not.toContain("2025");
+
+    const updated = await metadataRow("Last updated:");
+    expect(updated).toContain("—");
+    expect(updated).not.toContain("2025");
+  });
+
+  it("given an unclaimed MyCashback account opened FROM the MyCashback list > then its dates still fill the metadata rows", async () => {
+    mocks.searchParams = new URLSearchParams("from=mycashback&tab=info");
+    mocks.detail = {
+      myCashbackOnly: true,
+      user: { _id: "mcb-1", email: "legacy@example.com", mobile: "0647903199" },
+      withdrawList: [],
+      withdrawMethods: [],
+      allConversions: [],
+    };
+
+    renderDetail();
+
+    await waitFor(async () => {
+      expect(await metadataRow("Account created:")).toContain("2025");
+    });
+    expect(await metadataRow("Account created:")).not.toContain("—");
+  });
 });
 
 /**

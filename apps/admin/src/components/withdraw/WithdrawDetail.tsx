@@ -346,18 +346,28 @@ const WithdrawDetail = () => {
 
   /**
    * Whether `withdrawDetail.user` actually DESCRIBES a MyCashback document
-   * rather than a GoGoCash row. The API says so directly (`myCashbackOnly`);
-   * the `?from=` query param is kept as a fallback for older API builds that
-   * omit the flag.
+   * rather than a GoGoCash row. ONLY the API flag decides it.
    *
    * This gates the account-metadata fallback below. Borrowing MyCashback
    * timestamps is correct for an unclaimed MyCashback account, which has no
    * GoGoCash row to read — but on a real GoGoCash user it printed the LINKED
    * MyCashback account's creation date under an "Account created" label, which
    * reads as fact and is not.
+   *
+   * `isMyCashbackContext` used to be ORed in "as a fallback for older API
+   * builds that omit the flag", and that OR reopened the bug: MyCashbackUsersTable
+   * navigates with `?from=mycashback` on every row, so for anyone arriving from
+   * that list the gate stood open no matter what the API said. A GoGoCash row
+   * whose own `createdAt` is absent (legacy, pre-timestamps) then borrowed the
+   * linked account's date. `??` in the render hid it for rows that do carry
+   * timestamps, which is why #1981's regression (`tab=info` only) passed.
+   *
+   * Admin and API deploy from one monorepo commit, so the "older API" this
+   * guarded against is not a state this page ships in. `from=mycashback` still
+   * drives the not-applicable standing labels, where the navigation source is
+   * the right signal.
    */
-  const isMyCashbackAccount =
-    withdrawDetail?.myCashbackOnly === true || isMyCashbackContext;
+  const isMyCashbackAccount = withdrawDetail?.myCashbackOnly === true;
 
   const myCashbackSummaryFallback = useMemo(() => {
     // Mongo `.lean()` timestamps arrive as Date on this payload; fmtIso takes a
