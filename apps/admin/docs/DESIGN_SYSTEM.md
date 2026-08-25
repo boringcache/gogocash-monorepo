@@ -135,6 +135,31 @@ rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[
 
 Inner padding is usually `px-4 py-4 sm:px-6 sm:py-5`.
 
+### Controls — the two-size system (`scripts/control-system.mjs`)
+
+New work uses `ControlButton`, `ControlIconButton`, `ControlInput` and
+`ControlSelect` from `src/components/ui/control/`. Two sizes, four colour roles,
+three surfaces, enforced by `npm run lint:control-system`:
+
+| Size                                  | Below `lg` | `lg` and up | Class         |
+| ------------------------------------- | ---------- | ----------- | ------------- |
+| `L` (default)                         | 44px       | 36px        | `h-11 lg:h-9` |
+| `S` (dense rows, filters, pagination) | 36px       | 28px        | `h-9 lg:h-7`  |
+
+Roles: `primary` (`bg-brand-500`, hover `brand-600`), `secondary` (bordered,
+`border-gray-300` / `dark:border-gray-600`), `danger` (`bg-error-500`), `ghost`
+(brand text, no fill). Raw `blue-*`, `red-*` and `green-*` fills are lint
+failures — they shadow `brand`, `error` and `success`.
+
+Surfaces: page `bg-gray-50` / `dark:bg-gray-900`; card
+`dark:bg-white/[0.03]` + `dark:border-gray-800`; inset panel
+`dark:bg-white/[0.02]`. Note that controls and cards use different border
+weights on purpose — `dark:border-gray-600` on a control, `dark:border-gray-800`
+on a card.
+
+The components below predate this system and are still in use; they are being
+converted screen by screen. See `docs/CONTROL_SYSTEM_CLEANUP_PLAN.md`.
+
 ### Button (`src/components/ui/button/Button.tsx`)
 
 - Props: `size` `"sm" | "md"`, `variant` `"primary" | "outline"`, `startIcon`/`endIcon`, `disabled`.
