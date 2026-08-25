@@ -289,7 +289,11 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
   const manifest = JSON.parse(read('package.json'));
   const securityScript = manifest.scripts['test:security'];
   assert.ok(securityScript, 'package.json must expose a test:security script');
-  for (const file of ['scripts/security-issue-1058.test.mjs', 'scripts/gitleaks-baseline.test.mjs']) {
+  for (const file of [
+    'scripts/security-issue-1058.test.mjs',
+    'scripts/gitleaks-baseline.test.mjs',
+    'scripts/image-size-reachability.test.mjs',
+  ]) {
     assert.match(securityScript, new RegExp(file.replaceAll('.', '\\.')), `test:security must run ${file}`);
   }
 
@@ -300,6 +304,7 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
     String.raw`\^\\\.gitleaks`,
     String.raw`\^scripts/security-issue-1058`,
     String.raw`\^scripts/gitleaks-baseline`,
+    String.raw`\^scripts/image-size-reachability`,
     String.raw`\^scripts/railway-apply-secrets\\\.sh\$`,
     String.raw`\^docs/secret-rotation-539\\\.md\$`,
   ]) {
@@ -1078,12 +1083,15 @@ test('Trivy consumers validate exact exceptions and image inputs before scanning
   ]) {
     const workflowContract = block.indexOf('node --test scripts/ci-workflows.test.mjs');
     const assetGuard = block.indexOf('scripts/image-asset-magic-bytes.test.mjs');
+    const reachability = block.indexOf('scripts/image-size-reachability.test.mjs');
     const boundaryIndex = block.indexOf(boundary);
     assert.ok(workflowContract >= 0, `${label} must validate the exact Trivy exception contract`);
     assert.ok(assetGuard >= 0, `${label} must reject dangerous image magic bytes`);
+    assert.ok(reachability >= 0, `${label} must re-derive image-size waiver reachability`);
     assert.ok(boundaryIndex >= 0, `${label} must expose the guarded execution boundary`);
     assert.ok(workflowContract < boundaryIndex, `${label} must validate exceptions before ${boundary}`);
     assert.ok(assetGuard < boundaryIndex, `${label} must validate image inputs before ${boundary}`);
+    assert.ok(reachability < boundaryIndex, `${label} must re-derive image-size reachability before ${boundary}`);
   }
 
   const dockerCache = read(DOCKER_CACHE);
@@ -1108,6 +1116,7 @@ test('waiver and asset-guard changes always trigger their local and CI contracts
   assert.match(ci, /workflows:[\s\S]*?\.trivyignore\.yaml/, 'waiver-only PRs must run the workflow contract job');
   assert.match(prePush, /touched '\^\\\.trivyignore\\\.yaml\$' && CI_WORKFLOWS=1/);
   assert.match(prePush, /touched '\^scripts\/image-asset-magic-bytes\\\.test\\\.mjs\$' && SECURITY=1/);
+  assert.match(prePush, /touched '\^scripts\/image-size-reachability\\\.test\\\.mjs\$' && SECURITY=1/);
   assert.match(
     dockerCache,
     /paths:[\s\S]*?scripts\/image-asset-magic-bytes\.test\.mjs/,
