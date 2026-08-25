@@ -1,5 +1,6 @@
 import {
   API_DOCS_PATH_PREFIX,
+  TELEGRAM_AUTH_HTML_PREFIX,
   apiCspAllowsInlineScripts,
   apiHelmetCspDirectives,
 } from './api-csp';
@@ -20,7 +21,9 @@ describe('API Helmet CSP (#2070)', () => {
     expect(
       apiCspAllowsInlineScripts(`${API_DOCS_PATH_PREFIX}/swagger-ui.css`),
     ).toBe(true);
-    expect(apiCspAllowsInlineScripts('/telegram-auth/verify')).toBe(true);
+    expect(
+      apiCspAllowsInlineScripts(`${TELEGRAM_AUTH_HTML_PREFIX}verify`),
+    ).toBe(true);
     expect(apiHelmetCspDirectives(API_DOCS_PATH_PREFIX).scriptSrc).toEqual([
       "'self'",
       "'unsafe-inline'",
