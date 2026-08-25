@@ -9,6 +9,10 @@
  * Guards must call `rateLimitStoreFor` per request, not cache the result in
  * the constructor: RateLimitSharedModule installs the Mongo store in
  * `onModuleInit`, after Nest has already constructed every RateLimitGuard.
+ *
+ * `tryConsume` is the only mutation the guard uses. It must be atomic for
+ * the (key, window) pair: a concurrent caller either increments the count
+ * or is denied. Last-write-wins `$set` of a peeked array is not enough.
  */
 
 export const RATE_LIMIT_MAX_TRACKED_WINDOW_MS = 60 * 60_000;
@@ -19,12 +23,12 @@ export type RateLimitConsumeResult = {
 };
 
 export interface RateLimitHitStore {
-  peek(
+  tryConsume(
     key: string,
     now: number,
     windowMs: number,
-  ): number[] | Promise<number[]>;
-  record(key: string, now: number, windowMs: number): void | Promise<void>;
+    max: number,
+  ): RateLimitConsumeResult | Promise<RateLimitConsumeResult>;
 }
 
 export function isThenable<T>(value: T | Promise<T>): value is Promise<T> {
@@ -62,8 +66,16 @@ export class MemoryRateLimitHitStore implements RateLimitHitStore {
     return (this.hits.get(key) ?? []).filter((ts) => ts > cutoff);
   }
 
-  record(key: string, now: number, windowMs: number): void {
+  tryConsume(
+    key: string,
+    now: number,
+    windowMs: number,
+    max: number,
+  ): RateLimitConsumeResult {
     const recent = this.peek(key, now, windowMs);
+    if (recent.length >= max) {
+      return { allowed: false, recent };
+    }
     recent.push(now);
     this.hits.set(key, recent);
     if (this.hits.size > 10_000) {
@@ -75,19 +87,6 @@ export class MemoryRateLimitHitStore implements RateLimitHitStore {
         }
       }
     }
-  }
-
-  consume(
-    key: string,
-    now: number,
-    windowMs: number,
-    max: number,
-  ): RateLimitConsumeResult {
-    const recent = this.peek(key, now, windowMs);
-    if (recent.length >= max) {
-      return { allowed: false, recent };
-    }
-    this.record(key, now, windowMs);
-    return { allowed: true, recent: this.peek(key, now, windowMs) };
+    return { allowed: true, recent };
   }
 }

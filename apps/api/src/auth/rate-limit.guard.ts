@@ -12,6 +12,7 @@ import { Reflector } from '@nestjs/core';
 import {
   isThenable,
   rateLimitStoreFor,
+  type RateLimitConsumeResult,
   type RateLimitHitStore,
 } from './rate-limit.store';
 
@@ -172,35 +173,45 @@ export class RateLimitGuard implements CanActivate {
       );
     };
 
-    // Peek every dimension first, then record only if all pass. A request
-    // rejected by the principal budget must not consume the wider client
-    // ceiling, and a client-ceiling reject must not consume the principal.
+    // Sequential tryConsume: a principal reject must not consume the client
+    // ceiling. A client-ceiling reject can spend one principal slot.
     const store = this.store();
-    const decide = (recents: number[][]): boolean | Promise<boolean> => {
-      const states = buckets.map((bucket, i) => ({
-        ...bucket,
-        recent: recents[i] ?? [],
-      }));
-      const blocked = states.find((state) => state.recent.length >= state.max);
-      if (blocked) {
-        reject(blocked);
-      }
-      const recorded = states.map((state) =>
-        store.record(state.key, now, opts.windowMs),
+    const consumeBucket = (
+      bucket: (typeof buckets)[number],
+    ): true | Promise<true> => {
+      const result = store.tryConsume(
+        bucket.key,
+        now,
+        opts.windowMs,
+        bucket.max,
       );
-      if (recorded.some((value) => isThenable(value))) {
-        return Promise.all(recorded).then(() => true);
+      const apply = (consumed: RateLimitConsumeResult): true => {
+        if (!consumed.allowed) {
+          reject({ ...bucket, recent: consumed.recent });
+        }
+        return true;
+      };
+      if (isThenable(result)) {
+        return result.then(apply);
       }
-      return true;
+      return apply(result);
     };
 
-    const peeks = buckets.map((bucket) =>
-      store.peek(bucket.key, now, opts.windowMs),
-    );
-    if (peeks.some((value) => isThenable(value))) {
-      return Promise.all(peeks).then(decide);
+    const first = consumeBucket(buckets[0]);
+    if (isThenable(first)) {
+      return (async () => {
+        await first;
+        if (buckets.length === 1) return true;
+        await consumeBucket(buckets[1]);
+        return true;
+      })();
     }
-    return decide(peeks as number[][]);
+    if (buckets.length === 1) return true;
+    const second = consumeBucket(buckets[1]);
+    if (isThenable(second)) {
+      return second.then(() => true);
+    }
+    return true;
   }
 
   private resolveAuthenticatedPrincipal(req: {

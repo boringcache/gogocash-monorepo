@@ -45,8 +45,8 @@ describe('MemoryRateLimitHitStore', () => {
     const replicaB = new MemoryRateLimitHitStore(hits);
     const now = 1_000_000;
 
-    expect(replicaA.consume('mint', now, 60_000, 1).allowed).toBe(true);
-    expect(replicaB.consume('mint', now + 1, 60_000, 1).allowed).toBe(false);
+    expect(replicaA.tryConsume('mint', now, 60_000, 1).allowed).toBe(true);
+    expect(replicaB.tryConsume('mint', now + 1, 60_000, 1).allowed).toBe(false);
   });
 
   it('does not share when each replica has its own Map (the pre-#2068 defect)', () => {
@@ -54,8 +54,8 @@ describe('MemoryRateLimitHitStore', () => {
     const replicaB = new MemoryRateLimitHitStore();
     const now = 1_000_000;
 
-    expect(replicaA.consume('mint', now, 60_000, 1).allowed).toBe(true);
-    expect(replicaB.consume('mint', now + 1, 60_000, 1).allowed).toBe(true);
+    expect(replicaA.tryConsume('mint', now, 60_000, 1).allowed).toBe(true);
+    expect(replicaB.tryConsume('mint', now + 1, 60_000, 1).allowed).toBe(true);
   });
 });
 
@@ -83,13 +83,11 @@ describe('process-wide shared store', () => {
     ).toThrow(HttpException);
   });
 
-  it('async peek/record still shares one budget across two guards', async () => {
+  it('async tryConsume still shares one budget across two guards', async () => {
     const inner = new MemoryRateLimitHitStore();
     const asyncStore: RateLimitHitStore = {
-      peek: (key, now, windowMs) =>
-        Promise.resolve(inner.peek(key, now, windowMs)),
-      record: (key, now, windowMs) =>
-        Promise.resolve(inner.record(key, now, windowMs)),
+      tryConsume: (key, now, windowMs, max) =>
+        Promise.resolve(inner.tryConsume(key, now, windowMs, max)),
     };
     setSharedRateLimitStore(asyncStore);
     const guardA = new RateLimitGuard(new Reflector());
@@ -111,26 +109,50 @@ describe('process-wide shared store', () => {
 });
 
 describe('MongoRateLimitHitStore', () => {
+  type HitDoc = { _id: string; hits: number[]; expiresAt: Date };
+  type ConsumeFilter = {
+    _id: string;
+    $expr: { $lt: [{ $size: unknown }, number] };
+  };
+  type ConsumePipeline = Array<{
+    $set: {
+      hits: { $concatArrays: [unknown, [number]] };
+      expiresAt: Date;
+    };
+  }>;
+
   const fakeConnection = () => {
-    const docs = new Map<
-      string,
-      { _id: string; hits: number[]; expiresAt: Date }
-    >();
+    const docs = new Map<string, HitDoc>();
+    const applyUpdate = (
+      filter: ConsumeFilter,
+      pipeline: ConsumePipeline,
+    ): HitDoc | null => {
+      const id = filter._id;
+      const max = filter.$expr.$lt[1];
+      const now = pipeline[0].$set.hits.$concatArrays[1][0];
+      const expiresAt = pipeline[0].$set.expiresAt;
+      const windowCutoff = (
+        pipeline[0].$set.hits.$concatArrays[0] as {
+          $filter: { cond: { $gt: [string, number] } };
+        }
+      ).$filter.cond.$gt[1];
+      const existing = docs.get(id);
+      const recent = (existing?.hits ?? []).filter((ts) => ts > windowCutoff);
+      if (recent.length >= max) return null;
+      const next: HitDoc = {
+        _id: id,
+        hits: [...recent, now],
+        expiresAt,
+      };
+      docs.set(id, next);
+      return next;
+    };
     const col = {
       findOne: async ({ _id }: { _id: string }) => docs.get(_id) ?? null,
-      updateOne: async (
-        { _id }: { _id: string },
-        update: { $set: { hits: number[]; expiresAt: Date } },
-        { upsert }: { upsert?: boolean } = {},
-      ) => {
-        if (upsert || docs.has(_id)) {
-          docs.set(_id, {
-            _id,
-            hits: update.$set.hits,
-            expiresAt: update.$set.expiresAt,
-          });
-        }
-      },
+      findOneAndUpdate: async (
+        filter: ConsumeFilter,
+        pipeline: ConsumePipeline,
+      ) => applyUpdate(filter, pipeline),
       createIndex: async () => 'expiresAt_1',
     };
     return {
@@ -145,30 +167,51 @@ describe('MongoRateLimitHitStore', () => {
     const replicaB = new MongoRateLimitHitStore(connection as never);
     const now = 1_000_000;
 
-    expect((await replicaA.consume('mint', now, 60_000, 1)).allowed).toBe(true);
-    expect((await replicaB.consume('mint', now + 1, 60_000, 1)).allowed).toBe(
-      false,
+    expect((await replicaA.tryConsume('mint', now, 60_000, 1)).allowed).toBe(
+      true,
     );
+    expect(
+      (await replicaB.tryConsume('mint', now + 1, 60_000, 1)).allowed,
+    ).toBe(false);
+  });
+
+  it('overlapping consume appends both hits instead of last-write-wins', async () => {
+    const { connection, docs } = fakeConnection();
+    const store = new MongoRateLimitHitStore(connection as never);
+    const [a, b] = await Promise.all([
+      store.tryConsume('mint', 1_000_000, 60_000, 5),
+      store.tryConsume('mint', 1_000_001, 60_000, 5),
+    ]);
+    expect(a.allowed).toBe(true);
+    expect(b.allowed).toBe(true);
+    expect(docs.get('mint')?.hits).toEqual([1_000_000, 1_000_001]);
   });
 
   it('writes the documented collection name', async () => {
-    const docs = new Map<string, unknown>();
+    const docs = new Map<string, HitDoc>();
     const connection = {
       collection: (name: string) => {
         expect(name).toBe(RATE_LIMIT_HITS_COLLECTION);
         return {
           findOne: async ({ _id }: { _id: string }) => docs.get(_id) ?? null,
-          updateOne: async (
-            { _id }: { _id: string },
-            update: { $set: unknown },
+          findOneAndUpdate: async (
+            filter: ConsumeFilter,
+            pipeline: ConsumePipeline,
           ) => {
-            docs.set(_id, { _id, ...(update.$set as object) });
+            const now = pipeline[0].$set.hits.$concatArrays[1][0];
+            const next: HitDoc = {
+              _id: filter._id,
+              hits: [now],
+              expiresAt: pipeline[0].$set.expiresAt,
+            };
+            docs.set(filter._id, next);
+            return next;
           },
         };
       },
     };
     const store = new MongoRateLimitHitStore(connection as never);
-    await store.record('k', 1, 60_000);
+    await store.tryConsume('k', 1, 60_000, 5);
     expect(docs.has('k')).toBe(true);
   });
 });
@@ -220,8 +263,7 @@ describe('RateLimitSharedModule', () => {
     const ensureIndexes = jest.fn().mockResolvedValue(undefined);
     const module = new RateLimitSharedModule({
       ensureIndexes,
-      peek: inner.peek.bind(inner),
-      record: inner.record.bind(inner),
+      tryConsume: inner.tryConsume.bind(inner),
     } as unknown as MongoRateLimitHitStore);
     await module.onModuleInit();
     expect(ensureIndexes).toHaveBeenCalled();

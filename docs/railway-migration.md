@@ -72,9 +72,10 @@ Create the services from the GitHub repo. For each set **Root Directory = `/`** 
 > variable-copy carries the api's `false` values across). Even after the split, bump `api` replicas only
 > with an explicit replica-count decision. HTTP rate-limit hits share Mongo
 > `rate_limit_hits` across replicas (`auth/mongo-rate-limit.store.ts`, #2068).
-> Peek-then-write can admit at most +1 over the cap at the exact boundary, not
-> × replica count. The remaining replica=1 pin is operational (worker split,
-> drain, cost), not the limiter.
+> Each consume is a conditional `findOneAndUpdate`; a duplicate-key upsert
+> race retries. Dual-bucket routes consume principal then client, so a
+> client-ceiling reject can spend one principal slot. The remaining replica=1
+> pin is operational (worker split, drain, cost), not the limiter.
 
 > **Drain window.** Railway's `drainingSeconds` (SIGTERM → SIGKILL buffer) **defaults to 0**,
 > which would kill a container before its shutdown hooks run — dropping the PostHog flush, the
