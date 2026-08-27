@@ -30,6 +30,30 @@ export function isGoGoPassEnabled(): boolean {
 }
 
 /**
+ * GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
+ * country gate; only the literal `"0"` hides the JS surface.
+ */
+export function resolveSpendEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isSpendEnabled(): boolean {
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_SPEND);
+}
+
+/**
+ * GoGoCompare (`/compare`). Unlaunched: hosted/store builds pin `"0"`.
+ * Fail-open if the pin is omitted. Chrome `feature.compare` is the country gate.
+ */
+export function resolveCompareEnabled(value: string | undefined): boolean {
+  return resolveFeatureEnabled(value);
+}
+
+export function isCompareEnabled(): boolean {
+  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_COMPARE);
+}
+
+/**
  * The ฿20 referral reward.
  *
  * Founder call 2026-08-14: the payout is not live, so every claim of it is hidden — the
@@ -236,7 +260,12 @@ export function isBiometricUnlockEnabled(): boolean {
 // no menu surface can be missed when a flag flips.
 type ProfileChromeGate = keyof Pick<
   AppChromeFeatures,
-  "gogopass" | "gototrack" | "credit_score" | "missing_order"
+  | "gogopass"
+  | "gototrack"
+  | "credit_score"
+  | "missing_order"
+  | "spend"
+  | "compare"
 >;
 
 const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
@@ -259,6 +288,8 @@ const PROFILE_MENU_FEATURE_GATES: ReadonlyArray<{
     enabled: () => true,
     chrome: "missing_order",
   },
+  { href: "/spend", enabled: isSpendEnabled, chrome: "spend" },
+  { href: "/compare", enabled: isCompareEnabled, chrome: "compare" },
 ];
 
 export function filterHiddenProfileMenuItems<
