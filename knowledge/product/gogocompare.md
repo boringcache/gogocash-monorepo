@@ -1,30 +1,27 @@
 ---
 type: Surface
 title: GoGoCompare
-description: Rank catalog shops by estimated cashback. No scrape, no GDS, no LLM itinerary.
+description: Rank pasted shop URLs by net baht after expected cashback. No scrape, no GDS, no LLM itinerary.
 tags: [audience:internal, product, compare]
 timestamp: 2026-08-27T00:00:00Z
 ---
 
 # GoGoCompare
 
-A catalog cashback ranker at `/compare`. It is **not** a travel scraper.
-
-## What it does
-
-- Search approved offers by name or `merchant_domains`.
-- Estimate net cashback: catalog `commission_store` % of the typed spend,
-  then `FeeRate.system`, then `offer.max_cap ?? fee.max_cap`.
-- Shop Now opens the existing offer page and reuses Shop Now / GoLink mint.
-- No 6th tab. Home, Wallet, and Profile do not move.
+Paste-and-rank at `/compare`, plus eight locked trip kits at `/compare/[kit]`.
+It is **not** a travel scraper. Canonical flow:
+[cashback/gogocompare](../cashback/gogocompare.md).
 
 ## Flags
 
 | Layer | Default |
 | --- | --- |
-| `EXPO_PUBLIC_ENABLE_COMPARE` | `"0"` on hosted/store pins |
+| `EXPO_PUBLIC_ENABLE_COMPARE` | fail-closed: only literal `"1"` |
+| `COMPARE_ENABLED` | fail-closed: only literal `"1"` opens `POST /compare/rank` |
 | `feature.compare` chrome | compiled **hidden** |
+
+Hosted/store pins stay `"0"`. Production stays dark until founder enable.
 
 ## Non-goals
 
-Scrape, GDS, LLM itinerary, a new Railway service.
+Scrape, GDS, LLM itinerary, a 6th tab, a new Railway service.

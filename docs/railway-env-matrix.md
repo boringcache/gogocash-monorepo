@@ -32,6 +32,8 @@ secrets to _function_, but not to boot.
 ```bash
 # minimum to boot: MONGO_URI already set. Add:
 railway variables --set 'NODE_ENV=production' --service gogocash-api
+# GoGoCompare (#2122). Fail-closed. Unset/0 404s POST /compare/rank.
+# railway variables --set 'COMPARE_ENABLED=1' --service gogocash-api
 
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api
@@ -345,8 +347,9 @@ railway variables --set 'EXPO_PUBLIC_ENABLE_GOGOPASS=0' --service app-web
 # GoGoSpend (`/spend`). Launched fail-open. Chrome `feature.spend` is the
 # country gate. Pin 0 on app-web only to hide the JS surface.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_SPEND=1' --service app-web
-# GoGoCompare (`/compare`). Unlaunched. Fail-open: unset ≠ "0" reveals it.
+# GoGoCompare (#2122). Fail-closed. Unset must not enable. Rebuild required.
 # railway variables --set 'EXPO_PUBLIC_ENABLE_COMPARE=0' --service app-web
+# API (runtime): COMPARE_ENABLED=1 to open POST /compare/rank; unset 404s.
 # Web Billing public key (rcb_…). Never bake test_ keys into production images.
 # railway variables --set 'EXPO_PUBLIC_REVENUECAT_WEB_API_KEY=<SET_ME: rcb_…>' --service app-web
 ```

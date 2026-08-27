@@ -26,6 +26,7 @@ import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
 import { TasksModule } from './tasks/tasks.module';
 import { PdpaModule } from './pdpa/pdpa.module';
 import { GolinkModule } from './golink/golink.module';
+import { CompareModule } from './compare/compare.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
@@ -36,7 +37,6 @@ import { CountriesModule } from './countries/countries.module';
 import { HomeLayoutModule } from './home-layout/home-layout.module';
 import { MarketAvailabilityModule } from './market-availability/market-availability.module';
 import { SpendModule } from './spend/spend.module';
-import { CompareModule } from './compare/compare.module';
 import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
 
 @Module({

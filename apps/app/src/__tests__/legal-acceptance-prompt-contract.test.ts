@@ -109,6 +109,8 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
     expect(callers).toEqual([
       "account/CustomerAccountResourceState.tsx",
       "hooks/useProfileAvatarUpload.ts",
+      "screens/CustomerCompareKitScreen.tsx",
+      "screens/CustomerCompareScreen.tsx",
       "screens/CustomerGoLinkScreen.tsx",
       "screens/CustomerHomeScreen.tsx",
       "screens/CustomerShopDetailScreen.tsx",

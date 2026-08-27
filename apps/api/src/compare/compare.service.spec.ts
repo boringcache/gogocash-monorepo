@@ -1,94 +1,192 @@
+import { BadRequestException } from '@nestjs/common';
+
 import { CompareService } from './compare.service';
 
-describe('CompareService quotes', () => {
-  it('ranks catalog offers by conversion-net for a spend amount', async () => {
-    const offerModel = {
-      find: jest.fn(() => ({
-        select: () => ({
-          limit: () => ({
-            lean: async () => [
-              {
-                merchant_id: 11,
-                offer_name: 'Agoda',
-                offer_name_display: 'Agoda',
-                commission_store: 5,
-                max_cap: 200,
-              },
-              {
-                merchant_id: 22,
-                offer_name: 'Booking.com',
-                offer_name_display: 'Booking.com',
-                commission_store: 8,
-                max_cap: 50,
-              },
-            ],
+function offerDoc(overrides: Record<string, unknown> = {}) {
+  return {
+    _id: { toString: () => 'offer-mongo-1' },
+    offer_id: 11,
+    merchant_id: 22,
+    source: 'involve',
+    offer_name: 'Shopee',
+    offer_name_display: 'Shopee',
+    lookup_value: 'shopee',
+    commission_store: 7,
+    commissions: [],
+    max_cap: 200,
+    countries_iso: ['TH'],
+    ...overrides,
+  };
+}
+
+describe('CompareService.rank', () => {
+  const offerFind = jest.fn();
+  const feeFindOne = jest.fn();
+
+  const service = new CompareService(
+    {
+      find: (...args: unknown[]) => {
+        offerFind(...args);
+        return {
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc()],
+            }),
           }),
-        }),
-      })),
-    };
-    const feeRateModel = {
-      findOne: jest.fn(() => ({
-        select: () => ({
-          lean: async () => ({ system: 30, max_cap: 500 }),
-        }),
-      })),
-    };
-    const service = new CompareService(
-      offerModel as never,
-      feeRateModel as never,
-    );
-    const quotes = await service.quotes('ago', 100_000);
-    expect(quotes[0].offer_name).toBe('Booking.com');
-    expect(quotes[0].estimated_net_minor).toBe(5000);
-    expect(quotes[1].offer_name).toBe('Agoda');
-    expect(quotes[1].estimated_net_minor).toBe(3500);
-    expect(quotes.map((row) => row.href)).toEqual(['/offer/22', '/offer/11']);
+        };
+      },
+    } as never,
+    { findOne: () => ({ lean: feeFindOne }) } as never,
+  );
+
+  beforeEach(() => {
+    offerFind.mockClear();
+    feeFindOne.mockReset();
+    feeFindOne.mockResolvedValue({ system: 30, max_cap: 500 });
   });
 
-  it('returns nothing for a one-character query', async () => {
-    const service = new CompareService(
-      { find: jest.fn() } as never,
-      { findOne: jest.fn() } as never,
-    );
-    await expect(service.quotes('a')).resolves.toEqual([]);
+  it('hides baht estimates for guests and still matches a catalog offer', async () => {
+    const result = await service.rank({
+      authenticated: false,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.estimates_visible).toBe(false);
+    expect(result.items[0]).toMatchObject({
+      status: 'matched',
+      brand_token: 'shopee',
+      mintable: true,
+      expected_cb_minor: null,
+      net_pay_minor: null,
+      max_cap_minor: null,
+      is_winner: false,
+    });
   });
 
-  it('searches merchant_domains as well as offer names', async () => {
-    const offerModel = {
-      find: jest.fn(() => ({
-        select: () => ({
-          limit: () => ({
-            lean: async () => [
-              {
-                merchant_id: 33,
-                offer_name: 'Agoda',
-                offer_name_display: 'Agoda',
-                commission_store: 4,
-                merchant_domains: ['agoda.com'],
-              },
-            ],
-          }),
-        }),
-      })),
-    };
-    const service = new CompareService(
-      offerModel as never,
+  it('computes จ่ายสุทธิ with conversion-net for a signed-in member', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [
+        {
+          url: 'https://shopee.co.th/product/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+    expect(result.estimates_visible).toBe(true);
+    expect(result.items[0].expected_cb_minor).toBe(7_000);
+    expect(result.items[0].net_pay_minor).toBe(93_000);
+    expect(result.items[0].max_cap_minor).toBe(20_000);
+    expect(result.items[0].is_winner).toBe(true);
+  });
+
+  it('scopes catalog match to the member market so TH URLs cannot mint VN rows', async () => {
+    const th = offerDoc({
+      offer_id: 11,
+      merchant_id: 22,
+      offer_name: 'Lazada',
+      offer_name_display: 'Lazada',
+      lookup_value: 'lazada',
+      countries_iso: ['TH'],
+    });
+    const vn = offerDoc({
+      _id: { toString: () => 'offer-mongo-vn' },
+      offer_id: 99,
+      merchant_id: 88,
+      offer_name: 'Lazada',
+      offer_name_display: 'Lazada',
+      lookup_value: 'lazada',
+      countries_iso: ['VN'],
+    });
+    const serviceWithBoth = new CompareService(
       {
-        findOne: jest.fn(() => ({
-          select: () => ({ lean: async () => ({ system: 0, max_cap: 0 }) }),
-        })),
+        find: (filter: { countries_iso?: { $in: string[] } }) => {
+          offerFind(filter);
+          const allowed = filter.countries_iso?.$in ?? [];
+          const rows = [th, vn].filter((row) =>
+            row.countries_iso.some((iso) => allowed.includes(iso)),
+          );
+          return {
+            select: () => ({
+              limit: () => ({
+                lean: async () => rows,
+              }),
+            }),
+          };
+        },
       } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
     );
-    const quotes = await service.quotes('agoda.com');
-    expect(quotes).toHaveLength(1);
-    expect(offerModel.find).toHaveBeenCalledWith(
+
+    const result = await serviceWithBoth.rank({
+      authenticated: true,
+      country: 'TH',
+      items: [
+        {
+          url: 'https://www.lazada.co.th/products/1',
+          sticker_minor: 100_000,
+        },
+      ],
+    });
+
+    expect(offerFind).toHaveBeenCalledWith(
       expect.objectContaining({
-        $or: expect.arrayContaining([
-          expect.objectContaining({
-            merchant_domains: expect.anything(),
-          }),
-        ]),
+        countries_iso: { $in: expect.arrayContaining(['TH']) },
       }),
     );
+    expect(result.items[0]).toMatchObject({
+      catalog_offer_id: 11,
+      merchant_id: 22,
+    });
+    expect(result.items[0].catalog_offer_id).not.toBe(99);
+  });
+
+  it('rejects duplicate client slots so two rows cannot share a winner mint URL', async () => {
+    await expect(
+      service.rank({
+        authenticated: true,
+        items: [
+          { slot: 0, url: 'https://shopee.co.th/a', sticker_minor: 100_000 },
+          { slot: 0, url: 'https://lazada.co.th/b', sticker_minor: 90_000 },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('does not mark a row mintable when the offer source is unknown', async () => {
+    const unknownSource = new CompareService(
+      {
+        find: () => ({
+          select: () => ({
+            limit: () => ({
+              lean: async () => [offerDoc({ source: 'mystery-network' })],
+            }),
+          }),
+        }),
+      } as never,
+      { findOne: () => ({ lean: feeFindOne }) } as never,
+    );
+    const result = await unknownSource.rank({
+      authenticated: true,
+      items: [
+        { url: 'https://shopee.co.th/product/1', sticker_minor: 100_000 },
+      ],
+    });
+    expect(result.items[0].mintable).toBe(false);
+    expect(result.items[0].source).toBeNull();
+    expect(result.items[0].is_winner).toBe(false);
+  });
+
+  it('rejects hosts that would require a scrape or SSRF fetch', async () => {
+    const result = await service.rank({
+      authenticated: true,
+      items: [{ url: 'https://evil.example/item', sticker_minor: 100_000 }],
+    });
+    expect(result.items[0].status).toBe('invalid_url');
+    expect(offerFind).not.toHaveBeenCalled();
   });
 });

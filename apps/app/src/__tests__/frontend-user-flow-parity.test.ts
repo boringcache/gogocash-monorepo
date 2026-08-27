@@ -150,6 +150,45 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer pastes a product/shop URL, validates it, previews GoGoLink, and continues to a shop.",
   },
   {
+    appFile: "app/compare.tsx",
+    landmarks: [
+      "Compare prices",
+      "Rank these options",
+      "Best net",
+      "firstMintableCompareItem",
+    ],
+    routeId: "compare",
+    routeMarkers: ["CustomerCompareScreen"],
+    screenFiles: [
+      "src/screens/CustomerCompareScreen.tsx",
+      "src/screens/compareCopy.ts",
+    ],
+    userFlow:
+      "Customer pastes shop URLs and sticker prices, ranks net pay after cashback, and taps Shop Now on the winner.",
+  },
+  {
+    appFile: "app/compare/[kit].tsx",
+    landmarks: [
+      "compareCopy.shareKit",
+      "compareCopy.shareKitLocked",
+      "compareCopy.reminderAction",
+      "isCompareKitShareUnlocked",
+      "useFocusEffect",
+      "let cancelled = false",
+      "authReady",
+      "getCompareKit",
+    ],
+    routeId: "compareKit",
+    routeMarkers: ["CustomerCompareKitScreen"],
+    screenFiles: [
+      "src/screens/CustomerCompareKitScreen.tsx",
+      "src/screens/compare/kitCatalog.ts",
+      "src/screens/compareCopy.ts",
+    ],
+    userFlow:
+      "Customer opens a locked trip kit, follows leave-home to return-home, and taps Shop Now only when a tracked search URL can mint.",
+  },
+  {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
       "currentPrivacyNoticeMarkdown",
@@ -353,7 +392,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/profile/link-email.tsx",
-    expectedLinks: ["router.replace(\"/\")"],
+    expectedLinks: ['router.replace("/")'],
     landmarks: [
       "Link email and create a password",
       "Verify an email you own, then create a password",
@@ -620,21 +659,6 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     screenFiles: ["src/screens/CustomerSpendScreen.tsx"],
     userFlow:
       "Customer migrates MeowJot, Spendee, or Money Lover history, scans a PromptPay slip, or adds an expense by hand.",
-  },
-  {
-    appFile: "app/compare.tsx",
-    expectedLinks: ["/profile"],
-    landmarks: [
-      "GoGoCompare",
-      "Compare cashback",
-      "Shop Now",
-      "ProfileSubPageFrame",
-    ],
-    routeId: "compare",
-    routeMarkers: ["CustomerCompareScreen"],
-    screenFiles: ["src/screens/CustomerCompareScreen.tsx"],
-    userFlow:
-      "Customer searches catalog shops, ranks estimated cashback, and opens Shop Now on an offer.",
   },
   {
     appFile: "app/age-verification.tsx",

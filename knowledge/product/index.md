@@ -9,4 +9,4 @@ timestamp: 2026-08-27T00:00:00Z
 # Product
 
 - [gogospend](./gogospend.md) — spend diary, CSV migrate-in, second ledger
-- [gogocompare](./gogocompare.md) — catalog cashback ranker, no scrape
+- [gogocompare](./gogocompare.md) — paste-and-rank + trip kits, fail-closed, no scrape

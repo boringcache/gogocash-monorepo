@@ -1,17 +1,59 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
+import { escapeRegexLiteral } from 'src/common/escape-regex';
+import {
+  goLinkBrandTokenFromHost,
+  parseGoLinkPreviewUrl,
+} from 'src/golink/golink-preview.util';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { countryEligibilityClause } from 'src/utils/country';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { cappedConversionNet } from 'src/withdraw/withdraw-conversion-cap';
 
-export type CompareQuote = {
-  merchant_id: number;
-  offer_name: string;
-  href: string;
-  rate_percent: number;
-  estimated_net_minor: number | null;
+import {
+  applyWinner,
+  COMPARE_KIT_PASTE,
+  estimateCashbackMinor,
+  parseCustomerNetRatePercent,
+  resolveOfferMaxCapMajor,
+  STICKER_MINOR_PER_MAJOR,
+  type CompareItemStatus,
+  type CompareRankedItem,
+} from './compare-rank';
+import type { CompareRankItemDto } from './dto/compare-rank.dto';
+
+const COMPARE_OFFER_SOURCES = new Set([
+  'involve',
+  'optimise',
+  'manual',
+  'accesstrade',
+]);
+
+function compareOfferSource(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase();
+  return COMPARE_OFFER_SOURCES.has(normalized) ? normalized : null;
+}
+
+type OfferMatch = {
+  _id: { toString(): string };
+  offer_id?: number;
+  merchant_id?: number;
+  source?: string;
+  offer_name?: string;
+  offer_name_display?: string;
+  lookup_value?: string;
+  commission_store?: unknown;
+  commissions?: unknown;
+  max_cap?: unknown;
+  upsize_max_cap?: unknown;
+  upsize_start_date?: unknown;
+  upsize_end_date?: unknown;
+  upsize_start_time?: unknown;
+  upsize_end_time?: unknown;
+  disabled?: boolean;
+  status?: string;
 };
 
 @Injectable()
@@ -21,66 +63,250 @@ export class CompareService {
     @InjectModel(FeeRate.name) private readonly feeRateModel: Model<FeeRate>,
   ) {}
 
-  async quotes(query: string, amountMinor?: number): Promise<CompareQuote[]> {
-    const term = query.trim();
-    if (term.length < 2) return [];
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const offers = await this.offerModel
+  async rank(args: {
+    items: CompareRankItemDto[];
+    authenticated: boolean;
+    country?: string;
+  }): Promise<{
+    kit_id: string;
+    estimates_visible: boolean;
+    items: CompareRankedItem[];
+  }> {
+    this.assertUniqueSlots(args.items);
+    const country = (args.country ?? 'TH').trim() || 'TH';
+    const fee = args.authenticated
+      ? await this.feeRateModel.findOne().lean()
+      : null;
+    const feeSystemPercent =
+      fee && Number.isFinite(Number(fee.system)) ? Number(fee.system) : null;
+    const feeMaxCap =
+      fee && Number.isFinite(Number(fee.max_cap)) && Number(fee.max_cap) > 0
+        ? Number(fee.max_cap)
+        : null;
+
+    const ranked = await Promise.all(
+      args.items.map((item, slot) =>
+        this.rankItem({
+          slot,
+          item,
+          country,
+          authenticated: args.authenticated,
+          feeSystemPercent,
+          feeMaxCap,
+        }),
+      ),
+    );
+
+    return {
+      kit_id: COMPARE_KIT_PASTE,
+      estimates_visible: args.authenticated && feeSystemPercent != null,
+      items: applyWinner(ranked),
+    };
+  }
+
+  private assertUniqueSlots(items: CompareRankItemDto[]): void {
+    const slots = items.map((item, index) =>
+      typeof item.slot === 'number' &&
+      Number.isInteger(item.slot) &&
+      item.slot >= 0 &&
+      item.slot <= 2
+        ? item.slot
+        : index,
+    );
+    if (new Set(slots).size !== slots.length) {
+      throw new BadRequestException({
+        code: 'COMPARE_DUPLICATE_SLOT',
+        message: 'Each compare slot can only be used once.',
+      });
+    }
+  }
+
+  private async rankItem(args: {
+    slot: number;
+    item: CompareRankItemDto;
+    country: string;
+    authenticated: boolean;
+    feeSystemPercent: number | null;
+    feeMaxCap: number | null;
+  }): Promise<CompareRankedItem> {
+    const stickerMinor =
+      typeof args.item.sticker_minor === 'number' && args.item.sticker_minor > 0
+        ? args.item.sticker_minor
+        : null;
+    const url = typeof args.item.url === 'string' ? args.item.url.trim() : '';
+    const slot =
+      typeof args.item.slot === 'number' &&
+      Number.isInteger(args.item.slot) &&
+      args.item.slot >= 0 &&
+      args.item.slot <= 2
+        ? args.item.slot
+        : args.slot;
+
+    const blank = (status: CompareItemStatus): CompareRankedItem => ({
+      slot,
+      status,
+      brand_token: null,
+      shop_id: null,
+      catalog_offer_id: null,
+      merchant_id: null,
+      source: null,
+      brand_name: null,
+      mintable: false,
+      expected_cb_minor: null,
+      sticker_minor: stickerMinor,
+      net_pay_minor: null,
+      max_cap_minor: null,
+      is_winner: false,
+    });
+
+    if (!url) {
+      return blank(stickerMinor ? 'unmatched' : 'needs_price');
+    }
+
+    const parsed = parseGoLinkPreviewUrl(url);
+    if (!parsed) {
+      return blank('invalid_url');
+    }
+
+    const brandToken = goLinkBrandTokenFromHost(parsed.hostname);
+    if (!brandToken) {
+      return blank('invalid_url');
+    }
+
+    const offer = await this.matchOffer(brandToken, args.country);
+    if (!offer) {
+      return { ...blank('unmatched'), brand_token: brandToken };
+    }
+
+    const netRate = parseCustomerNetRatePercent(offer);
+    const catalogOfferId =
+      typeof offer.offer_id === 'number' && Number.isFinite(offer.offer_id)
+        ? offer.offer_id
+        : null;
+    const merchantId =
+      typeof offer.merchant_id === 'number' &&
+      Number.isFinite(offer.merchant_id)
+        ? offer.merchant_id
+        : null;
+    const source = compareOfferSource(offer.source);
+    const mintable =
+      catalogOfferId != null && merchantId != null && source != null;
+    const brandName =
+      String(offer.offer_name_display ?? offer.offer_name ?? '').trim() ||
+      brandToken;
+    const estimatesVisible =
+      args.authenticated && args.feeSystemPercent != null;
+    const offerCap = resolveOfferMaxCapMajor(offer);
+    const maxCapMinor =
+      estimatesVisible && offerCap != null
+        ? Math.round(offerCap * STICKER_MINOR_PER_MAJOR)
+        : null;
+
+    if (netRate == null) {
+      return {
+        ...blank('zero_commission'),
+        brand_token: brandToken,
+        shop_id: offer._id.toString(),
+        catalog_offer_id: catalogOfferId,
+        merchant_id: merchantId,
+        source,
+        brand_name: brandName,
+        mintable,
+        max_cap_minor: maxCapMinor,
+      };
+    }
+
+    if (stickerMinor == null) {
+      return {
+        ...blank('needs_price'),
+        status: 'needs_price',
+        brand_token: brandToken,
+        shop_id: offer._id.toString(),
+        catalog_offer_id: catalogOfferId,
+        merchant_id: merchantId,
+        source,
+        brand_name: brandName,
+        mintable,
+        max_cap_minor: maxCapMinor,
+      };
+    }
+
+    const conversionCap = offerCap ?? args.feeMaxCap;
+    const expectedCbMinor =
+      estimatesVisible && args.feeSystemPercent != null
+        ? estimateCashbackMinor({
+            stickerMinor,
+            netRatePercent: netRate,
+            feeSystemPercent: args.feeSystemPercent,
+            maxCapMajor: conversionCap,
+          })
+        : null;
+    const netPayMinor =
+      expectedCbMinor != null
+        ? Math.max(0, stickerMinor - expectedCbMinor)
+        : null;
+
+    return {
+      slot,
+      status: 'matched',
+      brand_token: brandToken,
+      shop_id: offer._id.toString(),
+      catalog_offer_id: catalogOfferId,
+      merchant_id: merchantId,
+      source,
+      brand_name: brandName,
+      mintable,
+      expected_cb_minor: expectedCbMinor,
+      sticker_minor: stickerMinor,
+      net_pay_minor: netPayMinor,
+      max_cap_minor: maxCapMinor,
+      is_winner: false,
+    };
+  }
+
+  private async matchOffer(
+    brandToken: string,
+    country: string,
+  ): Promise<OfferMatch | null> {
+    const safe = escapeRegexLiteral(brandToken);
+    const countryClause = countryEligibilityClause(country);
+    const rows = await this.offerModel
       .find({
-        status: 'approved',
         disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
+        ...(countryClause ?? {}),
         $or: [
-          { offer_name: { $regex: escaped, $options: 'i' } },
-          { offer_name_display: { $regex: escaped, $options: 'i' } },
-          {
-            merchant_domains: {
-              $elemMatch: { $regex: escaped, $options: 'i' },
-            },
-          },
+          { offer_name: { $regex: safe, $options: 'i' } },
+          { offer_name_display: { $regex: safe, $options: 'i' } },
+          { lookup_value: { $regex: safe, $options: 'i' } },
         ],
       })
-      .select({
-        offer_name: 1,
-        offer_name_display: 1,
-        merchant_id: 1,
-        commission_store: 1,
-        max_cap: 1,
-        merchant_domains: 1,
-      })
+      .select(
+        '_id offer_id merchant_id source offer_name offer_name_display lookup_value commission_store commissions max_cap upsize_max_cap upsize_start_date upsize_end_date upsize_start_time upsize_end_time',
+      )
       .limit(20)
       .lean();
-    const fee = await this.feeRateModel
-      .findOne()
-      .select({ system: 1, max_cap: 1 })
-      .lean();
-    const system = Number(fee?.system) || 0;
-    const feeCap = Number(fee?.max_cap);
-    const rows = offers.map((offer) => {
-      const rate = Number(offer.commission_store) || 0;
-      const capBaht =
-        typeof offer.max_cap === 'number' && Number.isFinite(offer.max_cap)
-          ? offer.max_cap
-          : Number.isFinite(feeCap)
-            ? feeCap
-            : Number.POSITIVE_INFINITY;
-      let estimated_net_minor: number | null = null;
-      if (typeof amountMinor === 'number' && amountMinor > 0 && rate > 0) {
-        const payoutBaht = (amountMinor / 100) * (rate / 100);
-        const netBaht = cappedConversionNet(payoutBaht, system, capBaht);
-        estimated_net_minor = Math.max(0, Math.round(netBaht * 100));
-      }
-      return {
-        merchant_id: offer.merchant_id,
-        offer_name: String(offer.offer_name_display || offer.offer_name),
-        href: `/offer/${offer.merchant_id}`,
-        rate_percent: rate,
-        estimated_net_minor,
-      };
+
+    const token = brandToken.toLowerCase();
+    const candidates = (rows as OfferMatch[]).filter((offer) => {
+      const haystack = [
+        offer.offer_name_display,
+        offer.offer_name,
+        offer.lookup_value,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(token);
     });
-    return rows.sort((a, b) => {
-      const an = a.estimated_net_minor ?? a.rate_percent;
-      const bn = b.estimated_net_minor ?? b.rate_percent;
-      return bn - an;
-    });
+    if (candidates.length === 0) {
+      return null;
+    }
+    return [...candidates].sort(
+      (a, b) =>
+        (a.offer_name_display ?? a.offer_name ?? '').length -
+        (b.offer_name_display ?? b.offer_name ?? '').length,
+    )[0];
   }
 }

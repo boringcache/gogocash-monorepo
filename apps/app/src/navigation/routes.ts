@@ -8,6 +8,8 @@ export type MobileRouteId =
   | "shopDetail"
   | "quest"
   | "golink"
+  | "compare"
+  | "compareKit"
   | "legalIndex"
   | "legalDocument"
   | "privacyNotice"
@@ -57,6 +59,7 @@ export type MobileFeatureGroup =
   | "cashback"
   | "discovery"
   | "golink"
+  | "compare"
   | "gototrack"
   | "legal"
   | "profile"
@@ -144,6 +147,22 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/golink",
     title: "GoLink",
     featureGroup: "golink",
+    requiresAuth: false,
+  },
+  {
+    id: "compare",
+    webPath: "/compare",
+    nativePath: "/compare",
+    title: "Compare",
+    featureGroup: "compare",
+    requiresAuth: false,
+  },
+  {
+    id: "compareKit",
+    webPath: "/compare/[kit]",
+    nativePath: "/compare/[kit]",
+    title: "Compare kit",
+    featureGroup: "compare",
     requiresAuth: false,
   },
   {
@@ -399,14 +418,6 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/spend",
     nativePath: "/spend",
     title: "GoGoSpend",
-    featureGroup: "profile",
-    requiresAuth: true,
-  },
-  {
-    id: "compare",
-    webPath: "/compare",
-    nativePath: "/compare",
-    title: "GoGoCompare",
     featureGroup: "profile",
     requiresAuth: true,
   },

@@ -29,6 +29,28 @@ function expectAllTranslatedToThai(strings: readonly string[]): void {
   expect(untranslated).toEqual([]);
 }
 
+describe("i18n screen copy coverage — GoGoCompare", () => {
+  it("translates Compare paste/rank prose to Thai", () => {
+    expectAllTranslatedToThai([
+      "Compare prices",
+      "Compare prices across apps",
+      "Paste shop links and sticker prices. We rank by what you pay after expected cashback.",
+      "Paste a shop URL",
+      "Sticker price (฿)",
+      "Rank these options",
+      "Best net",
+      "Est. cashback",
+      "You pay",
+      "Max cashback on this deal",
+      "Sign in to see your cashback estimate",
+      "This store isn't in GoGoCash yet",
+      "Trip kits",
+      "Open kit",
+      "Share this kit",
+    ]);
+  });
+});
+
 describe("i18n screen copy coverage — LINE mini-app store launch", () => {
   it("translates store-launch and email-link prose to Thai", () => {
     expectAllTranslatedToThai([
@@ -225,14 +247,6 @@ describe("i18n screen copy coverage — GoGoSpend", () => {
       "Link Kasikorn or Krungsri",
       "Bank linked. New rows import after you finish in the bank app.",
       "Finish linking in the bank page. We never store the password.",
-      "Search a shop. We rank cashback using the catalog rate, system fee, then max cap. No travel scrape.",
-      "Shop or hotel name",
-      "Spend amount in baht (optional)",
-      "Compare cashback",
-      "No matching shops with cashback.",
-      "Could not compare shops right now. Try again.",
-      "Add a spend amount to estimate",
-      "Type at least 2 letters to compare shops.",
     ] as const;
     expectAllTranslatedToThai(copy);
     expect(translateCopy(copy[0], "th")).toBe(

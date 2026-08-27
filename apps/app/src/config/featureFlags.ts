@@ -42,18 +42,6 @@ export function isSpendEnabled(): boolean {
 }
 
 /**
- * GoGoCompare (`/compare`). Unlaunched: hosted/store builds pin `"0"`.
- * Fail-open if the pin is omitted. Chrome `feature.compare` is the country gate.
- */
-export function resolveCompareEnabled(value: string | undefined): boolean {
-  return resolveFeatureEnabled(value);
-}
-
-export function isCompareEnabled(): boolean {
-  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_COMPARE);
-}
-
-/**
  * The ฿20 referral reward.
  *
  * Founder call 2026-08-14: the payout is not live, so every claim of it is hidden — the
@@ -253,6 +241,14 @@ export function isMissingOrderEvidenceUploadEnabled(): boolean {
 // prebuild by the expo-secure-store config plugin.
 export function isBiometricUnlockEnabled(): boolean {
   return process.env.EXPO_PUBLIC_ENABLE_BIOMETRIC_UNLOCK === "1";
+}
+
+/**
+ * #2122 GoGoCompare. Fail-closed like biometric: only the literal `"1"`
+ * shows `/compare` and the shop chip. Unset must not enable.
+ */
+export function isCompareEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_ENABLE_COMPARE === "1";
 }
 
 // Which profile menu hrefs are hidden by which flag. Shared by ALL

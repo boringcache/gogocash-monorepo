@@ -1,191 +1,476 @@
-import { Redirect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, Text, TextInput } from "react-native";
+import { Link, Redirect, useRouter } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
-import { isCompareEnabled } from "@mobile/config/featureFlags";
-import { useCopy } from "@mobile/i18n/useCopy";
-import { useMarketCompareEnabled } from "@mobile/navigation/appChrome";
-import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
-import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
-import { radii, spacing, typography } from "@mobile/theme/tokens";
 import {
-  fetchCompareQuotes,
-  type CompareQuote,
-} from "@mobile/compare/compareResource";
+  trackCompareKitOpen,
+  trackCompareRankView,
+  trackCompareWinnerClick,
+} from "@mobile/analytics/events";
+import {
+  buildCompareRankItems,
+  firstMintableCompareItem,
+  formatMinorBaht,
+  postCompareRank,
+  type CompareItemStatus,
+  type CompareRankedItem,
+  type CompareSlotInput,
+} from "@mobile/api/compareRank";
+import {
+  goLinkConsentWallBrand,
+  goLinkFailureRemedy,
+} from "@mobile/features/goLinkFailureRemedy";
+import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import { useToast } from "@mobile/hooks/useToast";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { motion } from "@mobile/theme/motion";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
+import { getMobileEnv } from "@mobile/config/env";
+import { isCompareEnabled } from "@mobile/config/featureFlags";
+import { normalizeGoLinkUrl } from "@mobile/features/golink";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { useCopy } from "@mobile/i18n/useCopy";
+import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { useTheme } from "@mobile/theme/ThemeProvider";
+import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { compareCopy } from "@mobile/screens/compareCopy";
+import { listCompareKits } from "@mobile/screens/compare/kitCatalog";
+import { recordCompareWinnerClick } from "@mobile/screens/compare/kitShare";
+
+const EMPTY_SLOTS: CompareSlotInput[] = [
+  { url: "", priceBaht: "" },
+  { url: "", priceBaht: "" },
+  { url: "", priceBaht: "" },
+];
+
+function statusCopy(status: CompareItemStatus, tc: (value: string) => string) {
+  switch (status) {
+    case "unmatched":
+      return tc(compareCopy.unmatched);
+    case "zero_commission":
+      return tc(compareCopy.zeroCommission);
+    case "invalid_url":
+      return tc(compareCopy.invalidUrl);
+    case "needs_price":
+      return tc(compareCopy.needsPrice);
+    default:
+      return null;
+  }
+}
 
 export function CustomerCompareScreen() {
   const styles = useThemedStyles(createCompareStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   const router = useRouter();
-  const compareLive = useMarketCompareEnabled();
-  const { isAuthed } = useAuthGuardSession();
-  const [query, setQuery] = useState("");
-  const [amount, setAmount] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [quotes, setQuotes] = useState<CompareQuote[]>([]);
-  const [message, setMessage] = useState<string | null>(null);
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const { region } = useRegion();
+  const [slots, setSlots] = useState(EMPTY_SLOTS);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ranked, setRanked] = useState<CompareRankedItem[] | null>(null);
+  const [rankedPayload, setRankedPayload] = useState<
+    ReturnType<typeof buildCompareRankItems>
+  >([]);
+  const [estimatesVisible, setEstimatesVisible] = useState(false);
+  const [consentWallOffer, setConsentWallOffer] =
+    useState<GoLinkOfferLike | null>(null);
+  const { show: showToast } = useToast();
 
-  const onSearch = useCallback(async () => {
-    const term = query.trim();
-    if (term.length < 2) {
-      setQuotes([]);
-      setMessage(tc("Type at least 2 letters to compare shops."));
+  useEffect(() => {
+    if (!isCompareEnabled()) return;
+    trackCompareKitOpen({ kitId: "paste" });
+  }, []);
+
+  const winner = useMemo(
+    () => ranked?.find((item) => item.is_winner) ?? null,
+    [ranked],
+  );
+  const shopNowItem = winner ?? firstMintableCompareItem(ranked);
+  const prevAuthedRef = useRef(isAuthed);
+
+  const updateSlot = (index: number, patch: Partial<CompareSlotInput>) => {
+    setSlots((current) =>
+      current.map((slot, slotIndex) =>
+        slotIndex === index ? { ...slot, ...patch } : slot,
+      ),
+    );
+  };
+
+  const rankGeneration = useRef(0);
+
+  const handleRank = async (opts?: {
+    silentEmpty?: boolean;
+    force?: boolean;
+  }) => {
+    if (pending && !opts?.force) return;
+    const hasUrl = slots.some((slot) => normalizeGoLinkUrl(slot.url));
+    if (!hasUrl) {
+      if (!opts?.silentEmpty) setError(tc(compareCopy.needUrl));
       return;
     }
-    const baht = Number(amount.replace(/,/g, ""));
-    setBusy(true);
-    setMessage(null);
-    Keyboard.dismiss();
+    const generation = ++rankGeneration.current;
+    const requestIdentity = resolveMobileSessionIdentity(session) ?? undefined;
+    setError(null);
+    setPending(true);
     try {
-      const rows = await fetchCompareQuotes(
-        term,
-        Number.isFinite(baht) && baht > 0 ? Math.round(baht * 100) : undefined,
-      );
-      setQuotes(rows);
-      if (rows.length === 0) {
-        setMessage(tc("No matching shops with cashback."));
+      const payload = buildCompareRankItems(slots);
+      const result = await postCompareRank({
+        apiUrl: getMobileEnv().apiUrl,
+        slots,
+        country: region,
+        requestIdentity,
+      });
+      if (generation !== rankGeneration.current) return;
+      setRankedPayload(payload);
+      setRanked(result.items);
+      setEstimatesVisible(result.estimates_visible);
+      trackCompareRankView({
+        kitId: result.kit_id,
+        itemCount: result.items.length,
+        matchedCount: result.items.filter((item) => item.status === "matched")
+          .length,
+        hasWinner: result.items.some((item) => item.is_winner),
+      });
+    } catch {
+      if (generation !== rankGeneration.current) return;
+      setRanked(null);
+      setError(tc(compareCopy.rankFailed));
+    } finally {
+      if (generation === rankGeneration.current) {
+        setPending(false);
+      }
+    }
+  };
+
+  const handleRankRef = useRef(handleRank);
+  handleRankRef.current = handleRank;
+
+  useEffect(() => {
+    if (!isCompareEnabled() || !authReady) return;
+    const becameAuthed = isAuthed && !prevAuthedRef.current;
+    const becameGuest = !isAuthed && prevAuthedRef.current;
+    prevAuthedRef.current = isAuthed;
+    if (becameGuest) {
+      rankGeneration.current += 1;
+      setRanked(null);
+      setRankedPayload([]);
+      setEstimatesVisible(false);
+      setPending(false);
+      return;
+    }
+    if (!becameAuthed) return;
+    void handleRankRef.current({ silentEmpty: true, force: true });
+  }, [authReady, isAuthed]);
+
+  const handleWinner = async () => {
+    if (!shopNowItem?.mintable || !shopNowItem.shop_id) return;
+    if (!authReady) return;
+    if (!isAuthed) {
+      router.push(buildLoginRedirectWithCallback("/compare") as never);
+      return;
+    }
+    const identity = resolveMobileSessionIdentity(session);
+    if (!identity) {
+      router.push(buildLoginRedirectWithCallback("/compare") as never);
+      return;
+    }
+    const pinned = rankedPayload.find((item) => item.slot === shopNowItem.slot);
+    const localUrl = pinned?.url;
+    if (
+      !localUrl ||
+      shopNowItem.brand_token == null ||
+      shopNowItem.catalog_offer_id == null ||
+      shopNowItem.merchant_id == null
+    ) {
+      setError(tc(compareCopy.mintFailed));
+      return;
+    }
+    trackCompareWinnerClick({
+      kitId: "paste",
+      brandToken: shopNowItem.brand_token,
+    });
+    recordCompareWinnerClick();
+    const offer: GoLinkOfferLike = {
+      _id: shopNowItem.shop_id,
+      offer_id: shopNowItem.catalog_offer_id,
+      merchant_id: shopNowItem.merchant_id,
+      offer_name: shopNowItem.brand_name ?? undefined,
+      source:
+        shopNowItem.source === "involve" ||
+        shopNowItem.source === "optimise" ||
+        shopNowItem.source === "manual" ||
+        shopNowItem.source === "accesstrade"
+          ? shopNowItem.source
+          : undefined,
+    };
+    try {
+      const outcome = await openGoLinkTracked(offer, localUrl, {
+        apiUrl: getMobileEnv().apiUrl,
+        region,
+        requestIdentity: identity,
+        userId: identity.accountId,
+      });
+      const remedy = goLinkFailureRemedy(outcome);
+      if (remedy === "consent") {
+        setConsentWallOffer(offer);
+        return;
+      }
+      if (remedy === "coverage") {
+        showToast(
+          tc("Cashback isn't available for this shop's products yet."),
+          {
+            durationMs: motion.duration.toastLong,
+          },
+        );
+        return;
+      }
+      if (remedy === "notice") {
+        setError(tc(compareCopy.mintFailed));
       }
     } catch {
-      setMessage(tc("Could not compare shops right now. Try again."));
-    } finally {
-      setBusy(false);
+      setError(tc(compareCopy.mintFailed));
     }
-  }, [amount, query, tc]);
+  };
 
-  if (!isCompareEnabled() || !compareLive) {
-    return <Redirect href="/profile" />;
-  }
-  if (!isAuthed) {
-    return <Redirect href="/login" />;
+  const reviewTermsForConsentWall = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
+        { durationMs: motion.duration.toastLong },
+      );
+      return;
+    }
+    setConsentWallOffer(null);
+  };
+
+  if (!isCompareEnabled()) {
+    return <Redirect href="/" />;
   }
 
   return (
-    <ProfileSubPageFrame keyboardAware title={tc("GoGoCompare")}>
-      <Text style={styles.lead}>
-        {tc(
-          "Search a shop. We rank cashback using the catalog rate, system fee, then max cap. No travel scrape.",
-        )}
-      </Text>
-      <TextInput
-        value={query}
-        onChangeText={setQuery}
-        placeholder={tc("Shop or hotel name")}
-        placeholderTextColor={styles.placeholder.color}
-        style={styles.input}
-        returnKeyType="search"
-        onSubmitEditing={() => void onSearch()}
-      />
-      <TextInput
-        value={amount}
-        onChangeText={setAmount}
-        keyboardType="decimal-pad"
-        placeholder={tc("Spend amount in baht (optional)")}
-        placeholderTextColor={styles.placeholder.color}
-        style={styles.input}
-        returnKeyType="search"
-        onSubmitEditing={() => void onSearch()}
-      />
-      <Pressable
-        onPress={() => void onSearch()}
-        disabled={busy || query.trim().length < 2}
-        style={styles.button}
-      >
-        <Text style={styles.buttonLabel}>{tc("Compare cashback")}</Text>
-      </Pressable>
-      {quotes.map((row) => (
-        <Pressable
-          key={`${row.merchant_id}-${row.offer_name}`}
-          onPress={() => router.push(row.href as never)}
-          style={styles.card}
-        >
-          <Text style={styles.cardTitle}>{row.offer_name}</Text>
-          <Text style={styles.step}>
-            {row.rate_percent}% ·{" "}
-            {row.estimated_net_minor != null
-              ? formatBaht(row.estimated_net_minor)
-              : tc("Add a spend amount to estimate")}
-          </Text>
-          <Text style={styles.link}>{tc("Shop Now")}</Text>
-        </Pressable>
+    <ProfileSubPageFrame
+      keyboardAware
+      onBackPress={() => router.back()}
+      title={tc(compareCopy.title)}
+    >
+      <Text style={styles.intro}>{tc(compareCopy.intro)}</Text>
+      <Text style={styles.brand}>{tc(compareCopy.kitsHeading)}</Text>
+      <Text style={styles.intro}>{tc(compareCopy.kitsIntro)}</Text>
+      {listCompareKits().map((kit) => (
+        <Link key={kit.slug} asChild href={`/compare/${kit.slug}` as never}>
+          <Pressable accessibilityRole="link" style={styles.card}>
+            <Text style={styles.brand}>{tc(kit.title)}</Text>
+            <Text style={styles.status}>{tc(kit.subtitle)}</Text>
+            <Text style={styles.signIn}>{tc(compareCopy.openKit)}</Text>
+          </Pressable>
+        </Link>
       ))}
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {slots.map((slot, index) => (
+        <View key={index} style={styles.slot}>
+          <TextInput
+            autoCapitalize="none"
+            autoCorrect={false}
+            data-ph-capture="false"
+            nativeID={`compare-url-${index}`}
+            onChangeText={(url) => updateSlot(index, { url })}
+            placeholder={tc(compareCopy.urlPlaceholder)}
+            placeholderTextColor={colors.placeholder}
+            style={styles.inputBox}
+            value={slot.url}
+          />
+          <TextInput
+            data-ph-capture="false"
+            keyboardType="decimal-pad"
+            nativeID={`compare-price-${index}`}
+            onChangeText={(priceBaht) => updateSlot(index, { priceBaht })}
+            placeholder={tc(compareCopy.pricePlaceholder)}
+            placeholderTextColor={colors.placeholder}
+            style={styles.inputBox}
+            value={slot.priceBaht}
+          />
+        </View>
+      ))}
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+      <Pressable
+        accessibilityRole="button"
+        disabled={pending}
+        onPress={() => {
+          void handleRank();
+        }}
+        style={styles.primaryButton}
+      >
+        <Text style={styles.primaryButtonText}>
+          {pending ? tc(compareCopy.ranking) : tc(compareCopy.rankAction)}
+        </Text>
+      </Pressable>
+      {authReady && !isAuthed ? (
+        <Pressable
+          accessibilityRole="link"
+          onPress={() =>
+            router.push(buildLoginRedirectWithCallback("/compare") as never)
+          }
+        >
+          <Text style={styles.guestPrompt}>{tc(compareCopy.guestPrompt)}</Text>
+          <Text style={styles.signIn}>{tc(compareCopy.signIn)}</Text>
+        </Pressable>
+      ) : null}
+      {ranked?.map((item) => (
+        <View
+          key={item.slot}
+          style={[styles.card, item.is_winner ? styles.winnerCard : null]}
+        >
+          {item.is_winner ? (
+            <Text style={styles.winnerLabel}>{tc(compareCopy.winner)}</Text>
+          ) : null}
+          <Text style={styles.brand}>
+            {item.brand_name ?? item.brand_token ?? tc(compareCopy.unmatched)}
+          </Text>
+          {statusCopy(item.status, tc) ? (
+            <Text style={styles.status}>{statusCopy(item.status, tc)}</Text>
+          ) : null}
+          {estimatesVisible && item.expected_cb_minor != null ? (
+            <>
+              <Text style={styles.metric}>
+                {tc(compareCopy.estCashback)}{" "}
+                {formatMinorBaht(item.expected_cb_minor)}
+                {" · "}
+                {tc(compareCopy.estimateNote)}
+              </Text>
+              {item.net_pay_minor != null ? (
+                <Text style={styles.metric}>
+                  {tc(compareCopy.youPay)} {formatMinorBaht(item.net_pay_minor)}
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+          {estimatesVisible && item.max_cap_minor != null ? (
+            <Text style={styles.metric}>
+              {tc(compareCopy.maxCashback)}{" "}
+              {formatMinorBaht(item.max_cap_minor)}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+      {shopNowItem?.mintable ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void handleWinner();
+          }}
+          style={styles.primaryButton}
+        >
+          <Text style={styles.primaryButtonText}>{tc("Shop Now")}</Text>
+        </Pressable>
+      ) : null}
+      {consentWallOffer ? (
+        <ShopRedirectOverlay
+          brand={goLinkConsentWallBrand(consentWallOffer)}
+          failed
+          failureKind="consent"
+          onCancel={() => setConsentWallOffer(null)}
+          onReviewTerms={reviewTermsForConsentWall}
+        />
+      ) : null}
     </ProfileSubPageFrame>
   );
 }
 
-function formatBaht(minor: number): string {
-  return `฿${(minor / 100).toLocaleString("th-TH", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
-
 function createCompareStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    lead: {
+    intro: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
+      fontSize: 14,
+      lineHeight: 20,
     },
-    input: {
+    slot: {
+      gap: spacing.sm,
+    },
+    inputBox: {
+      backgroundColor: colors.field,
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.body,
-      padding: spacing.sm,
+      fontSize: 16,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
     },
-    placeholder: { color: colors.placeholder },
-    button: {
+    error: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
-      borderRadius: radii.md,
-      padding: spacing.sm,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.lg,
     },
-    buttonLabel: {
+    primaryButtonText: {
       color: colors.onPrimary,
       fontFamily: typography.family,
-      fontSize: typography.action,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.actionLineHeight,
+      fontSize: 15,
+      fontWeight: "600",
+    },
+    guestPrompt: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    signIn: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "600",
     },
     card: {
       backgroundColor: colors.card,
       borderColor: colors.border,
-      borderRadius: radii.lg,
+      borderRadius: radii.md,
       borderWidth: 1,
       gap: spacing.xs,
       padding: spacing.md,
     },
-    cardTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: typography.titleWeight,
-      lineHeight: typography.titleLineHeight,
+    winnerCard: {
+      borderColor: colors.primary,
     },
-    step: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.captionWeight,
-      lineHeight: typography.captionLineHeight,
-    },
-    link: {
+    winnerLabel: {
       color: colors.primary,
       fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.captionWeight,
+      fontSize: 12,
+      fontWeight: "700",
     },
-    message: {
+    brand: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.body,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    status: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    metric: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
     },
   });
 }

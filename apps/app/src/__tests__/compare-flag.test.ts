@@ -3,66 +3,101 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  filterHiddenProfileMenuItems,
-  resolveCompareEnabled,
-} from "@mobile/config/featureFlags";
-import { profileHubMenuItems } from "@mobile/design/webDesignParity";
+import { isCompareEnabled } from "@mobile/config/featureFlags";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
+const repoRoot = path.resolve(mobileRoot, "../..");
 
-function readMobileFile(relativePath: string): string {
-  return fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
-}
-
-describe("GoGoCompare unlaunched pins", () => {
+describe("isCompareEnabled", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("fail-open unless the literal 0 is set", () => {
-    expect(resolveCompareEnabled(undefined)).toBe(true);
-    expect(resolveCompareEnabled("0")).toBe(false);
-    expect(resolveCompareEnabled("1")).toBe(true);
+  it("given unset > then Compare stays hidden", () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_COMPARE;
+    expect(isCompareEnabled()).toBe(false);
   });
 
-  it('eas.json > store/preview profiles pin COMPARE to "0"', () => {
-    const easJson = JSON.parse(readMobileFile("eas.json")) as {
-      build: Record<string, { env?: Record<string, string> }>;
-    };
-    for (const profile of ["preview", "closedtest", "beta", "production"]) {
-      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_COMPARE).toBe("0");
+  it('given any value other than the literal "1" > then Compare stays hidden', () => {
+    for (const value of ["", "0", "true", "yes", "on"]) {
+      vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", value);
+      expect(isCompareEnabled()).toBe(false);
     }
   });
 
-  it.each(["Dockerfile.web.railway", "Dockerfile.web.depot"])(
-    "%s > hosted web builds keep Compare dark",
-    (dockerfile) => {
-      expect(readMobileFile(dockerfile)).toMatch(
-        /^ARG EXPO_PUBLIC_ENABLE_COMPARE=0$/m,
-      );
-      expect(readMobileFile(dockerfile)).toContain(
-        "EXPO_PUBLIC_ENABLE_COMPARE=$EXPO_PUBLIC_ENABLE_COMPARE",
-      );
-    },
-  );
+  it('given the literal "1" > then Compare is on', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_COMPARE", "1");
+    expect(isCompareEnabled()).toBe(true);
+  });
+});
 
-  it("profile menu includes a GoGoCompare row gated by the flag and chrome", () => {
-    const item = profileHubMenuItems.find(
-      (entry) => entry.label === "GoGoCompare",
+describe("Compare fail-closed pins", () => {
+  it("pins ARG=0 in both web Dockerfiles", () => {
+    for (const file of ["Dockerfile.web.railway", "Dockerfile.web.depot"]) {
+      const src = fs.readFileSync(path.join(mobileRoot, file), "utf8");
+      expect(src).toMatch(/^ARG EXPO_PUBLIC_ENABLE_COMPARE=0$/m);
+    }
+  });
+
+  it("pins 0 on unlaunched EAS profiles", () => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as { build: Record<string, { env?: Record<string, string> }> };
+    for (const name of [
+      "development",
+      "preview",
+      "closedtest",
+      "beta",
+      "gototrack",
+      "production",
+    ]) {
+      expect(eas.build[name].env?.EXPO_PUBLIC_ENABLE_COMPARE).toBe("0");
+    }
+  });
+
+  it("documents COMPARE_ENABLED in the kill-switch runbook", () => {
+    const runbook = fs.readFileSync(
+      path.join(repoRoot, "knowledge/delivery/kill-switches.md"),
+      "utf8",
     );
-    expect(item?.href).toBe("/compare");
-    delete process.env.EXPO_PUBLIC_ENABLE_COMPARE;
-    expect(
-      filterHiddenProfileMenuItems(profileHubMenuItems, {
-        gogopass: "live",
-        gototrack: "live",
-        credit_score: "live",
-        missing_order: "live",
-        spend: "live",
-        compare: "hidden",
-      }).some((entry) => entry.href === "/compare"),
-    ).toBe(false);
+    expect(runbook).toContain("`COMPARE_ENABLED`");
+  });
+
+  it("hides the shop chip and /compare behind isCompareEnabled", () => {
+    const shop = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerShopDetailScreen.tsx"),
+      "utf8",
+    );
+    const screen = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
+      "utf8",
+    );
+    const kit = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareKitScreen.tsx"),
+      "utf8",
+    );
+    expect(shop).toContain("isCompareEnabled()");
+    expect(shop).toContain('href="/compare"');
+    expect(screen).toContain("isCompareEnabled()");
+    expect(screen).toContain('Redirect href="/"');
+    expect(kit).toContain("isCompareEnabled()");
+    expect(kit).toContain('Redirect href="/"');
+  });
+
+  it("pins Shop Now to the ranked payload URL and the member region", () => {
+    const screen = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCompareScreen.tsx"),
+      "utf8",
+    );
+    expect(screen).toContain(
+      "rankedPayload.find((item) => item.slot === shopNowItem.slot)",
+    );
+    expect(screen).not.toMatch(/handleWinner[\s\S]*slots\[/);
+    expect(screen).toContain("useRegion()");
+    expect(screen).toContain("becameGuest");
+    expect(screen).toContain("rankGeneration");
+    expect(screen).toContain("silentEmpty: true");
+    expect(screen).toContain("region,");
   });
 });

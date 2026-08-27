@@ -8,9 +8,12 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-08-27** — Merged GoGoCompare P0/P1 (#2122) onto Spend: paste-and-rank
+  `POST /compare/rank` is fail-closed (`COMPARE_ENABLED` +
+  `EXPO_PUBLIC_ENABLE_COMPARE` literal `"1"`). Chrome `feature.compare` stays
+  hidden. Kits, share unlock, and one reminder land behind the same flags.
 - **2026-08-27** — Salt Edge pages THB posted txs and reports link status.
   Slip OCR preprocesses the image and reads Thai month dates / fee-skip.
-  GoGoCompare also matches `merchant_domains`.
 - **2026-08-27** — Added [gogocompare](./product/gogocompare.md) (catalog
   cashback ranker; no scrape). Salt Edge Connect is keys-gated. Slip OCR is
   QR then Tesseract text.

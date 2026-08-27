@@ -1,30 +1,45 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  NotFoundException,
+  Post,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBody, ApiTags } from '@nestjs/swagger';
 
-import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
-import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 
+import { isCompareEnabled } from './compare-enabled';
 import { CompareService } from './compare.service';
+import { CompareRankDto } from './dto/compare-rank.dto';
 
 @ApiTags('compare')
 @Controller('compare')
-@TermsAccess('current_required')
 export class CompareController {
-  constructor(private readonly compare: CompareService) {}
+  constructor(private readonly compareService: CompareService) {}
 
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @Post('rank')
+  @UseGuards(OptionalFirebaseAuthGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30 })
-  @ApiSecurity('access-token')
-  @ApiBearerAuth()
-  @Get('quotes')
-  quotes(@Query('q') q?: string, @Query('amount_minor') amountMinor?: string) {
-    const n = Number(amountMinor);
-    return this.compare.quotes(
-      q ?? '',
-      Number.isFinite(n) && n > 0 ? Math.round(n) : undefined,
-    );
+  @ApiBody({ type: CompareRankDto })
+  async rank(
+    @Body() body: CompareRankDto,
+    @Req() req: { user?: { sub?: string; userId?: string } },
+  ) {
+    if (!isCompareEnabled()) {
+      throw new NotFoundException({
+        code: 'COMPARE_DISABLED',
+        message: 'Not found',
+      });
+    }
+    const userId = req.user?.sub ?? req.user?.userId;
+    return this.compareService.rank({
+      items: body.items,
+      country: body.country,
+      authenticated: typeof userId === 'string' && userId.length > 0,
+    });
   }
 }

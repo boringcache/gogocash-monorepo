@@ -134,7 +134,7 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   },
   {
     file: "src/screens/CustomerCompareScreen.tsx",
-    why: "GoGoCompare search/amount boxes; unlaunched surface, not yet signed off against Personal Information.",
+    why: "P0 paste boxes; founder has not signed off the Personal Information shape on this surface.",
   },
   {
     file: "src/screens/home/DesktopGoLinkBanner.tsx",
