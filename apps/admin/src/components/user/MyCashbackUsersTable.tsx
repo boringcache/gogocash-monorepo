@@ -19,7 +19,7 @@ import { formatPhoneDisplay } from "@/utils/helper";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canFetchForCountrySet } from "@/lib/rbac";
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import CopyButton from "@/components/ui/CopyButton";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
@@ -42,17 +42,29 @@ type ListQuery = {
 export default function MyCashbackUsersTable() {
   const cardList = useAdminCardList();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const searchFromUrl = searchParams.get("search")?.trim() ?? "";
   const { countrySet = "all" } = usePermissions();
   const canFetch = canFetchForCountrySet(countrySet);
-  const [searchInput, setSearchInput] = useState("");
+  const [searchInput, setSearchInput] = useState(searchFromUrl);
   const [{ page, search: searchQuery, sort, status, banned }, setListQuery] =
     useState<ListQuery>({
       page: 1,
-      search: "",
+      search: searchFromUrl,
       sort: "newest",
       status: "",
       banned: "",
     });
+  const [prevSearchFromUrl, setPrevSearchFromUrl] = useState(searchFromUrl);
+  if (searchFromUrl !== prevSearchFromUrl) {
+    setPrevSearchFromUrl(searchFromUrl);
+    setSearchInput(searchFromUrl);
+    setListQuery((prev) => ({
+      ...prev,
+      search: searchFromUrl,
+      page: 1,
+    }));
+  }
 
   useEffect(() => {
     const trimmed = searchInput.trim();

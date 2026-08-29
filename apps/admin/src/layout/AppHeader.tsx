@@ -7,8 +7,14 @@ import UserDropdown from "@/components/header/UserDropdown";
 import AdminBrandMark from "@/components/common/AdminBrandMark";
 import { isAdminOverlayNav, useSidebar } from "@/context/SidebarContext";
 import { useApi } from "@/hooks/useApi";
+import { listMyCashbackUsers } from "@/lib/api/myCashbackUsersApi";
 import { publishAdminHeaderBottom } from "@/lib/adminResponsive";
-import type { DataWithdrawsList, RegularUser, Offer } from "@/types/api";
+import {
+  createSearchGenerationGate,
+  resolveGlobalSearchHref,
+  searchGlobalAdminCatalog,
+  type GlobalDashboardSearchResults,
+} from "@/lib/globalDashboardSearch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import React, {
@@ -28,20 +34,32 @@ const AppHeader: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
-  const [previewResults, setPreviewResults] = useState<{
-    users: RegularUser[];
-    offers: Offer[];
-    withdraws: DataWithdrawsList[];
-  }>({ users: [], offers: [], withdraws: [] });
+  const [previewResults, setPreviewResults] =
+    useState<GlobalDashboardSearchResults>({
+      users: [],
+      mycashbackUsers: [],
+      offers: [],
+      withdraws: [],
+    });
   const searchBoundaryRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const previewOpenRef = useRef(previewOpen);
   const { getUsers, getOffers, getWithdraws } = useApi();
-  const apiRef = useRef({ getUsers, getOffers, getWithdraws });
+  const apiRef = useRef({
+    getUsers,
+    getOffers,
+    getWithdraws,
+    listMyCashbackUsers,
+  });
   const router = useRouter();
 
   useEffect(() => {
-    apiRef.current = { getUsers, getOffers, getWithdraws };
+    apiRef.current = {
+      getUsers,
+      getOffers,
+      getWithdraws,
+      listMyCashbackUsers,
+    };
   }, [getUsers, getOffers, getWithdraws]);
 
   useEffect(() => {
@@ -102,53 +120,55 @@ const AppHeader: React.FC = () => {
     };
   }, []);
 
-  const searchCancelledRef = useRef(false);
+  const searchGenerationRef = useRef(createSearchGenerationGate());
 
   // Debounced search and fetch preview results (use apiRef to avoid effect re-running on every render)
   useEffect(() => {
+    const seq = searchGenerationRef.current.begin();
     if (!searchQuery.trim()) {
       startTransition(() => {
-        setPreviewResults({ users: [], offers: [], withdraws: [] });
+        setPreviewResults({
+          users: [],
+          mycashbackUsers: [],
+          offers: [],
+          withdraws: [],
+        });
         setPreviewOpen(false);
+        setSearchLoading(false);
       });
       return;
     }
 
-    searchCancelledRef.current = false;
     const t = setTimeout(() => {
-      const { getUsers: gU, getOffers: gO, getWithdraws: gW } = apiRef.current;
+      const api = apiRef.current;
       setSearchLoading(true);
       setPreviewOpen(true);
 
-      Promise.all([
-        gU({ search: searchQuery.trim(), limit: PREVIEW_LIMIT, page: 1 }).then(
-          (r) => (searchCancelledRef.current ? [] : (r.data ?? [])),
-        ),
-        gO({ search: searchQuery.trim(), limit: PREVIEW_LIMIT, page: 1 }).then(
-          (r) => (searchCancelledRef.current ? [] : (r.data ?? [])),
-        ),
-        gW({ search: searchQuery.trim(), limit: PREVIEW_LIMIT, page: 1 }).then(
-          (r) => (searchCancelledRef.current ? [] : (r.data ?? [])),
-        ),
-      ])
-        .then(([users, offers, withdraws]) => {
-          if (!searchCancelledRef.current) {
-            setPreviewResults({ users, offers, withdraws });
+      void searchGlobalAdminCatalog(searchQuery, api, { limit: PREVIEW_LIMIT })
+        .then((results) => {
+          if (searchGenerationRef.current.isCurrent(seq)) {
+            setPreviewResults(results);
           }
         })
         .catch(() => {
-          if (!searchCancelledRef.current) {
-            setPreviewResults({ users: [], offers: [], withdraws: [] });
+          if (searchGenerationRef.current.isCurrent(seq)) {
+            setPreviewResults({
+              users: [],
+              mycashbackUsers: [],
+              offers: [],
+              withdraws: [],
+            });
           }
         })
         .finally(() => {
-          if (!searchCancelledRef.current) setSearchLoading(false);
+          if (searchGenerationRef.current.isCurrent(seq)) {
+            setSearchLoading(false);
+          }
         });
     }, SEARCH_DEBOUNCE_MS);
 
     return () => {
       clearTimeout(t);
-      searchCancelledRef.current = true;
     };
   }, [searchQuery]);
 
@@ -169,14 +189,10 @@ const AppHeader: React.FC = () => {
   const handleGlobalSearchSubmit = useCallback(
     (e: FormEvent) => {
       e.preventDefault();
-      if (previewResults.users[0])
-        router.push(`/users?highlight=${previewResults.users[0]._id}`);
-      else if (previewResults.offers[0])
-        router.push(`/brands/${previewResults.offers[0]._id}`);
-      else if (previewResults.withdraws[0])
-        router.push(`/withdraw/${previewResults.withdraws[0]._id}`);
-      else if (searchQuery.trim())
-        router.push(`/users?search=${encodeURIComponent(searchQuery.trim())}`);
+      const trimmed = searchQuery.trim();
+      if (trimmed) {
+        router.push(resolveGlobalSearchHref(trimmed, previewResults));
+      }
       setPreviewOpen(false);
     },
     [previewResults, router, searchQuery],
