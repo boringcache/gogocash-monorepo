@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -33,6 +34,7 @@ import { AdminActor } from '../activity/admin-activity.actor';
 import {
   HQ_ACCESS,
   assertInScope,
+  isHqCountrySet,
   marketCodesOf,
   type AdminGeoAccess,
 } from '../scope/admin-geo-scope';
@@ -48,6 +50,20 @@ const CONSUMED_OTP_HASH = 'consumed';
 
 const PHONE_NO_EMAIL_MESSAGE =
   'Cannot send a phone code: this MyCashback account has no single email. Use the email channel, or the adjudication CLI for contested accounts.';
+
+const HQ_ONLY_MESSAGE = 'MyCashback linking is limited to HQ operators.';
+
+const USER_NOT_LINKABLE_MESSAGE = 'This user cannot be linked.';
+
+const LIVE_OTP_MESSAGE =
+  'A verification is already in progress for this contact.';
+
+const REQUEST_ACCEPTED_MESSAGE =
+  'If a MyCashback account matches that contact, a verification code was sent to its email. SMS is not available.';
+
+function isDuplicateKey(error: unknown): boolean {
+  return (error as { code?: number })?.code === 11000;
+}
 
 export type AdminMyCashbackClaimResult = {
   linked: string[];
@@ -75,15 +91,14 @@ export class AdminMyCashbackClaimService {
     dto: AdminMyCashbackClaimRequestDto,
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ success: true; message: string }> {
+    this.assertHq(access);
     const userId = await this.requireInScopeUser(dto.userId, access);
     const channel = dto.channel === 'phone' ? 'phone' : 'email';
     const rawTarget = dto.target.trim();
     const target = this.normalizeTarget(channel, rawTarget);
     const candidates = await this.resolveCandidates(channel, target, rawTarget);
     if (candidates.length === 0) {
-      throw new NotFoundException(
-        'No MyCashback account matches that contact.',
-      );
+      return { success: true, message: REQUEST_ACCEPTED_MESSAGE };
     }
     if (candidates.length > MAX_ACCOUNTS_PER_CLAIM) {
       throw new ConflictException(
@@ -97,26 +112,62 @@ export class AdminMyCashbackClaimService {
       throw new BadRequestException(PHONE_NO_EMAIL_MESSAGE);
     }
 
-    const otp = randomInt(100000, 1_000_000).toString();
-    const otpHash = await hashOtp(otp);
     await this.otpModel
-      .findOneAndUpdate(
-        { userId, channel, target },
-        {
-          $set: {
-            otpHash,
-            deliveryEmail,
-            expiresAt: new Date(Date.now() + OTP_TTL_MS),
-            attempts: 0,
-            verified: false,
-          },
-        },
-        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
-      )
+      .deleteMany({
+        channel,
+        target,
+        verified: { $ne: true },
+        expiresAt: { $lte: new Date() },
+      })
       .exec();
 
+    const live = await this.otpModel
+      .findOne({
+        channel,
+        target,
+        userId: { $ne: userId },
+        verified: { $ne: true },
+        otpHash: { $ne: CONSUMED_OTP_HASH },
+        expiresAt: { $gt: new Date() },
+      })
+      .select({ _id: 1 })
+      .lean()
+      .exec();
+    if (live) {
+      throw new ConflictException(LIVE_OTP_MESSAGE);
+    }
+
+    const otp = randomInt(100000, 1_000_000).toString();
+    const otpHash = await hashOtp(otp);
     try {
-      await this.emailService.sendOtp(deliveryEmail, otp);
+      await this.otpModel
+        .findOneAndUpdate(
+          { userId, channel, target },
+          {
+            $set: {
+              otpHash,
+              deliveryEmail,
+              expiresAt: new Date(Date.now() + OTP_TTL_MS),
+              attempts: 0,
+              verified: false,
+            },
+          },
+          { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+        )
+        .exec();
+    } catch (error) {
+      if (isDuplicateKey(error)) {
+        throw new ConflictException(LIVE_OTP_MESSAGE);
+      }
+      throw error;
+    }
+
+    try {
+      await this.emailService.sendMyCashbackLinkOtp({
+        to: deliveryEmail,
+        otp,
+        userHint: this.maskUserId(userId),
+      });
     } catch (error) {
       await this.otpModel.deleteOne({ userId, channel, target }).exec();
       throw error;
@@ -150,6 +201,7 @@ export class AdminMyCashbackClaimService {
     dto: AdminMyCashbackClaimVerifyDto,
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ success: true } & AdminMyCashbackClaimResult> {
+    this.assertHq(access);
     const userId = await this.requireInScopeUser(dto.userId, access);
     const channel = dto.channel === 'phone' ? 'phone' : 'email';
     const target = this.normalizeTarget(channel, dto.target);
@@ -243,14 +295,32 @@ export class AdminMyCashbackClaimService {
     return { success: true, ...result };
   }
 
+  private assertHq(access: AdminGeoAccess): void {
+    if (!isHqCountrySet(access.countrySet)) {
+      throw new ForbiddenException(HQ_ONLY_MESSAGE);
+    }
+  }
+
   private async requireInScopeUser(
     rawId: string,
     access: AdminGeoAccess,
   ): Promise<Types.ObjectId> {
     const userId = requireObjectId(rawId, 'user id');
-    const user = await this.userModel.findById(userId).exec();
+    const user = await this.userModel
+      .findById(userId)
+      .select({
+        market: 1,
+        country: 1,
+        disabled: 1,
+        anonymized_at: 1,
+        deletion_requested_at: 1,
+      })
+      .exec();
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+    if (user.disabled || user.anonymized_at || user.deletion_requested_at) {
+      throw new BadRequestException(USER_NOT_LINKABLE_MESSAGE);
     }
     assertInScope(marketCodesOf(user), access.countrySet);
     return userId;
@@ -285,7 +355,7 @@ export class AdminMyCashbackClaimService {
       if (variants.length === 0) return [];
       docs = (await this.myCashbackModel
         .find({ phoneNumber: { $in: variants } })
-        .select({ phoneNumber: 1, email: 1 })
+        .select({ phoneNumber: 1, email: 1, banned: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()
         .exec()) as unknown as Array<ClaimCandidate & { _id: unknown }>;
@@ -293,7 +363,8 @@ export class AdminMyCashbackClaimService {
       const values = [...new Set([provenContact, rawTarget.trim()])];
       docs = (await this.myCashbackModel
         .find({ email: { $in: values } })
-        .select({ phoneNumber: 1, email: 1 })
+        .collation({ locale: 'en', strength: 2 })
+        .select({ phoneNumber: 1, email: 1, banned: 1 })
         .limit(MAX_ACCOUNTS_PER_CLAIM + 1)
         .lean()
         .exec()) as unknown as Array<ClaimCandidate & { _id: unknown }>;
@@ -303,6 +374,7 @@ export class AdminMyCashbackClaimService {
       id: String(doc._id),
       phoneNumber: doc.phoneNumber,
       email: doc.email,
+      banned: doc.banned,
     }));
     const { claimable, rejected } = decideClaimableAccounts(
       channel,
@@ -319,7 +391,8 @@ export class AdminMyCashbackClaimService {
         'This contact is linked to too many MyCashback accounts to claim automatically.',
       );
     }
-    return mapped.filter((row) => claimable.includes(row.id));
+    const allowed = mapped.filter((row) => claimable.includes(row.id));
+    return allowed.filter((row) => row.banned !== true);
   }
 
   private async linkAccounts(
@@ -349,9 +422,14 @@ export class AdminMyCashbackClaimService {
         }
         continue;
       }
-      await this.userModel
+      const updated = await this.userModel
         .updateOne(
-          { _id: userId },
+          {
+            _id: userId,
+            disabled: { $ne: true },
+            anonymized_at: null,
+            deletion_requested_at: null,
+          },
           {
             $addToSet: { mycashback_linked_ids: objectId },
             $set: {
@@ -363,6 +441,9 @@ export class AdminMyCashbackClaimService {
           { session },
         )
         .exec();
+      if (updated.matchedCount !== 1) {
+        throw new BadRequestException(USER_NOT_LINKABLE_MESSAGE);
+      }
       linked.push(candidate.id);
     }
 
@@ -373,5 +454,11 @@ export class AdminMyCashbackClaimService {
     const [local, domain] = email.split('@');
     if (!local || !domain) return '***';
     return `${local.slice(0, 1)}***@${domain}`;
+  }
+
+  private maskUserId(userId: Types.ObjectId): string {
+    const raw = String(userId);
+    if (raw.length < 4) return '****';
+    return `…${raw.slice(-4)}`;
   }
 }

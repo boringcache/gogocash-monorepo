@@ -46,6 +46,7 @@ import {
   type TopBrandConfigEntry,
 } from "@/types/api";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
+import { mockPhoneMatchKey } from "@/lib/mockMyCashbackContact";
 import type { AdminGeoScope } from "@/lib/rbac/geoScope";
 import { sortUsers, type UserSort } from "@/lib/userSort";
 
@@ -1011,8 +1012,57 @@ type WithdrawDetailUserPatch = Partial<{
   birthdate: string;
   wallet: string;
   gogopassActive: boolean;
+  hasLinkedMyCashback: boolean;
 }>;
 const withdrawDetailUserEdits: Record<string, WithdrawDetailUserPatch> = {};
+
+function seedMockMyCashbackOwners(): Map<string, string> {
+  const owners = new Map<string, string>();
+  for (const row of mockMyCashback) {
+    const match = /^mcb(\d+)$/i.exec(String(row._id));
+    if (!match) continue;
+    const n = Number(match[1]);
+    if (n % 2 === 1) owners.set(String(row._id), `u${n}`);
+  }
+  return owners;
+}
+
+/** Odd `mcbN` rows start owned by `uN` so mock verify can surface unique-index conflicts. */
+let mockMyCashbackOwners = seedMockMyCashbackOwners();
+
+export function __resetWithdrawDetailUserEditsForTest() {
+  for (const key of Object.keys(withdrawDetailUserEdits)) {
+    delete withdrawDetailUserEdits[key];
+  }
+  mycashbackClaimOtpSessions.clear();
+  mockMyCashbackOwners = seedMockMyCashbackOwners();
+  mockMyCashback.forEach((row, index) => {
+    row.hasLinkedGoGoCashUser = index % 2 === 0;
+  });
+}
+
+/** Odd `uN` rows stay linked (u1 Linked badge). Even rows are unlinked so the Link card is clickable locally. */
+function mockUserHasLinkedMyCashback(userId: string): boolean {
+  const match = /^u(\d+)$/i.exec(userId.trim());
+  if (!match) return false;
+  return Number(match[1]) % 2 === 1;
+}
+
+function findMockMyCashback(
+  channel: "email" | "phone",
+  target: string,
+): (typeof mockMyCashback)[number] | undefined {
+  if (channel === "email") {
+    return mockMyCashback.find(
+      (row) => String(row.email ?? "").toLowerCase() === target,
+    );
+  }
+  const want = mockPhoneMatchKey(target);
+  if (!want) return undefined;
+  return mockMyCashback.find(
+    (row) => mockPhoneMatchKey(String(row.phoneNumber ?? "")) === want,
+  );
+}
 /** Mock-only: user ids for which admin requested data deletion (list/detail return empty + anonymized user). */
 const withdrawUserDataDeleted = new Set<string>();
 
@@ -1042,32 +1092,53 @@ function resolveWithdrawRouteSegmentToUserId(routeSegment: string): string {
   return raw || "u1";
 }
 
+function namesFromUsername(username: string): {
+  fullName: string;
+  firstName: string;
+  lastName: string;
+} {
+  const fullName = fullNameFromUsername(username);
+  const parts = fullName.split(" ").filter(Boolean);
+  return {
+    fullName,
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" "),
+  };
+}
+
 function buildWithdrawDetailUser(userId: string) {
-  const base = mockWithdrawDetail.user;
   const edits = withdrawDetailUserEdits[userId];
+  const linked = { hasLinkedMyCashback: mockUserHasLinkedMyCashback(userId) };
+  // u1 keeps the canonical Alice fixture. Spreading it onto other users leaked
+  // her name and legacy MyCashback email onto unlinked members (Bob as Alice).
+  if (userId === "u1") {
+    return { ...mockWithdrawDetail.user, ...linked, ...edits };
+  }
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { ...base, _id: userId, ...edits };
+    return { _id: userId, ...linked, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
-  const next = {
-    ...base,
+  return {
     _id: u._id,
     username: u.username,
     email: u.email,
     mobile: u.mobile,
     emails: [u.email],
     mobiles: u.mobile ? [u.mobile] : [],
-    fullName: fullNameFromUsername(u.username),
+    ...namesFromUsername(u.username),
     gender: genderLabel,
     birthdate: u.birthdate ?? "",
     wallet: u.address,
     country: u.country,
     subscriptionPlan: u.subscriptionPlan,
     creditScore: u.creditScore,
+    createdAt: u.createdAt,
+    updatedAt: u.updatedAt,
+    ...linked,
+    ...edits,
   };
-  return { ...next, ...edits };
 }
 
 function emptyWithdrawDetailForDeletedUser(userId: string) {
@@ -2084,7 +2155,12 @@ function handleMockGET(
     if (m) {
       const n = parseInt(m[1], 10);
       const idx = (n - 1) % mockMyCashback.length;
-      return ok([mockMyCashback[idx]]);
+      const row = mockMyCashback[idx];
+      if (!row) return ok([]);
+      if (mockMyCashbackOwners.get(String(row._id)) !== `u${n}`) {
+        return ok([]);
+      }
+      return ok([row]);
     }
     return ok([]);
   }
@@ -2308,20 +2384,12 @@ async function handleMockPOST(
       return jsonErr(400, { message: "userId and target are required" });
     }
     const target = channel === "email" ? raw.toLowerCase() : raw;
-    const match =
-      channel === "email"
-        ? mockMyCashback.find(
-            (row) => String(row.email ?? "").toLowerCase() === target,
-          )
-        : mockMyCashback.find(
-            (row) =>
-              String(row.phoneNumber ?? "") === target ||
-              String(row.phoneNumber ?? "").replace(/\D/g, "") ===
-                target.replace(/\D/g, ""),
-          );
+    const match = findMockMyCashback(channel, target);
     if (!match) {
-      return jsonErr(404, {
-        message: "No MyCashback account matches that contact.",
+      return ok({
+        success: true,
+        message:
+          "If a MyCashback account matches that contact, a verification code was sent to its email. SMS is not available.",
       });
     }
     if (channel === "phone" && !String(match.email ?? "").trim()) {
@@ -2368,21 +2436,40 @@ async function handleMockPOST(
     if (code !== MOCK_USER_CONTACT_OTP) {
       return jsonErr(400, { message: "Invalid code" });
     }
-    const match =
-      channel === "email"
-        ? mockMyCashback.find(
-            (row) => String(row.email ?? "").toLowerCase() === target,
-          )
-        : mockMyCashback.find(
-            (row) =>
-              String(row.phoneNumber ?? "") === target ||
-              String(row.phoneNumber ?? "").replace(/\D/g, "") ===
-                target.replace(/\D/g, ""),
-          );
+    const match = findMockMyCashback(channel, target);
     mycashbackClaimOtpSessions.delete(`${userId}|${channel}|${target}`);
+    if (!match?._id) {
+      return jsonErr(404, {
+        message: "No MyCashback account matches that contact.",
+      });
+    }
+    const mcbId = String(match._id);
+    const owner = mockMyCashbackOwners.get(mcbId);
+    if (owner === userId) {
+      return ok({
+        success: true,
+        linked: [],
+        conflicted: [],
+        alreadyLinked: [mcbId],
+      });
+    }
+    if (owner) {
+      return ok({
+        success: true,
+        linked: [],
+        conflicted: [mcbId],
+        alreadyLinked: [],
+      });
+    }
+    mockMyCashbackOwners.set(mcbId, userId);
+    match.hasLinkedGoGoCashUser = true;
+    withdrawDetailUserEdits[userId] = {
+      ...withdrawDetailUserEdits[userId],
+      hasLinkedMyCashback: true,
+    };
     return ok({
       success: true,
-      linked: match?._id ? [String(match._id)] : [],
+      linked: [mcbId],
       conflicted: [],
       alreadyLinked: [],
     });

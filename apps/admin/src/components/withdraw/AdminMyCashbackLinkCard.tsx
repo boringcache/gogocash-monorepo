@@ -12,25 +12,34 @@ import {
   type AdminMyCashbackClaimChannel,
 } from "@/lib/api/adminMyCashbackClaimApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  MOCK_CLAIM_OTP,
+  mockMyCashbackContactForUserId,
+} from "@/lib/mockMyCashbackContact";
 
 type Props = {
   userId: string;
   linked: boolean;
   onLinked?: () => void;
+  showMockOtpHint?: boolean;
 };
 
 export default function AdminMyCashbackLinkCard({
   userId,
   linked,
   onLinked,
+  showMockOtpHint = false,
 }: Props) {
-  const { can } = usePermissions();
+  const { can, isHq } = usePermissions();
+  const mockContact = showMockOtpHint
+    ? mockMyCashbackContactForUserId(userId)
+    : null;
   const [channel, setChannel] = useState<AdminMyCashbackClaimChannel>("email");
   const [target, setTarget] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState<"idle" | "sending" | "verifying">("idle");
 
-  if (linked || !can("withdraw:approve") || !userId) {
+  if (linked || !isHq || !can("withdraw:approve") || !userId) {
     return null;
   }
 
@@ -47,7 +56,11 @@ export default function AdminMyCashbackLinkCard({
         channel,
         target: target.trim(),
       });
-      toast.success(result.message);
+      toast.success(
+        showMockOtpHint
+          ? `${result.message} Enter OTP: ${MOCK_CLAIM_OTP} (mock)`
+          : result.message,
+      );
     } catch (error) {
       toast.error(
         getApiErrorMessage(
@@ -104,10 +117,17 @@ export default function AdminMyCashbackLinkCard({
         Link MyCashback account
       </h4>
       <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
-        Send a code to the email or phone stored on the MyCashback account — not
-        the GoGoCash profile fields above. Admin-only.
+        Send a code to the email stored on the MyCashback account — not the
+        GoGoCash profile fields above. Phone is a lookup only: the code is
+        emailed, SMS is not available. HQ admin-only.
       </p>
-      <form className="flex flex-col gap-3" onSubmit={(e) => void send(e)}>
+      {mockContact ? (
+        <p className="mb-4 text-xs text-amber-800 dark:text-amber-300">
+          Mock: {mockContact.email} or {mockContact.phone}. OTP {MOCK_CLAIM_OTP}
+          .
+        </p>
+      ) : null}
+      <form className="flex flex-col gap-3" onSubmit={(e) => void verify(e)}>
         <fieldset className="flex gap-4">
           <legend className="sr-only">Contact channel</legend>
           {(["email", "phone"] as const).map((value) => (
@@ -120,7 +140,10 @@ export default function AdminMyCashbackLinkCard({
                 name="mycashback-claim-channel"
                 value={value}
                 checked={channel === value}
-                onChange={() => setChannel(value)}
+                onChange={() => {
+                  setChannel(value);
+                  setCode("");
+                }}
               />
               {value === "email" ? "Email" : "Phone"}
             </label>
@@ -142,8 +165,9 @@ export default function AdminMyCashbackLinkCard({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
-            type="submit"
+            type="button"
             disabled={busy !== "idle"}
+            onClick={(e) => void send(e)}
             className="border-brand-600 text-brand-600 hover:bg-brand-50 dark:border-brand-500 dark:text-brand-400 dark:hover:bg-brand-950/40 rounded-lg border bg-white px-3 py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-900"
           >
             {busy === "sending" ? "Sending…" : "Send OTP"}
@@ -151,16 +175,17 @@ export default function AdminMyCashbackLinkCard({
           <Input
             id="wd-mcb-claim-code"
             type="text"
+            inputMode="numeric"
             autoComplete="one-time-code"
+            maxLength={6}
             placeholder="OTP"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             className="h-9 w-28 font-mono text-sm"
           />
           <button
-            type="button"
+            type="submit"
             disabled={busy !== "idle"}
-            onClick={(e) => void verify(e)}
             className="rounded-lg border border-gray-300 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-white/[0.02] dark:text-gray-200 dark:hover:bg-gray-700"
           >
             {busy === "verifying" ? "Verifying…" : "Link"}
