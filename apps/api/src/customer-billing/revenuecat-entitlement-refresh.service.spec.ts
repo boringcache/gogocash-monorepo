@@ -29,6 +29,7 @@ const options: RevenueCatOptions = {
   entitlementId: 'gogopass',
   pilotUserIds: [],
   productIds: ['annual', 'monthly'],
+  purchaseOpensAt: null,
   restoreBehavior: 'keep_original',
   tierId: '65f0c0ffee1234567890abce',
   webhookAuthorization: 'authorization',

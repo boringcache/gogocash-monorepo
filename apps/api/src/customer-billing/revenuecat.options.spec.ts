@@ -2,6 +2,7 @@ import {
   createRevenueCatOptions,
   GOGOPASS_LAUNCH_PRODUCT_IDS,
   GOGOPASS_REQUIRED_V2_PRODUCT_IDS,
+  GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT,
 } from './revenuecat.options';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -43,6 +44,7 @@ describe('createRevenueCatOptions', () => {
       apiKey: '',
       enabled: false,
       productIds: ['gogopass_annual_thb', 'gogopass_monthly_thb'],
+      purchaseOpensAt: null,
       tierId: '65f0c0ffee1234567890abcd',
       webhookAuthorization: '',
       webhookHmacSecret: '',
@@ -81,11 +83,37 @@ describe('createRevenueCatOptions', () => {
       entitlementId: 'gogopass',
       pilotUserIds: ['65f0c0ffee1234567890abce', '65f0c0ffee1234567890abcf'],
       productIds: [...GOGOPASS_LAUNCH_PRODUCT_IDS].sort(),
+      purchaseOpensAt: null,
       restoreBehavior: 'keep_original',
       tierId: '65f0c0ffee1234567890abcd',
       webhookAuthorization: `Bearer ${'a'.repeat(64)}`,
       webhookHmacSecret: 'b'.repeat(64),
     });
+  });
+
+  it('parses REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT and rejects malformed instants', () => {
+    expect(
+      createRevenueCatOptions({
+        ...complete,
+        REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT:
+          GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT,
+      }).purchaseOpensAt?.toISOString(),
+    ).toBe('2026-08-31T17:00:00.000Z');
+    expect(() =>
+      createRevenueCatOptions({
+        ...complete,
+        REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT: 'not-a-date',
+      }),
+    ).toThrow('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
+  });
+
+  it('documents the scheduled Bangkok purchase open instant', () => {
+    expect(GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT).toBe(
+      '2026-09-01T00:00:00+07:00',
+    );
+    expect(new Date(GOGOPASS_SCHEDULED_PURCHASE_OPENS_AT).toISOString()).toBe(
+      '2026-08-31T17:00:00.000Z',
+    );
   });
 
   it('rejects an enabled allowlist that omits launch v2 products', () => {
@@ -193,6 +221,8 @@ describe('createRevenueCatOptions', () => {
       expect(envExample).toContain(productId);
       expect(railwayMatrix).toContain(productId);
     }
+    expect(envExample).toContain('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
+    expect(railwayMatrix).toContain('REVENUECAT_GOGOPASS_PURCHASE_OPENS_AT');
     expect(railwayMatrix).toContain('REVENUECAT_ENTITLEMENTS_ENABLED=false');
     expect(railwayMatrix).toContain('EXPO_PUBLIC_ENABLE_GOGOPASS=0');
   });
