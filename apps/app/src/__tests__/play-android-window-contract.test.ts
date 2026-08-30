@@ -16,8 +16,10 @@ const plugin = require("../../plugins/withPlayAndroidWindow.js") as {
     props: GradleProperty[],
   ) => GradleProperty[];
   applyPlayMainActivity: (contents: string, language: "java" | "kt") => string;
+  applyPlayAppBuildGradle: (contents: string) => string;
   applyPlayStyles: (styles: StylesXml) => StylesXml;
   EDGE_TO_EDGE_GRADLE_KEYS: readonly string[];
+  ACTIVITY_ARTIFACT: string;
 };
 
 type ManifestAttrs = Record<string, string>;
@@ -111,7 +113,11 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     // actual pre-15 enable. Setting the Expo key only emits a warning.
     expect(appConfig).not.toMatch(/edgeToEdgeEnabled\s*:/);
     expect(pluginSource).toMatch(/upsertGradleProperty\(\s*next,\s*key,\s*"true"/);
-    expect(pluginSource).toContain("androidx.activity.EdgeToEdge.enable");
+    expect(pluginSource).toContain(
+      "WindowCompat.setDecorFitsSystemWindows",
+    );
+    expect(pluginSource).toContain("withAppBuildGradle");
+    expect(pluginSource).toContain(plugin.ACTIVITY_ARTIFACT);
     expect(pluginSource).toMatch(
       /withFinalizedMod\(\s*config,\s*\[\s*"android"/,
     );
@@ -193,14 +199,58 @@ describe("Play Android window contract (release 81 / large-screen + edge-to-edge
     }
   });
 
-  it("MainActivity > given Expo Kotlin onCreate > then androidx EdgeToEdge.enable is injected once", () => {
+  it("MainActivity > given Expo Kotlin onCreate > then WindowCompat edge-to-edge is injected once", () => {
     const once = plugin.applyPlayMainActivity(EXPO_KOTLIN_MAIN_ACTIVITY, "kt");
-    expect(once).toContain("androidx.activity.EdgeToEdge.enable(this)");
-    expect(once.indexOf("EdgeToEdge.enable")).toBeGreaterThan(
+    expect(once).toContain(
+      "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)",
+    );
+    expect(once.indexOf("WindowCompat.setDecorFitsSystemWindows")).toBeGreaterThan(
       once.indexOf("super.onCreate"),
     );
     const twice = plugin.applyPlayMainActivity(once, "kt");
-    expect(twice.match(/EdgeToEdge\.enable/g)).toHaveLength(1);
+    expect(twice.match(/WindowCompat\.setDecorFitsSystemWindows/g)).toHaveLength(
+      1,
+    );
+  });
+
+  it("MainActivity > given a prior EdgeToEdge.enable injection > then it is rewritten to WindowCompat", () => {
+    const stale = `class MainActivity : ReactActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(null)
+    androidx.activity.EdgeToEdge.enable(this)
+  }
+}
+`;
+    const next = plugin.applyPlayMainActivity(stale, "kt");
+    expect(next).toContain("WindowCompat.setDecorFitsSystemWindows");
+    expect(next).not.toContain("EdgeToEdge.enable");
+  });
+
+  it("app/build.gradle > given Expo Groovy dependencies > then androidx.activity is on :app classpath", () => {
+    const gradle = `android {
+    namespace 'co.gogocash.app'
+}
+dependencies {
+    implementation("com.facebook.react:react-android")
+}
+`;
+    const once = plugin.applyPlayAppBuildGradle(gradle);
+    expect(once).toContain(`implementation("${plugin.ACTIVITY_ARTIFACT}")`);
+    expect(once.indexOf("androidx.activity:activity")).toBeGreaterThan(
+      once.indexOf("dependencies {"),
+    );
+    const twice = plugin.applyPlayAppBuildGradle(once);
+    expect(twice.match(/androidx\.activity:activity:1\.9\.3/g)).toHaveLength(1);
+  });
+
+  it("app/build.gradle > given activity-ktx already listed > then still pins activity 1.9.3", () => {
+    const gradle = `dependencies {
+    implementation("androidx.activity:activity-ktx:1.11.0")
+}
+`;
+    const next = plugin.applyPlayAppBuildGradle(gradle);
+    expect(next).toContain(`implementation("${plugin.ACTIVITY_ARTIFACT}")`);
+    expect(next).toContain("androidx.activity:activity-ktx:1.11.0");
   });
 
   it("styles > given an Android 15 opt-out > then enforcement is restored", () => {

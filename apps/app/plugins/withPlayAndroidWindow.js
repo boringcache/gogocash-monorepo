@@ -18,6 +18,7 @@ const {
   createRunOncePlugin,
   withAndroidManifest,
   withAndroidStyles,
+  withAppBuildGradle,
   withFinalizedMod,
   withGradleProperties,
   withMainActivity,
@@ -30,7 +31,15 @@ const EDGE_TO_EDGE_GRADLE_KEYS = [
 ];
 const OPT_OUT_ATTR = "android:windowOptOutEdgeToEdgeEnforcement";
 const MAIN_ACTIVITY_TAG = "gogocash-play-edge-to-edge";
-const EDGE_TO_EDGE_ENABLE = "androidx.activity.EdgeToEdge.enable(this)";
+const APP_GRADLE_TAG = "gogocash-play-edge-to-edge-dep";
+// androidx.activity.EdgeToEdge is missing from :app on EAS even with an
+// explicit activity:1.9.3 implementation (builds 6b769e74, 5612990d,
+// 75f2daca, 0c0e7d44). WindowCompat is already on the app classpath.
+const EDGE_TO_EDGE_ENABLE_KT =
+  "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)";
+const EDGE_TO_EDGE_ENABLE_JAVA =
+  "androidx.core.view.WindowCompat.setDecorFitsSystemWindows(getWindow(), false)";
+const ACTIVITY_ARTIFACT = "androidx.activity:activity:1.9.3";
 
 function eachActivity(androidManifest, visit) {
   const applications = androidManifest?.manifest?.application ?? [];
@@ -81,14 +90,44 @@ function applyPlayGradleProperties(props) {
   return next;
 }
 
+function applyPlayAppBuildGradle(contents) {
+  if (
+    contents.includes(`implementation("${ACTIVITY_ARTIFACT}")`) ||
+    contents.includes(`@generated begin ${APP_GRADLE_TAG}`)
+  ) {
+    return contents;
+  }
+  const merged = mergeContents({
+    src: contents,
+    tag: APP_GRADLE_TAG,
+    anchor: /dependencies\s*\{/,
+    offset: 1,
+    comment: "//",
+    newSrc: `    implementation("${ACTIVITY_ARTIFACT}")`,
+  });
+  if (!merged.didMerge) {
+    throw new Error(
+      "app/build.gradle is missing dependencies { }; cannot add EdgeToEdge",
+    );
+  }
+  return merged.contents;
+}
+
 function applyPlayMainActivity(contents, language) {
-  if (contents.includes("androidx.activity.EdgeToEdge.enable")) {
+  if (contents.includes("WindowCompat.setDecorFitsSystemWindows")) {
     return contents;
   }
   const statement =
-    language === "java" ? `${EDGE_TO_EDGE_ENABLE};` : EDGE_TO_EDGE_ENABLE;
+    language === "java" ? `${EDGE_TO_EDGE_ENABLE_JAVA};` : EDGE_TO_EDGE_ENABLE_KT;
+  let next = contents.replace(
+    /androidx\.activity\.EdgeToEdge\.enable\s*\(\s*this\s*\)\s*;?/,
+    statement,
+  );
+  if (next.includes("WindowCompat.setDecorFitsSystemWindows")) {
+    return next;
+  }
   const merged = mergeContents({
-    src: contents,
+    src: next,
     tag: MAIN_ACTIVITY_TAG,
     anchor: /super\.onCreate\s*\(/,
     offset: 1,
@@ -129,6 +168,18 @@ function withPlayAndroidWindow(config) {
     return modConfig;
   });
 
+  config = withAppBuildGradle(config, (modConfig) => {
+    if (modConfig.modResults.language !== "groovy") {
+      throw new Error(
+        `app/build.gradle language is ${modConfig.modResults.language}; EdgeToEdge dep expects Groovy`,
+      );
+    }
+    modConfig.modResults.contents = applyPlayAppBuildGradle(
+      modConfig.modResults.contents,
+    );
+    return modConfig;
+  });
+
   config = withMainActivity(config, (modConfig) => {
     const language = modConfig.modResults.language === "java" ? "java" : "kt";
     modConfig.modResults.contents = applyPlayMainActivity(
@@ -146,20 +197,25 @@ function withPlayAndroidWindow(config) {
   config = withFinalizedMod(config, [
     "android",
     async (modConfig) => {
-      const manifestPath = path.join(
-        modConfig.modRequest.platformProjectRoot,
-        "app/src/main/AndroidManifest.xml",
-      );
-      if (!fs.existsSync(manifestPath)) {
-        return modConfig;
+      const root = modConfig.modRequest.platformProjectRoot;
+      const manifestPath = path.join(root, "app/src/main/AndroidManifest.xml");
+      if (fs.existsSync(manifestPath)) {
+        const manifest =
+          await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath);
+        applyPlayAndroidManifest(manifest);
+        await AndroidConfig.Manifest.writeAndroidManifestAsync(
+          manifestPath,
+          manifest,
+        );
       }
-      const manifest =
-        await AndroidConfig.Manifest.readAndroidManifestAsync(manifestPath);
-      applyPlayAndroidManifest(manifest);
-      await AndroidConfig.Manifest.writeAndroidManifestAsync(
-        manifestPath,
-        manifest,
-      );
+      const gradlePath = path.join(root, "app/build.gradle");
+      if (fs.existsSync(gradlePath)) {
+        const current = fs.readFileSync(gradlePath, "utf8");
+        const next = applyPlayAppBuildGradle(current);
+        if (next !== current) {
+          fs.writeFileSync(gradlePath, next);
+        }
+      }
       return modConfig;
     },
   ]);
@@ -175,5 +231,7 @@ module.exports = createRunOncePlugin(
 module.exports.applyPlayAndroidManifest = applyPlayAndroidManifest;
 module.exports.applyPlayGradleProperties = applyPlayGradleProperties;
 module.exports.applyPlayMainActivity = applyPlayMainActivity;
+module.exports.applyPlayAppBuildGradle = applyPlayAppBuildGradle;
 module.exports.applyPlayStyles = applyPlayStyles;
 module.exports.EDGE_TO_EDGE_GRADLE_KEYS = EDGE_TO_EDGE_GRADLE_KEYS;
+module.exports.ACTIVITY_ARTIFACT = ACTIVITY_ARTIFACT;
