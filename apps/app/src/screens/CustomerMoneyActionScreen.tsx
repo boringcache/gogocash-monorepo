@@ -71,6 +71,7 @@ import {
   nextCouponApplyGeneration,
   shouldAcceptCouponPreview,
 } from "@mobile/withdraw/couponApplyGeneration";
+import { usePublicCountries } from "@mobile/i18n/usePublicCountries";
 import { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
 import {
   hasWithdrawCurrencyPrecision,
@@ -503,13 +504,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     typeof sessionSnapshot?.market === "string"
       ? sessionSnapshot.market
       : undefined;
+  // Shared by the payout tabs and the fee mirror below. Both ask the contracts
+  // helpers which rails and which fee lane a market has, and both answer wrong
+  // for a registry-only market when the registry is missing (#2185 Phase 1b).
+  const { countries: registryCountries } = usePublicCountries();
   const payoutMethodTabs = useMemo(
     () =>
       resolvePayoutMethodTabs(env.accountDataSource, {
         minipayRuntime,
         market: sessionMarket,
+        countries: registryCountries,
       }),
-    [env.accountDataSource, minipayRuntime, sessionMarket],
+    [env.accountDataSource, minipayRuntime, sessionMarket, registryCountries],
   );
   // #1906: every pill must be driven by this list. Reading only the crypto
   // boolean made the stablecoin-only rule additive — it revealed the crypto tab
@@ -611,8 +617,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
         // Without the market the mirror resolves the default (TH) lane and can
         // quote a fee the server will not charge for a non-TH member (#1905).
         sessionMarket,
+        // ...and without the registry a market outside the eight compiled seeds
+        // misses usd-lane-default, quoting the USD scalar minimum against a
+        // server that accepts the lane minimum (#2185 Phase 1b).
+        registryCountries,
       ),
-    [env.accountDataSource, walletResource.data, sessionMarket],
+    [
+      env.accountDataSource,
+      walletResource.data,
+      sessionMarket,
+      registryCountries,
+    ],
   );
 
   // Form states (methodCreate)

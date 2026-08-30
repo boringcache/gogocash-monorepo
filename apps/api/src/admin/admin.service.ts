@@ -112,7 +112,8 @@ import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
-import { parseIso2, SEEDED_COUNTRY_CODES } from '@gogocash/contracts';
+import { parseIso2 } from '@gogocash/contracts';
+import { CountriesService } from 'src/countries/countries.service';
 import { marketListFilterMatch, parseMarketListFilter } from 'src/utils/market';
 import {
   ADMIN_GEO_OUT_OF_SCOPE,
@@ -398,9 +399,14 @@ export class AdminService {
     private readonly policyMediaWrite: PolicyMediaWriteService,
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly adminActivity: AdminActivityService,
+    private readonly countries: CountriesService,
     @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
+
+  private async registeredCmsCodes(): Promise<readonly string[]> {
+    return this.countries.listIso2Codes();
+  }
 
   private async surfaceMediaCleanup<T>(
     saved: T,
@@ -3049,7 +3055,10 @@ export class AdminService {
     filter: Record<string, unknown>;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(market);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
     if (parsed.kind === 'market') {
       return {
         filter: { market: parsed.code },
@@ -3069,13 +3078,13 @@ export class AdminService {
     return { filter: { market: { $exists: false } }, identity: {} };
   }
 
-  updateBannerHome(
+  async updateBannerHome(
     updateData: UpdateBannerHomeDto,
     access: AdminGeoAccess = HQ_ACCESS,
     market?: string,
   ) {
     assertCanMutateGlobal(access);
-    requireAdminCmsMarket(market);
+    requireAdminCmsMarket(market, await this.registeredCmsCodes());
     return this.resolveHomeBannerWriteOptions(market).then(
       ({ filter, identity }) =>
         this.updateBanner(
@@ -3128,7 +3137,10 @@ export class AdminService {
     filter: Record<string, unknown>;
     identity: Record<string, unknown>;
   }> {
-    const parsed = requireAdminCmsMarket(market);
+    const parsed = requireAdminCmsMarket(
+      market,
+      await this.registeredCmsCodes(),
+    );
     if (parsed.kind === 'market') {
       return {
         filter: { target, market: parsed.code },
@@ -3154,9 +3166,11 @@ export class AdminService {
   }
 
   async getBannerHome(market?: string) {
-    requireAdminCmsMarket(market);
+    const registered = await this.registeredCmsCodes();
+    requireAdminCmsMarket(market, registered);
     const parsed = parsePublicCountryQuery(
       market === undefined || market.trim() === '' ? undefined : market,
+      registered,
     );
     if (parsed.kind === 'empty') {
       return null;
@@ -3177,9 +3191,11 @@ export class AdminService {
 
   async getSpecificPageBanner(targetValue: string, market?: string) {
     const target = requireSpecificPageBannerTarget(targetValue);
-    requireAdminCmsMarket(market);
+    const registered = await this.registeredCmsCodes();
+    requireAdminCmsMarket(market, registered);
     const parsed = parsePublicCountryQuery(
       market === undefined || market.trim() === '' ? undefined : market,
+      registered,
     );
     if (parsed.kind === 'empty') {
       return null;
@@ -3750,11 +3766,12 @@ export class AdminService {
     access: AdminGeoAccess = HQ_ACCESS,
   ): Promise<{ countries_iso: string[] }> {
     const market = parseIso2(input.market);
-    if (!market || !SEEDED_COUNTRY_CODES.includes(market)) {
+    if (!market) {
       throw new BadRequestException(
         'market must be TH or a registered country',
       );
     }
+    await this.countries.assertRegistered(market);
     assertInScope([market], access.countrySet);
 
     const existing = await this.offerModel

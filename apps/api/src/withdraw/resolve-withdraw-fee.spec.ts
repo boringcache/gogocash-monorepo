@@ -183,7 +183,7 @@ describe('resolveBaseWithdrawFee', () => {
     });
   });
 
-  it('resolveBaseWithdrawFee > given a market with no matching rule > then falls back to the scalar lane', () => {
+  it('resolveBaseWithdrawFee > given a USD-lane market with no authored rule > then uses usd-lane-default ($1 / min $5)', () => {
     const withRegions: WithdrawFeeRateLike = {
       ...feeRate,
       withdraw_regions: [
@@ -195,17 +195,70 @@ describe('resolveBaseWithdrawFee', () => {
         },
       ],
     };
-    // PH has no rule → USD scalar lane. VN rule is USD-only → a THB request
-    // from a VN user also falls through to the THB lane.
+    // PH is on the USD fee lane with no authored row → shared stablecoin
+    // constants, not the scalar minimum_withdraw_usd (10).
     expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'PH')).toEqual({
       baseFee: 1,
-      minWithdraw: 10,
+      minWithdraw: 5,
       currency: 'USD',
     });
+    // THB requests never take the USD lane default.
     expect(resolveBaseWithdrawFee(withRegions, 'THB', 'VN')).toEqual({
       baseFee: 20,
       minWithdraw: 300,
       currency: 'THB',
+    });
+  });
+
+  // #2185 Phase 1b: the whole point of usd-lane-default is the ~190 markets
+  // that exist ONLY in the live Mongo registry. The compiled SEEDED_COUNTRIES
+  // fallback holds eight, so a caller that forgets to thread the live registry
+  // silently drops every new market onto the scalar lane while admin readiness
+  // (which does pass the registry) reports `lane-default` and clears Resume.
+  it('resolveBaseWithdrawFee > given a registry-only USD-lane market > then uses usd-lane-default', () => {
+    expect(
+      resolveBaseWithdrawFee(feeRate, 'USDT', 'BR', [
+        {
+          iso2: 'BR',
+          name: 'Brazil',
+          timezone: 'America/Sao_Paulo',
+          locale_ids: ['en'],
+          payout_rails: ['crypto'],
+          fee_lane: 'USD',
+        },
+      ]),
+    ).toEqual({
+      baseFee: 1,
+      minWithdraw: 5,
+      currency: 'USD',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given a market absent from the passed registry > then falls through to the scalar lane', () => {
+    expect(resolveBaseWithdrawFee(feeRate, 'USDT', 'BR', [])).toEqual({
+      baseFee: 1,
+      minWithdraw: 10,
+      currency: 'USD',
+    });
+  });
+
+  it('resolveBaseWithdrawFee > given an authored region row > then it still wins over usd-lane-default', () => {
+    const withRegions: WithdrawFeeRateLike = {
+      fee_withdraw_usd: 9,
+      minimum_withdraw_usd: 99,
+      withdraw_regions: [
+        {
+          countryCode: 'VN',
+          currency: 'USD',
+          feeWithdraw: 0.5,
+          minimumWithdraw: 7,
+        },
+      ],
+    };
+    expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'VN')).toEqual({
+      baseFee: 0.5,
+      minWithdraw: 7,
+      currency: 'USD',
     });
   });
 
@@ -313,14 +366,14 @@ describe('resolveBaseWithdrawFee', () => {
     });
   });
 
-  it('resolveBaseWithdrawFee > given an incomplete region rule > then ignores it and falls back', () => {
+  it('resolveBaseWithdrawFee > given an incomplete region rule > then ignores it and uses usd-lane-default', () => {
     const withRegions: WithdrawFeeRateLike = {
       ...feeRate,
       withdraw_regions: [{ countryCode: 'VN', currency: 'USD' }],
     };
     expect(resolveBaseWithdrawFee(withRegions, 'USDT', 'VN')).toEqual({
       baseFee: 1,
-      minWithdraw: 10,
+      minWithdraw: 5,
       currency: 'USD',
     });
   });

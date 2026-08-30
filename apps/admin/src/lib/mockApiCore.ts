@@ -4420,17 +4420,22 @@ function mockMarketAvailabilityView() {
     mockCountryCodes(),
   );
 
-  const readiness = mockCountries.map((country) => {
+  const readiness: Array<{
+    market: string;
+    feeRule: "ready" | "lane-default" | "missing" | "not-required";
+    feeRuleCurrency?: string;
+    legalVariants: number;
+  }> = mockCountries.map((country) => {
     if (country.iso2 === "TH") {
       return {
         market: "TH",
-        feeRule: "not-required" as const,
+        feeRule: "not-required",
         legalVariants: 0,
       };
     }
     return {
       market: country.iso2,
-      feeRule: "ready" as const,
+      feeRule: "ready",
       feeRuleCurrency: "USD",
       legalVariants: country.iso2 === "VN" ? 1 : 0,
     };
@@ -4534,7 +4539,11 @@ async function handleMockPATCH(
       const feeRule = mockMarketAvailabilityView().readiness.find(
         (row) => row.market === market,
       )?.feeRule;
-      if (feeRule !== "ready" && feeRule !== "not-required") {
+      if (
+        feeRule !== "ready" &&
+        feeRule !== "lane-default" &&
+        feeRule !== "not-required"
+      ) {
         return jsonErr(409, {
           message: MARKET_FEE_RULE_REQUIRED_TO_UNPAUSE_MESSAGE,
         });
