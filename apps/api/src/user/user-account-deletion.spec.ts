@@ -203,8 +203,6 @@ describe('UserService account deletion', () => {
           email: '',
           mobile: '',
           username: '',
-          id_card: '',
-          passport: '',
           avatar_url: '',
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
@@ -216,8 +214,15 @@ describe('UserService account deletion', () => {
           id_google: '',
           id_facebook: '',
           id_password: '',
+          // Withdrawn identity documents — no longer schema fields, so the
+          // purge removes the keys instead of blanking them.
+          id_card: '',
+          passport: '',
         },
       }),
+      // Mongoose strict would otherwise drop `$unset.id_card` / `passport`
+      // (see identity-document-mongoose-strict.spec.ts).
+      { strict: false },
     );
     expect(purged).toBe(1);
   });
@@ -369,9 +374,10 @@ describe('UserService account deletion', () => {
     // `checkWithdrawMyCashback` scopes the deduction by account, not by user
     // (see `withdraw.mycashback.spec.ts`, "recorded under ANOTHER user_id").
     expect(updateOne).toHaveBeenCalledTimes(1);
-    const [filter, update] = updateOne.mock.calls[0];
+    const [filter, update, options] = updateOne.mock.calls[0];
     expect(filter).toEqual({ _id: dueUser._id });
     expect(Object.keys(update)).toEqual(['$set', '$unset']);
+    expect(options).toEqual({ strict: false });
     expect(update.$unset).toEqual({
       membership_tier: '',
       revenuecat_app_user_id: '',
@@ -379,6 +385,8 @@ describe('UserService account deletion', () => {
       id_google: '',
       id_facebook: '',
       id_password: '',
+      id_card: '',
+      passport: '',
     });
   });
 
