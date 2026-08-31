@@ -1,0 +1,304 @@
+import type { SpendTxRow } from "@mobile/spend/spendResource";
+
+/**
+ * Ours as ideas, not a fixed list — the API upserts a category by name when a row
+ * is saved, so anything a member types becomes theirs without a second call.
+ * Owner call 2026-08-30: "some provided by us as base and idea, users also allow
+ * to set category themselves".
+ */
+export const STARTER_EXPENSE_CATEGORIES = [
+  "Food",
+  "Travel",
+  "Household",
+  "Bills",
+  "Shopping",
+  "Fun",
+] as const;
+
+export const STARTER_INCOME_CATEGORIES = [
+  "Salary",
+  "Bonus",
+  "Side job",
+  "Gift",
+] as const;
+
+/**
+ * The front page prints this month's spend against last month's. There is no API
+ * for the comparison — the screen asks `/spend/summary` twice and subtracts here.
+ *
+ * Returns `null` rather than 0 or Infinity when there is nothing to compare
+ * against: a first month has no "vs July" line to show, and printing "▲ ∞%" or a
+ * flat 0% would both be lies.
+ */
+export function monthOverMonthPercent(
+  thisMonthMinor: number,
+  lastMonthMinor: number,
+): number | null {
+  if (!Number.isFinite(thisMonthMinor) || !Number.isFinite(lastMonthMinor)) {
+    return null;
+  }
+  if (lastMonthMinor <= 0) return null;
+  return Math.round(((thisMonthMinor - lastMonthMinor) / lastMonthMinor) * 100);
+}
+
+export type SpendDayGroup = {
+  date: string;
+  rows: SpendTxRow[];
+  out_minor: number;
+  in_minor: number;
+};
+
+/**
+ * The day-by-day diary the owner picked on 2026-08-30 lives inside "View all",
+ * not on the front page — so the grouping happens here and the list screen just
+ * renders it.
+ *
+ * A transfer moves money between a member's own wallets, so it belongs in the
+ * day's rows but in neither total. Counting it would double the day: once as it
+ * leaves one wallet, once as it lands in the other.
+ */
+export function groupSpendTxsByDay(rows: SpendTxRow[]): SpendDayGroup[] {
+  const byDate = new Map<string, SpendDayGroup>();
+
+  for (const row of rows) {
+    let group = byDate.get(row.occurred_on);
+    if (!group) {
+      group = { date: row.occurred_on, rows: [], out_minor: 0, in_minor: 0 };
+      byDate.set(row.occurred_on, group);
+    }
+    group.rows.push(row);
+    if (row.type === "expense") group.out_minor += row.amount_minor;
+    else if (row.type === "income") group.in_minor += row.amount_minor;
+  }
+
+  // ISO dates sort correctly as plain strings; newest day first.
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
+}
+
+/**
+ * One line explaining where a row came from, so a member's own record and money
+ * we filled in for them are never mistaken for each other in "View all".
+ *
+ * Hand-typed rows return an empty string: the member wrote it, there is nothing
+ * to explain, and a "from you" label on most of the list would be noise. An
+ * unrecognised source stays silent for the same reason a wrong guess is worse
+ * than no guess.
+ *
+ * English is the catalogue key — `tc()` resolves the Thai and Vietnamese.
+ */
+export function spendSourceLabel(source: string): string {
+  switch (source) {
+    case "autolog":
+      return "from GoGoCash";
+    case "slip_qr":
+    case "slip_ocr":
+      return "from a slip photo";
+    case "spendee":
+      return "from Spendee";
+    case "meowjot":
+      return "from MeowJot";
+    case "moneylover":
+      return "from Money Lover";
+    case "saltedge":
+      return "from your bank";
+    default:
+      return "";
+  }
+}
+
+/**
+ * The second line of a row in "View all".
+ *
+ * A row with no merchant already shows its category as the title, so repeating
+ * it underneath reads as a stutter ("Food / Food"). Only the parts that add
+ * something appear, and an empty result means the row needs no second line.
+ */
+export function spendRowSubtitleParts(row: {
+  title: string;
+  category: string;
+  origin: string;
+  note?: string;
+}): string[] {
+  const parts: string[] = [];
+  if (row.category && row.category !== row.title) parts.push(row.category);
+  if (row.origin) parts.push(row.origin);
+  const note = row.note?.trim();
+  if (note && note !== row.title) parts.push(note);
+  return parts;
+}
+
+/**
+ * Sources whose amount the member may correct — the same set the API enforces in
+ * `SpendService.updateTx`. Kept in step by hand rather than shared through a
+ * package: this is the screen deciding what to OFFER, and the server stays the
+ * one that decides what is allowed.
+ *
+ * Anything unrecognised locks. A new source that turns out to be the member's
+ * own should be added deliberately, in both places.
+ */
+const MEMBER_OWNED_AMOUNT_SOURCES = new Set([
+  "manual",
+  "spendee",
+  "meowjot",
+  "moneylover",
+  "slip_qr",
+  "slip_ocr",
+]);
+
+export function isSpendAmountEditable(source: string): boolean {
+  return MEMBER_OWNED_AMOUNT_SOURCES.has(source);
+}
+
+export type SpendCategoryLook = {
+  /** Shown before the label so a chip is recognisable without reading it. */
+  emoji: string;
+  /**
+   * Border and fill only — never the label. These are pastels chosen against
+   * the dark card; using one as text colour would fail contrast on the light
+   * theme, so the label always takes the theme's own ink.
+   *
+   * `null` for a category the member invented: a neutral chip is honest, where
+   * a hue picked by hashing the name would imply a meaning we do not have.
+   */
+  hue: string | null;
+};
+
+const CATEGORY_LOOKS: Record<string, SpendCategoryLook> = {
+  food: { emoji: "🍜", hue: "#F0A868" },
+  travel: { emoji: "🚕", hue: "#6FB3F2" },
+  household: { emoji: "🏠", hue: "#B49BE8" },
+  bills: { emoji: "🧾", hue: "#F2857E" },
+  shopping: { emoji: "🛍️", hue: "#F291C4" },
+  fun: { emoji: "🎉", hue: "#F2CE5C" },
+  salary: { emoji: "💼", hue: "#33D9AD" },
+  bonus: { emoji: "🎁", hue: "#F2CE5C" },
+  "side job": { emoji: "🛠️", hue: "#6FB3F2" },
+  gift: { emoji: "🎀", hue: "#F291C4" },
+};
+
+const NEUTRAL_LOOK: SpendCategoryLook = { emoji: "🏷️", hue: null };
+
+export function spendCategoryLook(name: string): SpendCategoryLook {
+  return CATEGORY_LOOKS[name.trim().toLowerCase()] ?? NEUTRAL_LOOK;
+}
+
+export type SpendBank = {
+  /**
+   * Three-letter stand-in drawn until the real logo art arrives. Deliberately
+   * not a lookalike: a member should never mistake it for the bank's own mark.
+   */
+  code: string;
+  /** English display name — `tc()` resolves Thai from it. */
+  name: string;
+  /**
+   * The bank's own colour, for the placeholder letters only — never a surface.
+   *
+   * Three of the five are the brand hue DARKENED: Kasikorn's green, Krungsri's
+   * yellow and Krungthai's sky all fall under 4.5:1 on a white tile at 11px,
+   * so they are taken down until the letters read. A test enforces it. The
+   * real logo art is exempt — it replaces these marks entirely.
+   */
+  hue: string;
+};
+
+/**
+ * Thailand's big five, in the order the row draws them (owner call
+ * 2026-08-30). All five are tappable even though only Kasikorn and Krungsri
+ * can be linked today — the row is the pattern for every bank we add later.
+ */
+export const SPEND_BANKS: readonly SpendBank[] = [
+  { code: "KBK", name: "Kasikorn", hue: "#12852A" },
+  { code: "SCB", name: "SCB", hue: "#4E2A84" },
+  { code: "BAY", name: "Krungsri", hue: "#9A6E00" },
+  { code: "BBL", name: "Bangkok", hue: "#1E4598" },
+  { code: "KTB", name: "Krungthai", hue: "#0079B0" },
+];
+
+/**
+ * Satang from a slip read, typed into the amount field as baht.
+ *
+ * Always two decimals: the field is free text and "240" would save the same
+ * number, but a slip read should show exactly what was printed on the paper so
+ * the member can check it against the photo in their hand.
+ *
+ * `null` for anything that is not a real positive amount — better an empty
+ * field than "NaN" typed into it.
+ */
+export function slipAmountToInput(amountMinor: number): string | null {
+  if (!Number.isFinite(amountMinor) || amountMinor <= 0) return null;
+  return (Math.round(amountMinor) / 100).toFixed(2);
+}
+
+export type SpendPanelGradient = {
+  /** Top-left of the base wash. */
+  from: string;
+  /** Held at 62% so the fade lands below the amount, not across it. */
+  mid: string;
+  /** Bottom-right of the base wash. */
+  to: string;
+  /** The corner glow, top-right. Brand green in both themes. */
+  glow: string;
+  glowOpacity: number;
+};
+
+/**
+ * The add panel's gradient (owner call 2026-08-30, "design C").
+ *
+ * Two grounds, not one: the panel's own labels are `colors.ink`, which flips to
+ * near-black on the light theme, so a single dark gradient would paint dark
+ * text on a dark ground for half the members. Same geometry, same green corner
+ * glow, opposite ground — tests pin both.
+ */
+export function spendPanelGradient(
+  theme: "dark" | "light",
+): SpendPanelGradient {
+  return theme === "dark"
+    ? {
+        from: "#1D3B34",
+        mid: "#14211D",
+        to: "#101715",
+        glow: "#33D9AD",
+        glowOpacity: 0.34,
+      }
+    : {
+        from: "#DCF2E9",
+        mid: "#EDF7F3",
+        to: "#F6FBF9",
+        glow: "#0D7A5C",
+        glowOpacity: 0.18,
+      };
+}
+
+/** One of the member's own categories, as the server hands it back. */
+export type SpendOwnCategory = {
+  name: string;
+  type: string;
+  emoji?: string;
+  hue?: string;
+};
+
+/**
+ * How a chip should look, preferring what the member chose for it.
+ *
+ * Order matters: their own styling wins over the built-in map, because someone
+ * who restyled "Food" meant it — the built-in look is a default, not a rule.
+ * A category they named but never styled falls through to the neutral tag, the
+ * same as before, and so does anything the list has not reached yet.
+ *
+ * `own` empty (the list is still in flight) leaves every chip exactly as it
+ * was, so nothing flashes the tag on the way in.
+ */
+export function spendCategoryLookFor(
+  name: string,
+  own: readonly SpendOwnCategory[],
+): SpendCategoryLook {
+  const key = name.trim().toLowerCase();
+  const mine = own.find((row) => row.name.trim().toLowerCase() === key);
+  if (mine && (mine.emoji || mine.hue)) {
+    return {
+      emoji: mine.emoji ?? NEUTRAL_LOOK.emoji,
+      hue: mine.hue ?? null,
+    };
+  }
+  return spendCategoryLook(name);
+}

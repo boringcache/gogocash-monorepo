@@ -1,4 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -10,6 +16,38 @@ import { spendRowFingerprint } from './mappers/parse-spend-file';
 import { SpendCategory } from './schemas/spend-category.schema';
 import { SpendTx } from './schemas/spend-tx.schema';
 import { SpendWallet } from './schemas/spend-wallet.schema';
+
+export type UpdateSpendTxInput = {
+  amount_minor?: number;
+  occurred_on?: string;
+  category?: string;
+  note?: string;
+};
+
+/**
+ * Sources whose AMOUNT the member owns, so they may correct it.
+ *
+ * `autolog` (a mirror of a GoGoCash cashback conversion) and `saltedge` (a line
+ * the bank sent us) are deliberately absent: the number came from another book,
+ * and editing it here would leave the two disagreeing with no way to tell which
+ * is right. Those rows stay deletable — removing a row admits it is gone, where
+ * a silently rewritten amount hides the conflict.
+ */
+const MEMBER_OWNED_AMOUNT_SOURCES: ReadonlySet<string> = new Set([
+  'manual',
+  'spendee',
+  'meowjot',
+  'moneylover',
+  'slip_qr',
+  'slip_ocr',
+]);
+
+export type SpendCategoryView = {
+  name: string;
+  type: 'expense' | 'income';
+  emoji?: string;
+  hue?: string;
+};
 
 export type AddSpendTxInput = {
   amount_minor: number;
@@ -38,6 +76,170 @@ export class SpendService {
     @InjectModel(Offer.name)
     private readonly offerModel?: Model<Offer>,
   ) {}
+
+  /**
+   * Correct a row in place. Category and note are always the member's to change;
+   * the amount and date only when the number was theirs to begin with — see
+   * {@link MEMBER_OWNED_AMOUNT_SOURCES}.
+   *
+   * A row belonging to somebody else is reported as missing rather than
+   * forbidden: "not yours" would confirm the id exists.
+   */
+  async updateTx(
+    userId: string,
+    txId: string,
+    patch: UpdateSpendTxInput,
+  ): Promise<{ id: string }> {
+    const userOid = new Types.ObjectId(userId);
+    if (!Types.ObjectId.isValid(txId)) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    const txOid = new Types.ObjectId(txId);
+    const existing = (await this.txModel
+      .findOne({ _id: txOid, user_id: userOid })
+      .lean()) as { source?: string; type?: string } | null;
+    if (!existing) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+
+    const changesTheNumber =
+      patch.amount_minor !== undefined || patch.occurred_on !== undefined;
+    if (
+      changesTheNumber &&
+      !MEMBER_OWNED_AMOUNT_SOURCES.has(String(existing.source))
+    ) {
+      throw new BadRequestException({ code: 'SPEND_AMOUNT_LOCKED' });
+    }
+
+    const set: Record<string, unknown> = {};
+    if (patch.amount_minor !== undefined) {
+      if (!Number.isInteger(patch.amount_minor) || patch.amount_minor < 1) {
+        throw new BadRequestException({ code: 'SPEND_BAD_AMOUNT' });
+      }
+      set.amount_minor = patch.amount_minor;
+    }
+    if (patch.occurred_on !== undefined) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(patch.occurred_on)) {
+        throw new BadRequestException({ code: 'SPEND_BAD_DATE' });
+      }
+      set.occurred_on = patch.occurred_on;
+    }
+    if (patch.note !== undefined) set.note = patch.note;
+    if (patch.category !== undefined) {
+      const categoryName = patch.category.trim() || 'Other';
+      const categoryType = existing.type === 'income' ? 'income' : 'expense';
+      // Same upsert as adding: a name the member types becomes theirs.
+      const category = await this.categoryModel.findOneAndUpdate(
+        { user_id: userOid, name: categoryName, type: categoryType },
+        {
+          $setOnInsert: {
+            user_id: userOid,
+            name: categoryName,
+            type: categoryType,
+            source: 'manual',
+          },
+        },
+        { upsert: true, returnDocument: 'after' },
+      );
+      if (!category) {
+        throw new Error('spend category upsert failed');
+      }
+      set.category = categoryName;
+      set.category_id = category._id;
+    }
+
+    if (Object.keys(set).length > 0) {
+      await this.txModel.updateOne(
+        { _id: txOid, user_id: userOid },
+        { $set: set },
+      );
+    }
+    return { id: txId };
+  }
+
+  /** Remove a row the member owns. Any source may go — see the note above. */
+  async deleteTx(userId: string, txId: string): Promise<{ id: string }> {
+    const userOid = new Types.ObjectId(userId);
+    if (!Types.ObjectId.isValid(txId)) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    const txOid = new Types.ObjectId(txId);
+    const result = await this.txModel.deleteOne({
+      _id: txOid,
+      user_id: userOid,
+    });
+    if ((result?.deletedCount ?? 0) === 0) {
+      throw new NotFoundException({ code: 'SPEND_TX_NOT_FOUND' });
+    }
+    return { id: txId };
+  }
+
+  /**
+   * The member's own categories, so the app can draw them back as chips.
+   *
+   * They were always being stored — every saved transaction upserts one — and
+   * never read, so a category a member made vanished from the screen the moment
+   * they left the page. Newest first: the one just made is the one they are
+   * most likely looking for.
+   */
+  async listCategories(userId: string): Promise<SpendCategoryView[]> {
+    const rows = await this.categoryModel
+      .find({ user_id: new Types.ObjectId(userId) })
+      .sort({ createdAt: -1 })
+      .lean();
+    return rows.map((row) => ({
+      name: row.name,
+      type: row.type,
+      emoji: row.emoji,
+      hue: row.hue,
+    }));
+  }
+
+  /**
+   * Make one up front, before any money has been recorded against it.
+   *
+   * An upsert rather than an insert: the same name may already exist from a
+   * transaction saved earlier, and the member naming it now is choosing how it
+   * should LOOK — so the mark and colour win, and nothing about the existing
+   * category's transactions is touched.
+   */
+  async createCategory(
+    userId: string,
+    input: {
+      name: string;
+      type: 'expense' | 'income';
+      emoji?: string;
+      hue?: string;
+    },
+  ): Promise<SpendCategoryView> {
+    const set: Record<string, unknown> = {
+      name: input.name,
+      type: input.type,
+      source: 'manual',
+    };
+    // Only written when chosen, so naming a category without a colour never
+    // wipes a colour it already had.
+    if (input.emoji !== undefined) set.emoji = input.emoji;
+    if (input.hue !== undefined) set.hue = input.hue;
+
+    const row = await this.categoryModel
+      .findOneAndUpdate(
+        {
+          user_id: new Types.ObjectId(userId),
+          name: input.name,
+          type: input.type,
+        },
+        { $set: set, $setOnInsert: { user_id: new Types.ObjectId(userId) } },
+        // `returnDocument`, not the deprecated `new` boolean — swept for by
+        // `mongoose-return-document`.
+        { returnDocument: 'after', upsert: true },
+      )
+      .lean();
+    if (!row) {
+      throw new Error('spend category upsert failed');
+    }
+    return { name: row.name, type: row.type, emoji: row.emoji, hue: row.hue };
+  }
 
   async summary(userId: string, month: string) {
     const userOid = new Types.ObjectId(userId);

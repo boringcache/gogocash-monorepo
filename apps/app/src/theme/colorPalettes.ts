@@ -47,9 +47,17 @@ export type ThemeColors = {
   readonly disabledAction: string;
   readonly onDisabledAction: string;
   readonly primarySoft: string;
+  /** Raised surface for the GoGoSpend add panel — see the value comments. */
+  readonly panelRaised: string;
   readonly accent: string;
   readonly accentSoft: string;
   readonly textSoft: string;
+  /**
+   * Foreground partner for `warningSoft`, which until now had none. Used where
+   * something needs checking rather than fixing — `danger` would say the value
+   * is wrong when it is only unconfirmed.
+   */
+  readonly warning: string;
   readonly warningSoft: string;
   readonly white: string;
   readonly danger: string;
@@ -79,9 +87,19 @@ export const lightColors: ThemeColors = {
   disabledAction: "#E4E4E4",
   onDisabledAction: "#5A5A5A",
   primarySoft: "#D8F8EF",
+  /*
+   * The GoGoSpend add panel only (owner call 2026-08-30, design "C · lit
+   * panel"). One step off the page rather than the card grey, so the panel a
+   * member types into reads as sitting ON the screen rather than in it. Tinted
+   * toward the brand green without going as far as `primarySoft`, which the
+   * bank offer card below it already uses — two blocks of the same green would
+   * compete for the same attention.
+   */
+  panelRaised: "#EAF6F1",
   accent: "#005D46",
   accentSoft: "#007D5E",
   textSoft: "#989898",
+  warning: "#B26A00",
   warningSoft: "#FFF7E6",
   white: "#FFFFFF",
   danger: "#CD0D0D",
@@ -107,9 +125,11 @@ export const darkColors: ThemeColors = {
   disabledAction: "#2A302E",
   onDisabledAction: "#AEB7B4",
   primarySoft: "#0D3D32",
+  panelRaised: "#1C2A25",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
   textSoft: "#6B7572",
+  warning: "#E0A95C",
   warningSoft: "#3D3520",
   white: "#FFFFFF",
   danger: "#F87171",

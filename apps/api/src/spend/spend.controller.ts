@@ -1,14 +1,18 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Query,
   Req,
   ServiceUnavailableException,
   UnauthorizedException,
+  UnprocessableEntityException,
   UploadedFile,
   UseGuards,
   UseInterceptors,
@@ -36,12 +40,21 @@ import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
-import { SPEND_MAX_UPLOAD_BYTES, SPEND_TX_TYPES } from '@gogocash/contracts';
+import {
+  SPEND_CATEGORY_EMOJI_MAX_UNITS,
+  SPEND_CATEGORY_HUES,
+  SPEND_MAX_UPLOAD_BYTES,
+  SPEND_TX_TYPES,
+} from '@gogocash/contracts';
 
 import { ProductAccessService } from 'src/product-access/product-access.service';
+import { isSpendParseFail, parseSpendUpload } from './mappers/parse-spend-file';
 import { SpendBankLinkService } from './spend-bank-link.service';
 import { SpendImportService } from './spend-import.service';
 import { SpendService } from './spend.service';
+
+/** The two mappers `parseSpendUpload` uses for a photograph. */
+const SLIP_MAPPERS: ReadonlySet<string> = new Set(['slip_qr', 'slip_ocr']);
 
 class AddSpendTxDto {
   @Type(() => Number)
@@ -74,6 +87,53 @@ class AddSpendTxDto {
   @IsOptional()
   @IsIn(['manual', 'autolog'] as const)
   source?: 'manual' | 'autolog';
+}
+
+class UpdateSpendTxDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  amount_minor?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  occurred_on?: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+
+  @IsOptional()
+  @IsString()
+  note?: string;
+}
+
+/**
+ * A category the member is naming up front, before any money is on it.
+ *
+ * `emoji` and `hue` are both optional — someone who only wants a name gets the
+ * plain tag look — and both are checked HERE rather than trusted from the app.
+ * The colour has to be one of the twelve because the set was checked for
+ * readability as a set: a chip fills with its own colour and puts near-black
+ * ink on top, so an arbitrary hex from a patched client could hand a member a
+ * chip they cannot read.
+ */
+class CreateSpendCategoryDto {
+  @IsString()
+  name!: string;
+
+  @IsIn(['expense', 'income'])
+  type!: 'expense' | 'income';
+
+  @IsOptional()
+  @IsString()
+  emoji?: string;
+
+  @IsOptional()
+  @IsIn(SPEND_CATEGORY_HUES as unknown as string[])
+  hue?: string;
 }
 
 @ApiTags('spend')
@@ -121,6 +181,37 @@ export class SpendController {
     return this.spend.addTx(userId, body);
   }
 
+  /*
+   * Correcting and removing a row, added 2026-08-30 at the owner's request:
+   * until now a member could only add, so a typo could only be lived with.
+   *
+   * Same rate window as adding — a member fixing a row is doing the same kind of
+   * work at the same kind of pace.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Patch('txs/:id')
+  async updateTx(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: UpdateSpendTxDto,
+  ) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.updateTx(userId, id, body);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Delete('txs/:id')
+  async deleteTx(@Req() req: Request, @Param('id') id: string) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.deleteTx(userId, id);
+  }
+
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({
     windowMs: 10 * 60_000,
@@ -148,6 +239,63 @@ export class SpendController {
       file.buffer,
       file.originalname || 'import.csv',
     );
+  }
+
+  /**
+   * Read a slip WITHOUT saving it.
+   *
+   * `POST imports` parses and persists in one go, which is wrong for the add
+   * panel: our reader cannot tell a slip the member sent from one they
+   * received, so the direction has to be confirmed by a human before anything
+   * is written. This hands the numbers back and writes nothing.
+   *
+   * `type` is deliberately not returned. The parser fills in `expense` for
+   * every slip, and shipping that guess to the client invites the client to
+   * trust it.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({
+    // Looser than `imports` (3) because this is the daily path, tighter than
+    // the plain read endpoints because OCR is the expensive part.
+    windowMs: 10 * 60_000,
+    max: 20,
+    key: 'spend:slip-read',
+    authenticatedPrincipal: { maxPerClient: 20 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: SPEND_MAX_UPLOAD_BYTES } }),
+  )
+  @Post('slips/read')
+  async readSlip(
+    @Req() req: Request,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    await this.requireAllowlisted(req);
+    if (!file?.buffer?.length) {
+      throw new NotFoundException();
+    }
+    const parsed = await parseSpendUpload(
+      file.buffer,
+      file.originalname || 'slip.jpg',
+    );
+    if (isSpendParseFail(parsed)) {
+      throw new UnprocessableEntityException({ code: parsed.error_code });
+    }
+    const [row] = parsed.rows;
+    if (!SLIP_MAPPERS.has(parsed.mapper) || !row) {
+      // A CSV or spreadsheet parses fine and is still not a slip. Saying so is
+      // more useful than handing back its first row as if it were one.
+      throw new UnprocessableEntityException({ code: 'NOT_A_SLIP' });
+    }
+    return {
+      amount_minor: row.amount_minor,
+      occurred_on: row.occurred_on,
+      merchant: row.merchant,
+      source: parsed.mapper,
+    };
   }
 
   @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
@@ -194,6 +342,53 @@ export class SpendController {
     };
   }
 
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('categories')
+  async listCategories(@Req() req: Request) {
+    const userId = await this.requireAllowlisted(req);
+    return this.spend.listCategories(userId);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  // Tighter than the reads: naming categories is a rare, deliberate act, and a
+  // loop of them would fill a member's own chip row with junk.
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('categories')
+  async createCategory(
+    @Req() req: Request,
+    @Body() body: CreateSpendCategoryDto,
+  ) {
+    const userId = await this.requireAllowlisted(req);
+
+    const name = (body.name ?? '').trim();
+    if (!name) {
+      throw new BadRequestException('Category name is required');
+    }
+    if (
+      body.hue !== undefined &&
+      !SPEND_CATEGORY_HUES.includes(body.hue as never)
+    ) {
+      throw new BadRequestException('Unknown category colour');
+    }
+
+    const emoji = body.emoji === undefined ? undefined : body.emoji;
+    if (emoji !== undefined && !isCategoryEmoji(emoji)) {
+      throw new BadRequestException('Category emoji must be a single mark');
+    }
+
+    return this.spend.createCategory(userId, {
+      name,
+      type: body.type,
+      emoji,
+      hue: body.hue,
+    });
+  }
+
   private async requireAllowlisted(req: Request): Promise<string> {
     const user = req['user'] as { sub?: string } | undefined;
     const sub = user?.sub?.trim();
@@ -223,4 +418,20 @@ export class SpendBankLinkCallbackController {
 function currentBangkokMonth(): string {
   const shifted = new Date(Date.now() + 7 * 60 * 60 * 1000);
   return shifted.toISOString().slice(0, 7);
+}
+
+/**
+ * Whether a string is a mark rather than a second name.
+ *
+ * Deliberately not "exactly one code point": skin tones, variation selectors
+ * and zero-width joiners push a single emoji well past that — the family emoji
+ * is eleven UTF-16 units on its own. So the rule is a length cap plus a ban on
+ * anything that reads as text, which is what the field is actually at risk of
+ * collecting. Letters are matched by Unicode property, not ASCII, or "เพลง"
+ * would sail through.
+ */
+function isCategoryEmoji(value: string): boolean {
+  if (!value || value.length > SPEND_CATEGORY_EMOJI_MAX_UNITS) return false;
+  if (/[\p{L}\p{N}\s]/u.test(value)) return false;
+  return /\p{Extended_Pictographic}/u.test(value);
 }

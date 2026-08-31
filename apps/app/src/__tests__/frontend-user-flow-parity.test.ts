@@ -656,19 +656,56 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/spend.tsx",
-    expectedLinks: ["/profile"],
+    expectedLinks: ["/profile", "/spend/all", "/spend/import"],
     landmarks: [
-      "MeowJot",
-      "Spendee",
-      "Money Lover",
-      "Add by hand",
+      "Money out",
+      "Money in",
+      "This month so far",
+      "View all",
       "ProfileSubPageFrame",
     ],
     routeId: "spend",
     routeMarkers: ["CustomerSpendScreen"],
     screenFiles: ["src/screens/CustomerSpendScreen.tsx"],
     userFlow:
-      "Customer migrates MeowJot, Spendee, or Money Lover history, scans a PromptPay slip, or adds an expense by hand.",
+      "Customer records money out or money in, picks a category, and reads this month against last month.",
+  },
+  /*
+   * Split out of the spend page on 2026-08-30. The import instructions used to
+   * BE the GoGoSpend screen; the owner moved recording to the front and every
+   * other way of getting money in to its own page behind a tile.
+   */
+  {
+    appFile: "app/spend/import.tsx",
+    expectedLinks: ["/profile"],
+    landmarks: [
+      "MeowJot",
+      "Spendee",
+      "Money Lover",
+      "Move your history",
+      "Add my earn cashback too",
+      "ProfileSubPageFrame",
+    ],
+    routeId: "spendImport",
+    routeMarkers: ["CustomerSpendImportScreen"],
+    // The app names and their steps moved into `spendImportApps` when the three
+    // cards became one picker, so the screen's user-facing text spans both.
+    screenFiles: [
+      "src/screens/CustomerSpendImportScreen.tsx",
+      "src/spend/spendImportApps.ts",
+    ],
+    userFlow:
+      "Customer picks MeowJot, Spendee, or Money Lover, follows that app's export steps, uploads the file, and can pull in their cashback purchases.",
+  },
+  {
+    appFile: "app/spend/all.tsx",
+    expectedLinks: ["/profile"],
+    landmarks: ["View all", "ProfileSubPageFrame"],
+    routeId: "spendAll",
+    routeMarkers: ["CustomerSpendAllScreen"],
+    screenFiles: ["src/screens/CustomerSpendAllScreen.tsx"],
+    userFlow:
+      "Customer reads every record day by day, their own entries and GoGoCash cashback together, each row labelled with where it came from.",
   },
   {
     appFile: "app/age-verification.tsx",

@@ -64,6 +64,29 @@ export async function fetchSpendTxs(month?: string): Promise<SpendTxRow[]> {
   return client.get<SpendTxRow[]>(`/spend/txs${query}`);
 }
 
+/** The member's own categories, with whatever mark and colour they chose. */
+export type SpendCategoryRow = {
+  name: string;
+  type: string;
+  emoji?: string;
+  hue?: string;
+};
+
+export async function fetchSpendCategories(): Promise<SpendCategoryRow[]> {
+  const client = await requireSpendClient();
+  return client.get<SpendCategoryRow[]>("/spend/categories");
+}
+
+export async function createSpendCategory(input: {
+  name: string;
+  type: "expense" | "income";
+  emoji?: string;
+  hue?: string;
+}): Promise<SpendCategoryRow> {
+  const client = await requireSpendClient();
+  return client.post<SpendCategoryRow>("/spend/categories", input);
+}
+
 export async function enqueueSpendImport(
   file: Blob,
   filename: string,
@@ -72,6 +95,28 @@ export async function enqueueSpendImport(
   const form = new FormData();
   form.append("file", file, filename);
   return client.postFormData<SpendImportJob>("/spend/imports", form);
+}
+
+/** What `POST /spend/slips/read` hands back. No `type`: see the endpoint. */
+export type SpendSlipRead = {
+  amount_minor: number;
+  occurred_on: string;
+  merchant: string;
+  source: "slip_qr" | "slip_ocr";
+};
+
+/**
+ * Read a slip WITHOUT saving it, so the panel can be filled in and the member
+ * can confirm money out vs money in before anything is written.
+ */
+export async function readSpendSlip(
+  file: Blob,
+  filename: string,
+): Promise<SpendSlipRead> {
+  const client = await requireSpendClient();
+  const form = new FormData();
+  form.append("file", file, filename);
+  return client.postFormData<SpendSlipRead>("/spend/slips/read", form);
 }
 
 export async function fetchSpendImportJob(
@@ -94,6 +139,33 @@ export async function addSpendTx(body: {
 }): Promise<{ id: string; duplicate?: boolean }> {
   const client = await requireSpendClient();
   return client.post<{ id: string; duplicate?: boolean }>("/spend/txs", body);
+}
+
+/**
+ * Correct a row. Only the fields passed are touched; the API refuses an amount
+ * or date on a row GoGoCash or the bank filled in (`SPEND_AMOUNT_LOCKED`).
+ */
+export async function updateSpendTx(
+  txId: string,
+  patch: {
+    amount_minor?: number;
+    occurred_on?: string;
+    category?: string;
+    note?: string;
+  },
+): Promise<{ id: string }> {
+  const client = await requireSpendClient();
+  return client.patch<{ id: string }>(
+    `/spend/txs/${encodeURIComponent(txId)}`,
+    patch,
+  );
+}
+
+export async function deleteSpendTx(txId: string): Promise<{ id: string }> {
+  const client = await requireSpendClient();
+  return client.delete<{ id: string }>(
+    `/spend/txs/${encodeURIComponent(txId)}`,
+  );
 }
 
 export type SpendBankLinkStatus = {
