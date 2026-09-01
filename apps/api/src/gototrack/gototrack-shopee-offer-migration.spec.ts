@@ -105,6 +105,51 @@ describe('Shopee offer migration — refusals', () => {
   });
 });
 
+/**
+ * Involve publishes Shopee's commission only as prose in the offer description
+ * (`commissions` carries the literal "Refer to the Advertiser Description"), so
+ * no account state makes the rate machine-readable. The founder therefore
+ * asserts it explicitly. The override is a stated decision, not a fallback: it
+ * fills a genuine void and refuses to quietly overrule live data.
+ */
+describe('Shopee offer migration — operator-asserted rate', () => {
+  it('uses the asserted rate when the live offer publishes none', () => {
+    const plan = planShopeeMigration(rowAt5030, { offer_id: 5031 }, '0.29%');
+
+    expect(plan).toEqual({
+      action: 'migrate',
+      set: {
+        offer_id: SHOPEE_TO.offer_id,
+        network_merchant_id: SHOPEE_TO.network_merchant_id,
+        cashback_rate: '0.29%',
+      },
+    });
+  });
+
+  it('accepts an assertion that agrees with the rate the offer publishes', () => {
+    const plan = planShopeeMigration(rowAt5030, liveOffer5031, '0.29%');
+
+    expect(plan).toMatchObject({
+      action: 'migrate',
+      set: { cashback_rate: '0.29%' },
+    });
+  });
+
+  it('refuses when the assertion contradicts a rate the offer does publish', () => {
+    // Live data winning silently would hide the disagreement; the operator
+    // overruling it silently would hide a stale belief. Neither is safe.
+    const plan = planShopeeMigration(rowAt5030, liveOffer5031, '0.98%');
+
+    expect(plan).toEqual({ action: 'refuse', reason: 'rate_conflict' });
+  });
+
+  it('still refuses when neither the offer nor the operator supplies a rate', () => {
+    const plan = planShopeeMigration(rowAt5030, { offer_id: 5031 }, null);
+
+    expect(plan).toEqual({ action: 'refuse', reason: 'rate_underivable' });
+  });
+});
+
 describe('Shopee offer migration — option parsing', () => {
   it('rejects --dry-run and --apply together', () => {
     expect(() => parseShopeeMigrationOptions(['--dry-run', '--apply'])).toThrow(
@@ -141,6 +186,28 @@ describe('Shopee offer migration — option parsing', () => {
     expect(options.dryRun).toBe(true);
     expect(options.apply).toBe(false);
   });
+
+  it('carries an asserted rate through as a percent string', () => {
+    const options = parseShopeeMigrationOptions([
+      '--dry-run',
+      '--cashback-rate=0.29%',
+    ]);
+
+    expect(options.cashbackRate).toBe('0.29%');
+  });
+
+  it('leaves the asserted rate null when the flag is absent', () => {
+    expect(parseShopeeMigrationOptions(['--dry-run']).cashbackRate).toBeNull();
+  });
+
+  it.each(['0.29', '', 'cheap', '0.29%%', '%'])(
+    'rejects %p as an asserted rate rather than writing it to the row',
+    (value) => {
+      expect(() =>
+        parseShopeeMigrationOptions(['--dry-run', `--cashback-rate=${value}`]),
+      ).toThrow(/--cashback-rate/);
+    },
+  );
 });
 
 describe('Shopee offer migration — target rail', () => {
