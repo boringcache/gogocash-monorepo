@@ -155,7 +155,9 @@ const GENERAL_DESTINATION_SENTINEL =
 // request approaches the old 60s lease, and a lease that expires mid-sequence
 // reopens the double-mint window it exists to close.
 const MINT_LEASE_MS = 120_000;
-const PROVIDER_TIMEOUT_MS = 20_000;
+// Exported so the offer-index budget can assert it covers a full paged read.
+// A whole-read deadline smaller than one page's allowance can never be met.
+export const PROVIDER_TIMEOUT_MS = 20_000;
 
 // #1331 — the Involve Bearer token was cached with NO ttl and no out-of-band
 // refresh under a per-instance in-memory store, so on a cold or evicted cache
@@ -2670,7 +2672,26 @@ export class InvolveService implements OnModuleInit {
     Map<number, Record<string, unknown>>
   > | null = null;
   private static readonly OFFER_INDEX_TTL_MS = 5 * 60 * 1000;
-  private static readonly OFFER_INDEX_FETCH_TIMEOUT_MS = 15_000;
+  /**
+   * Runaway guard for the sequential paging loop, NOT the expected page count.
+   * The catalogue is ~202 offers over 3 pages; the cap carries headroom for
+   * growth. It exists because `fetchInvolveCommercialOffers` trusts the
+   * provider's `nextPage` flag, and a provider that keeps returning a truthy
+   * one produces a read that never settles. Since the coalescing guard is
+   * released only when the read settles, a never-settling read would wedge
+   * `offerIndexInFlight` non-null for the lifetime of the process and every
+   * later caller would burn its full budget before failing.
+   */
+  static readonly OFFER_INDEX_MAX_PAGES = 10;
+  /**
+   * Budget for the WHOLE paged read, so it must exceed the per-page allowance
+   * or it is unmeetable by construction. It was 15_000 against a 20_000
+   * PROVIDER_TIMEOUT_MS covering ~3 sequential pages: any provider slower than
+   * ~5s/page timed the waiter out on a perfectly healthy read, which is what
+   * drove the GoGoTrack audit's 25 false `identity unproven` verdicts. The
+   * herd made it worse; this inversion is what started it.
+   */
+  static readonly OFFER_INDEX_FETCH_TIMEOUT_MS = 70_000;
 
   peekWarmOfferIndex(): Map<number, Record<string, unknown>> | null {
     const fresh =
@@ -2687,39 +2708,58 @@ export class InvolveService implements OnModuleInit {
       return this.offerIndexCache.index;
     }
     // Coalesce: 29 sequential lookups must not each page the catalogue.
-    if (this.offerIndexInFlight) {
-      return this.offerIndexInFlight;
-    }
-    this.offerIndexInFlight = (async () => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const rows = await Promise.race([
-        this.fetchInvolveCommercialOffers(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('OFFER_INDEX_TIMEOUT')),
-            InvolveService.OFFER_INDEX_FETCH_TIMEOUT_MS,
-          );
-        }),
-      ]).finally(() => {
-        if (timer) clearTimeout(timer);
-      });
-      const index = new Map<number, Record<string, unknown>>();
-      for (const row of rows) {
-        const id = Number(row?.offer_id);
-        // First row wins: a duplicate id from the provider must not silently
-        // replace the one already indexed.
-        if (Number.isFinite(id) && !index.has(id)) {
-          index.set(id, row);
+    //
+    // The guard's lifetime tracks the READ, not any one caller's patience. An
+    // earlier version raced the read against the timeout INSIDE this promise and
+    // cleared the guard in a `finally` on the awaiter. `Promise.race` cancels
+    // nothing, so a timeout left the paging run alive and unobserved while the
+    // guard went null, and the next caller started another full read. Under the
+    // GoGoTrack mapping audit's 47 sequential lookups that compounded into a
+    // self-inflicted thundering herd: 25 lookups failed, each abandoned read
+    // making the next one slower. Every failure surfaced to the caller as "no
+    // row for this offer" — an infra timeout dressed up as a finding about
+    // supply. Keep the timeout on the waiter and the guard on the work.
+    if (!this.offerIndexInFlight) {
+      const run = (async () => {
+        const rows = await this.fetchInvolveCommercialOffers();
+        const index = new Map<number, Record<string, unknown>>();
+        for (const row of rows) {
+          const id = Number(row?.offer_id);
+          // First row wins: a duplicate id from the provider must not silently
+          // replace the one already indexed.
+          if (Number.isFinite(id) && !index.has(id)) {
+            index.set(id, row);
+          }
         }
-      }
-      this.offerIndexCache = { at: Date.now(), index };
-      return index;
-    })();
-    try {
-      return await this.offerIndexInFlight;
-    } finally {
-      this.offerIndexInFlight = null;
+        this.offerIndexCache = { at: Date.now(), index };
+        return index;
+      })();
+      this.offerIndexInFlight = run;
+      // Release the guard when the read settles either way — a failed read must
+      // not poison the slot permanently. The `catch` is what keeps the rejection
+      // observed after every waiter has already timed out and walked away; the
+      // identity check keeps a late settle from clearing a newer run's guard.
+      void run
+        .catch(() => undefined)
+        .finally(() => {
+          if (this.offerIndexInFlight === run) {
+            this.offerIndexInFlight = null;
+          }
+        });
     }
+    const shared = this.offerIndexInFlight;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return await Promise.race([
+      shared,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('OFFER_INDEX_TIMEOUT')),
+          InvolveService.OFFER_INDEX_FETCH_TIMEOUT_MS,
+        );
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
   }
 
   /** Live lookup of a single Involve offer (used by admin commission fetch-best). */
@@ -2923,11 +2963,23 @@ export class InvolveService implements OnModuleInit {
     const res = await this.getOfferAll();
     let allOffers = res.data.data;
     let currentPage = 1;
-    while (res.data.nextPage) {
+    while (
+      res.data.nextPage &&
+      currentPage < InvolveService.OFFER_INDEX_MAX_PAGES
+    ) {
       currentPage++;
       const nextOffers = await this.getOfferAll({ page: currentPage });
       allOffers = allOffers.concat(nextOffers.data.data);
       res.data.nextPage = nextOffers.data.nextPage;
+    }
+    if (res.data.nextPage) {
+      // Stop rather than page forever. Returning the truncated set keeps the
+      // read settling, which is what releases the coalescing guard; a silent
+      // infinite loop here would wedge every later caller.
+      console.error(
+        `[involve] catalogue paging hit OFFER_INDEX_MAX_PAGES=${InvolveService.OFFER_INDEX_MAX_PAGES}; ` +
+          `returning ${Array.isArray(allOffers) ? allOffers.length : 0} offers, provider still reports more`,
+      );
     }
     return Array.isArray(allOffers)
       ? (allOffers as Record<string, unknown>[])
