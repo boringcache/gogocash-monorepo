@@ -83,7 +83,8 @@ export type ShopeeMigrationPlan =
         | 'row_absent'
         | 'unexpected_identity'
         | 'offer_unresolved'
-        | 'rate_underivable';
+        | 'rate_underivable'
+        | 'rate_conflict';
     };
 
 /**
@@ -93,6 +94,7 @@ export type ShopeeMigrationPlan =
 export function planShopeeMigration(
   row: ShopeeMerchantRow | null | undefined,
   liveOffer: ShopeeLiveOffer | null | undefined,
+  assertedRate: string | null = null,
 ): ShopeeMigrationPlan {
   if (!row) return { action: 'refuse', reason: 'row_absent' };
 
@@ -114,7 +116,17 @@ export function planShopeeMigration(
 
   if (!liveOffer) return { action: 'refuse', reason: 'offer_unresolved' };
 
-  const cashbackRate = deriveCashbackRate(liveOffer);
+  // Involve publishes Shopee's commission only as prose in the offer
+  // description, so `deriveCashbackRate` legitimately returns nothing here and
+  // the founder asserts the rate instead. The assertion fills a void; it never
+  // overrules live data, because a disagreement means one of the two is stale
+  // and picking a winner silently would bury that.
+  const derivedRate = deriveCashbackRate(liveOffer);
+  if (derivedRate && assertedRate && derivedRate !== assertedRate) {
+    return { action: 'refuse', reason: 'rate_conflict' };
+  }
+
+  const cashbackRate = derivedRate || assertedRate;
   if (!cashbackRate) return { action: 'refuse', reason: 'rate_underivable' };
 
   return {
@@ -131,7 +143,11 @@ export type ShopeeMigrationOptions = {
   dryRun: boolean;
   apply: boolean;
   confirmTarget: string | null;
+  cashbackRate: string | null;
 };
+
+/** A bare percent, so a typo cannot reach the field customers read. */
+const ASSERTED_RATE_PATTERN = /^\d+(?:\.\d+)?%$/;
 
 export function parseShopeeMigrationOptions(
   argv: string[],
@@ -159,13 +175,26 @@ export function parseShopeeMigrationOptions(
     );
   }
 
+  const ratePrefix = '--cashback-rate=';
+  const rateArg = argv.find((value) => value.startsWith(ratePrefix));
+  const cashbackRate =
+    rateArg === undefined ? null : rateArg.slice(ratePrefix.length);
+  if (cashbackRate !== null && !ASSERTED_RATE_PATTERN.test(cashbackRate)) {
+    throw new Error(
+      `--cashback-rate must be a bare percent such as 0.29%, received ${JSON.stringify(cashbackRate)}.`,
+    );
+  }
+
   const known = new Set(['--dry-run', '--apply']);
   const unknown = argv.find(
-    (value) => !known.has(value) && !value.startsWith(prefix),
+    (value) =>
+      !known.has(value) &&
+      !value.startsWith(prefix) &&
+      !value.startsWith(ratePrefix),
   );
   if (unknown) throw new Error(`Unknown argument: ${unknown}`);
 
-  return { dryRun, apply, confirmTarget };
+  return { dryRun, apply, confirmTarget, cashbackRate };
 }
 
 /**
@@ -209,7 +238,7 @@ export async function runShopeeMigration(
 ): Promise<ShopeeMigrationReport> {
   const row = await port.findShopeeMerchant();
   const liveOffer = await port.findInvolveOffer(SHOPEE_TO.offer_id);
-  const plan = planShopeeMigration(row, liveOffer);
+  const plan = planShopeeMigration(row, liveOffer, options.cashbackRate);
 
   if (plan.action !== 'migrate') {
     // A refusal is a non-zero exit so an operator's `&&` chain stops; an
