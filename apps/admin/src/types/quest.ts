@@ -368,6 +368,9 @@ export interface ResponseQuestDate {
    * predates the field is one.
    */
   quest_type?: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  description_en?: string;
+  description_th?: string;
   timezone?: "Asia/Bangkok";
   audience?: QuestAudience;
   reward_caps?: QuestRewardCaps;
@@ -393,6 +396,9 @@ export interface ResponseQuestDate {
   sub_banner_th: string;
   sub_banner_right_en?: string;
   sub_banner_right_th?: string;
+  /** The quest card on the list screen. Absent falls back to the hero banner. */
+  card_banner_en?: string;
+  card_banner_th?: string;
   banner_asset_provenance?: QuestBannerAssetProvenance;
   tasks?: QuestTask[];
   /**

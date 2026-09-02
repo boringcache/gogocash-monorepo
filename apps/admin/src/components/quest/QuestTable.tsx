@@ -149,6 +149,7 @@ import {
 } from "./questScheduleAdvisory";
 import { lockedRewardRanks } from "./questRewardLock";
 import { questStepStates, type QuestStepId } from "./questStepState";
+import { resolveQuestRewardModel } from "./questRewardModel";
 import {
   buildQuestCampaignFormData,
   hasCompleteQuestBannerSet,
@@ -168,6 +169,9 @@ type CampaignDraft = {
    * only editable while creating — see `quest-type.ts` in the API.
    */
   questType: "ggq" | "sponsor";
+  /** One line for the customer's quest card, per language. */
+  descriptionEn: string;
+  descriptionTh: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -179,6 +183,9 @@ type CampaignDraft = {
   subBannerTh: File | null;
   subBannerRightEn: File | null;
   subBannerRightTh: File | null;
+  /** The quest card on the list screen. Facebook cover ratio. */
+  cardBannerEn: File | null;
+  cardBannerTh: File | null;
 };
 
 type TaskConfigDraft = {
@@ -352,6 +359,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
     name: quest?.name ?? "",
     questType: quest?.quest_type === "sponsor" ? "sponsor" : "ggq",
+    descriptionEn: quest?.description_en ?? "",
+    descriptionTh: quest?.description_th ?? "",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -363,6 +372,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
     subBannerTh: null,
     subBannerRightEn: null,
     subBannerRightTh: null,
+    cardBannerEn: null,
+    cardBannerTh: null,
   };
 }
 
@@ -1259,6 +1270,8 @@ export default function QuestTable({
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
         questType: campaignDraft.questType,
+        descriptionEn: campaignDraft.descriptionEn,
+        descriptionTh: campaignDraft.descriptionTh,
         facebookPage: campaignDraft.facebookPage,
         facebookPost: campaignDraft.facebookPost,
         line: campaignDraft.line,
@@ -1268,6 +1281,8 @@ export default function QuestTable({
         subBannerTh: campaignDraft.subBannerTh,
         subBannerRightEn: campaignDraft.subBannerRightEn,
         subBannerRightTh: campaignDraft.subBannerRightTh,
+        cardBannerEn: campaignDraft.cardBannerEn,
+        cardBannerTh: campaignDraft.cardBannerTh,
       };
       const draftFingerprint = questCampaignFingerprint({
         ...campaignInput,
@@ -1328,21 +1343,21 @@ export default function QuestTable({
         taskKeySourceTasks,
         campaignTasks,
       );
-      const taskRewardModel: QuestRewardModel =
-        ownDrafts.some(
+      const taskRewardModel: QuestRewardModel = resolveQuestRewardModel({
+        questType: campaignDraft.questType,
+        hasAdvancedTasks: ownDrafts.some(
           (task) =>
             task.task_type === "friend_referral" ||
             task.task_type === "spend_target",
-        ) ||
-        taskConfigPayload.audience.kind !== "all" ||
-        taskConfigPayload.reward_caps.max_awards_per_user !== null ||
-        taskConfigPayload.reward_caps.max_referrals_per_user !== null
-          ? "task_v2"
-          : isInitialCreate
-            ? "legacy_v1"
-            : (committedCampaign?.taskRewardModel ??
-              campaign.reward_model ??
-              "legacy_v1");
+        ),
+        hasNarrowAudience: taskConfigPayload.audience.kind !== "all",
+        hasRewardCaps:
+          taskConfigPayload.reward_caps.max_awards_per_user !== null ||
+          taskConfigPayload.reward_caps.max_referrals_per_user !== null,
+        isInitialCreate,
+        committedRewardModel: committedCampaign?.taskRewardModel,
+        campaignRewardModel: campaign.reward_model,
+      });
       const taskPayload: QuestTaskConfigSavePayload = {
         reward_model: taskRewardModel,
         expected_config_revision: Number(campaign.config_revision ?? 0),
@@ -2433,6 +2448,70 @@ export default function QuestTable({
                   {creatingNew
                     ? "Only one GoGoQuest can run at a time. Sponsor quests can run alongside it, and alongside each other."
                     : "Set when the quest was created and cannot be changed."}
+                </p>
+              </section>
+
+              {/*
+                The line the customer reads on the quest card.
+                Unlike Quest name, which never leaves this screen, this is
+                customer copy — with two quests live at once, "GoGoQuest" and
+                "Sponsor quest" is not enough to choose between them.
+
+                Not gated on canEditCampaignEconomics: this is presentation,
+                like the social links, so a running quest can still fix a typo
+                its customers are reading.
+              */}
+              <section className="mb-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-th"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (Thai)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-th"
+                      name="quest-campaign-description-th"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionTh}
+                      placeholder="ช้อปที่โลตัสแล้วลุ้นรางวัล"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionTh: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="quest-campaign-description-en"
+                      className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      Card line (English)
+                    </label>
+                    <Input
+                      id="quest-campaign-description-en"
+                      name="quest-campaign-description-en"
+                      type="text"
+                      maxLength={160}
+                      value={campaignDraft.descriptionEn}
+                      placeholder="Shop at Lotus's and win"
+                      onChange={(event) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          descriptionEn: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  One line customers read on the quest card, so they can tell
+                  this quest from the others running at the same time. Up to 160
+                  characters each.
                 </p>
               </section>
 
