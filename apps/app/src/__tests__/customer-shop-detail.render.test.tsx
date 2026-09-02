@@ -2751,9 +2751,9 @@ describe("GoGoCompare placement on the shop page", () => {
   const expectNothingRendered = () => {
     expect(screen.queryByText("Compare prices across apps")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
     expect(screen.queryByText("Rank this shop")).toBeNull();
-    expect(screen.queryByText(/Compare rates/)).toBeNull();
+    expect(screen.queryByText("GoGoCompare")).toBeNull();
   };
 
   beforeEach(() => {
@@ -2777,7 +2777,7 @@ describe("GoGoCompare placement on the shop page", () => {
     vi.unstubAllEnvs();
   });
 
-  it("lose > Shopback lists more > one quiet line under the tracking steps, card gone from the hero", () => {
+  it("lose > Shopback lists more > a named GoGoCompare section, card gone from the hero", () => {
     liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
     renderScreen();
 
@@ -2785,23 +2785,60 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.queryByText("Rank this shop")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
 
-    const row = screen.getByTestId("shop-compare-quiet-row");
-    expect(row.textContent).toContain("GoGoCash 0.29%");
-    expect(row.textContent).toContain("Shopback 10%");
-    expect(row.textContent).toContain("as of date 1/9");
-    expect(row.textContent).toContain("in-app only");
-    expect(
-      screen.getByRole("link", { name: /Compare rates/ }).getAttribute("href"),
-    ).toBe(RANK_HREF);
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("GoGoCompare");
+    // Both rates are the comparison, so both are visible from the start...
+    expect(section.textContent).toContain("GoGoCash");
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+    // ...but the competitor is unnamed until the member asks.
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).not.toContain("Shopback");
+    expect(section.textContent).toContain("as of date 1/9");
+    expect(section.textContent).toContain("in-app only");
+    // No call to action: the paste-and-rank form is a dead end from here.
+    expect(screen.queryByRole("link", { name: /GoGoCompare/ })).toBeNull();
 
-    // Under the section title and BELOW every step — not spliced into the
-    // steps row as a fourth column — and above the referral card.
-    expect(precedes(screen.getByText("Cashback Tracking Period"), row)).toBe(true);
-    expect(precedes(screen.getByText("Confirm"), row)).toBe(true);
+    // Its own section after the whole tracking strip, above the referral card.
+    expect(precedes(screen.getByText("Cashback Tracking Period"), section)).toBe(
+      true,
+    );
+    expect(precedes(screen.getByText("Confirm"), section)).toBe(true);
+    expect(precedes(section, screen.getByText("10% Cashback Bonus"))).toBe(true);
+  });
+
+  it("lose > tapping Other names the platform and keeps both rates", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
+    const toggle = screen.getByTestId("shop-compare-other-toggle");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.textContent).toContain("Other");
+
+    fireEvent.click(toggle);
+
+    const section = screen.getByTestId("shop-compare-section");
+    expect(screen.getByTestId("shop-compare-other-revealed").textContent).toBe(
+      "Shopback",
+    );
+    expect(section.textContent).not.toContain("Other");
+    // The reveal is one-way and never touches the rates.
+    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
+    expect(section.textContent).toContain("0.29%");
+    expect(section.textContent).toContain("10%");
+  });
+
+  // react-native-web drops accessibilityHint entirely, so the tap affordance
+  // has to reach a screen reader through the accessible NAME or not at all.
+  it("lose > the Other control announces what the tap does", () => {
+    liveCompareOffer({ ours: "0.29%", shopback: { rate: 10 } });
+    renderScreen();
+
     expect(
-      screen.getByTestId("shop-detail-tracking-row").contains(row),
-    ).toBe(false);
-    expect(precedes(row, screen.getByText("10% Cashback Bonus"))).toBe(true);
+      screen
+        .getByTestId("shop-compare-other-toggle")
+        .getAttribute("aria-label"),
+    ).toBe("Other · Tap to see the platform");
   });
 
   it("win > our listed rate beats Shopback > card stays in the hero and the rail carries the Best rate tag", () => {
@@ -2809,11 +2846,13 @@ describe("GoGoCompare placement on the shop page", () => {
     renderScreen();
 
     const heading = screen.getByText("Compare prices across apps");
+    // The hero card names the platform outright; only the demoted section hides it.
     expect(screen.getByText("Shopback")).toBeTruthy();
+    expect(screen.queryByTestId("shop-compare-other-toggle")).toBeNull();
     expect(
       screen.getByRole("link", { name: "Rank this shop" }).getAttribute("href"),
     ).toBe(RANK_HREF);
-    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
 
     const tag = screen.getByTestId("shop-detail-best-rate-tag");
     expect(tag.textContent).toBe("Best rate now");
@@ -2830,7 +2869,7 @@ describe("GoGoCompare placement on the shop page", () => {
 
     expect(screen.getByText("Compare prices across apps")).toBeTruthy();
     expect(screen.getByTestId("shop-detail-best-rate-tag")).toBeTruthy();
-    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
   });
 
   it("no competitor > no Shopback rate saved > plain card, no Shopback line, no tag", () => {
@@ -2841,7 +2880,7 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.getByText("Rank this shop")).toBeTruthy();
     expect(screen.queryByText("Shopback")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
   });
 
   it("magpie-only labels are not a Shopback comparison", () => {
@@ -2851,7 +2890,7 @@ describe("GoGoCompare placement on the shop page", () => {
     expect(screen.getByText("Compare prices across apps")).toBeTruthy();
     expect(screen.queryByText("Shopback")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.queryByTestId("shop-compare-quiet-row")).toBeNull();
+    expect(screen.queryByTestId("shop-compare-section")).toBeNull();
   });
 
   it("unknown > our headline is unreadable > never shows a competitor rate in the hero", () => {
@@ -2860,19 +2899,19 @@ describe("GoGoCompare placement on the shop page", () => {
 
     expect(screen.queryByText("Compare prices across apps")).toBeNull();
     expect(screen.queryByTestId("shop-detail-best-rate-tag")).toBeNull();
-    expect(screen.getByTestId("shop-compare-quiet-row").textContent).toContain(
-      "Shopback 10%",
-    );
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("Other");
+    expect(section.textContent).toContain("10%");
   });
 
   it("caveat 'none' > the line ends after the as-of date", () => {
     liveCompareOffer({ ours: "0.29%", shopback: { rate: 10, caveat: "none" } });
     renderScreen();
 
-    const row = screen.getByTestId("shop-compare-quiet-row");
-    expect(row.textContent).toContain("as of date 1/9");
-    expect(row.textContent).not.toContain("in-app only");
-    expect(row.textContent).not.toContain("·  ");
+    const section = screen.getByTestId("shop-compare-section");
+    expect(section.textContent).toContain("as of date 1/9");
+    expect(section.textContent).not.toContain("in-app only");
+    expect(section.textContent).not.toContain("·  ");
   });
 
   it("caveat 'web_excluded' > the line carries the website-orders wording", () => {
@@ -2883,7 +2922,7 @@ describe("GoGoCompare placement on the shop page", () => {
     renderScreen();
 
     expect(
-      screen.getByTestId("shop-compare-quiet-row").textContent,
+      screen.getByTestId("shop-compare-section").textContent,
     ).toContain("website orders excluded");
   });
 
