@@ -372,6 +372,32 @@ export class QuestTaskCatalogService {
     return this.publicResponse(resolved);
   }
 
+  /**
+   * The catalogue for ONE named quest.
+   *
+   * `getPublicCatalog` answers "the active quest", which had a single right
+   * answer while only the monthly campaign could be live. A sponsor quest runs
+   * alongside it and can only be opened by id.
+   *
+   * The live filter is part of the LOOKUP, not a check afterwards: an
+   * id-addressable public route is exactly how a draft or a closed quest leaks
+   * to customers, and a filter that cannot match one is stronger than a guard
+   * that has to remember to reject it.
+   */
+  async getPublicCatalogForQuest(id: string): Promise<PublicQuestTaskCatalog> {
+    if (!Types.ObjectId.isValid(id)) {
+      throw new HttpException('Invalid quest id', 400);
+    }
+    const now = new Date();
+    const quest = (await this.questModel
+      .findOne({ ...activeQuestFilter(now), _id: new Types.ObjectId(id) })
+      .lean()) as QuestRecord | null;
+    if (!quest) {
+      throw new HttpException('Quest not found', 404);
+    }
+    return this.publicResponse(await this.resolveQuestCatalog(quest, true));
+  }
+
   async getAdminCatalog(
     id: string,
     access: AdminGeoAccess = HQ_ACCESS,
@@ -440,7 +466,7 @@ export class QuestTaskCatalogService {
   private async resolveActiveCatalog(): Promise<ResolvedCatalog> {
     const now = new Date();
     const quest = (await this.questModel
-      .findOne(activeQuestFilter(now))
+      .findOne(activeQuestFilter(now, { questType: 'ggq' }))
       .sort({ start_date: -1, _id: -1 })
       .lean()) as QuestRecord | null;
     if (!quest) {
