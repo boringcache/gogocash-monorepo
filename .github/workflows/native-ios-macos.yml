@@ -19,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: EAS build profile
+        description: EAS build profile (use beta or production for App Store credentials)
         required: true
-        default: preview
+        default: beta
         type: choice
         options:
           - preview
@@ -55,11 +55,20 @@ jobs:
       - name: Setup Node monorepo
         uses: ./.depot/actions/setup-node-monorepo
 
-      - name: Select Xcode 26.6
+      - name: Verify Xcode environment
         run: |
           set -euo pipefail
-          sudo xcode-select -s /Applications/Xcode_26.6.app
+          ls -d /Applications/Xcode* 2>/dev/null || true
           xcodebuild -version
+
+      - name: Ensure Fastlane is installed
+        run: |
+          set -euo pipefail
+          if ! command -v fastlane >/dev/null 2>&1; then
+            echo "Installing fastlane..."
+            brew install fastlane || gem install --user-install fastlane --no-document
+          fi
+          fastlane --version
 
       - name: Install EAS CLI
         run: |
