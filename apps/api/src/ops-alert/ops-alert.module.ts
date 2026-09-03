@@ -5,7 +5,13 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
+import { OnHoldConversionDigestCron } from './on-hold-conversion-digest.cron';
+import { OnHoldConversionDigestService } from './on-hold-conversion-digest.service';
 import { OpsAlertService } from './ops-alert.service';
 import {
   OpsAlertDelivery,
@@ -15,6 +21,13 @@ import {
   SchedulerHeartbeat,
   SchedulerHeartbeatSchema,
 } from './schemas/scheduler-heartbeat.schema';
+import { ScheduledFlowHealthService } from './scheduled-flow-health.service';
+import {
+  ScheduledFlowHealth,
+  ScheduledFlowHealthSchema,
+} from './schemas/scheduled-flow-health.schema';
+import { SchedulerHealthyDigestCron } from './scheduler-healthy-digest.cron';
+import { SchedulerHealthyDigestService } from './scheduler-healthy-digest.service';
 import { SchedulerHeartbeatWatchdogCron } from './scheduler-heartbeat-watchdog.cron';
 import { SchedulerHeartbeatWatchdogService } from './scheduler-heartbeat-watchdog.service';
 import { SchedulerHeartbeatWriter } from './scheduler-heartbeat.writer';
@@ -46,6 +59,12 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
       // Legacy-cron owner liveness: the worker beats, every service watches.
       { name: SchedulerHeartbeat.name, schema: SchedulerHeartbeatSchema },
+      // Per-flow outcomes: whether the WORK happened, which the heartbeat
+      // above cannot answer.
+      {
+        name: ScheduledFlowHealth.name,
+        schema: ScheduledFlowHealthSchema,
+      },
       // Read-mostly: the sweep reads pending_review offers and stamps
       // ops_alerted_at. Re-registering a model name in a feature module is the
       // established pattern here (Withdraw is registered in both WithdrawModule
@@ -55,6 +74,10 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
       // reaches the native collection via `deeplinkModel.db.collection(...)`,
       // the same route `InvolveService.mintReservationCollection()` uses.
       { name: Deeplink.name, schema: DeeplinkSchema },
+      // Read-only for the daily on-hold digest: it lists frozen conversions
+      // and never writes one. Registering the schema here rather than
+      // importing WithdrawModule keeps this module's surface to schemas.
+      { name: Conversion.name, schema: ConversionSchema },
     ]),
   ],
   providers: [
@@ -62,14 +85,22 @@ import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
     StuckMintReservationCron,
+    OnHoldConversionDigestService,
+    OnHoldConversionDigestCron,
     SchedulerHeartbeatWriter,
     SchedulerHeartbeatWatchdogService,
     SchedulerHeartbeatWatchdogCron,
+    SchedulerHealthyDigestService,
+    SchedulerHealthyDigestCron,
+    ScheduledFlowHealthService,
   ],
   exports: [
     OpsAlertService,
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
+    // Exported so the scheduled jobs that live in other modules can record
+    // their own outcomes.
+    ScheduledFlowHealthService,
   ],
 })
 export class OpsAlertModule {}
