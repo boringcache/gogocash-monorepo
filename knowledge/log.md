@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-04** — Added [homepage-cta](./cashback/homepage-cta.md): Week A
+  homepage primary CTA is pick a shop then Shop Now
+  (`เลือกร้าน แล้วกดช้อปเลย`). Paste and Go is secondary (GGC-283 / GGC-280).
 - **2026-09-04** — Added [first-shop](./cashback/first-shop.md): Week A first
   shop is login then mint on session. Guest /
   `continued_without_cashback` is not the default path (GGC-281 / GGC-280).

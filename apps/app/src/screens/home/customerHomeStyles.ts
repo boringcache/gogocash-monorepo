@@ -842,23 +842,31 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   },
   desktopGoLinkAction: {
     alignItems: "center",
-    backgroundColor: colors.primary,
+    backgroundColor: "transparent",
+    borderColor: colors.primary,
     borderRadius: radii.chip,
+    borderWidth: 1,
     height: 48,
     justifyContent: "center",
     minWidth: 182,
     paddingHorizontal: 40,
-    boxShadow: "0 8px 28px -6px rgba(0, 204, 153, 0.55)",
   },
   mobileTabletGoLinkAction: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+    borderWidth: 0,
     minWidth: 0,
     width: "100%",
+    boxShadow: "0 8px 28px -6px rgba(0, 204, 153, 0.55)",
   },
   desktopGoLinkActionText: {
-    color: colors.onPrimary,
+    color: colors.primary,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "600",
+  },
+  mobileTabletGoLinkActionText: {
+    color: colors.onPrimary,
   },
   desktopGoLinkError: {
     color: "#B91C1C",
@@ -1044,6 +1052,31 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   bottomNavTextActive: {
     color: colors.primaryDark,
     fontWeight: "600",
+  },
+  homePrimaryShopCta: {
+    alignItems: "center",
+    alignSelf: "stretch",
+    backgroundColor: colors.primary,
+    borderRadius: radii.chip,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    boxShadow: "0 8px 28px -6px rgba(0, 204, 153, 0.55)",
+  },
+  homePrimaryShopCtaOnHero: {
+    backgroundColor: pickThemed(colors, "#FFFFFF", colors.card),
+    boxShadow: "0 8px 22px rgba(0, 0, 0, 0.12)",
+  },
+  homePrimaryShopCtaText: {
+    color: colors.onPrimary,
+    fontFamily: typography.family,
+    fontSize: 16,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  homePrimaryShopCtaTextOnHero: {
+    color: pickThemed(colors, "#009D78", colors.primary),
   },
 });
 }
