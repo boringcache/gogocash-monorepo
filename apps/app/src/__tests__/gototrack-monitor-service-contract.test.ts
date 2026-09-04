@@ -104,6 +104,15 @@ describe("GoGoTrack monitor service contract", () => {
     expect(monitorSource).toContain("PendingIntent.getActivity(");
     expect(monitorSource).toContain(".setContentIntent(acceptPending)");
     expect(monitorSource).toContain("FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP");
+    // No broadcast trampoline remains: the old action -> receiver ->
+    // startActivity path BAL-blocks on Android 16, so the receiver action
+    // must be gone from the monitor (the receiver branch itself stays as a
+    // fallback for prompts posted before the fix).
+    expect(monitorSource).not.toContain("ACTION_ACCEPT");
+    // The deeplink stays scoped to our own package — `packageName` in this
+    // scope is the *merchant* package, so the scoping must read the app
+    // package explicitly.
+    expect(monitorSource).toContain("setPackage(this@GototrackMonitorService.packageName)");
   });
 });
 
@@ -144,5 +153,17 @@ describe("GototrackDetectorModule contract", () => {
     );
     // No expo-notifications — the mandate is native APIs only.
     expect(detectorModuleSource).not.toContain("expo-notifications");
+  });
+
+  it("exposes prompt dismissal for the activate route (#2379)", () => {
+    // Accept/body taps open /gototrack/activate directly now, and action
+    // taps don't auto-cancel — so the route clears the prompt on arrival
+    // through this bridge instead of leaving a served prompt posted.
+    expect(detectorModuleSource).toContain("dismissPromptNotification");
+    expect(detectorModuleSource).toContain("NotificationManagerCompat.from");
+    expect(detectorModuleSource).toContain(".cancel(");
+    expect(detectorModuleSource).toContain(
+      "GototrackMonitorService.NOTIFICATION_ID_PROMPT",
+    );
   });
 });
