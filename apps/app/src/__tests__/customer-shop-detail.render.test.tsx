@@ -490,8 +490,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByTestId("coupon-headline").textContent).toBe(
       "THB 10 off, up to THB 500",
     );
+    // This fixture allows three uses each, which now reads on the line.
     expect(screen.getByTestId("coupon-conditions").textContent).toBe(
-      "members · Min spend THB 100",
+      "members · 3 uses per person · Min spend THB 100",
     );
     expect(screen.getByTestId("coupon-quantity").textContent).toBe(
       "Limited for first 40 persons only!",
@@ -1127,12 +1128,12 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
     // One built conditions line from eligibility + minimum spend.
     expect(screen.getByTestId("coupon-conditions").textContent).toBe(
-      "New Traveloka Users Only · No minimum spend",
+      "New Traveloka Users Only · One use per person · No minimum spend",
     );
-    // Admin's own sentence stays, as an optional extra line.
-    expect(screen.getByTestId("coupon-description").textContent).toBe(
-      "Cannot be combined with other coupons.",
-    );
+    // Admin's own sentence is not on the face of the coupon: it duplicated the
+    // structured fields and contradicted them. It lives behind the terms now.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+    expect(screen.queryByText(/Cannot be combined/)).toBeNull();
     // Uppercased on the card the way the brand's own posts set a code.
     expect(
       window.getComputedStyle(screen.getByTestId("coupon-name")).textTransform,
@@ -1164,6 +1165,82 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByTestId("coupon-quantity").textContent).toBe(
       "Limited for first 12 persons only!",
     );
+  });
+
+  it("social coupon > given one use per person > then it sits with eligibility", () => {
+    // Owner, 2026-09-05: the per-user limit belongs on the eligibility line.
+    // Left off, a one-per-person coupon still announced "Unlimited for you
+    // all!" — the quantity line is about total stock, not per person.
+    renderSocialCoupon({ oneTimeUse: true, usagePerUser: 1 });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · One use per person · No minimum spend",
+    );
+  });
+
+  it("social coupon > given several uses each > then it counts them", () => {
+    renderSocialCoupon({ oneTimeUse: false, usagePerUser: 3 });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · 3 uses per person · No minimum spend",
+    );
+  });
+
+  it("social coupon > given no per-user limit stored > then the line stays as it was", () => {
+    renderSocialCoupon({ oneTimeUse: null, usagePerUser: null });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · No minimum spend",
+    );
+  });
+
+  it("social coupon > given a per-user limit and a minimum spend > then all three read in order", () => {
+    renderSocialCoupon({
+      minimumSpend: "500",
+      minimumSpendCurrency: "THB",
+      oneTimeUse: true,
+      usagePerUser: 1,
+    });
+
+    expect(screen.getByTestId("coupon-conditions").textContent).toBe(
+      "New Traveloka Users Only · One use per person · Min spend THB 500",
+    );
+  });
+
+  it("social coupon > given a description > then it waits behind the terms panel", () => {
+    renderSocialCoupon();
+
+    // Nothing of it on the face.
+    expect(screen.queryByTestId("coupon-description")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+    expect(screen.getByText("Full terms apply.")).toBeTruthy();
+  });
+
+  it("social coupon > given only a description and no terms > then the panel still opens", () => {
+    renderSocialCoupon({ termsAndConditions: null });
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Read terms & conditions/ }),
+    );
+
+    expect(screen.getByTestId("coupon-terms-description").textContent).toBe(
+      "Cannot be combined with other coupons.",
+    );
+  });
+
+  it("social coupon > given neither description nor terms > then there is no panel", () => {
+    renderSocialCoupon({ description: null, termsAndConditions: null });
+
+    expect(
+      screen.queryByRole("button", { name: /Read terms & conditions/ }),
+    ).toBeNull();
   });
 
   it("says the coupon is unlimited when admin set no quantity, and keeps the period", () => {

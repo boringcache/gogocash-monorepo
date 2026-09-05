@@ -71,12 +71,34 @@ function formatHeadline(
  * Who it is for and what it takes to qualify, built from the structured fields
  * so it reads the same on every coupon. Empty when admin set neither.
  */
+/**
+ * How many times one person may use this coupon, or null when the coupon is
+ * old enough never to have stored it. `usagePerUser` is the concrete number;
+ * `oneTimeUse` is the switch that sets it to 1, and is the only thing a legacy
+ * row carries.
+ */
+function usesPerPerson(coupon: ShopCoupon): number | null {
+  if (coupon.usagePerUser !== null) return coupon.usagePerUser;
+  return coupon.oneTimeUse === true ? 1 : null;
+}
+
 function formatConditions(
   coupon: ShopCoupon,
-  labels: { minimumSpend: string; noMinimum: string },
+  labels: {
+    minimumSpend: string;
+    noMinimum: string;
+    perPerson: (count: number) => string;
+  },
 ): string | null {
   const parts: string[] = [];
   if (coupon.eligibility) parts.push(coupon.eligibility);
+  // Owner, 2026-09-05: the per-user limit reads with eligibility. Without it a
+  // one-per-person coupon still announced "Unlimited for you all!", which is
+  // about total stock and says nothing about how often one person may use it.
+  const perPerson = usesPerPerson(coupon);
+  if (perPerson !== null && perPerson > 0) {
+    parts.push(labels.perPerson(perPerson));
+  }
   parts.push(
     coupon.minimumSpend
       ? `${labels.minimumSpend} ${coupon.minimumSpendCurrency ?? ""} ${coupon.minimumSpend}`
@@ -226,6 +248,10 @@ function ShopCouponCard({
   const conditions = formatConditions(coupon, {
     minimumSpend: tc("Min spend"),
     noMinimum: tc("No minimum spend"),
+    perPerson: (count) =>
+      count === 1
+        ? tc("One use per person")
+        : tc("{count} uses per person", { count }),
   });
   // Admin types this in a textarea, so it arrives with hard line breaks. The
   // card flows it as one paragraph instead of honouring where they hit return.
@@ -305,11 +331,6 @@ function ShopCouponCard({
             {conditions}
           </Text>
         ) : null}
-        {adminNote ? (
-          <Text style={styles.description} testID="coupon-description">
-            {adminNote}
-          </Text>
-        ) : null}
         {/* Owner, 2026-09-05: a coupon is either limited with a quantity admin
             typed, or unlimited — the line always says which. The count is the
             amount admin set, not what is left: "first 40 persons" is a claim
@@ -383,7 +404,7 @@ function ShopCouponCard({
           </Text>
         )}
       </View>
-      {coupon.termsAndConditions ? (
+      {coupon.termsAndConditions || adminNote ? (
         <View style={styles.termsSection}>
           <MotionPressable
             accessibilityLabel={`${tc("Read terms & conditions for")} ${coupon.name}`}
@@ -402,7 +423,27 @@ function ShopCouponCard({
             </Text>
           </MotionPressable>
           {termsExpanded ? (
-            <Text style={styles.termsText}>{coupon.termsAndConditions}</Text>
+            <>
+              {/* Owner, 2026-09-05: admin's own sentence used to print on the
+                  face of the coupon, where it repeated the discount, the cap,
+                  the minimum spend and the dates the structured fields already
+                  carry — and contradicted them whenever those changed. It sits
+                  with the terms now, above them, for the reader who opens the
+                  panel. */}
+              {adminNote ? (
+                <Text
+                  style={styles.termsText}
+                  testID="coupon-terms-description"
+                >
+                  {adminNote}
+                </Text>
+              ) : null}
+              {coupon.termsAndConditions ? (
+                <Text style={styles.termsText}>
+                  {coupon.termsAndConditions}
+                </Text>
+              ) : null}
+            </>
           ) : null}
         </View>
       ) : null}
@@ -485,19 +526,6 @@ function createStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 13.5,
       lineHeight: 19,
-      textAlign: "center",
-    },
-    description: {
-      alignSelf: "stretch",
-      borderColor: colors.border,
-      borderStyle: "dashed",
-      borderTopWidth: 1,
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 13.5,
-      lineHeight: 19,
-      marginTop: 2,
-      paddingTop: 8,
       textAlign: "center",
     },
     quantityText: {
