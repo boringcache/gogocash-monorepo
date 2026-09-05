@@ -237,6 +237,12 @@ test('api node:alpine runtime upgrades Alpine openssl past CVE-2026-14456', () =
   if (userNode !== -1) {
     assert.ok(upgrade < userNode, 'apps/api/Dockerfile must upgrade openssl before dropping to USER node');
   }
+
+  assert.match(
+    runtime,
+    /apk add --no-cache --upgrade [^\n]*\blibuuid\b/,
+    'apps/api/Dockerfile runtime must upgrade libuuid to 2.42.3-r0 (util-linux HIGH CVEs)',
+  );
 });
 
 test('api runtime image ships no TypeScript compiler (its Go binary carries stdlib CVEs)', () => {
@@ -384,6 +390,34 @@ test('app-web nginx runtime upgrades Alpine expat past CVE-2026-66046/76641', ()
       assert.ok(
         runtime.search(/apk add --no-cache --upgrade [^\n]*\blibexpat\b/) < userNginx,
         `${file} must upgrade expat before dropping to USER nginx`,
+      );
+    }
+  }
+});
+
+test('app-web nginx runtime upgrades Alpine libuuid past util-linux CVEs', () => {
+  // Images retry on 1fc90210 (2026-09-05) cleared the Trivy DB CDN blip, then
+  // failed closed on seven HIGH findings in libuuid 2.42.1-r0. Alpine v3.24
+  // published 2.42.3-r0; nginx:alpine had not rebuilt yet.
+  for (const file of [
+    'apps/app/Dockerfile.web',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    const source = read(file);
+    const lastFrom = source.lastIndexOf('\nFROM nginx:alpine\n');
+    assert.notEqual(lastFrom, -1, `${file} must declare an nginx:alpine runtime stage`);
+    const runtime = source.slice(lastFrom);
+    assert.match(
+      runtime,
+      /apk add --no-cache --upgrade [^\n]*\blibuuid\b/,
+      `${file} runtime must upgrade libuuid to 2.42.3-r0 (util-linux HIGH CVEs)`,
+    );
+    const userNginx = runtime.search(/^USER nginx\s*$/m);
+    if (userNginx !== -1) {
+      assert.ok(
+        runtime.search(/apk add --no-cache --upgrade [^\n]*\blibuuid\b/) < userNginx,
+        `${file} must upgrade libuuid before dropping to USER nginx`,
       );
     }
   }
