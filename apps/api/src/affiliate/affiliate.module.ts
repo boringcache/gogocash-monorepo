@@ -69,6 +69,7 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     JwtService,
     RateLimitGuard,
   ],
+
   exports: [AffiliateProviderRegistry],
 })
 export class AffiliateModule {}

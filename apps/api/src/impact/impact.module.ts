@@ -1,17 +1,21 @@
 import { Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { ImpactAffiliateProvider } from './impact.provider';
 
 /**
- * Impact.com affiliate network module (skeleton).
+ * Impact.com affiliate network module.
  *
- * Exports only the {@link ImpactAffiliateProvider} adapter. No HTTP client,
- * postback controller, or conversion pull until ≥1 Active Impact contract
- * unlocks Phase 2 (see knowledge/cashback/impact-source.md).
+ * Exports {@link ImpactAffiliateProvider} adapter with Offer model injection for
+ * tracking link minting and offer lookup.
  *
  * Caller: apps/api/src/affiliate/affiliate.module.ts imports ImpactModule and
  * registers ImpactAffiliateProvider in the AFFILIATE_PROVIDERS factory.
  */
 @Module({
+  imports: [
+    MongooseModule.forFeature([{ name: Offer.name, schema: OfferSchema }]),
+  ],
   providers: [ImpactAffiliateProvider],
   exports: [ImpactAffiliateProvider],
 })

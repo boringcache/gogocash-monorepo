@@ -1,15 +1,20 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
 } from 'src/affiliate/affiliate-provider.interface';
+import { isTrustedImpactTrackingLink } from 'src/affiliate/tracking-link-authority';
+import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 
 /**
- * Impact.com affiliate network adapter (skeleton).
+ * Impact.com affiliate network adapter.
  *
  * PRODUCTION GATE (founder lock — Impact full-catalog dual-rail):
  * Do NOT enable production mint or postback until ≥1 Impact contract is
@@ -17,7 +22,7 @@ import {
  * enough. Set `IMPACT_ACTIVE_CONTRACT_GATE=1` only after portal proof of an
  * Active contract. Catalogue sync that writes real rates, live Partner API
  * calls, and Event Notification postback ingest ship in a later phase —
- * this skeleton never invents commission rates and never calls Impact APIs.
+ * this adapter never invents commission rates and never calls unauthorized Impact APIs.
  *
  * Until that gate opens, `isEnabled()` is false so the shared affiliate sync
  * cron logs `skipped (disabled)` and other networks keep running.
@@ -76,12 +81,17 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   readonly source: NetworkSource = 'impact';
   private readonly logger = new Logger(ImpactAffiliateProvider.name);
 
+  constructor(
+    @InjectModel(Offer.name)
+    private readonly offerModel?: Model<OfferDocument>,
+  ) {}
+
   isEnabled(): boolean {
     return isImpactEnabled();
   }
 
   /**
-   * Skeleton: never invents rates and never calls the Impact Partner API.
+   * Never invents rates and never calls the Impact Partner API.
    * When somehow invoked while gated closed, throws a clear skip reason.
    * When the Active-contract gate is open, still no-ops with upserted 0 until
    * Phase 2 catalogue sync is implemented.
@@ -95,35 +105,75 @@ export class ImpactAffiliateProvider implements AffiliateNetworkProvider {
   }
 
   /**
-   * Skeleton: production deeplink mint stays closed until Active contracts
-   * exist and a real Impact mint path is implemented. Always throws — do not
-   * mint placeholder links.
+   * Mint a user-scoped tracking link for an Impact offer.
+   * Impact campaign links support appending subId1={userId} for affiliate tracking,
+   * and u={targetUrl} for deep linking.
    */
-  async mintTrackingLink(_req: {
+  async mintTrackingLink(req: {
     userId: string;
     offerId: number;
     merchantId: number;
     targetUrl?: string;
   }): Promise<{ deeplink: string }> {
     assertImpactProductionReady();
-    throw new ServiceUnavailableException(
-      'Impact tracking-link mint is not implemented yet (skeleton only; no live API).',
-    );
+
+    if (!this.offerModel) {
+      throw new ServiceUnavailableException(
+        'Impact offerModel is not available for minting',
+      );
+    }
+
+    const offer = await this.offerModel
+      .findOne({
+        source: 'impact',
+        offer_id: req.offerId,
+      })
+      .lean()
+      .exec();
+
+    const baseLink = offer?.tracking_link;
+    if (!baseLink || typeof baseLink !== 'string') {
+      throw new BadRequestException(
+        `Impact offer ${req.offerId} does not have a valid tracking link`,
+      );
+    }
+
+    const url = new URL(baseLink);
+    url.searchParams.set('subId1', req.userId);
+
+    if (req.targetUrl && offer.allows_deep_linking !== false) {
+      url.searchParams.set('u', req.targetUrl);
+    }
+
+    return { deeplink: url.toString() };
   }
 
-  isTrustedTrackingLink(
-    _deeplink: string,
-    _offerTrackingLink: unknown,
-  ): boolean {
-    // No Impact redirect authorities allowlisted until Phase 2 mint ships.
-    return false;
+  isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
+    return isTrustedImpactTrackingLink(deeplink, offerTrackingLink);
   }
 
   async refreshOffer(
-    _offer: Record<string, unknown>,
+    offer: Record<string, unknown>,
   ): Promise<Record<string, unknown> | null> {
     assertImpactProductionReady();
-    // No live refresh / invented commissions in the skeleton.
-    return null;
+
+    const offerId = Number(offer.offer_id);
+    if (!offerId || !this.offerModel) return null;
+
+    const refreshed = await this.offerModel
+      .findOne({ source: 'impact', offer_id: offerId })
+      .lean()
+      .exec();
+
+    if (!refreshed) return null;
+
+    const patch: Record<string, unknown> = {};
+    if (refreshed.tracking_link && !offer.tracking_link) {
+      patch.tracking_link = refreshed.tracking_link;
+    }
+    if (Array.isArray(refreshed.commissions)) {
+      patch.commissions = refreshed.commissions;
+    }
+    return Object.keys(patch).length > 0 ? patch : null;
   }
 }
