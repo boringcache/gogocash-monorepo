@@ -284,7 +284,6 @@ describe('AppChromeService', () => {
     expect(view.chrome.TH.features.gogopass).toBe('live');
   });
 
-
   it('applyPatch > given spend live plus Beta > then persists badge on the feature row', async () => {
     await service.applyPatch(
       {

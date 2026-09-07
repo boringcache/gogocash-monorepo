@@ -66,7 +66,6 @@ describe('resolveAppChrome', () => {
     ).toBe('live');
   });
 
-
   it('honours a live Beta badge and clears it when the feature is not live', () => {
     expect(
       resolveAppChrome(

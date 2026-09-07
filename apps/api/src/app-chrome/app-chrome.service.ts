@@ -289,7 +289,10 @@ function patchedCells(
 
   const touched = new Set<AppChromeFeatureKey>();
   for (const { key } of FEATURE_SLOT_KEYS) {
-    if (dto.features?.[key] !== undefined || dto.feature_badges?.[key] !== undefined) {
+    if (
+      dto.features?.[key] !== undefined ||
+      dto.feature_badges?.[key] !== undefined
+    ) {
       touched.add(key);
     }
   }
