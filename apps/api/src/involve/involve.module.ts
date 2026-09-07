@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { InvolveService } from './involve.service';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveController } from './involve.controller';
@@ -37,6 +37,7 @@ import {
   GototrackActivationEventSchema,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+import { SponsorModule } from 'src/sponsor/sponsor.module';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -59,6 +60,9 @@ import {
     AdminActivityModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
+    // #2464 — optional SponsorAttributionService observer. forwardRef breaks
+    // Sponsor → Affiliate → Involve → Sponsor cycle.
+    forwardRef(() => SponsorModule),
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
