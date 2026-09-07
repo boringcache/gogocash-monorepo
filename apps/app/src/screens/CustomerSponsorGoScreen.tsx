@@ -16,13 +16,14 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getMobileEnv } from "@mobile/config/env";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
-import { tc } from "@mobile/i18n/useCopy";
+import { useCopy } from "@mobile/i18n/useCopy";
 
 /**
  * Customer hop for `api…/go/{code}` (#2464). Guest → pending intent + login.
  * Authed → JSON resolve + openTrackedDestination (Week A mint path on API).
  */
 export function CustomerSponsorGoScreen() {
+  const tc = useCopy();
   const colors = useThemeColors();
   const router = useRouter();
   const params = useLocalSearchParams<{ code?: string | string[] }>();
