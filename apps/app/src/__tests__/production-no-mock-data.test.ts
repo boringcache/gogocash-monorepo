@@ -63,7 +63,12 @@ describe("production must not serve mock data", () => {
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });
 
-  it.each(["production", "production-closed", "production-gogopass"])(
+  it.each([
+    "production",
+    "production-closed",
+    "production-gogopass",
+    "production-push-internal",
+  ])(
     "%s OTA channel rejects staging defaults even when every public env var was omitted",
     (updateChannel) => {
       const missingEnvFallback = {
@@ -82,7 +87,12 @@ describe("production must not serve mock data", () => {
     },
   );
 
-  it.each(["production", "production-closed", "production-gogopass"])(
+  it.each([
+    "production",
+    "production-closed",
+    "production-gogopass",
+    "production-push-internal",
+  ])(
     "%s OTA channel accepts only the exact production identity",
     (updateChannel) => {
       expect(() => validateMobileEnv({ ...prod, updateChannel })).not.toThrow();

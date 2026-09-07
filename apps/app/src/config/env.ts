@@ -1,6 +1,31 @@
 import { envDefaults } from "@mobile/config/mobileAppConfig";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 
+/**
+ * Update channels whose builds carry the production identity: they extend the
+ * `production` EAS profile and point at `api.gogocash.co`, so they must pass the
+ * exact-identity validation below and resolve production feature posture (for
+ * example GoGoTrack catalog mode) the same way the Play store build does.
+ *
+ * `production-push-internal` is the founder push dogfood APK (#2303). It extends
+ * `production` and only flips the push client flag, so leaving it out silently
+ * gave that device a different GoGoTrack posture from store customers.
+ *
+ * `production-gototrack` is deliberately NOT listed: it extends `production` but
+ * sets `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` to run the native detector, and the
+ * production branch of `resolveGoGoTrackMode` would collapse it to catalog mode.
+ */
+export function isProductionUpdateChannel(
+  channel: string | undefined,
+): boolean {
+  return (
+    channel === "production" ||
+    channel === "production-closed" ||
+    channel === "production-gogopass" ||
+    channel === "production-push-internal"
+  );
+}
+
 export type MobileEnv = {
   apiUrl: string;
   appEnv: string;
@@ -134,16 +159,6 @@ export function validateMobileEnv(env: MobileEnv): MobileEnv {
   }
 
   return env;
-}
-
-export function isProductionUpdateChannel(
-  channel: string | undefined,
-): boolean {
-  return (
-    channel === "production" ||
-    channel === "production-closed" ||
-    channel === "production-gogopass"
-  );
 }
 
 export function getMobileUpdateChannel(): string | undefined {

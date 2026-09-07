@@ -9,7 +9,14 @@ timestamp: 2026-07-26T00:00:00Z
 # Device acceptance
 
 Validating GoGoTrack on a physical Android. Preflight defaults to
-`api-staging.gogocash.co`.
+`api-preview.gogocash.co`.
+
+> **2026-09-07:** `https://api-staging.gogocash.co` (and `app-staging`) answer with
+> Railway's edge 404 `{"message":"Application not found"}` while `admin-staging`
+> is up, so staging is no longer the default. Preflight now targets
+> `https://api-preview.gogocash.co`. Pass `--api-url` (or set `GOGOTRACK_API_URL`)
+> for production or a restored staging lane. The preflight names a Railway edge
+> 404 instead of suggesting a reseed.
 
 ## What the founder must supply
 
@@ -19,7 +26,8 @@ Validating GoGoTrack on a physical Android. Preflight defaults to
 | `GOGOTRACK_AUTH_TOKEN` | A backend JWT. Falls back to `GOTOTRACK_AUTH_TOKEN`, then `GOGOSENSE_AUTH_TOKEN`. |
 | A physical Android | Emulators do not exercise UsageStats meaningfully |
 
-On staging, mint the JWT with the Railway `JWT_SECRET` against a seeded user.
+On the target API (default `api-preview`), mint the JWT with that lane's
+Railway `JWT_SECRET` against a seeded user.
 
 ## Running preflight
 
@@ -27,10 +35,10 @@ On staging, mint the JWT with the Railway `JWT_SECRET` against a seeded user.
 gototrack:preflight --merchant-packages com.shopee.th --detect-package com.shopee.th
 ```
 
-Staging requires `POST /gototrack/settings` with `enabled: true` **before**
-detect, or the API returns `400 tracking disabled`.
+The target API requires `POST /gototrack/settings` with `enabled: true`
+**before** detect, or the API returns `400 tracking disabled`.
 
-Railway **dev** `gogocash-api` needs `INVOLVE_SECRET` set for
+Railway preview/production `gogocash-api` needs `INVOLVE_SECRET` set for
 `POST /gototrack/activate` to work at all.
 
 ### Phase 7 — demo-day Android
@@ -42,10 +50,10 @@ gototrack:preflight --require-background-prompt --return-to-gototrack
 ```
 
 ⚠️ **`--require-background-prompt` alone may not emit the check.** Pass both
-flags. Checklist: preview APK containing `GototrackMonitorService`, dev or
-staging API, JWT injected via `staging:inject-auth-wallet` (or
-`GOGOTRACK_AUTH_TOKEN`), tracking enabled, background prompts on, Usage Access
-granted, `com.shopee.th` installed. **No native phone OTP required.**
+flags. Checklist: preview APK containing `GototrackMonitorService`, preview
+API (or `--api-url` override), JWT injected via `staging:inject-auth-wallet`
+(or `GOGOTRACK_AUTH_TOKEN`), tracking enabled, background prompts on, Usage
+Access granted, `com.shopee.th` installed. **No native phone OTP required.**
 
 A **failed OTP-only EAS build does not block GoGoTrack** — what matters is
 whether the monitor service is in the installed APK, not whether OTP shipped.
