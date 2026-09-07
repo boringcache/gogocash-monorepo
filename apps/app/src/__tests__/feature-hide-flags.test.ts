@@ -42,7 +42,12 @@ describe("isGoGoTrackEnabled", () => {
     expect(isGoGoTrackEnabled()).toBe(true); // only "0" hides
   });
 
-  it.each(["production", "production-closed", "production-gogopass"])(
+  it.each([
+    "production",
+    "production-closed",
+    "production-gogopass",
+    "production-push-internal",
+  ])(
     "exposes catalog-only GoGoTrack on Android %s without enabling detection",
     (channel) => {
       expect(resolveGoGoTrackMode("0", channel, "android", "1")).toBe(
@@ -53,7 +58,12 @@ describe("isGoGoTrackEnabled", () => {
     },
   );
 
-  it.each(["production", "production-closed", "production-gogopass"])(
+  it.each([
+    "production",
+    "production-closed",
+    "production-gogopass",
+    "production-push-internal",
+  ])(
     "keeps the production GoGoTrack surface hidden on web for %s",
     (channel) => {
       expect(resolveGoGoTrackMode("1", channel, "web", "1")).toBe("hidden");

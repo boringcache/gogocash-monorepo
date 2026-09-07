@@ -16,6 +16,18 @@ describe("GoGoTrack preflight diagnostics", () => {
     expect(message).toContain("npm run gototrack:seed-merchants -w apps/api");
   });
 
+  it("explains a Railway edge 404 as a host that is not serving any application", () => {
+    const message = preflight.merchantCatalogFetchError(
+      404,
+      '{"status":"error","code":404,"message":"Application not found","request_id":"bfoy7ro0TMC9JuoLAQeqjw"}',
+    );
+
+    expect(message).toContain("GET /gototrack/merchants returned 404");
+    expect(message).toContain("host is not serving any application");
+    expect(message).toContain("--api-url");
+    expect(message).not.toContain("GoGoTrack API route is missing at this base URL");
+  });
+
   it("keeps non-404 catalog failures compact with the upstream status and body", () => {
     expect(preflight.merchantCatalogFetchError(503, "upstream unavailable")).toBe(
       "GET /gototrack/merchants returned 503: upstream unavailable",

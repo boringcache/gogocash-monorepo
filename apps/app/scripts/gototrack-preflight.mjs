@@ -11,7 +11,9 @@ import {
   resolveGoGoTrackAuthToken,
 } from "./gototrackEnv.mjs";
 
-const defaultApiUrl = "https://api-staging.gogocash.co";
+// api-staging.gogocash.co returned Railway edge 404 "Application not found"
+// on 2026-09-07 (no bound service). Preview is the live non-production lane.
+const defaultApiUrl = "https://api-preview.gogocash.co";
 const defaultAppPackage = "co.gogocash.app";
 const defaultMetroPort = 8081;
 const defaultDevClientLoadWaitMs = 20000;
@@ -541,6 +543,17 @@ function merchantCatalogFetchError(status, text = "") {
     return [
       `${base}; this route now requires authentication (GoGoTrack merchants routes were hardened).`,
       "Set GOGOTRACK_AUTH_TOKEN (or GOTOTRACK_AUTH_TOKEN / GOGOSENSE_AUTH_TOKEN) or pass --auth-token with a valid GoGoTrack bearer token.",
+    ].join(" ");
+  }
+
+  // Railway answers with this body when no service is bound to the hostname at
+  // all (seen on api-staging.gogocash.co, 2026-09-07). That is not a missing
+  // route on a live API, so the deploy/seed advice below would send the operator
+  // the wrong way.
+  if (status === 404 && /application not found/i.test(text)) {
+    return [
+      `${base}; the host is not serving any application (Railway edge 404), so no GoGoTrack API lives at this base URL.`,
+      "Pass --api-url <live API base URL> (or set GOGOTRACK_API_URL), or redeploy gogocash-api for this hostname before rerunning the preflight.",
     ].join(" ");
   }
 
