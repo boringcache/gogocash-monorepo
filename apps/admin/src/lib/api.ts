@@ -1571,6 +1571,17 @@ class ApiClient {
         spend?: "hidden" | "live";
         compare?: "hidden" | "live";
       };
+      feature_badges?: {
+        golink?: "none" | "beta";
+        quest?: "none" | "beta";
+        gogopass?: "none" | "beta";
+        gototrack?: "none" | "beta";
+        referral?: "none" | "beta";
+        credit_score?: "none" | "beta";
+        missing_order?: "none" | "beta";
+        spend?: "none" | "beta";
+        compare?: "none" | "beta";
+      };
       mobile_density?: MobileNavDensity;
     },
     token?: string,

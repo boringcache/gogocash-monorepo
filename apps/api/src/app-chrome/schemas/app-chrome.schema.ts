@@ -35,6 +35,13 @@ export class AppChromeEntry {
   @Prop({ type: String, required: true })
   destination: string;
 
+  /**
+   * Optional Profile-row Beta pill. Only meaningful when destination is
+   * `live`; resolve coerces anything else to none.
+   */
+  @Prop({ type: String, required: false })
+  badge?: string;
+
   @Prop({ type: Date, required: true })
   updated_at: Date;
 

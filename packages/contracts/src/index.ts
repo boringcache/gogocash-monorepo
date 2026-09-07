@@ -18,11 +18,14 @@ export type {
   PlatformProviderAvailability,
 } from "./auth-provider-availability.ts";
 export {
+  APP_CHROME_FEATURE_BADGES,
   APP_CHROME_LAUNCH_SEED,
   APP_CHROME_SLOTS,
   BOTTOM_NAV_4_DESTINATIONS,
   COMPILED_DEFAULT_APP_CHROME,
   COMPILED_DEFAULT_BOTTOM_NAV_4,
+  COMPILED_DEFAULT_FEATURE_BADGE,
+  COMPILED_DEFAULT_FEATURE_BADGES,
   COMPILED_DEFAULT_GOLINK,
   COMPILED_DEFAULT_HIDDEN_LIVE,
   COMPILED_DEFAULT_MOBILE_DENSITY,
@@ -35,6 +38,7 @@ export {
   QUEST_FEATURE_STATES,
   QUEST_TAB_REQUIRES_QUEST_FEATURE_MESSAGE,
   desktopQuestPillVisible,
+  isAppChromeFeatureBadge,
   isAppChromeSlot,
   isBottomNav4Destination,
   isGolinkFeatureState,
@@ -49,10 +53,14 @@ export {
   resolveAppChromeMatrix,
   resolveBottomNav4,
   resolveEffectiveMobileNavDensity,
+  resolveFeatureBadge,
   resolveMobileNavDensity,
   violatesQuestTabRequiresQuestFeature,
 } from "./app-chrome.ts";
 export type {
+  AppChromeFeatureBadge,
+  AppChromeFeatureBadges,
+  AppChromeFeatureKey,
   AppChromeFeatures,
   AppChromeMatrix,
   AppChromeRowLike,

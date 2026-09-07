@@ -8,6 +8,8 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-07** — [app-menu](./admin/app-menu.md): admin **Show Beta badge**
+  checkbox on every App-menu feature; customer Profile rows only.
 - **2026-09-07** — [homepage-cta](./cashback/homepage-cta.md): hide phone/tablet
   shop-pick pill (founder); desktop filled shop-pick primary stays.
 - **2026-09-07** — Restored [homepage-cta](./cashback/homepage-cta.md) Week A

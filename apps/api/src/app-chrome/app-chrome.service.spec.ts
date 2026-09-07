@@ -93,6 +93,17 @@ describe('AppChromeService', () => {
         spend: 'hidden',
         compare: 'hidden',
       },
+      feature_badges: {
+        golink: 'none',
+        quest: 'none',
+        gogopass: 'none',
+        gototrack: 'none',
+        referral: 'none',
+        credit_score: 'none',
+        missing_order: 'none',
+        spend: 'none',
+        compare: 'none',
+      },
       desktop: { quest_pill: true },
       profile_quest_history: true,
       mobile: { density: 5 },
@@ -183,6 +194,7 @@ describe('AppChromeService', () => {
           slot: 'bottom_nav_4',
           from: 'quest',
           to: 'favorites',
+          badge: 'none',
         },
       }),
     );
@@ -272,6 +284,27 @@ describe('AppChromeService', () => {
     expect(view.chrome.TH.features.gogopass).toBe('live');
   });
 
+  it('applyPatch > given spend live plus Beta > then persists badge on the feature row', async () => {
+    await service.applyPatch(
+      {
+        market: 'TH',
+        features: { spend: 'live' },
+        feature_badges: { spend: 'beta' },
+      },
+      ACTOR,
+    );
+    expect(entryModel.updateOne).toHaveBeenCalledWith(
+      { market: 'TH', slot: 'feature.spend' },
+      {
+        $set: expect.objectContaining({
+          destination: 'live',
+          badge: 'beta',
+        }),
+      },
+      { upsert: true },
+    );
+  });
+
   it('applyPatch > given compact density > then writes that cell only', async () => {
     storedEntries([]);
     entryModel.updateOne.mockImplementation(async () => {
@@ -311,6 +344,7 @@ describe('AppChromeService', () => {
           slot: 'mobile.density',
           from: '5',
           to: '3',
+          badge: 'none',
         },
       }),
     );

@@ -36,7 +36,8 @@ import { mapUserProfileToWalletSummary } from "@mobile/api/profileMapper";
 import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
-import { useSessionAppChrome } from "@mobile/navigation/appChrome";
+import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
+import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { copyToClipboard } from "@mobile/lib/clipboard";
@@ -169,6 +170,7 @@ export function CustomerProfileScreen() {
                 <Link asChild href={item.href as never} key={item.href}>
                   <MotionPressable pressScale={0.98} style={styles.profileSubNavRow}>
                     <Text style={styles.profileSubNavText}>{tc(item.label)}</Text>
+                    {profileRowShowsBeta(item.href, chrome) ? <FeatureBetaBadge /> : null}
                   </MotionPressable>
                 </Link>
               ))}
@@ -179,7 +181,11 @@ export function CustomerProfileScreen() {
               .filter((item) => item.label !== "Profile")
               .map((item) =>
                 item.label === "Invite your Friends" ? (
-                  <InviteFriendsRow href={item.href} key={item.label} />
+                  <InviteFriendsRow
+                    href={item.href}
+                    key={item.label}
+                    showBeta={profileRowShowsBeta(item.href, chrome)}
+                  />
                 ) : (
                   <ProfileNavRow
                     external={"external" in item && item.external === true}
@@ -187,6 +193,7 @@ export function CustomerProfileScreen() {
                     icon={getProfileMenuIcon(item.label)}
                     key={item.label}
                     label={item.label}
+                    showBeta={profileRowShowsBeta(item.href, chrome)}
                   />
                 )
               )}
@@ -244,7 +251,7 @@ function ProfilePanelHeader({
   );
 }
 
-function InviteFriendsRow({ href }: { href: string }) {
+function InviteFriendsRow({ href, showBeta = false }: { href: string; showBeta?: boolean }) {
   const styles = useThemedStyles(createProfileScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -291,9 +298,12 @@ function InviteFriendsRow({ href }: { href: string }) {
       >
         <InviteIcon color={colors.primaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
         <View style={styles.inviteCopy}>
-          <Text numberOfLines={2} style={styles.inviteTitle}>
-            {tc("Invite your Friends")}
-          </Text>
+          <View style={{ alignItems: "center", flexDirection: "row", flex: 1, gap: 0 }}>
+            <Text numberOfLines={2} style={styles.inviteTitle}>
+              {tc("Invite your Friends")}
+            </Text>
+            {showBeta ? <FeatureBetaBadge /> : null}
+          </View>
           {/* Only once the count is REAL. Rendering it early would show a default number,
               which is the same defect this replaced wearing a new costume. */}
           {invitedCount !== null ? (
@@ -337,11 +347,13 @@ function ProfileNavRow({
   href,
   icon: Icon,
   label,
+  showBeta = false,
 }: {
   external?: boolean;
   href: string;
   icon: ProfileMenuIcon;
   label: string;
+  showBeta?: boolean;
 }) {
   const styles = useThemedStyles(createProfileScreenStyles);
   const { colors } = useTheme();
@@ -356,6 +368,7 @@ function ProfileNavRow({
       <MotionPressable pressScale={0.98} style={styles.profileRow}>
         <Icon color={colors.primaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.profileRowText}>{tc(label)}</Text>
+        {showBeta ? <FeatureBetaBadge /> : null}
         {external ? (
           <ExternalLinkIcon
             color={colors.primaryDark}

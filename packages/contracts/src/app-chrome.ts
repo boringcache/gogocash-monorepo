@@ -56,6 +56,17 @@ export type HiddenLiveFeatureState =
   (typeof HIDDEN_LIVE_FEATURE_STATES)[number];
 
 /**
+ * Optional chrome label on a live feature. Distinct from GoLink
+ * `coming_soon` — the product stays usable; only the Profile row shows
+ * a Beta pill. Absent / unknown → none.
+ */
+export const APP_CHROME_FEATURE_BADGES = ["none", "beta"] as const;
+export type AppChromeFeatureBadge =
+  (typeof APP_CHROME_FEATURE_BADGES)[number];
+
+export const COMPILED_DEFAULT_FEATURE_BADGE: AppChromeFeatureBadge = "none";
+
+/**
  * How many mobile tabs the country default draws.
  *
  * 5 = Home · GoGoLink · Wallet · 4th tab · Profile (GoGoLink / 4th still
@@ -92,13 +103,34 @@ export type AppChromeFeatures = {
   compare: HiddenLiveFeatureState;
 };
 
+export type AppChromeFeatureKey = keyof AppChromeFeatures;
+
+export type AppChromeFeatureBadges = Record<
+  AppChromeFeatureKey,
+  AppChromeFeatureBadge
+>;
+
 export type ResolvedAppChrome = {
   bottom_nav_4: BottomNav4Destination;
   features: AppChromeFeatures;
+  /** Profile-row Beta pills. Forced to none when the feature is not live. */
+  feature_badges: AppChromeFeatureBadges;
   desktop: { quest_pill: boolean };
   /** Follows GoGoQuest feature, not the 4th tab. */
   profile_quest_history: boolean;
   mobile: { density: MobileNavDensity };
+};
+
+export const COMPILED_DEFAULT_FEATURE_BADGES: AppChromeFeatureBadges = {
+  golink: COMPILED_DEFAULT_FEATURE_BADGE,
+  quest: COMPILED_DEFAULT_FEATURE_BADGE,
+  gogopass: COMPILED_DEFAULT_FEATURE_BADGE,
+  gototrack: COMPILED_DEFAULT_FEATURE_BADGE,
+  referral: COMPILED_DEFAULT_FEATURE_BADGE,
+  credit_score: COMPILED_DEFAULT_FEATURE_BADGE,
+  missing_order: COMPILED_DEFAULT_FEATURE_BADGE,
+  spend: COMPILED_DEFAULT_FEATURE_BADGE,
+  compare: COMPILED_DEFAULT_FEATURE_BADGE,
 };
 
 export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
@@ -114,6 +146,7 @@ export const COMPILED_DEFAULT_APP_CHROME: ResolvedAppChrome = {
     spend: COMPILED_DEFAULT_SPEND,
     compare: COMPILED_DEFAULT_COMPARE,
   },
+  feature_badges: COMPILED_DEFAULT_FEATURE_BADGES,
   desktop: { quest_pill: true },
   profile_quest_history: true,
   mobile: { density: COMPILED_DEFAULT_MOBILE_DENSITY },
@@ -135,6 +168,8 @@ export type AppChromeRowLike = {
   market?: unknown;
   slot?: unknown;
   destination?: unknown;
+  /** Optional Beta label; only honoured when destination is live. */
+  badge?: unknown;
 };
 
 export type AppChromeMatrix = Record<string, ResolvedAppChrome>;
@@ -180,6 +215,29 @@ export function isHiddenLiveFeatureState(
     typeof value === "string" &&
     (HIDDEN_LIVE_FEATURE_STATES as readonly string[]).includes(value)
   );
+}
+
+export function isAppChromeFeatureBadge(
+  value: unknown,
+): value is AppChromeFeatureBadge {
+  return (
+    typeof value === "string" &&
+    (APP_CHROME_FEATURE_BADGES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Beta only sticks when the feature is live. Coming soon / hidden / garbage
+ * always resolve to none so a stale badge cannot outlive an Off toggle.
+ */
+export function resolveFeatureBadge(
+  featureState: string,
+  badge: unknown,
+): AppChromeFeatureBadge {
+  if (featureState !== "live") return COMPILED_DEFAULT_FEATURE_BADGE;
+  return isAppChromeFeatureBadge(badge) && badge === "beta"
+    ? "beta"
+    : COMPILED_DEFAULT_FEATURE_BADGE;
 }
 
 export function parseMobileNavDensity(
@@ -285,6 +343,22 @@ function lastDestination(
   return found ? recorded : undefined;
 }
 
+function lastBadge(
+  rows: readonly AppChromeRowLike[],
+  market: WithdrawMarket,
+  slot: AppChromeSlot,
+): unknown {
+  let recorded: unknown;
+  let found = false;
+  for (const row of rows) {
+    if (rowMarket(row) !== market) continue;
+    if (row.slot !== slot) continue;
+    recorded = row.badge;
+    found = true;
+  }
+  return found ? recorded : undefined;
+}
+
 function recordedHiddenLive(
   rows: readonly AppChromeRowLike[],
   market: WithdrawMarket,
@@ -295,9 +369,19 @@ function recordedHiddenLive(
   return isHiddenLiveFeatureState(recorded) ? recorded : fallback;
 }
 
+function recordedFeatureBadge(
+  rows: readonly AppChromeRowLike[],
+  market: WithdrawMarket,
+  slot: AppChromeSlot,
+  featureState: string,
+): AppChromeFeatureBadge {
+  return resolveFeatureBadge(featureState, lastBadge(rows, market, slot));
+}
+
 function finishChrome(
   bottom_nav_4: BottomNav4Destination,
   features: AppChromeFeatures,
+  feature_badges: AppChromeFeatureBadges,
   density: MobileNavDensity,
 ): ResolvedAppChrome {
   const tab = violatesQuestTabRequiresQuestFeature(bottom_nav_4, features.quest)
@@ -306,6 +390,7 @@ function finishChrome(
   return {
     bottom_nav_4: tab,
     features,
+    feature_badges,
     desktop: { quest_pill: desktopQuestPillVisible(features.quest) },
     profile_quest_history: profileQuestHistoryVisible(features.quest),
     mobile: { density },
@@ -349,31 +434,71 @@ export function resolveAppChrome(
   const recordedDensity = lastDestination(rows, code, "mobile.density");
   const density = resolveMobileNavDensity(recordedDensity);
 
-  return finishChrome(
-    bottom_nav_4,
-    {
-      golink,
-      quest,
-      gogopass: recordedHiddenLive(rows, code, "feature.gogopass"),
-      gototrack: recordedHiddenLive(rows, code, "feature.gototrack"),
-      referral: recordedHiddenLive(rows, code, "feature.referral"),
-      credit_score: recordedHiddenLive(rows, code, "feature.credit_score"),
-      missing_order: recordedHiddenLive(rows, code, "feature.missing_order"),
-      spend: recordedHiddenLive(
-        rows,
-        code,
-        "feature.spend",
-        COMPILED_DEFAULT_SPEND,
-      ),
-      compare: recordedHiddenLive(
-        rows,
-        code,
-        "feature.compare",
-        COMPILED_DEFAULT_COMPARE,
-      ),
-    },
-    density,
-  );
+  const features: AppChromeFeatures = {
+    golink,
+    quest,
+    gogopass: recordedHiddenLive(rows, code, "feature.gogopass"),
+    gototrack: recordedHiddenLive(rows, code, "feature.gototrack"),
+    referral: recordedHiddenLive(rows, code, "feature.referral"),
+    credit_score: recordedHiddenLive(rows, code, "feature.credit_score"),
+    missing_order: recordedHiddenLive(rows, code, "feature.missing_order"),
+    spend: recordedHiddenLive(
+      rows,
+      code,
+      "feature.spend",
+      COMPILED_DEFAULT_SPEND,
+    ),
+    compare: recordedHiddenLive(
+      rows,
+      code,
+      "feature.compare",
+      COMPILED_DEFAULT_COMPARE,
+    ),
+  };
+
+  const feature_badges: AppChromeFeatureBadges = {
+    golink: recordedFeatureBadge(rows, code, "feature.golink", features.golink),
+    quest: recordedFeatureBadge(rows, code, "feature.quest", features.quest),
+    gogopass: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.gogopass",
+      features.gogopass,
+    ),
+    gototrack: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.gototrack",
+      features.gototrack,
+    ),
+    referral: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.referral",
+      features.referral,
+    ),
+    credit_score: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.credit_score",
+      features.credit_score,
+    ),
+    missing_order: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.missing_order",
+      features.missing_order,
+    ),
+    spend: recordedFeatureBadge(rows, code, "feature.spend", features.spend),
+    compare: recordedFeatureBadge(
+      rows,
+      code,
+      "feature.compare",
+      features.compare,
+    ),
+  };
+
+  return finishChrome(bottom_nav_4, features, feature_badges, density);
 }
 
 export function resolveAppChromeMatrix(

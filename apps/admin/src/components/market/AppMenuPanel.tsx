@@ -8,6 +8,8 @@ import {
   APP_CHROME_LAUNCH_SEED,
   COMPILED_DEFAULT_APP_CHROME,
   WITHDRAW_MARKETS,
+  type AppChromeFeatureBadge,
+  type AppChromeFeatureBadges,
   type BottomNav4Destination,
   type GolinkFeatureState,
   type HiddenLiveFeatureState,
@@ -41,6 +43,7 @@ type Draft = {
   missing_order: HiddenLiveFeatureState;
   spend: HiddenLiveFeatureState;
   compare: HiddenLiveFeatureState;
+  badges: AppChromeFeatureBadges;
   bottom_nav_4: BottomNav4Destination;
   density: MobileNavDensity;
 };
@@ -56,9 +59,47 @@ function chromeToDraft(chrome: ResolvedAppChrome): Draft {
     missing_order: chrome.features.missing_order,
     spend: chrome.features.spend,
     compare: chrome.features.compare,
+    badges: { ...chrome.feature_badges },
     bottom_nav_4: chrome.bottom_nav_4,
     density: chrome.mobile.density,
   };
+}
+
+function BetaBadgeCheckbox({
+  checked,
+  disabled,
+  legend,
+  onChange,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  legend: string;
+  onChange: (next: AppChromeFeatureBadge) => void;
+}) {
+  return (
+    <label
+      className={`text-head-sm mb-4 flex items-start gap-3 ${
+        disabled
+          ? "cursor-not-allowed text-gray-400 dark:text-gray-400"
+          : "cursor-pointer text-gray-800 dark:text-gray-300"
+      }`}
+    >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        className="mt-0.5"
+        aria-label={`${legend} Beta badge`}
+        onChange={(event) => onChange(event.target.checked ? "beta" : "none")}
+      />
+      <span>
+        <span className="font-medium">Show Beta badge</span>
+        <span className="text-head-sm-desc mt-0.5 block text-gray-600 dark:text-gray-400">
+          Profile row only. Needs this feature On (Live).
+        </span>
+      </span>
+    </label>
+  );
 }
 
 function HiddenLiveRadios({
@@ -432,6 +473,15 @@ export default function AppMenuPanel({
       draft.missing_order !== saved.features.missing_order ||
       draft.spend !== saved.features.spend ||
       draft.compare !== saved.features.compare ||
+      draft.badges.golink !== saved.feature_badges.golink ||
+      draft.badges.quest !== saved.feature_badges.quest ||
+      draft.badges.gogopass !== saved.feature_badges.gogopass ||
+      draft.badges.gototrack !== saved.feature_badges.gototrack ||
+      draft.badges.referral !== saved.feature_badges.referral ||
+      draft.badges.credit_score !== saved.feature_badges.credit_score ||
+      draft.badges.missing_order !== saved.feature_badges.missing_order ||
+      draft.badges.spend !== saved.feature_badges.spend ||
+      draft.badges.compare !== saved.feature_badges.compare ||
       draft.density !== saved.mobile.density);
   const questTabLocked = draft.quest === "hidden";
 
@@ -469,6 +519,22 @@ export default function AppMenuPanel({
           missing_order: draft.missing_order,
           spend: draft.spend,
           compare: draft.compare,
+        },
+        feature_badges: {
+          golink: draft.golink === "live" ? draft.badges.golink : "none",
+          quest: draft.quest === "live" ? draft.badges.quest : "none",
+          gogopass: draft.gogopass === "live" ? draft.badges.gogopass : "none",
+          gototrack:
+            draft.gototrack === "live" ? draft.badges.gototrack : "none",
+          referral: draft.referral === "live" ? draft.badges.referral : "none",
+          credit_score:
+            draft.credit_score === "live" ? draft.badges.credit_score : "none",
+          missing_order:
+            draft.missing_order === "live"
+              ? draft.badges.missing_order
+              : "none",
+          spend: draft.spend === "live" ? draft.badges.spend : "none",
+          compare: draft.compare === "live" ? draft.badges.compare : "none",
         },
         mobile_density: draft.density,
       });
@@ -612,6 +678,17 @@ export default function AppMenuPanel({
             ))}
           </div>
         </fieldset>
+        <BetaBadgeCheckbox
+          checked={draft.badges.golink === "beta"}
+          disabled={draft.golink !== "live"}
+          legend="GoGoLink"
+          onChange={(golink) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, golink },
+            }))
+          }
+        />
         <fieldset className="mb-6">
           <legend className="mb-2 text-sm text-gray-700 dark:text-gray-300">
             GoGoQuest
@@ -657,12 +734,34 @@ export default function AppMenuPanel({
             ))}
           </div>
         </fieldset>
+        <BetaBadgeCheckbox
+          checked={draft.badges.quest === "beta"}
+          disabled={draft.quest !== "live"}
+          legend="GoGoQuest"
+          onChange={(quest) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, quest },
+            }))
+          }
+        />
         <HiddenLiveRadios
           name="gogopass"
           legend="GoGoPass"
           value={draft.gogopass}
           onChange={(gogopass) =>
             setDraft((current) => ({ ...current, gogopass }))
+          }
+        />
+        <BetaBadgeCheckbox
+          checked={draft.badges.gogopass === "beta"}
+          disabled={draft.gogopass !== "live"}
+          legend="GoGoPass"
+          onChange={(gogopass) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, gogopass },
+            }))
           }
         />
         <HiddenLiveRadios
@@ -673,12 +772,34 @@ export default function AppMenuPanel({
             setDraft((current) => ({ ...current, gototrack }))
           }
         />
+        <BetaBadgeCheckbox
+          checked={draft.badges.gototrack === "beta"}
+          disabled={draft.gototrack !== "live"}
+          legend="GoGoTrack"
+          onChange={(gototrack) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, gototrack },
+            }))
+          }
+        />
         <HiddenLiveRadios
           name="referral"
           legend="Referral reward"
           value={draft.referral}
           onChange={(referral) =>
             setDraft((current) => ({ ...current, referral }))
+          }
+        />
+        <BetaBadgeCheckbox
+          checked={draft.badges.referral === "beta"}
+          disabled={draft.referral !== "live"}
+          legend="Referral reward"
+          onChange={(referral) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, referral },
+            }))
           }
         />
         <HiddenLiveRadios
@@ -689,12 +810,34 @@ export default function AppMenuPanel({
             setDraft((current) => ({ ...current, credit_score }))
           }
         />
+        <BetaBadgeCheckbox
+          checked={draft.badges.credit_score === "beta"}
+          disabled={draft.credit_score !== "live"}
+          legend="Credit score"
+          onChange={(credit_score) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, credit_score },
+            }))
+          }
+        />
         <HiddenLiveRadios
           name="missing_order"
           legend="Missing-order evidence"
           value={draft.missing_order}
           onChange={(missing_order) =>
             setDraft((current) => ({ ...current, missing_order }))
+          }
+        />
+        <BetaBadgeCheckbox
+          checked={draft.badges.missing_order === "beta"}
+          disabled={draft.missing_order !== "live"}
+          legend="Missing-order evidence"
+          onChange={(missing_order) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, missing_order },
+            }))
           }
         />
         <GatedFeatureBlock
@@ -708,6 +851,17 @@ export default function AppMenuPanel({
           onWho={(mode) => {
             void setWho("spend", mode);
           }}
+        />
+        <BetaBadgeCheckbox
+          checked={draft.badges.spend === "beta"}
+          disabled={draft.spend !== "live"}
+          legend="GoGoSpend"
+          onChange={(spend) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, spend },
+            }))
+          }
         />
         <GatedFeatureBlock
           name="compare"
@@ -723,6 +877,17 @@ export default function AppMenuPanel({
           onWho={(mode) => {
             void setWho("compare", mode);
           }}
+        />
+        <BetaBadgeCheckbox
+          checked={draft.badges.compare === "beta"}
+          disabled={draft.compare !== "live"}
+          legend="GoGoCompare"
+          onChange={(compare) =>
+            setDraft((current) => ({
+              ...current,
+              badges: { ...current.badges, compare },
+            }))
+          }
         />
         <MenuSaveBar
           dirty={dirty}
