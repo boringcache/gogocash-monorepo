@@ -85,6 +85,7 @@ const ON_PRIMARY_LABELS: ReadonlyArray<readonly [string, string]> = [
   ["screens/CustomerWithdrawMethodScreen.tsx", "addButtonText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "primaryActionText"],
   ["screens/discovery/customerDiscoveryStyles.ts", "shopXtraBadgeText"],
+  ["screens/home/customerHomeStyles.ts", "homePrimaryShopCtaText"],
   ["screens/home/customerHomeStyles.ts", "mobileTabletGoLinkActionText"],
   ["screens/home/customerHomeStyles.ts", "desktopGoLinkGoBadgeText"],
   ["screens/home/customerHomeStyles.ts", "searchResultActionText"],
