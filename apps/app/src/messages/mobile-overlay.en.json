@@ -1195,5 +1195,6 @@
   "couponUnlimited": "Unlimited for you all!",
   "couponGetCodeNow": "Get code now!",
   "couponOneUsePerPerson": "One use per person",
-  "couponUsesPerPerson": "{count} uses per person"
+  "couponUsesPerPerson": "{count} uses per person",
+  "homePrimaryShopCta": "Pick a shop, then tap Shop Now"
 }

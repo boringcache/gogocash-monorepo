@@ -8,6 +8,9 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-07** — Restored [homepage-cta](./cashback/homepage-cta.md) Week A
+  chrome after #2430 / #2454: shop-pick (`เลือกร้าน แล้วกดช้อปเลย`) is again
+  the filled homepage primary; Paste and Go stays outline/covered secondary.
 - **2026-09-04** — Added [order-id-claim](./cashback/order-id-claim.md): Week A
   missing-conversion order-ID claim is a recovery backstop only, not a
   homepage CTA (GGC-282 / GGC-280).
