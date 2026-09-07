@@ -4739,6 +4739,7 @@ async function handleMockPATCH(
       "credit_score",
       "missing_order",
       "spend",
+      "compare",
     ] as const) {
       if (features[key] === undefined) continue;
       const destination = String(features[key]);
@@ -4748,6 +4749,44 @@ async function handleMockPATCH(
         });
       }
       cells.push({ slot: `feature.${key}`, destination });
+    }
+    const badges =
+      b.feature_badges && typeof b.feature_badges === "object"
+        ? (b.feature_badges as Record<string, unknown>)
+        : {};
+    const badgeKeys = [
+      "golink",
+      "quest",
+      "gogopass",
+      "gototrack",
+      "referral",
+      "credit_score",
+      "missing_order",
+      "spend",
+      "compare",
+    ] as const;
+    for (const key of badgeKeys) {
+      if (badges[key] === undefined) continue;
+      const badge = String(badges[key]);
+      if (!["none", "beta"].includes(badge)) {
+        return jsonErr(400, {
+          message: `feature_badges.${key} must be none or beta`,
+        });
+      }
+      const slot = `feature.${key}`;
+      const existing = cells.find((cell) => cell.slot === slot);
+      if (existing) {
+        (existing as { badge?: string }).badge = badge;
+      } else {
+        // Badge-only edit: keep resolved destination for that market
+        const resolved = resolveAppChromeMatrix(mockAppChromeRows)[market];
+        const destination = resolved?.features[key] ?? "live";
+        cells.push({
+          slot,
+          destination: String(destination),
+          badge,
+        } as { slot: string; destination: string; badge?: string });
+      }
     }
     if (b.mobile_density !== undefined) {
       const destination = String(b.mobile_density);
@@ -4761,7 +4800,7 @@ async function handleMockPATCH(
     if (cells.length === 0) {
       return jsonErr(400, {
         message:
-          "Name at least one of bottom_nav_4, features, or mobile_density.",
+          "Name at least one of bottom_nav_4, features, feature_badges, or mobile_density.",
       });
     }
     const resolved = resolveAppChromeMatrix(mockAppChromeRows)[market];
@@ -4785,6 +4824,9 @@ async function handleMockPATCH(
         market,
         slot: cell.slot,
         destination: cell.destination,
+        ...(("badge" in cell && (cell as { badge?: string }).badge !== undefined)
+          ? { badge: (cell as { badge?: string }).badge }
+          : {}),
         updated_at: new Date().toISOString(),
         updated_by: "mock-operator",
       };

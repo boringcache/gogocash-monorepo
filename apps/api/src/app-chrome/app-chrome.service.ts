@@ -14,7 +14,10 @@ import {
   isKnownChromeDestination,
   resolveAppChrome,
   resolveAppChromeMatrix,
+  resolveFeatureBadge,
   violatesQuestTabRequiresQuestFeature,
+  type AppChromeFeatureBadge,
+  type AppChromeFeatureKey,
   type AppChromeMatrix,
   type AppChromeRowLike,
   type AppChromeSlot,
@@ -37,6 +40,7 @@ export type AppChromeRecord = {
   market: string;
   slot: string;
   destination: string;
+  badge?: AppChromeFeatureBadge;
   updated_at?: Date;
   updated_by?: string;
 };
@@ -147,11 +151,16 @@ export class AppChromeService implements OnApplicationBootstrap {
         ) {
           return [];
         }
+        const badge =
+          typeof row.badge === 'string'
+            ? resolveFeatureBadge(String(row.destination), row.badge)
+            : undefined;
         return [
           {
             market: row.market,
             slot: String(row.slot),
             destination: String(row.destination),
+            ...(badge && badge !== 'none' ? { badge } : {}),
             updated_at:
               row.updated_at instanceof Date ? row.updated_at : undefined,
             updated_by:
@@ -174,14 +183,14 @@ export class AppChromeService implements OnApplicationBootstrap {
     actor: AdminActor,
   ): Promise<AppChromeView> {
     await this.countries.assertRegistered(dto.market);
-    const cells = patchedCells(dto);
+    const previous = resolveAppChrome(await this.readRows(), dto.market);
+    const cells = patchedCells(dto, previous);
     if (cells.length === 0) {
       throw new BadRequestException(
-        'Name at least one of bottom_nav_4, features, or mobile_density. An empty edit would record an audit row for a change that did not happen.',
+        'Name at least one of bottom_nav_4, features, feature_badges, or mobile_density. An empty edit would record an audit row for a change that did not happen.',
       );
     }
 
-    const previous = resolveAppChrome(await this.readRows(), dto.market);
     const nextTab = dto.bottom_nav_4 ?? previous.bottom_nav_4;
     const nextQuest = dto.features?.quest ?? previous.features.quest;
     if (violatesQuestTabRequiresQuestFeature(nextTab, nextQuest)) {
@@ -197,6 +206,7 @@ export class AppChromeService implements OnApplicationBootstrap {
             market: dto.market,
             slot: cell.slot,
             destination: cell.destination,
+            badge: cell.badge,
             updated_at: updatedAt,
             updated_by: actor.id,
           },
@@ -213,12 +223,18 @@ export class AppChromeService implements OnApplicationBootstrap {
         action: 'app_chrome.updated',
         entity_type: 'market_app_chrome',
         entity_id: `${dto.market}.${cell.slot}`,
-        summary: chromeAuditSummary(dto.market, cell.slot, cell.destination),
+        summary: chromeAuditSummary(
+          dto.market,
+          cell.slot,
+          cell.destination,
+          cell.badge,
+        ),
         metadata: {
           market: dto.market,
           slot: cell.slot,
           from: previousValue(previous, cell.slot),
           to: cell.destination,
+          badge: cell.badge,
         },
       });
     }
@@ -240,65 +256,58 @@ function knownQueryMarket(market: string | undefined): string | null {
 type PatchedCell = {
   slot: AppChromeSlot;
   destination: string;
+  badge: AppChromeFeatureBadge;
 };
 
-function patchedCells(dto: UpdateAppChromeDto): PatchedCell[] {
+const FEATURE_SLOT_KEYS: ReadonlyArray<{
+  key: AppChromeFeatureKey;
+  slot: AppChromeSlot;
+}> = [
+  { key: 'golink', slot: 'feature.golink' },
+  { key: 'quest', slot: 'feature.quest' },
+  { key: 'gogopass', slot: 'feature.gogopass' },
+  { key: 'gototrack', slot: 'feature.gototrack' },
+  { key: 'referral', slot: 'feature.referral' },
+  { key: 'credit_score', slot: 'feature.credit_score' },
+  { key: 'missing_order', slot: 'feature.missing_order' },
+  { key: 'spend', slot: 'feature.spend' },
+  { key: 'compare', slot: 'feature.compare' },
+];
+
+function patchedCells(
+  dto: UpdateAppChromeDto,
+  previous: ResolvedAppChrome,
+): PatchedCell[] {
   const cells: PatchedCell[] = [];
   if (dto.bottom_nav_4) {
-    cells.push({ slot: 'bottom_nav_4', destination: dto.bottom_nav_4 });
-  }
-  if (dto.features?.golink) {
-    cells.push({ slot: 'feature.golink', destination: dto.features.golink });
-  }
-  if (dto.features?.quest) {
-    cells.push({ slot: 'feature.quest', destination: dto.features.quest });
-  }
-  if (dto.features?.gogopass) {
     cells.push({
-      slot: 'feature.gogopass',
-      destination: dto.features.gogopass,
+      slot: 'bottom_nav_4',
+      destination: dto.bottom_nav_4,
+      badge: 'none',
     });
   }
-  if (dto.features?.gototrack) {
-    cells.push({
-      slot: 'feature.gototrack',
-      destination: dto.features.gototrack,
-    });
+
+  const touched = new Set<AppChromeFeatureKey>();
+  for (const { key } of FEATURE_SLOT_KEYS) {
+    if (dto.features?.[key] !== undefined || dto.feature_badges?.[key] !== undefined) {
+      touched.add(key);
+    }
   }
-  if (dto.features?.referral) {
-    cells.push({
-      slot: 'feature.referral',
-      destination: dto.features.referral,
-    });
+  for (const { key, slot } of FEATURE_SLOT_KEYS) {
+    if (!touched.has(key)) continue;
+    const destination = dto.features?.[key] ?? previous.features[key];
+    const badge = resolveFeatureBadge(
+      destination,
+      dto.feature_badges?.[key] ?? previous.feature_badges[key],
+    );
+    cells.push({ slot, destination, badge });
   }
-  if (dto.features?.credit_score) {
-    cells.push({
-      slot: 'feature.credit_score',
-      destination: dto.features.credit_score,
-    });
-  }
-  if (dto.features?.missing_order) {
-    cells.push({
-      slot: 'feature.missing_order',
-      destination: dto.features.missing_order,
-    });
-  }
-  if (dto.features?.spend) {
-    cells.push({
-      slot: 'feature.spend',
-      destination: dto.features.spend,
-    });
-  }
-  if (dto.features?.compare) {
-    cells.push({
-      slot: 'feature.compare',
-      destination: dto.features.compare,
-    });
-  }
+
   if (dto.mobile_density === 3 || dto.mobile_density === 5) {
     cells.push({
       slot: 'mobile.density',
       destination: String(dto.mobile_density),
+      badge: 'none',
     });
   }
   return cells;
@@ -338,28 +347,30 @@ function chromeAuditSummary(
   market: string,
   slot: AppChromeSlot,
   destination: string,
+  badge: AppChromeFeatureBadge,
 ): string {
+  const badgeSuffix = badge === 'beta' ? ' (Beta)' : '';
   switch (slot) {
     case 'bottom_nav_4':
       return `${market} 4th tab is now ${destination}`;
     case 'feature.golink':
-      return `${market} GoGoLink is now ${destination}`;
+      return `${market} GoGoLink is now ${destination}${badgeSuffix}`;
     case 'feature.quest':
-      return `${market} GoGoQuest is now ${destination}`;
+      return `${market} GoGoQuest is now ${destination}${badgeSuffix}`;
     case 'feature.gogopass':
-      return `${market} GoGoPass is now ${destination}`;
+      return `${market} GoGoPass is now ${destination}${badgeSuffix}`;
     case 'feature.gototrack':
-      return `${market} GoGoTrack is now ${destination}`;
+      return `${market} GoGoTrack is now ${destination}${badgeSuffix}`;
     case 'feature.referral':
-      return `${market} referral reward is now ${destination}`;
+      return `${market} referral reward is now ${destination}${badgeSuffix}`;
     case 'feature.credit_score':
-      return `${market} credit score is now ${destination}`;
+      return `${market} credit score is now ${destination}${badgeSuffix}`;
     case 'feature.missing_order':
-      return `${market} missing-order evidence is now ${destination}`;
+      return `${market} missing-order evidence is now ${destination}${badgeSuffix}`;
     case 'feature.spend':
-      return `${market} GoGoSpend is now ${destination}`;
+      return `${market} GoGoSpend is now ${destination}${badgeSuffix}`;
     case 'feature.compare':
-      return `${market} GoGoCompare is now ${destination}`;
+      return `${market} GoGoCompare is now ${destination}${badgeSuffix}`;
     case 'mobile.density':
       return `${market} nav density is now ${destination}`;
   }

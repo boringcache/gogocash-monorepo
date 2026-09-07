@@ -27,9 +27,22 @@ const LIVE_FEATURES = {
   compare: 'hidden' as const,
 };
 
+const NONE_BADGES = {
+  golink: 'none' as const,
+  quest: 'none' as const,
+  gogopass: 'none' as const,
+  gototrack: 'none' as const,
+  referral: 'none' as const,
+  credit_score: 'none' as const,
+  missing_order: 'none' as const,
+  spend: 'none' as const,
+  compare: 'none' as const,
+};
+
 const VN_SEEDED = {
   bottom_nav_4: 'favorites' as const,
   features: LIVE_FEATURES,
+  feature_badges: NONE_BADGES,
   desktop: { quest_pill: true },
   profile_quest_history: true,
   mobile: { density: 5 as const },
@@ -51,6 +64,36 @@ describe('resolveAppChrome', () => {
         'TH',
       ).features.spend,
     ).toBe('live');
+  });
+
+
+  it('honours a live Beta badge and clears it when the feature is not live', () => {
+    expect(
+      resolveAppChrome(
+        [
+          {
+            market: 'TH',
+            slot: 'feature.spend',
+            destination: 'live',
+            badge: 'beta',
+          },
+        ],
+        'TH',
+      ).feature_badges.spend,
+    ).toBe('beta');
+    expect(
+      resolveAppChrome(
+        [
+          {
+            market: 'TH',
+            slot: 'feature.spend',
+            destination: 'hidden',
+            badge: 'beta',
+          },
+        ],
+        'TH',
+      ).feature_badges.spend,
+    ).toBe('none');
   });
 
   it('seeds VN/PH 4th tab as Favorites without turning GoGoQuest off', () => {

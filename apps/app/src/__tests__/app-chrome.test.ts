@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { translateCopy } from "@mobile/i18n/messages";
+
 import { COMPILED_DEFAULT_APP_CHROME } from "@gogocash/contracts";
 import {
   fetchAppChrome,
   parsePublicAppChrome,
+  profileRowShowsBeta,
   resetAppChromeCacheForTests,
   resolveMarketLiveFeature,
 } from "@mobile/navigation/appChrome";
@@ -42,6 +45,17 @@ describe("parsePublicAppChrome", () => {
         missing_order: "live",
         spend: "hidden",
         compare: "hidden",
+      },
+      feature_badges: {
+        golink: "none",
+        quest: "none",
+        gogopass: "none",
+        gototrack: "none",
+        referral: "none",
+        credit_score: "none",
+        missing_order: "none",
+        spend: "none",
+        compare: "none",
       },
       desktop: { quest_pill: true },
       profile_quest_history: true,
@@ -129,5 +143,38 @@ describe("fetchAppChrome", () => {
       fetchAppChrome(API, failing as unknown as typeof fetch, "LA"),
     ).resolves.toBeUndefined();
     expect(COMPILED_DEFAULT_APP_CHROME.bottom_nav_4).toBe("quest");
+  });
+});
+
+
+describe("feature_badges", () => {
+  it("keeps Beta from the public payload when the feature is live", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      features: { spend: "live" },
+      feature_badges: { spend: "beta" },
+    });
+    expect(chrome?.feature_badges.spend).toBe("beta");
+    expect(profileRowShowsBeta("/spend", chrome!)).toBe(true);
+    expect(profileRowShowsBeta("/wallet", chrome!)).toBe(false);
+  });
+
+  it("drops Beta when the feature is not live", () => {
+    const chrome = parsePublicAppChrome({
+      market: "TH",
+      bottom_nav_4: "quest",
+      features: { spend: "hidden" },
+      feature_badges: { spend: "beta" },
+    });
+    expect(chrome?.feature_badges.spend).toBe("none");
+  });
+});
+
+
+describe("featureBetaBadge copy", () => {
+  it("resolves Beta in Thai and Vietnamese", () => {
+    expect(translateCopy("Beta", "th")).toBe("เบต้า");
+    expect(translateCopy("Beta", "vi")).toBe("Beta");
   });
 });

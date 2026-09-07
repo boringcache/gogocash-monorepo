@@ -11,11 +11,13 @@ import {
 } from 'class-validator';
 
 import {
+  APP_CHROME_FEATURE_BADGES,
   BOTTOM_NAV_4_DESTINATIONS,
   GOLINK_FEATURE_STATES,
   HIDDEN_LIVE_FEATURE_STATES,
   MOBILE_NAV_DENSITIES,
   QUEST_FEATURE_STATES,
+  type AppChromeFeatureBadge,
   type BottomNav4Destination,
   type GolinkFeatureState,
   type HiddenLiveFeatureState,
@@ -85,10 +87,70 @@ export class AppChromeFeaturesDto {
 }
 
 /**
+ * Profile-row Beta pills. Absent keys leave the recorded opinion alone.
+ * Server coerces to none when the matching feature is not live.
+ */
+export class AppChromeFeatureBadgesDto {
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  golink?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  quest?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  gogopass?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  gototrack?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  referral?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  credit_score?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  missing_order?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  spend?: AppChromeFeatureBadge;
+
+  @ApiPropertyOptional({ enum: APP_CHROME_FEATURE_BADGES })
+  @IsOptional()
+  @IsString()
+  @IsIn(APP_CHROME_FEATURE_BADGES as unknown as readonly string[])
+  compare?: AppChromeFeatureBadge;
+}
+
+/**
  * One market's chrome edit. Named fields so `forbidNonWhitelisted` rejects
  * a slot this build does not know. At least one of `bottom_nav_4`,
- * `features`, or `mobile_density` must be present — the service refuses an
- * empty edit.
+ * `features`, `feature_badges`, or `mobile_density` must be present — the
+ * service refuses an empty edit.
  */
 export class UpdateAppChromeDto {
   @ApiProperty({ example: 'VN' })
@@ -110,6 +172,12 @@ export class UpdateAppChromeDto {
   @ValidateNested()
   @Type(() => AppChromeFeaturesDto)
   features?: AppChromeFeaturesDto;
+
+  @ApiPropertyOptional({ type: AppChromeFeatureBadgesDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => AppChromeFeatureBadgesDto)
+  feature_badges?: AppChromeFeatureBadgesDto;
 
   @ApiPropertyOptional({ enum: MOBILE_NAV_DENSITIES })
   @ValidateIf((_, value) => value !== undefined)

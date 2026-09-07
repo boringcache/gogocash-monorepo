@@ -1,10 +1,12 @@
 import {
+  isAppChromeFeatureBadge,
   isBottomNav4Destination,
   isGolinkFeatureState,
   isHiddenLiveFeatureState,
   isQuestFeatureState,
   parseMobileNavDensity,
   resolveAppChrome,
+  type AppChromeFeatureKey,
   type HiddenLiveFeatureState,
   type ResolvedAppChrome,
 } from "@gogocash/contracts";
@@ -142,7 +144,21 @@ export function parsePublicAppChrome(
   if (rows.length === 0) {
     return undefined;
   }
-  return resolveAppChrome(rows, market);
+  const resolved = resolveAppChrome(rows, market);
+  const badgeBody =
+    typeof (payload as { feature_badges?: unknown }).feature_badges === "object" &&
+    (payload as { feature_badges?: unknown }).feature_badges !== null
+      ? ((payload as { feature_badges: Record<string, unknown> }).feature_badges)
+      : undefined;
+  if (!badgeBody) return resolved;
+  const feature_badges = { ...resolved.feature_badges };
+  for (const key of Object.keys(feature_badges) as AppChromeFeatureKey[]) {
+    if (!isAppChromeFeatureBadge(badgeBody[key])) continue;
+    const state = resolved.features[key];
+    feature_badges[key] =
+      state === "live" && badgeBody[key] === "beta" ? "beta" : "none";
+  }
+  return { ...resolved, feature_badges };
 }
 
 export type ChromeGoLinkMode = "hidden" | "comingSoon" | "enabled";
@@ -276,4 +292,37 @@ export function useMarketCompareEnabled(): boolean {
     access.compare &&
     resolveMarketLiveFeature(chrome.features.compare, isCompareEnabled())
   );
+}
+
+
+const PROFILE_HREF_FEATURE: ReadonlyArray<[string, AppChromeFeatureKey]> = [
+  ["/referral", "referral"],
+  ["/gototrack", "gototrack"],
+  ["/membership", "gogopass"],
+  ["/missing-orders", "missing_order"],
+  ["/spend", "spend"],
+  ["/compare", "compare"],
+  ["/quest/history", "quest"],
+  ["/credit-score", "credit_score"],
+  ["/golink", "golink"],
+];
+
+/** Map a Profile menu href to the app-chrome feature that owns its Beta pill. */
+export function profileHrefFeatureKey(
+  href: string,
+): AppChromeFeatureKey | null {
+  const path = href.split("?")[0] ?? href;
+  for (const [prefix, key] of PROFILE_HREF_FEATURE) {
+    if (path === prefix || path.startsWith(`${prefix}/`)) return key;
+  }
+  return null;
+}
+
+/** True when this Profile row should show the Beta pill. */
+export function profileRowShowsBeta(
+  href: string,
+  chrome: Pick<ResolvedAppChrome, "feature_badges">,
+): boolean {
+  const key = profileHrefFeatureKey(href);
+  return key != null && chrome.feature_badges[key] === "beta";
 }

@@ -55,7 +55,8 @@ import {
 } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
-import { useSessionAppChrome } from "@mobile/navigation/appChrome";
+import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
+import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import {
   getAccountShellFrameMetrics,
@@ -441,9 +442,12 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
                             subActive ? styles.railSubRowActive : null,
                           ])}
                         >
-                          <Text style={[styles.railSubLabel, subActive ? styles.railSubLabelActive : null]}>
-                            {tc(sub.label)}
-                          </Text>
+                          <View style={{ alignItems: "center", flexDirection: "row", flex: 1 }}>
+                            <Text style={[styles.railSubLabel, subActive ? styles.railSubLabelActive : null]}>
+                              {tc(sub.label)}
+                            </Text>
+                            {profileRowShowsBeta(sub.href, chrome) ? <FeatureBetaBadge /> : null}
+                          </View>
                         </MotionPressable>
                       </Link>
                     );
@@ -493,6 +497,7 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
             >
               <Icon color={iconColor} size={22} strokeWidth={typography.iconStrokeWidth} />
               <Text style={[styles.railLabel, active ? styles.railLabelActive : null]}>{label}</Text>
+              {profileRowShowsBeta(item.href, chrome) ? <FeatureBetaBadge /> : null}
             </MotionPressable>
           </Link>
         );

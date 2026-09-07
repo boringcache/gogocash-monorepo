@@ -33,7 +33,8 @@ import type { MobileSession } from "@mobile/auth/session";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { webProfileWalletHeroSurface, webProfileWalletSummary } from "@mobile/design/webDesignParity";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
-import { useSessionAppChrome } from "@mobile/navigation/appChrome";
+import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
+import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ExternalLink as ExternalLinkIcon, LogOut as LogOutIcon } from "@mobile/theme/icons";
@@ -202,12 +203,14 @@ function MenuRow({
   icon: Icon,
   label,
   onClose,
+  showBeta = false,
 }: {
   external?: boolean;
   href: string;
   icon: ProfileMenuIcon;
   label: string;
   onClose: () => void;
+  showBeta?: boolean;
 }) {
   const styles = useThemedStyles(createProfileMenuStyles);
   const { colors } = useTheme();
@@ -231,6 +234,7 @@ function MenuRow({
       <Text numberOfLines={1} style={styles.rowLabel}>
         {tc(label)}
       </Text>
+      {showBeta ? <FeatureBetaBadge /> : null}
       {external ? (
         <ExternalLinkIcon
           color={colors.primaryDark}
@@ -300,6 +304,7 @@ export function CustomerProfileMenu({
             key={item.label}
             label={item.label}
             onClose={onNavigate}
+            showBeta={profileRowShowsBeta(item.href, chrome)}
           />
         ))}
       </View>
