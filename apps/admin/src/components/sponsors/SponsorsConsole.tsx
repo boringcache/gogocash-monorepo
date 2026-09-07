@@ -8,8 +8,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import {
-  approveSponsorCampaign,
   approveSponsoredMission,
+  approveSponsorCampaign,
   goLiveSponsoredMission,
   listSponsorAccounts,
   listSponsorCampaigns,
@@ -126,13 +126,15 @@ export default function SponsorsConsole() {
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+        <h2 className="text-head-md font-semibold text-gray-900 dark:text-white">
           Sponsor ops
         </h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-head-md-desc text-gray-600 dark:text-gray-400">
           MVP-E console (#2464). Public hop is{" "}
-          <code className="text-xs">api.gogocash.co/go/&#123;code&#125;</code>.
-          CPA invoice issued/paid stays locked until #2466.
+          <code className="text-head-sm-desc">
+            api.gogocash.co/go/&#123;code&#125;
+          </code>
+          . CPA invoice issued/paid stays locked until #2466.
         </p>
       </div>
 
@@ -144,8 +146,8 @@ export default function SponsorsConsole() {
             onClick={() => setTab(t.id)}
             className={
               tab === t.id
-                ? "bg-brand-500 rounded-md px-3 py-1.5 text-sm font-medium text-white"
-                : "rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                ? "bg-brand-500 text-head-sm rounded-md px-3 py-1.5 font-medium text-white"
+                : "text-head-sm rounded-md border border-gray-200 bg-white px-3 py-1.5 text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-300"
             }
           >
             {t.label}
@@ -154,17 +156,17 @@ export default function SponsorsConsole() {
       </div>
 
       {banner ? (
-        <div className="border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-900/40 dark:bg-brand-900/20 dark:text-brand-100 rounded-md border px-4 py-3 text-sm">
+        <div className="border-brand-200 bg-brand-50 text-brand-900 dark:border-brand-900/40 dark:bg-brand-900/20 dark:text-brand-300 text-head-sm rounded-md border px-4 py-3">
           {banner}
         </div>
       ) : null}
 
       {activeQuery.isLoading ? (
-        <div className="rounded-md border border-dashed border-gray-200 p-6 text-center text-sm text-gray-500 dark:border-gray-700">
+        <div className="text-head-sm rounded-md border border-dashed border-gray-200 p-6 text-center text-gray-600 dark:border-gray-800 dark:text-gray-400">
           Loading…
         </div>
       ) : activeQuery.isError ? (
-        <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div className="text-head-sm rounded-md border border-red-200 bg-red-50 px-4 py-3 text-red-800 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300">
           {getApiErrorMessage(activeQuery.error)}
         </div>
       ) : tab === "accounts" ? (
@@ -213,9 +215,9 @@ function AccountsTable({
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
-      <table className="min-w-full text-left text-sm">
+      <table className="text-head-sm min-w-full text-left">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+          <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Name</th>
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Tax ID</th>
@@ -233,7 +235,7 @@ function AccountsTable({
               </td>
               <td className="px-3 py-2">{r.status}</td>
               <td className="px-3 py-2">{r.tax_id || "—"}</td>
-              <td className="px-3 py-2 font-mono text-xs">{r._id}</td>
+              <td className="text-head-sm-desc px-3 py-2 font-mono">{r._id}</td>
             </tr>
           ))}
         </tbody>
@@ -264,9 +266,9 @@ function CampaignsTable({
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
-      <table className="min-w-full text-left text-sm">
+      <table className="text-head-sm min-w-full text-left">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+          <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Month / SKU</th>
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Quest</th>
@@ -282,20 +284,22 @@ function CampaignsTable({
               <td className="px-3 py-2">
                 {r.month} · {r.sku}
                 {r.slot_exception_unpaid_live ? (
-                  <span className="ml-2 text-xs text-amber-700">
+                  <span className="text-head-sm-desc ml-2 text-amber-700 dark:text-amber-600">
                     unpaid-live exception
                   </span>
                 ) : null}
               </td>
               <td className="px-3 py-2">{r.status}</td>
-              <td className="px-3 py-2 font-mono text-xs">{r.quest_id}</td>
+              <td className="text-head-sm-desc px-3 py-2 font-mono">
+                {r.quest_id}
+              </td>
               <td className="space-x-2 px-3 py-2">
                 {canManage && r.status === "draft" ? (
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => onApprove(r._id)}
-                    className="text-brand-600 text-xs font-medium hover:underline disabled:opacity-50"
+                    className="text-brand-700 text-head-sm-desc dark:text-brand-400 font-medium hover:underline disabled:opacity-50"
                   >
                     Approve
                   </button>
@@ -305,7 +309,7 @@ function CampaignsTable({
                     type="button"
                     disabled={busy}
                     onClick={() => onMarkPaid(r._id)}
-                    className="text-brand-600 text-xs font-medium hover:underline disabled:opacity-50"
+                    className="text-brand-700 text-head-sm-desc dark:text-brand-400 font-medium hover:underline disabled:opacity-50"
                   >
                     Mark slot paid
                   </button>
@@ -343,9 +347,9 @@ function MissionsTable({
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
-      <table className="min-w-full text-left text-sm">
+      <table className="text-head-sm min-w-full text-left">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+          <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Title</th>
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Actions</th>
@@ -365,7 +369,7 @@ function MissionsTable({
                     type="button"
                     disabled={busy}
                     onClick={() => onApprove(r._id)}
-                    className="text-brand-600 text-xs font-medium hover:underline disabled:opacity-50"
+                    className="text-brand-700 text-head-sm-desc dark:text-brand-400 font-medium hover:underline disabled:opacity-50"
                   >
                     Approve
                   </button>
@@ -377,7 +381,7 @@ function MissionsTable({
                       type="button"
                       disabled={busy}
                       onClick={() => onLive(r._id)}
-                      className="text-brand-600 text-xs font-medium hover:underline disabled:opacity-50"
+                      className="text-brand-700 text-head-sm-desc dark:text-brand-400 font-medium hover:underline disabled:opacity-50"
                     >
                       Go live
                     </button>
@@ -393,7 +397,7 @@ function MissionsTable({
                           onLive(r._id, true);
                         }
                       }}
-                      className="text-xs font-medium text-amber-700 hover:underline disabled:opacity-50"
+                      className="text-head-sm-desc font-medium text-amber-700 hover:underline disabled:opacity-50 dark:text-amber-600"
                     >
                       Live w/ exception
                     </button>
@@ -404,7 +408,7 @@ function MissionsTable({
                     type="button"
                     disabled={busy}
                     onClick={() => onPause(r._id)}
-                    className="text-xs font-medium text-gray-700 hover:underline disabled:opacity-50"
+                    className="text-head-sm-desc font-medium text-gray-800 hover:underline disabled:opacity-50 dark:text-gray-300"
                   >
                     Pause
                   </button>
@@ -432,9 +436,9 @@ function EventsTable({
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
-      <table className="min-w-full text-left text-sm">
+      <table className="text-head-sm min-w-full text-left">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+          <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Type</th>
             <th className="px-3 py-2 font-medium">Billable</th>
             <th className="px-3 py-2 font-medium">Click</th>
@@ -451,15 +455,17 @@ function EventsTable({
               <td className="px-3 py-2">
                 {r.billable ? "yes" : "no"}
                 {r.billable_reason ? (
-                  <span className="ml-1 text-xs text-gray-500">
+                  <span className="text-head-sm-desc ml-1 text-gray-600">
                     ({r.billable_reason})
                   </span>
                 ) : null}
               </td>
-              <td className="px-3 py-2 font-mono text-xs">
+              <td className="text-head-sm-desc px-3 py-2 font-mono">
                 {r.click_id || "—"}
               </td>
-              <td className="px-3 py-2 text-xs">{r.occurred_at || "—"}</td>
+              <td className="text-head-sm-desc px-3 py-2">
+                {r.occurred_at || "—"}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -482,9 +488,9 @@ function InvoicesTable({
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
-      <table className="min-w-full text-left text-sm">
+      <table className="text-head-sm min-w-full text-left">
         <thead>
-          <tr className="border-b border-gray-200 text-gray-500 dark:border-gray-700">
+          <tr className="border-b border-gray-200 text-gray-600 dark:border-gray-800">
             <th className="px-3 py-2 font-medium">Kind</th>
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Amount (satang)</th>
@@ -500,7 +506,7 @@ function InvoicesTable({
               <td className="px-3 py-2">{r.kind}</td>
               <td className="px-3 py-2">{r.status}</td>
               <td className="px-3 py-2">{r.amount_satang ?? "—"}</td>
-              <td className="px-3 py-2 font-mono text-xs">{r._id}</td>
+              <td className="text-head-sm-desc px-3 py-2 font-mono">{r._id}</td>
             </tr>
           ))}
         </tbody>
