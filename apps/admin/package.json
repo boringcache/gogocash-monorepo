@@ -91,7 +91,7 @@
     "eslint": "^10.9.1",
     "eslint-plugin-react-hooks": "7.1.1",
     "firebase-tools": "^15.28.2",
-    "happy-dom": "^20.11.14",
+    "happy-dom": "^20.12.0",
     "oxlint": "^1.80.0",
     "postcss": "^8.5.26",
     "prettier": "^3.9.6",
