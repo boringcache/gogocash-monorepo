@@ -25,6 +25,7 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { roleHasAccess } from 'src/admin/user-admin/schemas/user-admin.schema';
 
+import { SponsorMissionLiveDto } from './dto/sponsor-mission-live.dto';
 import {
   SponsorService,
   type CreateSlotInvoiceInput,
@@ -148,7 +149,7 @@ export class SponsorAdminController {
   })
   goLive(
     @Param('id') id: string,
-    @Body() body: { exception?: boolean } | undefined,
+    @Body() body: SponsorMissionLiveDto,
     @Req() req: Request,
   ) {
     const exception = body?.exception === true;

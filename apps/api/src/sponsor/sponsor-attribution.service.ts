@@ -131,7 +131,7 @@ export class SponsorAttributionService {
               received_at: receivedAt,
             },
           },
-          { upsert: true, new: true },
+          { upsert: true, returnDocument: 'after' },
         );
       } catch (error) {
         if (isDuplicateKey(error)) {
@@ -158,7 +158,7 @@ export class SponsorAttributionService {
     await this.eventModel.findOneAndUpdate(
       { type, conversion_id: conversionId },
       { $set: { ...base, billable: false } },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
   }
 

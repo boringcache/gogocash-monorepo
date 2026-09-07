@@ -35,7 +35,7 @@ import {
   SponsoredMissionSchema,
 } from './schemas/sponsored-mission.schema';
 import { SponsorAdminController } from './sponsor.admin.controller';
-import { SponsorAttributionService } from './sponsor-attribution.service';
+import { SponsorAttributionModule } from './sponsor-attribution.module';
 import { SponsorGoController } from './sponsor-go.controller';
 import { SponsorGoService } from './sponsor-go.service';
 import { SponsorService } from './sponsor.service';
@@ -46,7 +46,8 @@ import { SponsorService } from './sponsor.service';
  * Admin CRUD + GET /go/:code + confirmed-CPA observer.
  * Do **not** scaffold POST /v1/partner/events (Pim lock — MVP-S #2467).
  *
- * Importers: app.module.ts, involve.module.ts (forwardRef for observer).
+ * Importers: app.module.ts. Involve imports SponsorAttributionModule only
+ * (leaf — avoids Involve→Sponsor→Affiliate→Optimise TDZ cycle).
  * Affected API: /admin/sponsors/*, GET /go/:code.
  * User instruction: "Register module in app.module if not already".
  */
@@ -56,6 +57,7 @@ import { SponsorService } from './sponsor.service';
     AdminRoleModule,
     AdminActivityModule,
     forwardRef(() => AffiliateModule),
+    SponsorAttributionModule,
     MongooseModule.forFeature([
       { name: SponsorAccount.name, schema: SponsorAccountSchema },
       { name: SponsorCampaign.name, schema: SponsorCampaignSchema },
@@ -71,7 +73,6 @@ import { SponsorService } from './sponsor.service';
   providers: [
     SponsorService,
     SponsorGoService,
-    SponsorAttributionService,
     JwtService,
     AuthAdminGuard,
     RolesGuard,
@@ -79,6 +80,6 @@ import { SponsorService } from './sponsor.service';
     FirebaseAuthGuard,
     OptionalFirebaseAuthGuard,
   ],
-  exports: [SponsorAttributionService, MongooseModule],
+  exports: [SponsorAttributionModule, MongooseModule],
 })
 export class SponsorModule {}
