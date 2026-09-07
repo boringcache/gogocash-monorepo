@@ -291,7 +291,6 @@ describe("AppMenuPanel", () => {
     });
   });
 
-
   it("Save writes a Beta badge when checked on a live feature", async () => {
     render(<AppMenuPanel />);
     await screen.findByRole("heading", { name: /Thailand/ });
