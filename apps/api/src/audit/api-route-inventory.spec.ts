@@ -393,8 +393,7 @@ describe('API route inventory', () => {
   it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
     const partnerEvents = inventory.routes.filter(
       (route) =>
-        route.path === '/v1/partner/events' ||
-        route.path === '/partner/events',
+        route.path === '/v1/partner/events' || route.path === '/partner/events',
     );
     expect(partnerEvents).toEqual([]);
 
