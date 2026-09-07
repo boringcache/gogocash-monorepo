@@ -29,10 +29,7 @@ import {
   SponsorInvoice,
   SponsorInvoiceSchema,
 } from './schemas/sponsor-invoice.schema';
-import {
-  SponsorLink,
-  SponsorLinkSchema,
-} from './schemas/sponsor-link.schema';
+import { SponsorLink, SponsorLinkSchema } from './schemas/sponsor-link.schema';
 import {
   SponsoredMission,
   SponsoredMissionSchema,

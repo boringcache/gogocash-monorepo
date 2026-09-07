@@ -110,10 +110,14 @@ describe('SponsorService (admin CRUD gates)', () => {
       missionStatus: 'approved',
     });
     const actor = { id: 'admin1', label: 'Kunanon', role: 'superadmin' };
-    const result = await service.transitionMission(String(mission._id), 'live', {
-      exception: true,
-      actor,
-    });
+    const result = await service.transitionMission(
+      String(mission._id),
+      'live',
+      {
+        exception: true,
+        actor,
+      },
+    );
     expect(result.status).toBe('live');
     expect(campaign.slot_exception_unpaid_live).toBe(true);
     expect(adminActivity.append).toHaveBeenCalledWith(

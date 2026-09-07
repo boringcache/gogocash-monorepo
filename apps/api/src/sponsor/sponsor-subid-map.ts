@@ -109,7 +109,9 @@ export function resolveSubidMap(
 }
 
 /** True when a query value looks like the mint identity token `user_id:…`. */
-export function looksLikeUserIdToken(value: string | null | undefined): boolean {
+export function looksLikeUserIdToken(
+  value: string | null | undefined,
+): boolean {
   if (typeof value !== 'string') return false;
   return /^user_id:/i.test(value.trim());
 }

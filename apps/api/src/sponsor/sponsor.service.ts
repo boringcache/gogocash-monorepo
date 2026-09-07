@@ -192,7 +192,9 @@ export class SponsorService {
     id: string,
     input: UpdateSponsorAccountInput,
   ): Promise<SponsorAccountDocument> {
-    const account = await this.accountModel.findById(asObjectId(id, 'account_id'));
+    const account = await this.accountModel.findById(
+      asObjectId(id, 'account_id'),
+    );
     if (!account) throw new NotFoundException('Sponsor account not found');
 
     if (input.status !== undefined && input.status !== account.status) {
@@ -241,10 +243,7 @@ export class SponsorService {
     if (!/^\d{4}-\d{2}$/.test(input.month)) {
       throw new BadRequestException('month must be YYYY-MM');
     }
-    if (
-      !Number.isInteger(input.slot_fee_satang) ||
-      input.slot_fee_satang < 0
-    ) {
+    if (!Number.isInteger(input.slot_fee_satang) || input.slot_fee_satang < 0) {
       throw new BadRequestException(
         'slot_fee_satang must be a non-negative integer',
       );
@@ -325,11 +324,7 @@ export class SponsorService {
       .exec();
     if (slotInvoice && slotInvoice.status !== 'paid') {
       if (
-        canTransition(
-          SPONSOR_INVOICE_TRANSITIONS,
-          slotInvoice.status,
-          'paid',
-        )
+        canTransition(SPONSOR_INVOICE_TRANSITIONS, slotInvoice.status, 'paid')
       ) {
         slotInvoice.status = 'paid';
         if (opts?.promptpay_ref) {
@@ -385,9 +380,7 @@ export class SponsorService {
     },
   ): Promise<SponsoredMissionDocument> {
     const mission = await this.requireMission(id);
-    if (
-      !canTransition(SPONSORED_MISSION_TRANSITIONS, mission.status, to)
-    ) {
+    if (!canTransition(SPONSORED_MISSION_TRANSITIONS, mission.status, to)) {
       throw new ConflictException({
         code: 'INVALID_MISSION_TRANSITION',
         message: `Cannot transition mission ${mission.status} → ${to}`,
@@ -395,9 +388,7 @@ export class SponsorService {
     }
 
     if (to === 'live') {
-      const campaign = await this.requireCampaign(
-        String(mission.campaign_id),
-      );
+      const campaign = await this.requireCampaign(String(mission.campaign_id));
       const exception =
         opts?.exception === true ||
         campaign.slot_exception_unpaid_live === true;
@@ -516,9 +507,7 @@ export class SponsorService {
     }
 
     if (invoice.status === 'paid') return invoice;
-    if (
-      !canTransition(SPONSOR_INVOICE_TRANSITIONS, invoice.status, 'paid')
-    ) {
+    if (!canTransition(SPONSOR_INVOICE_TRANSITIONS, invoice.status, 'paid')) {
       throw new ConflictException({
         code: 'INVALID_INVOICE_TRANSITION',
         message: `Cannot mark invoice ${invoice.status} → paid`,
@@ -556,17 +545,11 @@ export class SponsorService {
   }
 
   stripEventPii(row: Record<string, unknown>): Record<string, unknown> {
-    const {
-      user_id_internal: _uid,
-      user_ref: _ref,
-      ...safe
-    } = row;
+    const { user_id_internal: _uid, user_ref: _ref, ...safe } = row;
     return safe;
   }
 
-  private async requireCampaign(
-    id: string,
-  ): Promise<SponsorCampaignDocument> {
+  private async requireCampaign(id: string): Promise<SponsorCampaignDocument> {
     const campaign = await this.campaignModel.findById(
       asObjectId(id, 'campaign_id'),
     );
@@ -574,9 +557,7 @@ export class SponsorService {
     return campaign;
   }
 
-  private async requireMission(
-    id: string,
-  ): Promise<SponsoredMissionDocument> {
+  private async requireMission(id: string): Promise<SponsoredMissionDocument> {
     const mission = await this.missionModel.findById(
       asObjectId(id, 'mission_id'),
     );

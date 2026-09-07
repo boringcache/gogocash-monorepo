@@ -216,8 +216,7 @@ export class SponsorAdminController {
   @Roles('approver')
   @RequirePermission('sponsor:manage')
   @ApiOperation({
-    summary:
-      'Mark slot invoice paid. CPA → 409 CPA_INVOICE_LOCKED_UNTIL_2466.',
+    summary: 'Mark slot invoice paid. CPA → 409 CPA_INVOICE_LOCKED_UNTIL_2466.',
   })
   markInvoicePaid(@Param('id') id: string) {
     return this.sponsors.markInvoicePaid(id);

@@ -109,7 +109,14 @@ export class SponsorGoService {
       dest.searchParams.set('sponsor_campaign_id', String(campaign._id));
       location = dest.toString();
     } else {
-      location = await this.mintAndOverlay(link, campaign, mission, userId, clickId, code);
+      location = await this.mintAndOverlay(
+        link,
+        campaign,
+        mission,
+        userId,
+        clickId,
+        code,
+      );
     }
 
     // Persist click only after a successful redirect target exists.
@@ -201,7 +208,9 @@ export class SponsorGoService {
     }
   }
 
-  private resolveMapFromLink(link: SponsorLinkDocument): SponsorSubidMap | null {
+  private resolveMapFromLink(
+    link: SponsorLinkDocument,
+  ): SponsorSubidMap | null {
     const snap = link.subid_map_json;
     if (
       snap &&

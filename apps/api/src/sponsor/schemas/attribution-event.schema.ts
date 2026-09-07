@@ -117,7 +117,10 @@ AttributionEventSchema.index(
   },
 );
 
-AttributionEventSchema.index({ click_id: 1 }, { name: 'attribution_click_id_1' });
+AttributionEventSchema.index(
+  { click_id: 1 },
+  { name: 'attribution_click_id_1' },
+);
 
 AttributionEventSchema.index(
   { user_id_internal: 1, mission_id: 1, occurred_at: -1 },

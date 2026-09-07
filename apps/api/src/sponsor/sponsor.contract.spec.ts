@@ -64,9 +64,9 @@ describe('sponsor.contract status machines (PRD §10)', () => {
   });
 
   it('refuses illegal mission transition ended→live', () => {
-    expect(
-      canTransition(SPONSORED_MISSION_TRANSITIONS, 'ended', 'live'),
-    ).toBe(false);
+    expect(canTransition(SPONSORED_MISSION_TRANSITIONS, 'ended', 'live')).toBe(
+      false,
+    );
   });
 
   it('allows campaign draft → pending_payment', () => {
