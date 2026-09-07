@@ -8,6 +8,8 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-09-07** — [homepage-cta](./cashback/homepage-cta.md): hide phone/tablet
+  shop-pick pill (founder); desktop filled shop-pick primary stays.
 - **2026-09-07** — Restored [homepage-cta](./cashback/homepage-cta.md) Week A
   chrome after #2430 / #2454: shop-pick (`เลือกร้าน แล้วกดช้อปเลย`) is again
   the filled homepage primary; Paste and Go stays outline/covered secondary.
