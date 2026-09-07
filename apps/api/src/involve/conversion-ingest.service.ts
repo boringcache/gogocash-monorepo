@@ -51,6 +51,7 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
+import { SponsorAttributionService } from 'src/sponsor/sponsor-attribution.service';
 import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 import { isReleasableOriginalConversionStatus } from 'src/common/conversion-status';
 
@@ -244,6 +245,9 @@ export class ConversionIngestService {
     private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
     @Optional()
     private readonly provisionalScore?: QuestProvisionalScoreCoordinator,
+    // #2464 — optional sponsor CPA observer. Missing module = no-op.
+    @Optional()
+    private readonly sponsorAttribution?: SponsorAttributionService,
   ) {}
 
   /**
@@ -1041,6 +1045,13 @@ export class ConversionIngestService {
           authoritative: lifecycleOptions.authoritative === true,
           transitionVersion: outcome.transition_version,
         });
+        // #2464 — confirmed-CPA observer. Skip quarantine (not in this branch)
+        // and quest_synthetic_reward (checked inside observeConversion).
+        if (this.sponsorAttribution) {
+          await this.sponsorAttribution.observeConversion(
+            priced as Record<string, unknown>,
+          );
+        }
       }
       return sideEffectPayload;
     }

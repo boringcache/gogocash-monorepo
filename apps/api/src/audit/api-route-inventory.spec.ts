@@ -353,13 +353,19 @@ describe('API route inventory', () => {
     // GoGoSpend gains GET /spend/months (historical recorded months with per-month
     // totals for the summary card's month dropdown). Firebase-authenticated
     // behind AuthGuard + SpendAllowlistGuard — no new controller, no new public surface.
+    // +2 controllers / +15 paths / +19 total / +1 public / +18 role_gated 2026-09-07:
+    // GoGoQuest Sponsor MVP-E (#2464). SponsorAdminController
+    // (/admin/sponsors/* — support+/approver+ role-gated) and SponsorGoController
+    // (GET /go/{code} — OptionalFirebaseAuth + rate-limit → public). Partner
+    // Connect POST /v1/partner/events is deliberately NOT registered (MVP-S
+    // #2467); named fence below.
     expect(inventory.counts).toEqual({
-      total: 500,
-      controllers: 77,
-      paths: 431,
-      public: 81,
+      total: 519,
+      controllers: 79,
+      paths: 446,
+      public: 82,
       authenticated: 119,
-      role_gated: 293,
+      role_gated: 311,
       partner_scoped: 1,
       internal: 6,
     });
@@ -379,6 +385,24 @@ describe('API route inventory', () => {
         expect.objectContaining({ path: '/telegram-auth/complete' }),
       ]),
     );
+  });
+
+  // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
+  // event ingest is MVP-S (#2467) — naming the absent route so a premature
+  // scaffold fails by path, not as `520 !== 519`.
+  it('never advertises Partner Connect event ingest before MVP-S (#2464/#2467)', () => {
+    const partnerEvents = inventory.routes.filter(
+      (route) =>
+        route.path === '/v1/partner/events' || route.path === '/partner/events',
+    );
+    expect(partnerEvents).toEqual([]);
+
+    expect(findRoute(inventory, 'GET', '/go/{code}')).toMatchObject({
+      classification: 'public',
+    });
+    expect(
+      findRoute(inventory, 'GET', '/admin/sponsors/accounts'),
+    ).toMatchObject({ classification: 'role-gated' });
   });
 
   // #1248: the generic withdrawal mutations returned a fixed success envelope

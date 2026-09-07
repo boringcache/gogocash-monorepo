@@ -443,6 +443,12 @@ export const navItems: NavItem[] = [
         pro: false,
         permission: "quest:view",
       },
+      {
+        name: "Sponsors",
+        path: "/sponsors",
+        pro: false,
+        permission: "sponsor:view",
+      },
     ],
   },
 ];

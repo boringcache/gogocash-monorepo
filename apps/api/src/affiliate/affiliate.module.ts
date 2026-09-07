@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseModule } from 'src/optimise/optimise.module';
 import { OptimiseAffiliateProvider } from 'src/optimise/optimise.provider';
@@ -20,21 +20,19 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
 /**
  * The affiliate provider seam.
  *
- * Imports InvolveModule (for the concrete InvolveService the adapter delegates
- * to) and nothing else — the dependency edge is one-way (AffiliateModule →
- * InvolveModule), so there is no import cycle. As more networks land, their
- * adapters get registered in the AFFILIATE_PROVIDERS factory below.
+ * Imports InvolveModule via forwardRef (SponsorModule → Affiliate → Involve →
+ * Sponsor cycle for #2464 attribution observer). Exports the registry and
+ * AffiliateTrackingService (sponsor /go mint). Catalogue sync still depends
+ * on the registry only — never a concrete network adapter.
  *
- * Impact is registered as a gated skeleton: mint/postback stay closed until
- * ≥1 Active Impact contract (see ImpactAffiliateProvider / knowledge note).
- *
- * Only the registry is exported; consumers (offer sync cron, admin commission
- * refresh, tasks controller) depend on the registry, never on a concrete
- * network adapter.
+ * Impact remains a gated skeleton: mint/postback closed until ≥1 Active
+ * Impact contract (see ImpactAffiliateProvider / knowledge note).
  */
 @Module({
   imports: [
-    InvolveModule,
+    // forwardRef: SponsorModule → AffiliateModule → InvolveModule → SponsorModule
+    // when Involve optionally imports SponsorAttributionService (#2464).
+    forwardRef(() => InvolveModule),
     OptimiseModule,
     AccesstradeModule,
     ImpactModule,
@@ -70,6 +68,6 @@ import { AffiliateTrackingService } from './affiliate-tracking.service';
     RateLimitGuard,
   ],
 
-  exports: [AffiliateProviderRegistry],
+  exports: [AffiliateProviderRegistry, AffiliateTrackingService],
 })
 export class AffiliateModule {}
