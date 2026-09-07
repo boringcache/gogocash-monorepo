@@ -3,7 +3,7 @@ type: Policy
 title: Homepage CTA
 description: Homepage primary CTA is pick a shop then Shop Now. Paste and Go stays available, not the default.
 tags: [audience:public, cashback, money-path]
-timestamp: 2026-09-04T00:00:00Z
+timestamp: 2026-09-07T00:00:00Z
 ---
 
 # Homepage CTA
@@ -29,9 +29,11 @@ paste path is the bulk of `unattributed_manual_link` orphans.
   input (row). Do not restack Paste above the input.
 - Mobile/tablet header GoLink paste box starts covered. The chevron still
   reveals it. Desktop keeps the paste banner **below** the shop-pick CTA.
-- Phone header mounts the shop-pick CTA above the covered GoLink card. Do
-  not drop the pill — #2430 / #2454 taught Paste as the homepage primary.
-  MyCashBack linking stays on Profile (no recovery nudge on home).
+- Desktop mounts the shop-pick CTA above the GoLink banner. Phone/tablet
+  header does **not** show the pill (founder hide 2026-09-07) — covered
+  GoLink stays the small-screen chrome. Do not put Paste and Go back as a
+  filled homepage primary on desktop. MyCashBack linking stays on Profile
+  (no recovery nudge on home).
 - GoGoLink tab, `/golink`, and the paste box remain for members who already
   have a merchant URL.
 

@@ -89,15 +89,14 @@ describe("GGC-283 homepage primary CTA (render)", () => {
     ).toBeTruthy();
   });
 
-  it("mobile home > given first paint > then shop-pick is visible and Paste and Go is covered", () => {
+  it("mobile home > given first paint > then shop-pick is hidden and Paste and Go is covered", () => {
     setViewportWidth(390);
     renderHome();
 
-    const primary = screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID);
-    expect(primary.getAttribute("href")).toBe(HOME_PRIMARY_CTA_HREF);
+    expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
     expect(
-      screen.getByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
-    ).toBeTruthy();
+      screen.queryByRole("link", { name: HOME_PRIMARY_CTA_LABEL }),
+    ).toBeNull();
     expect(
       screen.queryByText("Had a MyCashBack account? Link it to recover your balance."),
     ).toBeNull();
@@ -111,22 +110,34 @@ describe("GGC-283 homepage primary CTA (render)", () => {
     ).toBeGreaterThan(0);
   });
 
-  it.each([390, 1280] as const)(
-    "home width %s > given first paint > then order-ID claim is not a homepage CTA",
-    (width) => {
-      setViewportWidth(width);
-      renderHome();
+  it("desktop home > given first paint > then order-ID claim is not a homepage CTA", () => {
+    setViewportWidth(1280);
+    renderHome();
 
-      expect(screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeTruthy();
-      expect(
-        screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
-      ).toBeNull();
-      expect(
-        screen.queryAllByRole("link").some((node) =>
-          isOrderIdClaimHref(node.getAttribute("href")),
-        ),
-      ).toBe(false);
-      expect(ORDER_ID_CLAIM_ROUTE).toBe("/missing-orders");
-    },
-  );
+    expect(screen.getByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
+    ).toBeNull();
+    expect(
+      screen.queryAllByRole("link").some((node) =>
+        isOrderIdClaimHref(node.getAttribute("href")),
+      ),
+    ).toBe(false);
+    expect(ORDER_ID_CLAIM_ROUTE).toBe("/missing-orders");
+  });
+
+  it("mobile home > given first paint > then order-ID claim is not a homepage CTA", () => {
+    setViewportWidth(390);
+    renderHome();
+
+    expect(screen.queryByTestId(HOME_PRIMARY_CTA_TEST_ID)).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: ORDER_ID_CLAIM_MENU_LABEL }),
+    ).toBeNull();
+    expect(
+      screen.queryAllByRole("link").some((node) =>
+        isOrderIdClaimHref(node.getAttribute("href")),
+      ),
+    ).toBe(false);
+  });
 });

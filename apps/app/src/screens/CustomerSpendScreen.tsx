@@ -2267,7 +2267,8 @@ function createSpendStyles(colors: ThemeColors) {
       justifyContent: "space-between",
     },
     duoLabelIn: {
-      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      // Match frameLabel / duoBalanceLabel — semantic colour stays on amounts.
+      color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.caption,
       lineHeight: typography.captionLineHeight,
@@ -2280,7 +2281,7 @@ function createSpendStyles(colors: ThemeColors) {
       lineHeight: typography.captionLineHeight,
     },
     duoLabelOut: {
-      color: colors.danger,
+      color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.caption,
       lineHeight: typography.captionLineHeight,

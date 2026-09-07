@@ -71,10 +71,9 @@ describe("GGC-283 homepage primary CTA (Week A)", () => {
     const headerBody = header.slice(
       header.indexOf("export function MobileTabletHomeHeader"),
     );
-    expect(headerBody).toContain("<HomePrimaryShopCta");
-    expect(headerBody.indexOf("<HomePrimaryShopCta")).toBeLessThan(
-      headerBody.indexOf("<MobileTabletGoLinkBannerCollapse"),
-    );
+    // Founder 2026-09-07: hide the phone/tablet pill — GoLink stays the
+    // covered primary chrome on small screens. Desktop shop-pick remains.
+    expect(headerBody).not.toContain("<HomePrimaryShopCta");
 
     // Phone header: the MyCashBack recovery nudge crowded GoGoLink. Week B stays parked.
     expect(headerBody).not.toContain("MyCashbackSetupNudgeBanner");
