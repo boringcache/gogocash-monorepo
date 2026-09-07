@@ -140,6 +140,17 @@ describe("AppMenuPanel", () => {
           spend: "hidden",
           compare: "hidden",
         },
+        feature_badges: {
+          golink: "none",
+          quest: "none",
+          gogopass: "none",
+          gototrack: "none",
+          referral: "none",
+          credit_score: "none",
+          missing_order: "none",
+          spend: "none",
+          compare: "none",
+        },
         mobile_density: 5,
       });
     });
@@ -171,6 +182,17 @@ describe("AppMenuPanel", () => {
           missing_order: "live",
           spend: "hidden",
           compare: "hidden",
+        },
+        feature_badges: {
+          golink: "none",
+          quest: "none",
+          gogopass: "none",
+          gototrack: "none",
+          referral: "none",
+          credit_score: "none",
+          missing_order: "none",
+          spend: "none",
+          compare: "none",
         },
         mobile_density: 5,
       });
@@ -219,6 +241,17 @@ describe("AppMenuPanel", () => {
           spend: "hidden",
           compare: "hidden",
         },
+        feature_badges: {
+          golink: "none",
+          quest: "none",
+          gogopass: "none",
+          gototrack: "none",
+          referral: "none",
+          credit_score: "none",
+          missing_order: "none",
+          spend: "none",
+          compare: "none",
+        },
         mobile_density: 3,
       });
     });
@@ -253,6 +286,25 @@ describe("AppMenuPanel", () => {
         expect.objectContaining({
           market: "TH",
           features: expect.objectContaining({ spend: "live" }),
+        }),
+      );
+    });
+  });
+
+
+  it("Save writes a Beta badge when checked on a live feature", async () => {
+    render(<AppMenuPanel />);
+    await screen.findByRole("heading", { name: /Thailand/ });
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "GoGoPass Beta badge" }),
+    );
+    await userEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+
+    await waitFor(() => {
+      expect(updateAppChrome).toHaveBeenCalledWith(
+        expect.objectContaining({
+          market: "TH",
+          feature_badges: expect.objectContaining({ gogopass: "beta" }),
         }),
       );
     });
