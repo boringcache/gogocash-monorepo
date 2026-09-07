@@ -1195,5 +1195,14 @@
   "couponUnlimited": "ไม่จำกัดจำนวน ทุกคนรับได้!",
   "couponGetCodeNow": "รับโค้ดเลย!",
   "couponOneUsePerPerson": "ใช้ได้ 1 ครั้งต่อคน",
-  "couponUsesPerPerson": "ใช้ได้ {count} ครั้งต่อคน"
+  "couponUsesPerPerson": "ใช้ได้ {count} ครั้งต่อคน",
+  "spendFilterAll": "ทั้งหมด",
+  "spendLeftOver": "เงินเหลือ",
+  "spendWhereItWent": "เงินไปไหน",
+  "spendAllEmptyFiltered": "เดือนนี้ยังไม่มีรายการ",
+  "spendEntryDate": "วันที่",
+  "spendPickAnotherDate": "เลือกวันอื่น",
+  "spendPrevMonth": "เดือนก่อนหน้า",
+  "spendNextMonth": "เดือนถัดไป",
+  "spendBackToToday": "กลับมาวันนี้"
 }

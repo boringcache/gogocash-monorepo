@@ -32,6 +32,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -84,6 +85,15 @@ class AddSpendTxDto {
   @IsOptional()
   @IsString()
   merchant?: string;
+
+  /*
+   * The provider's own id for a row GoGoCash filled in. Length-capped because
+   * it is echoed straight back into the member's list.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  external_ref?: string;
 
   @IsOptional()
   @IsIn(['manual', 'autolog'] as const)

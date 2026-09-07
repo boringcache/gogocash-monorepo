@@ -1195,5 +1195,14 @@
   "couponUnlimited": "Unlimited for you all!",
   "couponGetCodeNow": "Get code now!",
   "couponOneUsePerPerson": "One use per person",
-  "couponUsesPerPerson": "{count} uses per person"
+  "couponUsesPerPerson": "{count} uses per person",
+  "spendFilterAll": "All",
+  "spendLeftOver": "Left over",
+  "spendWhereItWent": "Where it went",
+  "spendAllEmptyFiltered": "Nothing here this month.",
+  "spendEntryDate": "Date",
+  "spendPickAnotherDate": "Pick another date",
+  "spendPrevMonth": "Previous month",
+  "spendNextMonth": "Next month",
+  "spendBackToToday": "Back to today"
 }
