@@ -78,10 +78,10 @@ function BetaBadgeCheckbox({
 }) {
   return (
     <label
-      className={`mb-4 flex items-start gap-3 text-sm ${
+      className={`text-head-sm mb-4 flex items-start gap-3 ${
         disabled
-          ? "cursor-not-allowed text-gray-400 dark:text-gray-500"
-          : "cursor-pointer text-gray-700 dark:text-gray-300"
+          ? "cursor-not-allowed text-gray-400 dark:text-gray-400"
+          : "cursor-pointer text-gray-800 dark:text-gray-300"
       }`}
     >
       <input
@@ -94,7 +94,7 @@ function BetaBadgeCheckbox({
       />
       <span>
         <span className="font-medium">Show Beta badge</span>
-        <span className="mt-0.5 block text-xs text-gray-500 dark:text-gray-400">
+        <span className="text-head-sm-desc mt-0.5 block text-gray-600 dark:text-gray-400">
           Profile row only. Needs this feature On (Live).
         </span>
       </span>
