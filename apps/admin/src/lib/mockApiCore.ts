@@ -4824,7 +4824,7 @@ async function handleMockPATCH(
         market,
         slot: cell.slot,
         destination: cell.destination,
-        ...(("badge" in cell && (cell as { badge?: string }).badge !== undefined)
+        ...("badge" in cell && (cell as { badge?: string }).badge !== undefined
           ? { badge: (cell as { badge?: string }).badge }
           : {}),
         updated_at: new Date().toISOString(),

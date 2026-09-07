@@ -524,12 +524,15 @@ export default function AppMenuPanel({
           golink: draft.golink === "live" ? draft.badges.golink : "none",
           quest: draft.quest === "live" ? draft.badges.quest : "none",
           gogopass: draft.gogopass === "live" ? draft.badges.gogopass : "none",
-          gototrack: draft.gototrack === "live" ? draft.badges.gototrack : "none",
+          gototrack:
+            draft.gototrack === "live" ? draft.badges.gototrack : "none",
           referral: draft.referral === "live" ? draft.badges.referral : "none",
           credit_score:
             draft.credit_score === "live" ? draft.badges.credit_score : "none",
           missing_order:
-            draft.missing_order === "live" ? draft.badges.missing_order : "none",
+            draft.missing_order === "live"
+              ? draft.badges.missing_order
+              : "none",
           spend: draft.spend === "live" ? draft.badges.spend : "none",
           compare: draft.compare === "live" ? draft.badges.compare : "none",
         },
