@@ -91,7 +91,7 @@ export class SubidOverlayError extends Error {
   }
 }
 
-export function isSponsorAffiliateNetwork(
+function isSponsorAffiliateNetwork(
   value: string,
 ): value is SponsorAffiliateNetwork {
   return (SPONSOR_AFFILIATE_NETWORKS as readonly string[]).includes(value);

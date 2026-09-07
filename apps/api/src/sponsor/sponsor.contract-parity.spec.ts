@@ -33,6 +33,11 @@ describe('sponsor contract parity', () => {
     expect([...contracts.ATTRIBUTION_EVENT_TYPES]).toEqual([
       ...apiContract.ATTRIBUTION_EVENT_TYPES,
     ]);
+    expect([...contracts.ECOM_ATTRIBUTION_EVENT_TYPES]).toEqual([
+      ...apiContract.ECOM_ATTRIBUTION_EVENT_TYPES,
+    ]);
+    const ecomType: apiContract.EcomAttributionEventType = 'confirm';
+    expect(ecomType).toBe('confirm');
   });
 
   it('agrees on live gate + wallet status mapping', () => {
