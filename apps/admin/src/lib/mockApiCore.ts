@@ -5798,7 +5798,6 @@ function requiredWritePermission(
   return null;
 }
 
-
 /**
  * Handle `/admin/sponsors*` in mock mode (#2464). Empty in-memory lists so
  * the ops console mounts without NEXT_PUBLIC_API_URL.

@@ -205,7 +205,11 @@ function AccountsTable({
   rows: Awaited<ReturnType<typeof listSponsorAccounts>>;
 }) {
   if (rows.length === 0) {
-    return <NoData title="No sponsor accounts">Create via API POST /admin/sponsors/accounts.</NoData>;
+    return (
+      <NoData title="No sponsor accounts">
+        Create via API POST /admin/sponsors/accounts.
+      </NoData>
+    );
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
@@ -220,7 +224,10 @@ function AccountsTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r._id} className="border-b border-gray-100 dark:border-gray-800">
+            <tr
+              key={r._id}
+              className="border-b border-gray-100 dark:border-gray-800"
+            >
               <td className="px-3 py-2 text-gray-900 dark:text-white">
                 {r.display_name || r.legal_name || "—"}
               </td>
@@ -249,7 +256,11 @@ function CampaignsTable({
   busy: boolean;
 }) {
   if (rows.length === 0) {
-    return <NoData title="No campaigns">Create via API POST /admin/sponsors/campaigns.</NoData>;
+    return (
+      <NoData title="No campaigns">
+        Create via API POST /admin/sponsors/campaigns.
+      </NoData>
+    );
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
@@ -264,16 +275,21 @@ function CampaignsTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r._id} className="border-b border-gray-100 dark:border-gray-800">
+            <tr
+              key={r._id}
+              className="border-b border-gray-100 dark:border-gray-800"
+            >
               <td className="px-3 py-2">
                 {r.month} · {r.sku}
                 {r.slot_exception_unpaid_live ? (
-                  <span className="ml-2 text-xs text-amber-700">unpaid-live exception</span>
+                  <span className="ml-2 text-xs text-amber-700">
+                    unpaid-live exception
+                  </span>
                 ) : null}
               </td>
               <td className="px-3 py-2">{r.status}</td>
               <td className="px-3 py-2 font-mono text-xs">{r.quest_id}</td>
-              <td className="px-3 py-2 space-x-2">
+              <td className="space-x-2 px-3 py-2">
                 {canManage && r.status === "draft" ? (
                   <button
                     type="button"
@@ -319,7 +335,11 @@ function MissionsTable({
   busy: boolean;
 }) {
   if (rows.length === 0) {
-    return <NoData title="No missions">Create via API POST /admin/sponsors/missions.</NoData>;
+    return (
+      <NoData title="No missions">
+        Create via API POST /admin/sponsors/missions.
+      </NoData>
+    );
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
@@ -333,12 +353,13 @@ function MissionsTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r._id} className="border-b border-gray-100 dark:border-gray-800">
-              <td className="px-3 py-2">
-                {r.title_th || r.title_en || r._id}
-              </td>
+            <tr
+              key={r._id}
+              className="border-b border-gray-100 dark:border-gray-800"
+            >
+              <td className="px-3 py-2">{r.title_th || r.title_en || r._id}</td>
               <td className="px-3 py-2">{r.status}</td>
-              <td className="px-3 py-2 space-x-2">
+              <td className="space-x-2 px-3 py-2">
                 {canManage && r.status === "draft" ? (
                   <button
                     type="button"
@@ -349,7 +370,8 @@ function MissionsTable({
                     Approve
                   </button>
                 ) : null}
-                {canManage && (r.status === "approved" || r.status === "paused") ? (
+                {canManage &&
+                (r.status === "approved" || r.status === "paused") ? (
                   <>
                     <button
                       type="button"
@@ -402,7 +424,11 @@ function EventsTable({
   rows: Awaited<ReturnType<typeof listSponsorEvents>>;
 }) {
   if (rows.length === 0) {
-    return <NoData title="No attribution events">Clicks and CPA confirms appear after /go + network confirm.</NoData>;
+    return (
+      <NoData title="No attribution events">
+        Clicks and CPA confirms appear after /go + network confirm.
+      </NoData>
+    );
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
@@ -417,15 +443,22 @@ function EventsTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r._id} className="border-b border-gray-100 dark:border-gray-800">
+            <tr
+              key={r._id}
+              className="border-b border-gray-100 dark:border-gray-800"
+            >
               <td className="px-3 py-2">{r.type}</td>
               <td className="px-3 py-2">
                 {r.billable ? "yes" : "no"}
                 {r.billable_reason ? (
-                  <span className="ml-1 text-xs text-gray-500">({r.billable_reason})</span>
+                  <span className="ml-1 text-xs text-gray-500">
+                    ({r.billable_reason})
+                  </span>
                 ) : null}
               </td>
-              <td className="px-3 py-2 font-mono text-xs">{r.click_id || "—"}</td>
+              <td className="px-3 py-2 font-mono text-xs">
+                {r.click_id || "—"}
+              </td>
               <td className="px-3 py-2 text-xs">{r.occurred_at || "—"}</td>
             </tr>
           ))}
@@ -441,7 +474,11 @@ function InvoicesTable({
   rows: Awaited<ReturnType<typeof listSponsorInvoices>>;
 }) {
   if (rows.length === 0) {
-    return <NoData title="No invoices">Slot invoice drafts appear after create.</NoData>;
+    return (
+      <NoData title="No invoices">
+        Slot invoice drafts appear after create.
+      </NoData>
+    );
   }
   return (
     <div className={ADMIN_TABLE_SCROLL_CLASS}>
@@ -456,7 +493,10 @@ function InvoicesTable({
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r._id} className="border-b border-gray-100 dark:border-gray-800">
+            <tr
+              key={r._id}
+              className="border-b border-gray-100 dark:border-gray-800"
+            >
               <td className="px-3 py-2">{r.kind}</td>
               <td className="px-3 py-2">{r.status}</td>
               <td className="px-3 py-2">{r.amount_satang ?? "—"}</td>
