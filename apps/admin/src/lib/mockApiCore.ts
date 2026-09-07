@@ -5777,6 +5777,11 @@ function requiredWritePermission(
     return "partner:manage";
   }
 
+  // GoGoQuest Sponsor MVP-E (#2464).
+  if (p0 === "admin" && p1 === "sponsors") {
+    return "sponsor:manage";
+  }
+
   if (p0 === "admin" && p1 === "legal-documents") {
     if (
       path.includes("publish") ||
@@ -5791,6 +5796,23 @@ function requiredWritePermission(
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
+}
+
+/**
+ * Handle `/admin/sponsors*` in mock mode (#2464). Empty in-memory lists so
+ * the ops console mounts without NEXT_PUBLIC_API_URL.
+ */
+function tryMockSponsorsRequest(input: MockApiInput): MockApiResult | null {
+  const { method, path } = input;
+  if (path[0] !== "admin" || path[1] !== "sponsors") return null;
+  const m = method.toUpperCase();
+  if (m === "GET") {
+    return ok([]);
+  }
+  return jsonErr(501, {
+    message:
+      "Sponsor writes require a live API (NEXT_PUBLIC_API_URL). Mock mode is read-empty only.",
+  });
 }
 
 export async function handleMockApiRequest(
@@ -5832,6 +5854,9 @@ export async function handleMockApiRequest(
 
   const partnersHit = tryMockPartnersRequest(input);
   if (partnersHit) return partnersHit;
+
+  const sponsorsHit = tryMockSponsorsRequest(input);
+  if (sponsorsHit) return sponsorsHit;
 
   switch (m) {
     case "GET":

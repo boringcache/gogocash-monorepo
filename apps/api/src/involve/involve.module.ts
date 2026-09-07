@@ -37,6 +37,7 @@ import {
   GototrackActivationEventSchema,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import {
   InvolveShop,
   InvolveShopSchema,
@@ -59,6 +60,10 @@ import {
     AdminActivityModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
+    // #2464 — optional SponsorAttributionService observer. Leaf module only:
+    // must NOT import SponsorModule here (that closes Involve→Sponsor→Affiliate→
+    // Optimise→Involve into a TDZ cycle at load time).
+    SponsorAttributionModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

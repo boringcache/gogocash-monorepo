@@ -34,6 +34,7 @@ import Svg, {
 import { ApiError } from "@mobile/api/client";
 import { ChevronDown, Download } from "@mobile/theme/icons";
 import { SpendNewCategorySheet } from "@mobile/components/SpendNewCategorySheet";
+import { SpendDatePicker } from "@mobile/components/SpendDatePicker";
 import {
   addSpendTx,
   createSpendCategory,
@@ -52,8 +53,9 @@ import {
   monthOverMonthPercent,
   previousMonth,
   slipAmountToInput,
-  sortSpendSlices,
   spendCategoryLookFor,
+  spendDirectionBars,
+  spendGroupedSlices,
   spendDonutArcs,
   spendMonthLabel,
   spendPanelGradient,
@@ -139,8 +141,6 @@ const SAVE_BUTTON_HEIGHT = 38;
 /** How much bigger the typed amount runs than the headline scale. Owner's number. */
 const AMOUNT_TYPE_LIFT = 8;
 
-/** Optical correction under the entry group — see the `entryGroup` comment. */
-const ENTRY_GROUP_OPTICAL_BOTTOM = 13;
 
 /**
  * 4 more than the panel's own `spacing.sm` rhythm (owner call 2026-08-30) — the
@@ -148,6 +148,15 @@ const ENTRY_GROUP_OPTICAL_BOTTOM = 13;
  * runs at 36pt.
  */
 const ENTRY_GROUP_ROW_GAP = spacing.sm + 4;
+
+/**
+ * Air above and below the entry group, on top of the panel's own `spacing.sm`.
+ *
+ * Equal on both sides (owner call 2026-09-07). The group carried 6 above and 19
+ * below, which put 16 between it and the row above and 29 between it and Save —
+ * enough of a difference to read as a mistake rather than a grouping.
+ */
+const ENTRY_GROUP_OUTER_GAP = spacing.sm;
 
 /**
  * GoGoSpend front page — "A · the add bar", owner call 2026-08-30.
@@ -165,6 +174,16 @@ export function CustomerSpendScreen() {
   const themeColors = useThemeColors();
   const panelWash = spendPanelGradient(themeColors.isDark ? "dark" : "light");
   const tc = useCopy();
+  /*
+   * Every hook has to run on every render, and four early returns sit below —
+   * the feature flag, the auth guard, and the two the first-look page needs.
+   * Reading the locale after those made the hook count jump the moment
+   * `introSeen` resolved, which is the render every member reaches: React threw
+   * "Rendered more hooks than during the previous render" and GoGoSpend came up
+   * blank. `useContext` rather than `useIntl` because the latter throws when no
+   * provider is mounted, and the month name has a sane English fallback.
+   */
+  const locale = useContext(IntlContext)?.locale ?? "en";
   const router = useRouter();
   const spendLive = useMarketSpendEnabled();
   const { isAuthed } = useAuthGuardSession();
@@ -188,8 +207,18 @@ export function CustomerSpendScreen() {
     ok: boolean;
     text: string;
   } | null>(null);
-  /** The date printed on the slip, which outranks today until the row is saved. */
-  const [slipDate, setSlipDate] = useState<string | null>(null);
+  /*
+   * The day the row will be filed under, `YYYY-MM-DD`. Filled in with today and
+   * changeable, because a spend is often recorded after the fact (owner call
+   * 2026-09-07) — the panel used to save everything on today, so a Saturday
+   * lunch remembered on Monday became a Monday lunch.
+   *
+   * A slip read WRITES here rather than to a hidden field of its own, so the
+   * date printed on the paper is shown to the member and can be corrected
+   * before saving. It stays where they leave it after a save, which is what
+   * makes catching up on several days one pass instead of many.
+   */
+  const [entryDate, setEntryDate] = useState(() => bangkokToday());
 
   const [selectedMonth, setSelectedMonth] = useState<string>(() =>
     bangkokMonth(0),
@@ -225,8 +254,6 @@ export function CustomerSpendScreen() {
     setIntroSeen(true);
     void markSpendIntroSeen();
   }, []);
-
-  const today = useMemo(() => bangkokToday(), []);
 
   const refresh = useCallback(async () => {
     try {
@@ -354,7 +381,7 @@ export function CustomerSpendScreen() {
         return;
       }
       setAmount(typed);
-      setSlipDate(read.occurred_on);
+      setEntryDate(read.occurred_on);
       setSlipHint({ ok: true, text: tc("From your slip") });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
@@ -381,7 +408,7 @@ export function CustomerSpendScreen() {
       await addSpendTx({
         amount_minor: Math.round(baht * 100),
         type: txType,
-        occurred_on: slipDate ?? today,
+        occurred_on: entryDate,
         category: named,
         note,
       });
@@ -389,7 +416,6 @@ export function CustomerSpendScreen() {
       setAmount("");
       setNote("");
       setSlipHint(null);
-      setSlipDate(null);
       setMessage(txType === "expense" ? tc("Saved.") : tc("Money in saved."));
       void refresh();
     } catch {
@@ -397,7 +423,7 @@ export function CustomerSpendScreen() {
     } finally {
       setBusy(false);
     }
-  }, [amount, category, note, refresh, slipDate, tc, today, txType]);
+  }, [amount, category, entryDate, note, refresh, tc, txType]);
 
   const onSharePie = useCallback(async () => {
     if (!summary) return;
@@ -419,25 +445,16 @@ export function CustomerSpendScreen() {
     }
   }, [summary, tc]);
 
-  if (!isSpendEnabled() || !spendLive) {
-    return <Redirect href="/profile" />;
-  }
-  if (!isAuthed) {
-    return <Redirect href="/login" />;
-  }
-
-  if (introSeen === null) {
-    return (
-      <ProfileSubPageFrame title={tc("GoGoSpend")}>{null}</ProfileSubPageFrame>
-    );
-  }
-  if (!introSeen) {
-    return <SpendIntro onLeave={onLeaveIntro} styles={styles} tc={tc} />;
-  }
-
-  const intl = useContext(IntlContext);
-  const locale = intl?.locale ?? "en";
-
+  /*
+   * Everything the card is drawn from, worked out BEFORE the guards below.
+   *
+   * Six of these are hooks, and the guards return early — most importantly the
+   * two for the first-look page, which stop rendering until `introSeen` has
+   * resolved. Leaving them underneath meant the hook count grew on the render
+   * where it resolved, which is the render every member reaches: React threw
+   * "Rendered more hooks than during the previous render" and GoGoSpend came up
+   * blank. Cheap enough to compute on a render that is about to redirect.
+   */
   const spent = summary?.expense_minor ?? 0;
   const came = summary?.income_minor ?? 0;
   const leftOver = came - spent;
@@ -472,14 +489,23 @@ export function CustomerSpendScreen() {
     [activeSlices, colourForCategory],
   );
 
-  const orderedSlices = useMemo(
-    () => sortSpendSlices(activeSlices),
-    [activeSlices],
+  const directionBars = useMemo(
+    () =>
+      spendDirectionBars(
+        summary?.income_minor ?? 0,
+        summary?.expense_minor ?? 0,
+      ),
+    [summary],
   );
 
-  const totalSlicesAmount = useMemo(
-    () => orderedSlices.reduce((sum, s) => sum + s.amount_minor, 0),
-    [orderedSlices],
+  const sliceGroups = useMemo(
+    () =>
+      spendGroupedSlices(
+        summaryFilter,
+        summary?.pie_in ?? [],
+        summary?.pie ?? [],
+      ),
+    [summary, summaryFilter],
   );
 
   const dropdownMonths = useMemo(() => {
@@ -504,6 +530,22 @@ export function CustomerSpendScreen() {
     }
     return months;
   }, [months, selectedMonth, summary]);
+
+  if (!isSpendEnabled() || !spendLive) {
+    return <Redirect href="/profile" />;
+  }
+  if (!isAuthed) {
+    return <Redirect href="/login" />;
+  }
+
+  if (introSeen === null) {
+    return (
+      <ProfileSubPageFrame title={tc("GoGoSpend")}>{null}</ProfileSubPageFrame>
+    );
+  }
+  if (!introSeen) {
+    return <SpendIntro onLeave={onLeaveIntro} styles={styles} tc={tc} />;
+  }
 
   return (
     <ProfileSubPageFrame keyboardAware title={tc("GoGoSpend")}>
@@ -627,10 +669,29 @@ export function CustomerSpendScreen() {
         </View>
 
         {/*
+         * The day this will be filed under (owner call 2026-09-07). Directly
+         * under the money switch, because both answer "what am I recording"
+         * before the amount answers "how much".
+         *
+         * A strip of the last fortnight with our own calendar behind it. This
+         * briefly used the browser's `<input type="date">`, which cannot be
+         * styled, which Chrome and Safari draw differently, and which becomes
+         * the OS wheel on a phone — one control that looked like three things,
+         * none of them GoGoSpend.
+         */}
+        <View style={styles.entryDateRow}>
+          <SpendDatePicker
+            onChange={setEntryDate}
+            today={bangkokToday()}
+            value={entryDate}
+          />
+        </View>
+
+        {/*
          * Amount, categories and note are ONE entry group (owner call
          * 2026-08-30). The wrapper exists to buy extra air above and below it,
-         * so the group reads as a unit separate from the type switch above and
-         * Save below — the panel's own gap alone made all five rows equal.
+         * so the group reads as a unit separate from the date above and Save
+         * below — the panel's own gap alone made all five rows equal.
          */}
         <View style={styles.entryGroup}>
           <View style={styles.amountRow}>
@@ -933,44 +994,109 @@ export function CustomerSpendScreen() {
           </Text>
         )}
 
-        {/* 4 · donut */}
+        {/* 4 · the chart */}
         <View style={styles.sectionLeadRow}>
           <Text style={styles.sectionLeadText}>
             {tc(
-              summaryFilter === "in" ? "Where it came from" : "Where it went",
+              summaryFilter === "all"
+                ? "In and out"
+                : summaryFilter === "in"
+                  ? "Where it came from"
+                  : "Where it went",
             )}
           </Text>
         </View>
 
+        {/*
+         * All compares the two directions; a ring cannot, because its arcs
+         * would be parts of income-plus-spending, a total nobody tracks. The
+         * other two modes are one direction split by category, which is what a
+         * ring is actually for (owner call 2026-09-07, design A of two).
+         */}
+        {summaryFilter === "all" ? (
+          <View style={styles.duo}>
+            <View style={styles.duoRow}>
+              <View style={styles.duoHead}>
+                <Text style={styles.duoLabelIn}>{tc("Money in")}</Text>
+                <Text style={styles.duoValueIn}>
+                  {formatBaht(summary?.income_minor ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.duoTrack}>
+                <View
+                  style={[
+                    styles.duoFillIn,
+                    { width: directionBars.inWidth as `${number}%` },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.duoRow}>
+              <View style={styles.duoHead}>
+                <Text style={styles.duoLabelOut}>{tc("Money out")}</Text>
+                <Text style={styles.duoValueOut}>
+                  {formatBaht(summary?.expense_minor ?? 0)}
+                </Text>
+              </View>
+              <View style={styles.duoTrack}>
+                <View
+                  style={[
+                    styles.duoFillOut,
+                    { width: directionBars.outWidth as `${number}%` },
+                  ]}
+                />
+              </View>
+            </View>
+
+            <View style={styles.duoBalance}>
+              <Text style={styles.duoBalanceLabel}>
+                {tc(directionBars.short ? "Short by" : "Left over")}
+              </Text>
+              <Text
+                style={
+                  directionBars.short
+                    ? styles.duoBalanceShort
+                    : styles.duoBalanceLeft
+                }
+              >
+                {directionBars.short ? "−" : "+"}
+                {formatBaht(Math.abs(directionBars.balance_minor))}
+              </Text>
+            </View>
+          </View>
+        ) : (
         <View style={styles.donutWrap}>
-          <Svg
-            accessibilityRole="image"
-            height={104}
-            viewBox="0 0 118 118"
-            width={104}
-          >
-            <G fill="none" transform="rotate(-90 59 59)">
-              <Circle
-                cx={59}
-                cy={59}
-                r={SPEND_DONUT_RADIUS}
-                stroke={themeColors.fieldMuted}
-                strokeWidth={15}
-              />
-              {donutArcs.map((arc) => (
+          <View style={styles.donutRing}>
+            <Svg
+              accessibilityRole="image"
+              height="100%"
+              viewBox="0 0 118 118"
+              width="100%"
+            >
+              <G fill="none" transform="rotate(-90 59 59)">
                 <Circle
-                  key={arc.category}
                   cx={59}
                   cy={59}
                   r={SPEND_DONUT_RADIUS}
-                  stroke={arc.colour}
-                  strokeDasharray={`${arc.length} ${SPEND_DONUT_CIRCUMFERENCE}`}
-                  strokeDashoffset={arc.offset}
+                  stroke={themeColors.fieldMuted}
                   strokeWidth={15}
                 />
-              ))}
-            </G>
-          </Svg>
+                {donutArcs.map((arc) => (
+                  <Circle
+                    key={arc.category}
+                    cx={59}
+                    cy={59}
+                    r={SPEND_DONUT_RADIUS}
+                    stroke={arc.colour}
+                    strokeDasharray={`${arc.length} ${SPEND_DONUT_CIRCUMFERENCE}`}
+                    strokeDashoffset={arc.offset}
+                    strokeWidth={15}
+                  />
+                ))}
+              </G>
+            </Svg>
+          </View>
 
           <View style={styles.donutLegend}>
             {donutArcs.length === 0 ? (
@@ -999,36 +1125,63 @@ export function CustomerSpendScreen() {
             )}
           </View>
         </View>
+        )}
 
-        {/* 5 · list */}
-        {orderedSlices.map((slice) => {
-          const look = spendCategoryLookFor(slice.category, ownCategories);
-          const colour = colourForCategory(slice.category);
-          return (
-            <View key={slice.category} style={styles.pieRow}>
-              <View style={styles.pieHeader}>
-                <Text style={styles.metric}>
-                  {look.emoji ? `${look.emoji} ` : ""}
-                  {tc(slice.category)}
-                </Text>
-                <Text style={styles.metric}>
-                  {formatBaht(slice.amount_minor)}
-                </Text>
-              </View>
-              <View style={styles.pieTrack}>
+        {/*
+         * 5 · list. Every category from both directions on All, grouped so a
+         * salary is never mistaken for a bill. Only All shows the headings —
+         * with one group there is nothing to tell apart.
+         */}
+        {sliceGroups.map((group) => (
+          <View key={group.direction} style={styles.groupWrap}>
+            {summaryFilter === "all" ? (
+              <View style={styles.groupHead}>
                 <View
-                  style={[
-                    styles.pieBar,
-                    {
-                      backgroundColor: colour,
-                      width: pieWidth(slice.amount_minor, totalSlicesAmount),
-                    },
-                  ]}
+                  style={
+                    group.direction === "in"
+                      ? styles.groupDotIn
+                      : styles.groupDotOut
+                  }
                 />
+                <Text style={styles.groupHeadLabel}>
+                  {tc(group.direction === "in" ? "Money in" : "Money out")}
+                </Text>
               </View>
-            </View>
-          );
-        })}
+            ) : null}
+
+            {group.slices.map((slice) => {
+              const look = spendCategoryLookFor(slice.category, ownCategories);
+              const colour = colourForCategory(slice.category);
+              return (
+                <View key={slice.category} style={styles.pieRow}>
+                  <View style={styles.pieHeader}>
+                    <Text style={styles.metric}>
+                      {look.emoji ? `${look.emoji} ` : ""}
+                      {tc(slice.category)}
+                    </Text>
+                    <Text style={styles.metric}>
+                      {formatBaht(slice.amount_minor)}
+                    </Text>
+                  </View>
+                  <View style={styles.pieTrack}>
+                    <View
+                      style={[
+                        styles.pieBar,
+                        {
+                          backgroundColor: colour,
+                          width: pieWidth(
+                            slice.amount_minor,
+                            group.total_minor,
+                          ),
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ))}
 
         {cashback > 0 ? (
           <View style={styles.pieHeader}>
@@ -1577,12 +1730,21 @@ function createSpendStyles(colors: ThemeColors) {
      */
     entryGroup: {
       gap: ENTRY_GROUP_ROW_GAP,
-      marginBottom: spacing.xs + ENTRY_GROUP_OPTICAL_BOTTOM,
-      marginTop: spacing.xs,
+      /*
+       * The same air above and below (owner call 2026-09-07: "smoother").
+       * It used to be 6 above and 19 below, which read as the group sliding
+       * toward Save; the wrapper's job is to set the group apart, not to lean.
+       */
+      marginBottom: ENTRY_GROUP_OUTER_GAP,
+      marginTop: ENTRY_GROUP_OUTER_GAP,
+    },
+    /* The picker owns its own heading, strip and calendar. */
+    entryDateRow: {
+      gap: spacing.sm,
     },
     amountRow: {
       alignItems: "center",
-      borderBottomColor: colors.borderStrong,
+      borderBottomColor: colors.panelLine,
       borderBottomWidth: 1,
       flexDirection: "row",
       gap: spacing.xs,
@@ -1613,7 +1775,7 @@ function createSpendStyles(colors: ThemeColors) {
      */
     cameraButton: {
       alignItems: "center",
-      borderColor: colors.borderStrong,
+      borderColor: colors.panelLine,
       borderRadius: radii.chip,
       borderWidth: 1,
       flexShrink: 0,
@@ -1711,7 +1873,7 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: "700",
     },
     input: {
-      borderColor: colors.border,
+      borderColor: colors.panelLine,
       borderRadius: radii.md,
       borderWidth: 1,
       color: colors.ink,
@@ -2069,11 +2231,17 @@ function createSpendStyles(colors: ThemeColors) {
     frameValuePos: {
       color: colors.primary,
     },
+    /*
+     * The card is read in bands — filters, then the chart, then the
+     * categories. `md` above the chart's heading and below the chart itself
+     * makes the three read apart at a glance (owner call 2026-09-07), where the
+     * card's own `sm` gap had them running together.
+     */
     sectionLeadRow: {
       flexDirection: "row",
       alignItems: "center",
       gap: spacing.sm,
-      marginTop: spacing.xs,
+      marginTop: spacing.md,
     },
     sectionLeadText: {
       color: colors.muted,
@@ -2082,14 +2250,145 @@ function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.labelWeight,
       lineHeight: typography.captionLineHeight,
     },
+    /*
+     * "All" · money in against money out, two lengths off one edge (owner call
+     * 2026-09-07). The larger fills the scale, so an overspent month just flips
+     * which bar is long — no negative widths, nothing invented.
+     */
+    duo: {
+      gap: spacing.sm,
+      marginBottom: spacing.md,
+    },
+    duoRow: {
+      gap: 5,
+    },
+    duoHead: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    duoLabelIn: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoValueIn: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoLabelOut: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoValueOut: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.actionWeight,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoTrack: {
+      backgroundColor: colors.fieldMuted,
+      borderRadius: radii.sm,
+      height: 14,
+      overflow: "hidden",
+    },
+    duoFillIn: {
+      backgroundColor: pickThemed(colors, colors.accentSoft, colors.primary),
+      borderRadius: radii.sm,
+      height: 14,
+    },
+    duoFillOut: {
+      backgroundColor: colors.danger,
+      borderRadius: radii.sm,
+      height: 14,
+    },
+    /** The answer the two bars are being compared for, so it closes them off. */
+    duoBalance: {
+      alignItems: "baseline",
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      paddingTop: spacing.xs,
+    },
+    duoBalanceLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    duoBalanceLeft: {
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+    },
+    duoBalanceShort: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.actionWeight,
+    },
+    /** One direction's categories, headed only when both are on screen. */
+    groupWrap: {
+      gap: spacing.sm,
+    },
+    groupHead: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 7,
+    },
+    groupDotIn: {
+      backgroundColor: pickThemed(colors, colors.accentSoft, colors.primary),
+      borderRadius: 2,
+      height: 9,
+      width: 9,
+    },
+    groupDotOut: {
+      backgroundColor: colors.danger,
+      borderRadius: 2,
+      height: 9,
+      width: 9,
+    },
+    groupHeadLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: typography.labelWeight,
+      letterSpacing: 0.6,
+      lineHeight: typography.captionLineHeight,
+      textTransform: "uppercase",
+    },
     donutWrap: {
       alignItems: "center",
       flexDirection: "row",
-      gap: spacing.md,
+      // 24 between the ring and its names (owner call 2026-09-07).
+      gap: spacing.lg,
+      marginBottom: spacing.md,
       paddingVertical: spacing.xs,
     },
-    donutLegend: {
+    /*
+     * The ring spends whatever width the names do not need, and stays round
+     * doing it — `flex: 1` for the leftover, `aspectRatio` to keep it square,
+     * so the Svg inside can be 100% of both and let the viewBox do the scaling.
+     */
+    donutRing: {
+      aspectRatio: 1,
       flex: 1,
+    },
+    /*
+     * Sized by its own text now, not by what is left over. `flexShrink` keeps
+     * a long category name giving way on a narrow phone rather than shoving
+     * the ring off the card.
+     */
+    donutLegend: {
+      flexShrink: 1,
       gap: 5,
       minWidth: 0,
     },

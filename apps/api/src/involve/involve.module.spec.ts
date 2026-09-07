@@ -8,6 +8,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { User } from 'src/user/schemas/user.schema';
 import { Deeplink } from './schemas/deeplink.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { SponsorAttributionModule } from 'src/sponsor/sponsor-attribution.module';
 import { InvolveModule } from './involve.module';
 import { InvolveMintQuotaService } from './involve-mint-quota.service';
 import { InvolveTrackingLivenessRun } from './schemas/involve-tracking-liveness-run.schema';
@@ -72,6 +73,9 @@ describe('InvolveModule wiring', () => {
     // digest inside OpsAlertModule itself, but the import stays load-bearing
     // for the hop alert.
     ['OpsAlertModule', OpsAlertModule],
+    // #2464 — confirmed-CPA observer. Leaf module only (not SponsorModule) so
+    // Involve→Sponsor→Affiliate→Optimise cannot TDZ at module load.
+    ['SponsorAttributionModule', SponsorAttributionModule],
   ])('imports %s for an @Optional() ingest dependency', (_label, module) => {
     expect(importedModules()).toContain(module);
   });

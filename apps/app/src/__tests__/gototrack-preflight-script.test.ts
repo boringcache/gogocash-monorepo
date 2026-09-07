@@ -189,9 +189,9 @@ describe("GoGoTrack Android preflight script helpers", () => {
     });
   });
 
-  it("defaults the API base URL to dev when EXPO_PUBLIC_API_URL is unset", () => {
+  it("defaults the API base URL to preview when EXPO_PUBLIC_API_URL is unset", () => {
     expect(preflight.parseArgs([], { NODE_ENV: "test" }).apiUrl).toBe(
-      "https://api-staging.gogocash.co"
+      "https://api-preview.gogocash.co"
     );
   });
 

@@ -49,6 +49,13 @@ export type ThemeColors = {
   readonly primarySoft: string;
   /** Raised surface for the GoGoSpend add panel — see the value comments. */
   readonly panelRaised: string;
+  /**
+   * Control outlines that sit ON that raised panel — see the value comments.
+   *
+   * Its own token because `border` and `borderStrong` are drawn against the
+   * flat card, and the panel's wash is a different ground entirely.
+   */
+  readonly panelLine: string;
   readonly accent: string;
   readonly accentSoft: string;
   readonly textSoft: string;
@@ -96,6 +103,22 @@ export const lightColors: ThemeColors = {
    * compete for the same attention.
    */
   panelRaised: "#EAF6F1",
+  /*
+   * The outlines of the controls standing on that wash (owner call 2026-09-07,
+   * strength "B"). `border` #E4E4E4 measured 1.16:1 against the wash and
+   * `borderStrong` 1.22:1 — the owner's words were that the lines looked
+   * invisible, and they were right. This clears 3:1 on every band of the
+   * gradient, the point at which an edge is reliably seen.
+   *
+   * It stops there on purpose. The next step up was shown alongside it and
+   * rejected: at 4.5:1 the outlines start competing with the Save button, and
+   * the panel stops reading as a soft lit surface.
+   *
+   * Faded 4% on the owner's call later the same day. They asked for 10%, which
+   * dark took; on the white card 10% lands at 2.79:1 and 4% is as far as it
+   * goes while still clearing 3:1 behind the highest of the four controls.
+   */
+  panelLine: "#709189",
   accent: "#005D46",
   accentSoft: "#007D5E",
   textSoft: "#989898",
@@ -126,6 +149,12 @@ export const darkColors: ThemeColors = {
   onDisabledAction: "#AEB7B4",
   primarySoft: "#0D3D32",
   panelRaised: "#1C2A25",
+  /*
+   * Faded 10% on the owner's call 2026-09-07: the four outlines read louder
+   * than the rest of the panel once they worked. Still 3.13:1 behind the
+   * highest of them, where `borderStrong` managed 1.67:1.
+   */
+  panelLine: "#647C75",
   accent: "#5EEAD4",
   accentSoft: "#2DD4AA",
   textSoft: "#6B7572",

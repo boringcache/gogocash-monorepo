@@ -33,6 +33,7 @@ import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { NotificationCampaignModule } from './notification-campaign/notification-campaign.module';
 import { PartnerModule } from './partner/partner.module';
+import { SponsorModule } from './sponsor/sponsor.module';
 import { LegalDocumentModule } from './legal-documents/legal-document.module';
 import { AppChromeModule } from './app-chrome/app-chrome.module';
 import { CountriesModule } from './countries/countries.module';
@@ -96,6 +97,7 @@ import { isTelegramPollerEnabled } from './common/telegram-poller-gate';
     InvolveXtraModule,
     TasksModule,
     PartnerModule,
+    SponsorModule,
     LegalDocumentModule,
   ],
   controllers: [AppController],
