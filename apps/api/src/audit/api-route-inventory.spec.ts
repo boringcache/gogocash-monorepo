@@ -366,13 +366,18 @@ describe('API route inventory', () => {
     // POST /withdraw/distribute-quest-rank at @Roles('superadmin'). Pays one
     // settled winner rank through the same fee-exempt quest conversion as
     // Create Reward, bound to the current leaderboard holder.
+    // +1 controller / +3 paths / +3 total / +3 role_gated 2026-09-09:
+    // AdminEmailsController GET /admin/emails/{members,catalog,ops-routing}
+    // at @Roles('viewer') + notification:view. Members is access-logged;
+    // catalog and ops-routing are read-only and never return the shared
+    // mailbox address.
     expect(inventory.counts).toEqual({
-      total: 521,
-      controllers: 79,
-      paths: 448,
+      total: 524,
+      controllers: 80,
+      paths: 451,
       public: 83,
       authenticated: 119,
-      role_gated: 312,
+      role_gated: 315,
       partner_scoped: 1,
       internal: 6,
     });
@@ -394,9 +399,21 @@ describe('API route inventory', () => {
     );
   });
 
+  it('classifies AdminEmails GET members/catalog/ops-routing as role-gated', () => {
+    for (const path of [
+      '/admin/emails/members',
+      '/admin/emails/catalog',
+      '/admin/emails/ops-routing',
+    ]) {
+      expect(findRoute(inventory, 'GET', path)).toMatchObject({
+        classification: 'role-gated',
+      });
+    }
+  });
+
   // #2464: Sponsor MVP-E ships admin CRUD + GET /go/:code only. Partner Connect
   // event ingest is MVP-S (#2467) — naming the absent route so a premature
-  // scaffold fails by path, not as `522 !== 521`.
+  // scaffold fails by path, not as `525 !== 524`.
   it('classifies POST /withdraw/distribute-quest-rank as role-gated', () => {
     expect(
       findRoute(inventory, 'POST', '/withdraw/distribute-quest-rank'),
