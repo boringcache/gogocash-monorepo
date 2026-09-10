@@ -33,9 +33,26 @@ export const REFERRAL_PURCHASE_WINDOW_DAYS = 90;
 
 export type ReferralCopyLine = { text: string; values?: CopyValues };
 
+/**
+ * The number that leads a reward row, and the sentence that explains it.
+ *
+ * Split apart on purpose. `tc()` resolves a translation BY its English text, so
+ * a figure baked into the string is a key no catalogue has — "10% of what the
+ * shop pays" would render English to every Thai reader. The percentage is live
+ * data besides, read off the fee singleton.
+ */
+export type ReferralRewardLead = {
+  /** Already formatted for display, e.g. "10%" or "200". Not translated. */
+  value: string;
+  /** Reads as a continuation of the number sitting before it. */
+  label: ReferralCopyLine;
+};
+
 export type ReferralRewardCard = {
   kind: "cash" | "points";
   tag: ReferralCopyLine;
+  /** What the row shows at rest: the number, and what it is. */
+  lead: ReferralRewardLead;
   title: ReferralCopyLine;
   body: ReferralCopyLine;
   /** Null when the card has no qualifying rule to state. */
@@ -97,9 +114,23 @@ function cashCard(percent: number): ReferralRewardCard {
     // PDPA badge, and the lookup is by English value — this tag would have
     // silently rendered that badge's Thai instead of its own.
     tag: { text: "Always earning" },
+    /*
+     * "of their cashback", never "of what the shop pays" and never a share of
+     * what the friend SPENT.
+     *
+     * The bonus used to be a percentage of the brand's raw payout, which no
+     * member ever sees. Against what a member CAN see it is `0.1 x the brand's
+     * rate` of the amount they paid — a different number at every store, so no
+     * single honest figure could be printed. As a share of the friend's cashback
+     * it is constant, which is why both the copy and the engine now use it.
+     */
+    lead: {
+      value: `${percent}%`,
+      label: { text: "of your friend's cashback, every time they shop" },
+    },
     title: { text: "Cash, every time they shop" },
     body: {
-      text: "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+      text: "When a friend you invited earns cashback, you get {percent}% of what they earned — as money in your wallet. Their own cashback is untouched; your share comes out of GoGoCash's fee.",
       values: { percent },
     },
     fine: {
@@ -116,6 +147,10 @@ function pointsCard(task: ReferralQuestTaskInput): ReferralRewardCard {
   return {
     kind: "points",
     tag: { text: "This quest only" },
+    lead: {
+      value: `${points}`,
+      label: { text: "quest points for every friend who joins" },
+    },
     title: { text: "{points} points a friend", values: { points } },
     body: isSplit
       ? {

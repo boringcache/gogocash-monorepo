@@ -53,10 +53,12 @@ describe("the invitation list", () => {
   });
 
   it("leads each row with the invitee, not the reward", () => {
-    // Founder swapped these two against preview option B: the person is the headline and
-    // the points join the date on the line beneath.
+    // The person is still the headline. What sits beneath changed: the owner
+    // removed quest points from this row (2026-09-10), so the grey line is now
+    // the day they joined and the stage beneath it is the ten-purchase count.
     expect(code).toMatch(/styles\.inviteUser[\s\S]{0,120}row\.user/);
-    expect(code).toMatch(/styles\.inviteMeta[\s\S]{0,160}row\.point/);
+    expect(code).toMatch(/styles\.inviteMeta[\s\S]{0,160}Joined \{date\}/);
+    expect(code, "quest points left this row").not.toMatch(/row\.point\b/);
   });
 
   it("keeps the meta line uniform, per the founder's pick", () => {
@@ -71,14 +73,25 @@ describe("the invitation list", () => {
   it("uses the shared StatusPill rather than its own green tag", () => {
     expect(code).toContain("<StatusPill");
     expect(code).not.toContain("invitationStatusPill");
+    // The redesign nearly re-introduced the copy this guard exists to stop: a
+    // hand-rolled outline pill for "Not shopped". The shared control grew an
+    // `outline` tone instead.
+    expect(code).not.toContain("inviteNotShopped");
   });
 
-  it("gives a reversed reward its own tone", () => {
+  it("shows money the member actually kept, not a reward that was taken back", () => {
     /*
-     * The defect this fixes: every status rendered in the same green pill, so a reward that
-     * had been clawed back read as one the member kept.
+     * The original defect: every status rendered in the same green pill, so a
+     * points reward that had been clawed back read as one the member kept.
+     *
+     * Quest points left this row on 2026-09-10 and took the status word with
+     * them — "Reversed" described a points reversal and had nothing left to
+     * describe. The guard survives in the form that still matters: the row's
+     * number is CASH that was actually paid. The API sums the payout ledger, so
+     * a bonus that was never paid is simply not in the total.
      */
-    expect(code).toMatch(/"Reversed"[\s\S]{0,60}"failed"/);
+    expect(code).toContain("formatReferralEarned(row.bonusEarned");
+    expect(code, "no points figure on this row").not.toMatch(/row\.point\b/);
   });
 
   it("still filters by tab and still shows the empty state", () => {
@@ -124,5 +137,49 @@ describe("the point wording", () => {
     // The screen renders fixtures when the backend list is empty; a mismatch here would show
     // "120 pts" and "120 points" in the same list depending on the data source.
     expect(code).not.toMatch(/\d+ pts/);
+  });
+});
+
+/**
+ * Colour, owner call 2026-09-10 (option 1).
+ *
+ * Measured in the running app rather than taken from the stylesheet's comments,
+ * two of which contradict each other about this exact band:
+ *
+ *   white on the mint band            1.80:1   fails
+ *   #CFF5E8 subtitle on the same mint 1.53:1   fails
+ *   onPrimaryDark #04231B             9.25:1   passes
+ *
+ * The floor for large text is 3:1. Both band lines shipped under it — unreadable
+ * in sunlight and for anyone with low vision.
+ *
+ * The reward rows brought their own version of the same trap in LIGHT mode,
+ * where the row ground is near-white: the brand green measures 2.08:1 there. A
+ * figure set 26px bold is large text and still needs 3:1, so the number takes a
+ * themed pair rather than one green that only works on a dark ground.
+ */
+describe("the reward rows > colour that survives both themes", () => {
+  it("does not put white or the pale mint on the green band", () => {
+    const band = source.match(/\n(\s*)earnBandTitle: \{([\s\S]*?)\n\1\},/);
+    const body = source.match(/\n(\s*)earnBandBody: \{([\s\S]*?)\n\1\},/);
+    expect(band).toBeTruthy();
+    expect(body).toBeTruthy();
+    expect(band![2], "white on mint is 1.80:1").not.toContain("colors.white");
+    expect(body![2], "#CFF5E8 on mint is 1.53:1").not.toContain("#CFF5E8");
+    expect(band![2]).toContain("onPrimaryDark");
+    expect(body![2]).toContain("onPrimaryDark");
+  });
+
+  it("gives the row's number a colour for each theme, not one for the dark", () => {
+    // colors.primary alone is 2.08:1 on the light theme's near-white row.
+    const value = source.match(/\n(\s*)rewardRowValue: \{([\s\S]*?)\n\1\},/);
+    expect(value).toBeTruthy();
+    expect(value![2]).toContain("pickThemed");
+  });
+
+  it("keeps the row on the band's own tint rather than a foreign black", () => {
+    const row = source.match(/\n(\s*)rewardRow: \{([\s\S]*?)\n\1\},/);
+    expect(row).toBeTruthy();
+    expect(row![2]).toContain("colors.panelRaised");
   });
 });

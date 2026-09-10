@@ -63,7 +63,10 @@ describe("referral reward cards > the cash card", () => {
 
   it("says the friend keeps their own cashback", () => {
     const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
-    expect(cash?.body.text).toMatch(/cashback stays exactly the same/i);
+    // The promise, not one phrasing of it: the friend must be told, in the
+    // sentence that quotes the inviter's share, that their own money is not
+    // where that share comes from.
+    expect(cash?.body.text).toMatch(/(cashback (is )?untouched|stays exactly the same)/i);
   });
 
   for (const bad of [null, 0, -5, 101, Number.NaN]) {
@@ -236,7 +239,7 @@ describe("referral reward cards > every line reaches Thai and Vietnamese", () =>
       // that carry a number — the ones where resolving to a stranger's entry
       // would also drop the {placeholder} and lose the figure entirely.
       [
-        "When a friend you invited earns cashback, you get {percent}% of what the shop paid — as money in your wallet. Their cashback stays exactly the same.",
+        "When a friend you invited earns cashback, you get {percent}% of what they earned — as money in your wallet. Their own cashback is untouched; your share comes out of GoGoCash's fee.",
         overlayTh.referralCardCashBody,
       ],
       [
@@ -250,5 +253,105 @@ describe("referral reward cards > every line reaches Thai and Vietnamese", () =>
       expect(mine, `no Thai written for "${english}"`).toBeTruthy();
       expect(translateCopy(english, "th"), english).toBe(mine);
     }
+  });
+});
+
+/**
+ * Design C, owner call 2026-09-10: each reward becomes a row led by its own
+ * NUMBER, set large, because the number is the reason anyone shares. The
+ * sentence beside it explains what the number is; the full rule opens on a tap.
+ *
+ * The number is split OUT of the copy rather than formatted inside it. A figure
+ * baked into an English string is a key no catalogue has — `tc()` resolves by
+ * the English text — so "15% of your friend's cashback" would render English to
+ * every Thai reader, and the percentage is live data besides.
+ */
+describe("referral reward cards > the number that leads the row", () => {
+  it("leads the cash row with the live percentage", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash?.lead.value).toBe("10%");
+  });
+
+  it("follows the live percentage rather than a hardcoded 10", () => {
+    const cash = find(cards({ bonusPercent: 12, questTasks: [] }), "cash");
+    expect(cash?.lead.value).toBe("12%");
+  });
+
+  it("leads the points row with the task's own points", () => {
+    const points = find(
+      cards({ bonusPercent: 10, questTasks: [referralTask({ pointsValue: 200 })] }),
+      "points",
+    );
+    expect(points?.lead.value).toBe("200");
+  });
+
+  it("keeps the number out of the sentence beside it", () => {
+    const list = cards({ bonusPercent: 10, questTasks: [referralTask()] });
+    for (const card of list) {
+      expect(card.lead.label.text, card.kind).not.toMatch(/\d/);
+    }
+  });
+
+  it("still carries the full explanation for when the row is opened", () => {
+    const cash = find(cards({ bonusPercent: 10, questTasks: [] }), "cash");
+    expect(cash?.body.text).toContain("{percent}");
+    expect(cash?.fine?.values).toMatchObject({ limit: 10 });
+  });
+
+  it("writes both lead sentences in Thai and Vietnamese, each to its own entry", () => {
+    const th = overlay as Record<string, string>;
+    const expected: ReadonlyArray<readonly [string, string]> = [
+      [
+        "of your friend's cashback, every time they shop",
+        th.referralLeadCashLabel,
+      ],
+      ["quest points for every friend who joins", th.referralLeadPointsLabel],
+    ];
+    for (const [english, mine] of expected) {
+      expect(mine, `no Thai written for "${english}"`).toBeTruthy();
+      expect(translateCopy(english, "th"), english).toBe(mine);
+      expect(translateCopy(english, "vi")).not.toBe(english);
+    }
+  });
+});
+
+/**
+ * The wording rule, owner's call 2026-09-10, and the reason it is a test.
+ *
+ * The bonus may only be quoted as a share of the friend's CASHBACK. Not a share
+ * of what the shop pays us — no member ever sees that figure. And never a share
+ * of what the friend SPENT: against the amount paid the bonus is
+ * `percent x the brand's own rate`, a different number at every store, so there
+ * is no single honest figure to print. On a low-rate brand a published "15% of
+ * your spending" would promise more than the brand ever paid us.
+ *
+ * A rewrite that reaches for either phrasing reads perfectly well, which is
+ * exactly why prose review misses it. This fails instead.
+ */
+describe("referral reward cards > the bonus is quoted against the friend's cashback", () => {
+  const cash = find(cards({ bonusPercent: 15, questTasks: [] }), "cash");
+  const sentences = [cash?.lead.label.text ?? "", cash?.body.text ?? ""];
+
+  it("says whose cashback the share comes out of", () => {
+    for (const line of sentences) {
+      expect(line.toLowerCase()).toMatch(/cashback|they earned/);
+    }
+  });
+
+  it("never quotes it against what the shop pays us", () => {
+    for (const line of sentences) {
+      expect(line.toLowerCase(), line).not.toMatch(/shop (pays|paid)/);
+    }
+  });
+
+  it("never quotes it against what the friend spent", () => {
+    // "15% of your friend's spending" over-promises on every low-rate brand.
+    for (const line of sentences) {
+      expect(line.toLowerCase(), line).not.toMatch(/spen[dt]|purchase amount|order/);
+    }
+  });
+
+  it("promises the friend loses nothing, since the share is ours to give", () => {
+    expect(cash?.body.text.toLowerCase()).toMatch(/untouched|stays|same/);
   });
 });
