@@ -152,20 +152,27 @@ export function resolveLinkedMyCashbackAvailableTHB(
  * #1419 never hid anything: members who never held MyCashback still saw a row
  * reading 0.00, which is what issue #1468 reports from the app side.
  *
- * Unknown resolves to `true` (show the row): a failed or in-flight read must not
- * silently hide one of a member's balances.
+ * Unknown resolves to `null`: registration must be proven before the UI exposes
+ * the MyCashback relationship, but callers must not mistake an in-flight or
+ * failed read for an authoritative unlinked result. A registered member's valid
+ * zero-balance payload still resolves to `true`, so visibility never depends on
+ * having money left to withdraw.
  */
 export function resolveMyCashbackAccountLinked(
   accountDataSource: AccountDataSource,
   walletMyCashbackData: unknown,
-): boolean {
-  if (accountDataSource !== "backend") {
+): boolean | null {
+  if (accountDataSource === "fixtures") {
     return true;
+  }
+
+  if (accountDataSource !== "backend") {
+    return null;
   }
 
   const payload = normalizeCheckMyCashbackResponse(walletMyCashbackData);
   if (!payload) {
-    return true;
+    return null;
   }
 
   return !hasNoMyCashbackLink(payload);

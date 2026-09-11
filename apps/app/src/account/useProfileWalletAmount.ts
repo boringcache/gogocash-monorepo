@@ -78,7 +78,7 @@ export function useProfileWalletAmount(): {
  * a product they do not have. Reads the same resource as the balance hook below;
  * see `resolveMyCashbackAccountLinked` for why the amount cannot answer this.
  */
-export function useMyCashbackAccountLinked(): boolean {
+export function useMyCashbackAccountLinked(): boolean | null {
   const env = useMemo(() => getMobileEnv(), []);
   const useBackend = env.accountDataSource === "backend";
   const myCashbackResource = useCustomerAccountResource({

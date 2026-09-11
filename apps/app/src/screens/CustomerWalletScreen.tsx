@@ -757,13 +757,13 @@ function WalletCashbackSummary({
    * the legacy flag no longer decides either money identity or row styling.
    * Emphasis belongs to the wallet card and its Withdraw button.
    *
-   * The MyCashback row is hidden for members with no linked MyCashback account —
-   * a 0.00 row for a product they never signed up for is noise and makes the
-   * balance look emptier than it is. Driven by the API's own unlinked flag, not
-   * by the amount, which cannot tell "not linked" from "linked and empty".
+   * The MyCashback row is shown only after the backend proves registration. A
+   * 0.00 row for a product the member never signed up for is noise, and an
+   * in-flight read is not proof of a relationship. The amount cannot distinguish
+   * "not linked" from "linked and empty", so it never controls visibility.
    */
   const secondaryMetrics = allMetrics.filter(
-    (metric) => metric.metricId !== "myCashback" || myCashbackLinked,
+    (metric) => metric.metricId !== "myCashback" || myCashbackLinked === true,
   );
   /*
    * #1732 — a member whose MyCashback account carries no link sees every figure
@@ -778,8 +778,8 @@ function WalletCashbackSummary({
    */
   const showUnlinkedCashbackNotice = shouldShowUnlinkedCashbackNotice({
     metrics: liveMetrics ?? [],
-    myCashbackLinked,
-    summaryBlocking: liveMetrics == null,
+    myCashbackLinked: myCashbackLinked === true,
+    summaryBlocking: liveMetrics == null || myCashbackLinked === null,
   });
   const useCompact =
     compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
@@ -834,7 +834,7 @@ function WalletCashbackSummary({
             ))}
           </View>
           {phoneSummary.linked ? (
-            <WalletPhoneMetricCell full linked metric={phoneSummary.linked} />
+            <WalletPhoneMetricCell full metric={phoneSummary.linked} />
           ) : null}
         </View>
       ) : (
@@ -887,9 +887,9 @@ function WalletCashbackSummary({
 /**
  * One cell of the phone summary's two-by-two — founder call 2026-08-13.
  *
- * `full` + `linked` render the MyCashback balance beneath the grid: it is the only live
- * figure left in this card once the duplicated GoGoCash row is gone (the hero does not
- * include it), so it gets the brand tint the four reference figures deliberately do not.
+ * `full` renders the MyCashback balance beneath the grid. It keeps the same plain
+ * surface, border, and type as the other wallet figures; placement communicates that
+ * it is a separate balance without promoting the MyCashback relationship.
  *
  * The lifetime pair is drawn on a dashed, unfilled cell so "still moving" and "all time"
  * separate without a heading above either — the whole point of choosing this layout over
@@ -897,11 +897,9 @@ function WalletCashbackSummary({
  */
 function WalletPhoneMetricCell({
   full = false,
-  linked = false,
   metric,
 }: {
   full?: boolean;
-  linked?: boolean;
   metric: WalletMetric;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
@@ -918,7 +916,6 @@ function WalletPhoneMetricCell({
         styles.phoneMetricCell,
         isLifetime ? styles.phoneMetricCellLifetime : null,
         full ? styles.phoneMetricCellFull : null,
-        linked ? styles.phoneMetricCellLinked : null,
       ]}
       testID={resolveWalletMetricTestID(metric.metricId)}
     >
@@ -931,7 +928,7 @@ function WalletPhoneMetricCell({
         ) : null}
         <Text
           numberOfLines={2}
-          style={[styles.phoneMetricLabel, linked ? styles.phoneMetricLabelLinked : null]}
+          style={styles.phoneMetricLabel}
         >
           {tc(metric.label)}
         </Text>
@@ -940,7 +937,6 @@ function WalletPhoneMetricCell({
         style={[
           styles.phoneMetricValue,
           isZero ? styles.phoneMetricValueZero : null,
-          linked ? styles.phoneMetricValueLinked : null,
         ]}
       >
         {metric.amount}
@@ -1159,12 +1155,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
     minWidth: "100%",
     width: "100%",
   },
-  /** MyCashback — the one live balance the hero above does not already show. */
-  phoneMetricCellLinked: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.primary,
-    borderStyle: "solid",
-  },
   phoneMetricLabelRow: {
     alignItems: "center",
     flexDirection: "row",
@@ -1191,9 +1181,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: 13,
     fontWeight: "600",
   },
-  phoneMetricLabelLinked: {
-    color: colors.primaryDark,
-  },
   phoneMetricValue: {
     color: colors.ink,
     flexShrink: 0,
@@ -1208,9 +1195,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
   phoneMetricValueZero: {
     color: colors.muted,
     fontWeight: "700",
-  },
-  phoneMetricValueLinked: {
-    color: colors.primaryDark,
   },
   phoneMetricHint: {
     color: colors.muted,

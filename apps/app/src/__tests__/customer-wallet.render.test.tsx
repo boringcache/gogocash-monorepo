@@ -111,7 +111,7 @@ describe("CustomerWalletScreen (render)", () => {
     expect(screen.queryByTestId("wallet-metric-gogocash")).toBeNull();
   });
 
-  it("phone MyCashback > then the amount stays inside the mint cell, not the coupon link", () => {
+  it("phone MyCashback > then the amount stays inside its plain cell, not the coupon link", () => {
     renderScreen();
     const cell = screen.getByTestId("wallet-metric-mycashback");
     const coupon = screen.getByTestId("wallet-redeem-coupon");
@@ -447,9 +447,9 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
 
   /*
    * A 0.00 row for a product the member never signed up for is noise. Driven by
-   * the API's own unlinked flag, never by the amount: the balance cannot tell
-   * "not linked" from "linked and empty", and an unknown read shows the row
-   * rather than hiding one of a member's balances.
+   * the API's registration response, never by the amount: the balance cannot tell
+   * "not linked" from "linked and empty", and an unknown read hides the relationship
+   * until the backend proves registration.
    */
   it("hides the MyCashback row only for members with no linked account", () => {
     expect(walletSource).toContain("useMyCashbackAccountLinked");

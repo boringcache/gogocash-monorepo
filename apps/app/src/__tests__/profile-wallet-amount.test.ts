@@ -311,9 +311,9 @@ describe("resolveMyCashbackAccountLinked", () => {
     expect(resolveMyCashbackAccountLinked("backend", zeroTotals)).toBe(true);
   });
 
-  it("given an unreadable payload > then reports linked rather than hiding a balance", () => {
-    expect(resolveMyCashbackAccountLinked("backend", null)).toBe(true);
-    expect(resolveMyCashbackAccountLinked("backend", { nope: 1 })).toBe(true);
+  it("given an unreadable payload > then reports unknown until registration is proven", () => {
+    expect(resolveMyCashbackAccountLinked("backend", null)).toBeNull();
+    expect(resolveMyCashbackAccountLinked("backend", { nope: 1 })).toBeNull();
   });
 
   it("given fixtures mode > then reports linked without consulting the payload", () => {
@@ -323,5 +323,9 @@ describe("resolveMyCashbackAccountLinked", () => {
         myCashbackUserUnlinked: true,
       }),
     ).toBe(true);
+  });
+
+  it("given disabled mode > then reports unknown because registration cannot be proven", () => {
+    expect(resolveMyCashbackAccountLinked("disabled", null)).toBeNull();
   });
 });
