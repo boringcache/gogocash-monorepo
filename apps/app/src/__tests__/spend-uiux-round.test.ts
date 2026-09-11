@@ -28,6 +28,7 @@ const FRONT = "src/screens/CustomerSpendScreen.tsx";
 const ALL = "src/screens/CustomerSpendAllScreen.tsx";
 const IMPORT = "src/screens/CustomerSpendImportScreen.tsx";
 const PICKER = "src/spend/pickSpendImportFile.ts";
+const DATE_PICKER = "src/components/SpendDatePicker.tsx";
 
 describe("GoGoSpend slip photo — three sources, not just the file browser", () => {
   const picker = read(PICKER);
@@ -162,6 +163,43 @@ describe("GoGoSpend add panel — Expense and Income", () => {
       }
     },
   );
+});
+
+describe("GoGoSpend amount field — the digits are not clipped", () => {
+  const front = read(FRONT);
+
+  /*
+   * Seen on the iPhone 17 Pro simulator 2026-09-11: at `headline + 8` with no
+   * line box of its own, the field clipped the TOP of its own digits — the
+   * grey placeholder nought came out as a bare "u". Only a device shows this;
+   * happy-dom lays text out with no font metrics at all, so no mounted test
+   * can catch a regression here. Hence a style pin.
+   */
+  it("gives the amount input a line box that clears its type", () => {
+    const style = front.slice(
+      front.indexOf("    amountInput: {"),
+      front.indexOf("slipMenu: {"),
+    );
+    expect(style).toContain("lineHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT");
+    expect(style).toContain("paddingVertical: 0");
+    // The line box has to be at least as tall as the glyphs in it.
+    expect(style).toContain("fontSize: typography.headline + AMOUNT_TYPE_LIFT");
+  });
+});
+
+describe("GoGoSpend date field — an icon, not an emoji", () => {
+  const datePicker = read(DATE_PICKER);
+
+  /*
+   * Seen on the simulator 2026-09-11: the field used 📅, which Apple draws as
+   * a page torn off at JUL 17. Next to "11 September 2026" that is a second,
+   * contradicting date — it read as a rendering fault, not a button.
+   */
+  it("draws the calendar with the app's icon set", () => {
+    expect(datePicker).toContain('from "@mobile/theme/icons"');
+    expect(datePicker).toContain("<CalendarDays");
+    expect(datePicker).not.toContain("📅");
+  });
 });
 
 describe("GoGoSpend bank row — the bank's own colour", () => {
