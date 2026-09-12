@@ -15,6 +15,7 @@ import {
   Pressable,
   ScrollView,
   Share,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -30,6 +31,8 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { openAppSettings } from "@mobile/lib/openAppSettings";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
+import { BlurView } from "expo-blur";
+import { materialGlass } from "@mobile/theme/elevation";
 import { typography } from "@mobile/theme/tokens";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import Svg, {
@@ -104,20 +107,12 @@ import {
   PANEL_RADIUS,
 } from "@mobile/spend/spendLayout";
 import { createSpendStyles } from "@mobile/spend/spendStyles";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { AnimatedPressable } from "@mobile/theme/animatedMotion";
+import { configureStageChange } from "@mobile/theme/stageChange";
+import { useSpringPop } from "@mobile/theme/useSpringPop";
 
-/** Gradient ids are module constants — see the Quest card for why. */
-/* ── the first look's rhythm ─────────────────────────────────────── */
-/**
- * The intro's own spacing (owner call 2026-08-30, previewed as "A · Pairs").
- *
- * It owns these because its content sits in ONE wrapper inside the frame — see
- * `introPage`. The frame's shared 24 is deliberately left alone: it is the
- * locked rhythm for every profile sub-page and `subpage-content-rhythm` pins
- * that this screen passes no `contentStyle`.
- *
- * The shape is grouping, not evenness: things that belong together sit at
- * PAIR, and the groups themselves are pushed apart at GROUP.
- */
 /** Where a slip photo can come from, in the order the menu offers them. */
 type SlipSource = "photos" | "camera" | "files";
 
@@ -151,6 +146,14 @@ export function CustomerSpendScreen() {
   const router = useRouter();
   const spendLive = useMarketSpendEnabled();
   const { isAuthed } = useAuthGuardSession();
+  /*
+   * ABOVE the four early returns at 586-589, like every other hook on this
+   * screen. The comment at 118-127 records what happens otherwise: the hook
+   * count grew on the render where `introSeen` resolved — the render every
+   * member reaches — and React threw "Rendered more hooks than during the
+   * previous render", so GoGoSpend came up blank.
+   */
+  const reducedMotion = useReducedMotion();
 
   const [txType, setTxType] = useState<SpendTxType>("expense");
   const [amount, setAmount] = useState("");
@@ -219,6 +222,25 @@ export function CustomerSpendScreen() {
   );
 
   const [summary, setSummary] = useState<SpendSummary | null>(null);
+  const typePop = useSpringPop(txType);
+  const filterPop = useSpringPop(summaryFilter);
+  const categoryPop = useSpringPop(category);
+  /*
+   * Pressed feedback for this screen's three `AnimatedPressable` groups.
+   *
+   * `typePop`/`filterPop`/`categoryPop` only fire on an actual selection
+   * CHANGE, and none of them distinguishes "finger down" from "finger up"
+   * even when it does fire. `AnimatedPressable` cannot take a function
+   * style (see `AnimatedPressableProps` in `theme/animatedMotion.ts`), so
+   * this tracks press state by hand and folds it into the array style each
+   * control already uses — the same shape the records tab's segment button
+   * and category chip use.
+   */
+  const [pressedType, setPressedType] = useState<SpendTxType | null>(null);
+  const [pressedFilter, setPressedFilter] = useState<
+    "all" | "in" | "out" | null
+  >(null);
+  const [pressedCategory, setPressedCategory] = useState<string | null>(null);
   const [lastMonth, setLastMonth] = useState<SpendSummary | null>(null);
   /*
    * This month's own read did not come back — which is NOT a quiet synonym for
@@ -381,6 +403,7 @@ export function CustomerSpendScreen() {
   }, []);
 
   const onSwitchType = useCallback((next: SpendTxType) => {
+    playHaptic("segmentChange");
     // Either segment answers the ring's question, including the one already on.
     setSlipHint((hint) => (hint?.ok ? null : hint));
     setTxType(next);
@@ -607,6 +630,7 @@ export function CustomerSpendScreen() {
         text: txType === "expense" ? tc("Saved.") : tc("Money in saved."),
         tone: "good",
       });
+      playHaptic("saveLanded");
       /*
        * Closes on success only. A failed save keeps the sheet up with the
        * amount still in it, because closing would throw away what they typed
@@ -617,6 +641,7 @@ export function CustomerSpendScreen() {
       void refresh();
     } catch {
       setMessage({ text: tc("Could not save that. Try again."), tone: "bad" });
+      playHaptic("saveFailed");
     } finally {
       setBusy(false);
     }
@@ -797,13 +822,33 @@ export function CustomerSpendScreen() {
       >
         <View style={styles.sheetBackdrop}>
           <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+            {/*
+             * The glass under the sheet's content, branched exactly as the
+             * bottom nav branches it (CustomerMobileBottomNav.tsx:452-468):
+             * a bare backdrop-filter on web, BlurView on native. No GlassView
+             * branch — iOS 26 Liquid Glass is the nav's own call and
+             * materialGlass does not model it.
+             */}
+            {Platform.OS === "web" ? (
+              <View style={[StyleSheet.absoluteFill, styles.sheetGlassWeb]} />
+            ) : (
+              <BlurView
+                experimentalBlurMethod="dimezisBlurView"
+                intensity={materialGlass(themeColors).blurIntensity}
+                style={[StyleSheet.absoluteFill, styles.sheetGlass]}
+                tint={themeColors.isDark ? "dark" : "light"}
+              />
+            )}
             <View style={styles.sheetHead}>
               <Text style={styles.sheetTitle}>{tc("Add a transaction")}</Text>
               <Pressable
                 accessibilityLabel={tc("Close")}
                 accessibilityRole="button"
                 onPress={closeAddSheet}
-                style={styles.sheetClose}
+                style={({ pressed }) => [
+                  styles.sheetClose,
+                  pressed && styles.controlPressed,
+                ]}
               >
                 <X
                   color={themeColors.muted}
@@ -869,10 +914,12 @@ export function CustomerSpendScreen() {
         </Svg>
 
         <View style={styles.segment}>
-          <Pressable
+          <AnimatedPressable
             accessibilityRole="button"
             accessibilityState={{ selected: txType === "expense" }}
             onPress={() => onSwitchType("expense")}
+            onPressIn={() => setPressedType("expense")}
+            onPressOut={() => setPressedType(null)}
             style={[
               styles.segmentOption,
               txType === "expense" && styles.segmentOptionOn,
@@ -880,6 +927,8 @@ export function CustomerSpendScreen() {
               slipHint?.ok && txType === "expense"
                 ? styles.segmentOptionAsk
                 : null,
+              txType === "expense" ? typePop : null,
+              pressedType === "expense" && styles.controlPressed,
             ]}
           >
             <Text
@@ -898,11 +947,13 @@ export function CustomerSpendScreen() {
             >
               {tc("Expense")}
             </Text>
-          </Pressable>
-          <Pressable
+          </AnimatedPressable>
+          <AnimatedPressable
             accessibilityRole="button"
             accessibilityState={{ selected: txType === "income" }}
             onPress={() => onSwitchType("income")}
+            onPressIn={() => setPressedType("income")}
+            onPressOut={() => setPressedType(null)}
             style={[
               styles.segmentOption,
               txType === "income" && styles.segmentOptionOn,
@@ -910,6 +961,8 @@ export function CustomerSpendScreen() {
               slipHint?.ok && txType === "income"
                 ? styles.segmentOptionAsk
                 : null,
+              txType === "income" ? typePop : null,
+              pressedType === "income" && styles.controlPressed,
             ]}
           >
             <Text
@@ -928,7 +981,7 @@ export function CustomerSpendScreen() {
             >
               {tc("Income")}
             </Text>
-          </Pressable>
+          </AnimatedPressable>
         </View>
 
         {/*
@@ -978,9 +1031,11 @@ export function CustomerSpendScreen() {
               accessibilityState={{ expanded: slipMenuOpen }}
               onPress={() => setSlipMenuOpen((open) => !open)}
               disabled={busy}
-              style={[
+              style={({ pressed }) => [
                 styles.cameraButton,
                 slipHint?.ok ? styles.cameraButtonOn : null,
+                busy && styles.controlDisabled,
+                pressed && !busy && styles.controlPressed,
               ]}
             >
               <Svg
@@ -1018,7 +1073,11 @@ export function CustomerSpendScreen() {
                   accessibilityRole="button"
                   disabled={busy}
                   onPress={() => void onReadSlip(source)}
-                  style={styles.slipMenuItem}
+                  style={({ pressed }) => [
+                    styles.slipMenuItem,
+                    busy && styles.controlDisabled,
+                    pressed && !busy && styles.controlPressed,
+                  ]}
                 >
                   <Text style={styles.slipMenuLabel}>{tc(label)}</Text>
                 </Pressable>
@@ -1039,7 +1098,10 @@ export function CustomerSpendScreen() {
                   accessibilityLabel={tc(spendMediaPermissionCopy.openSettings)}
                   accessibilityRole="button"
                   onPress={() => void openSpendMediaSettings()}
-                  style={styles.slipOpenSettingsButton}
+                  style={({ pressed }) => [
+                    styles.slipOpenSettingsButton,
+                    pressed && styles.controlPressed,
+                  ]}
                 >
                   <Text style={styles.slipOpenSettingsText}>
                     {tc(spendMediaPermissionCopy.openSettings)}
@@ -1058,13 +1120,16 @@ export function CustomerSpendScreen() {
               const look = spendCategoryLookFor(name, ownCategories);
               const picked = category === name;
               return (
-                <Pressable
+                <AnimatedPressable
                   key={name}
                   accessibilityRole="button"
                   accessibilityState={{ selected: picked }}
                   onPress={() => {
+                    playHaptic("segmentChange");
                     setCategory(name);
                   }}
+                  onPressIn={() => setPressedCategory(name)}
+                  onPressOut={() => setPressedCategory(null)}
                   style={[
                     styles.chip,
                     /*
@@ -1084,6 +1149,8 @@ export function CustomerSpendScreen() {
                       ? { backgroundColor: look.hue, borderColor: look.hue }
                       : null,
                     picked && !look.hue ? styles.chipOnNeutral : null,
+                    picked ? categoryPop : null,
+                    pressedCategory === name && styles.controlPressed,
                   ]}
                 >
                   <Text style={styles.chipEmoji}>{look.emoji}</Text>
@@ -1096,13 +1163,17 @@ export function CustomerSpendScreen() {
                   >
                     {tc(name)}
                   </Text>
-                </Pressable>
+                </AnimatedPressable>
               );
             })}
             <Pressable
               accessibilityRole="button"
               onPress={() => setNamingCategory(true)}
-              style={[styles.chip, styles.chipNew]}
+              style={({ pressed }) => [
+                styles.chip,
+                styles.chipNew,
+                pressed && styles.controlPressed,
+              ]}
             >
               <Text style={styles.chipLabel}>{tc("＋ New")}</Text>
             </Pressable>
@@ -1121,7 +1192,11 @@ export function CustomerSpendScreen() {
           accessibilityRole="button"
           onPress={() => void onSave()}
           disabled={busy}
-          style={styles.saveButton}
+          style={({ pressed }) => [
+            styles.saveButton,
+            busy && styles.controlDisabled,
+            pressed && !busy && styles.controlPressed,
+          ]}
         >
           <Text style={styles.saveLabel}>{tc("Save")}</Text>
         </Pressable>
@@ -1172,7 +1247,10 @@ export function CustomerSpendScreen() {
         accessibilityRole="button"
         accessibilityLabel={tc("Get your whole money picture")}
         onPress={() => router.push("/spend/import")}
-        style={styles.historyCard}
+        style={({ pressed }) => [
+          styles.historyCard,
+          pressed && styles.controlPressed,
+        ]}
       >
         <View style={styles.historyCopy}>
           <Text style={styles.historyTitle}>
@@ -1242,7 +1320,10 @@ export function CustomerSpendScreen() {
                * member then has to search.
                */
               onPress={() => router.push("/spend/all")}
-              style={styles.cashbackRow}
+              style={({ pressed }) => [
+                styles.cashbackRow,
+                pressed && styles.controlPressed,
+              ]}
               testID="spend-missed-offers"
             >
               <Text style={styles.step}>
@@ -1273,7 +1354,10 @@ export function CustomerSpendScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => void refresh()}
-            style={styles.saveButton}
+            style={({ pressed }) => [
+              styles.saveButton,
+              pressed && styles.controlPressed,
+            ]}
           >
             <Text style={styles.saveLabel}>{tc("Try again")}</Text>
           </Pressable>
@@ -1285,8 +1369,17 @@ export function CustomerSpendScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
-            onPress={() => setMonthDropdownOpen((open) => !open)}
-            style={styles.monthDropdown}
+            onPress={() => {
+              // The menu is in normal flow (spendStyles.ts:851), so opening it
+              // pushes the whole card down — one native layout pass for the
+              // tree, per stageChange.ts. No verb: opening commits nothing.
+              configureStageChange(reducedMotion);
+              setMonthDropdownOpen((open) => !open);
+            }}
+            style={({ pressed }) => [
+              styles.monthDropdown,
+              pressed && styles.controlPressed,
+            ]}
           >
             <Text style={styles.monthDropdownLabel}>
               {spendMonthLabel(selectedMonth, locale)}
@@ -1307,12 +1400,15 @@ export function CustomerSpendScreen() {
                     key={m.month}
                     accessibilityRole="button"
                     onPress={() => {
+                      playHaptic("segmentChange");
+                      configureStageChange(reducedMotion);
                       setSelectedMonth(m.month);
                       setMonthDropdownOpen(false);
                     }}
-                    style={[
+                    style={({ pressed }) => [
                       styles.monthMenuItem,
                       isSelected && styles.monthMenuItemActive,
+                      pressed && styles.controlPressed,
                     ]}
                   >
                     <Text
@@ -1335,12 +1431,21 @@ export function CustomerSpendScreen() {
 
         {/* 2 · status */}
         <View style={styles.segmentRow}>
-          <Pressable
+          <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => setSummaryFilter("all")}
+            onPress={() => {
+              playHaptic("segmentChange");
+              // Swapping the duo bars for the donut reflows the card beneath.
+              configureStageChange(reducedMotion);
+              setSummaryFilter("all");
+            }}
+            onPressIn={() => setPressedFilter("all")}
+            onPressOut={() => setPressedFilter(null)}
             style={[
               styles.segmentButton,
               summaryFilter === "all" && styles.segmentButtonActive,
+              summaryFilter === "all" ? filterPop : null,
+              pressedFilter === "all" && styles.controlPressed,
             ]}
           >
             <Text
@@ -1351,13 +1456,21 @@ export function CustomerSpendScreen() {
             >
               {tc("All")}
             </Text>
-          </Pressable>
-          <Pressable
+          </AnimatedPressable>
+          <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => setSummaryFilter("in")}
+            onPress={() => {
+              playHaptic("segmentChange");
+              configureStageChange(reducedMotion);
+              setSummaryFilter("in");
+            }}
+            onPressIn={() => setPressedFilter("in")}
+            onPressOut={() => setPressedFilter(null)}
             style={[
               styles.segmentButton,
               summaryFilter === "in" && styles.segmentButtonActive,
+              summaryFilter === "in" ? filterPop : null,
+              pressedFilter === "in" && styles.controlPressed,
             ]}
           >
             <Text
@@ -1368,13 +1481,21 @@ export function CustomerSpendScreen() {
             >
               {tc("Income")}
             </Text>
-          </Pressable>
-          <Pressable
+          </AnimatedPressable>
+          <AnimatedPressable
             accessibilityRole="button"
-            onPress={() => setSummaryFilter("out")}
+            onPress={() => {
+              playHaptic("segmentChange");
+              configureStageChange(reducedMotion);
+              setSummaryFilter("out");
+            }}
+            onPressIn={() => setPressedFilter("out")}
+            onPressOut={() => setPressedFilter(null)}
             style={[
               styles.segmentButton,
               summaryFilter === "out" && styles.segmentButtonActive,
+              summaryFilter === "out" ? filterPop : null,
+              pressedFilter === "out" && styles.controlPressed,
             ]}
           >
             <Text
@@ -1385,7 +1506,7 @@ export function CustomerSpendScreen() {
             >
               {tc("Expense")}
             </Text>
-          </Pressable>
+          </AnimatedPressable>
         </View>
 
         {/*
@@ -1397,6 +1518,18 @@ export function CustomerSpendScreen() {
          * All / in / out buttons stay OUTSIDE it — on web a Pressable renders
          * a <button>, and a button inside a button is invalid markup that
          * fires both handlers, so picking a filter would also navigate away.
+         *
+         * LEFT WITHOUT a pressed state, deliberately, along with `viewAll`
+         * below (Task i1). `spend-uiux-round.test.ts`'s "wraps the frames..."
+         * guard locates this Pressable by searching for the exact source text
+         * of its plain, static `style` prop assignment (`styles.summaryBody`,
+         * `styles.viewAll`) to slice out its body and prove the card's
+         * structure; switching either to the array/function form every other
+         * control on this screen now takes would make that search miss and
+         * silently empty the slice instead of failing loudly. That test file
+         * is outside this task's file list, so the fix here is to leave these
+         * two static rather than break a guard this pass is not authorized to
+         * update. See STATIC_EXEMPT in spend-control-states.test.ts.
          */}
         <Pressable
           accessibilityRole="button"
@@ -1408,7 +1541,7 @@ export function CustomerSpendScreen() {
           <View style={styles.framesRow}>
             <View style={styles.frameCard}>
               <Text style={styles.frameLabel}>{tc("Income")}</Text>
-              <Text style={[styles.frameValue, styles.frameValuePos]}>
+              <Text style={styles.frameValue}>
                 +{formatSummaryBaht(came)}
               </Text>
             </View>
@@ -1418,15 +1551,17 @@ export function CustomerSpendScreen() {
             </View>
             <View style={styles.frameCard}>
               <Text style={styles.frameLabel}>{tc("Left over")}</Text>
-              <Text
-                style={[
-                  styles.frameValue,
-                  leftOver >= 0 && styles.frameValuePos,
-                ]}
-              >
+              {/*
+               * The sign carries the direction, not a colour: the brand green
+               * on a figure was #00CC99 on a white card at ~2:1, and the frame
+               * is already labelled. U+2212, matching the records tab and the
+               * duo balance — an ASCII hyphen sat here while both of those
+               * used the typographic minus.
+               */}
+              <Text style={styles.frameValue}>
                 {leftOver >= 0
                   ? `+${formatSummaryBaht(leftOver)}`
-                  : `-${formatSummaryBaht(Math.abs(leftOver))}`}
+                  : `−${formatSummaryBaht(Math.abs(leftOver))}`}
               </Text>
             </View>
           </View>
@@ -1646,6 +1781,7 @@ export function CustomerSpendScreen() {
 
         </Pressable>
 
+        {/* See the note above `summaryBody`: left static for the same reason. */}
         <Pressable
           accessibilityRole="button"
           onPress={() => router.push("/spend/all")}
@@ -1659,7 +1795,11 @@ export function CustomerSpendScreen() {
             accessibilityRole="button"
             disabled={busy}
             onPress={() => void onSharePie()}
-            style={styles.secondaryButton}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              busy && styles.controlDisabled,
+              pressed && !busy && styles.controlPressed,
+            ]}
           >
             <Text style={styles.secondaryLabel}>
               {tc("Share this month on LINE")}
@@ -1704,8 +1844,15 @@ export function CustomerSpendScreen() {
       <Pressable
         accessibilityLabel={tc("Add a transaction")}
         accessibilityRole="button"
-        onPress={() => setAddOpen(true)}
-        style={[styles.addFab, { bottom: insets.bottom + FAB_CLEARANCE }]}
+        onPress={() => {
+          playHaptic("sheetOpen");
+          setAddOpen(true);
+        }}
+        style={({ pressed }) => [
+          styles.addFab,
+          { bottom: insets.bottom + FAB_CLEARANCE },
+          pressed && styles.controlPressed,
+        ]}
       >
         <Plus
           color={styles.addFabGlyph.color as string}

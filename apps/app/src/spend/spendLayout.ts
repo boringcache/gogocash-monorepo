@@ -10,9 +10,9 @@ import { spacing, typography } from "@mobile/theme/tokens";
 export const INTRO_GROUP_GAP = 32;
 export const INTRO_PAIR_GAP = 8;
 /**
- * 8px down from `typography.headline` (owner call 2026-08-30). Below the
- * figure's 58 by a wide margin, which is the point — the eye is meant to land
- * on the number first and only then read the sentence.
+ * 8px down from `typography.headline` (owner call 2026-08-30). Below
+ * `typography.displayLg.size` by a wide margin, which is the point — the eye
+ * is meant to land on the number first and only then read the sentence.
  */
 export const INTRO_HEADLINE_SIZE = typography.headline - 8;
 export const INTRO_HEADLINE_LINE = 26;
@@ -26,13 +26,8 @@ export const INTRO_SUM_GRADIENT_ID = "spendIntroSum";
  */
 export const INTRO_SUM_RADIUS = 20;
 export const INTRO_SUM_HEIGHT = 214;
-/**
- * Bigger than `typography.pageTitle`, which is the point — the figure has to
- * beat the headline under it, or the eye lands on the headline first.
- */
-export const INTRO_FIGURE_SIZE = 58;
-export const INTRO_FIGURE_LINE = 61;
 
+/** Gradient ids are module constants — see the Quest card for why. */
 export const PANEL_BASE_GRADIENT_ID = "spendPanelBase";
 
 /** Shared by the panel's own corner and the gradient painted inside it. */

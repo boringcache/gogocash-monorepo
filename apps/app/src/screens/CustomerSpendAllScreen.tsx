@@ -1,7 +1,7 @@
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { IntlContext } from "react-intl";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Animated, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { SpendSectionTabs } from "@mobile/spend/SpendSectionTabs";
@@ -11,8 +11,11 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { useThemeColors } from "@mobile/theme/ThemeProvider";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { ChevronDown } from "@mobile/theme/icons";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { MINIMUM_TAP_TARGET } from "@mobile/theme/tapTarget";
+import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import {
   addSpendTx,
@@ -38,11 +41,36 @@ import {
   type SpendMoneyDirection,
 } from "@mobile/spend/spendFrontPage";
 import { spendCategoryLine } from "@mobile/spend/spendCategoryLine";
+import { spendCategoryPaint } from "@mobile/spend/spendCategoryPaint";
 import { trackSpendTxAdded } from "@mobile/spend/spendTelemetry";
 import { copyToClipboard } from "@mobile/lib/clipboard";
+import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { playHaptic } from "@mobile/lib/hapticMoment";
+import { AnimatedPressable } from "@mobile/theme/animatedMotion";
+import { motion } from "@mobile/theme/motion";
+import { configureStageChange } from "@mobile/theme/stageChange";
+import { useSpringPop } from "@mobile/theme/useSpringPop";
 
 /** 44pt floor — every control a finger touches (UI_DESIGN_SYSTEM §1). */
 const CONTROL_HEIGHT = 44;
+
+/**
+ * The category chip keeps its compact painted box and buys the floor back.
+ *
+ * The chips wrap, so a 44pt painted height would turn a two-row grid into a
+ * wall. 32 still clears WCAG 2.2 SC 2.5.8's painted 24 — which is the figure
+ * web actually gets, since react-native-web ignores hitSlop entirely — and the
+ * slop below carries native to 44.
+ */
+const CHIP_HEIGHT = 32;
+
+/*
+ * (44 - 32) / 2 = 6 vertically, which is exactly `chipRow`'s gap: the slop of
+ * two stacked rows meets and never overlaps, so no tap in the gutter is
+ * ambiguous. Horizontally the same gap is split 3 a side; chips are already
+ * far wider than the floor, so this is only there to match.
+ */
+const CHIP_HIT_SLOP = { bottom: 6, left: 3, right: 3, top: 6 };
 
 /**
  * "View all" — one list holding a member's own records and the GoGoCash cashback
@@ -102,7 +130,23 @@ export function CustomerSpendAllScreen() {
   const [draftNote, setDraftNote] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /*
+   * Text, kind, and WHERE it belongs. `at` is not decoration: onSave, onAdd
+   * and onDelete each close their control on success, so a success line has
+   * nothing left to sit under and goes to the page, while a failure or a
+   * validation line always still has its control on screen.
+   */
+  const [message, setMessage] = useState<{
+    text: string;
+    tone: "good" | "bad";
+    at: "add" | "row" | "page";
+  } | null>(null);
+  /*
+   * A counter, not the message text: two saves in a row produce the same
+   * "Saved." string, and a pop that fires only when the words change would
+   * skip the second one.
+   */
+  const [savedCount, setSavedCount] = useState(0);
 
   /*
    * Adding, from the page a member is already reading (owner call 2026-09-11).
@@ -119,6 +163,34 @@ export function CustomerSpendAllScreen() {
   const [newCategory, setNewCategory] = useState<string>(
     STARTER_EXPENSE_CATEGORIES[0],
   );
+
+  /*
+   * Pressed feedback for the two `AnimatedPressable` controls below.
+   *
+   * `directionPop`/`categoryPop` only fire on an actual selection CHANGE —
+   * `useSpringPop` is gated in a `useEffect` on the token changing — so
+   * pressing an already-selected segment or chip triggers no animation at
+   * all, and neither spring distinguishes "finger down" from "finger up"
+   * even when it does fire. `AnimatedPressable` cannot take a function
+   * style, so this tracks press state by hand and folds it into the array
+   * style both controls already use.
+   */
+  const [pressedSegment, setPressedSegment] =
+    useState<SpendMoneyDirection | null>(null);
+  const [pressedChip, setPressedChip] = useState<string | null>(null);
+
+  const reducedMotion = useReducedMotion();
+  const directionPop = useSpringPop(direction);
+  const categoryPop = useSpringPop(newCategory);
+  /*
+   * The one earned overshoot on these three tabs.
+   *
+   * The bouncy spring preset (motion.ts's spring table) is rationed by its
+   * own doc comment to moments that are genuinely good news — "a save
+   * landing" is the example it gives. Every other control here arrives and
+   * stops.
+   */
+  const savedPop = useSpringPop(savedCount, motion.spring.bouncy);
 
   const refresh = useCallback(async () => {
     try {
@@ -168,7 +240,7 @@ export function CustomerSpendAllScreen() {
       if (isSpendAmountEditable(row.source)) {
         const baht = Number(draftAmount.replace(/,/g, ""));
         if (!Number.isFinite(baht) || baht <= 0) {
-          setMessage(tc("Type an amount first."));
+          setMessage({ text: tc("Type an amount first."), tone: "bad", at: "row" });
           return;
         }
         const minor = Math.round(baht * 100);
@@ -176,7 +248,7 @@ export function CustomerSpendAllScreen() {
       }
       const category = draftCategory.trim();
       if (!category) {
-        setMessage(tc("Give the category a name."));
+        setMessage({ text: tc("Give the category a name."), tone: "bad", at: "row" });
         return;
       }
       if (category !== row.category) patch.category = category;
@@ -190,10 +262,13 @@ export function CustomerSpendAllScreen() {
       try {
         await updateSpendTx(row.id, patch);
         setOpenId(null);
-        setMessage(tc("Changed."));
+        setMessage({ text: tc("Changed."), tone: "good", at: "page" });
+        setSavedCount((count) => count + 1);
+        playHaptic("saveLanded");
         await refresh();
       } catch {
-        setMessage(tc("Could not change that. Try again."));
+        setMessage({ text: tc("Could not change that. Try again."), tone: "bad", at: "row" });
+        playHaptic("saveFailed");
       } finally {
         setBusy(false);
       }
@@ -204,12 +279,12 @@ export function CustomerSpendAllScreen() {
   const onAdd = useCallback(async () => {
     const baht = Number(newAmount.replace(/,/g, ""));
     if (!Number.isFinite(baht) || baht <= 0) {
-      setMessage(tc("Type an amount first."));
+      setMessage({ text: tc("Type an amount first."), tone: "bad", at: "add" });
       return;
     }
     const named = newCategory.trim();
     if (!named) {
-      setMessage(tc("Give the category a name."));
+      setMessage({ text: tc("Give the category a name."), tone: "bad", at: "add" });
       return;
     }
     setBusy(true);
@@ -224,10 +299,13 @@ export function CustomerSpendAllScreen() {
       trackSpendTxAdded("manual");
       setNewAmount("");
       setAdding(false);
-      setMessage(tc("Saved."));
+      setMessage({ text: tc("Saved."), tone: "good", at: "page" });
+      setSavedCount((count) => count + 1);
+      playHaptic("saveLanded");
       await refresh();
     } catch {
-      setMessage(tc("Could not save that. Try again."));
+      setMessage({ text: tc("Could not save that. Try again."), tone: "bad", at: "add" });
+      playHaptic("saveFailed");
     } finally {
       setBusy(false);
     }
@@ -259,10 +337,10 @@ export function CustomerSpendAllScreen() {
         await deleteSpendTx(row.id);
         setOpenId(null);
         setConfirmingDelete(false);
-        setMessage(tc("Deleted."));
+        setMessage({ text: tc("Deleted."), tone: "good", at: "page" });
         await refresh();
       } catch {
-        setMessage(tc("Could not delete that. Try again."));
+        setMessage({ text: tc("Could not delete that. Try again."), tone: "bad", at: "row" });
       } finally {
         setBusy(false);
       }
@@ -335,8 +413,14 @@ export function CustomerSpendAllScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={spendMonthLabel(selectedMonth, locale)}
-          onPress={() => setMonthDropdownOpen((open) => !open)}
-          style={styles.monthDropdown}
+          onPress={() => {
+            configureStageChange(reducedMotion);
+            setMonthDropdownOpen((open) => !open);
+          }}
+          style={({ pressed }) => [
+            styles.monthDropdown,
+            pressed && styles.controlPressed,
+          ]}
         >
           <Text style={styles.monthDropdownLabel}>
             {spendMonthLabel(selectedMonth, locale)}
@@ -357,13 +441,16 @@ export function CustomerSpendAllScreen() {
                   key={m.month}
                   accessibilityRole="button"
                   onPress={() => {
+                    playHaptic("segmentChange");
+                    configureStageChange(reducedMotion);
                     setSelectedMonth(m.month);
                     setMonthDropdownOpen(false);
                     setOpenId(null);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.monthMenuItem,
                     isSelected && styles.monthMenuItemActive,
+                    pressed && styles.controlPressed,
                   ]}
                 >
                   <Text
@@ -393,16 +480,22 @@ export function CustomerSpendAllScreen() {
             ["out", "Expense"],
           ] as const
         ).map(([value, label]) => (
-          <Pressable
+          <AnimatedPressable
             key={value}
             accessibilityRole="button"
             onPress={() => {
+              playHaptic("segmentChange");
+              configureStageChange(reducedMotion);
               setDirection(value);
               setOpenId(null);
             }}
+            onPressIn={() => setPressedSegment(value)}
+            onPressOut={() => setPressedSegment(null)}
             style={[
               styles.segmentButton,
               direction === value && styles.segmentButtonActive,
+              direction === value ? directionPop : null,
+              pressedSegment === value && styles.controlPressed,
             ]}
           >
             <Text
@@ -413,7 +506,7 @@ export function CustomerSpendAllScreen() {
             >
               {tc(label)}
             </Text>
-          </Pressable>
+          </AnimatedPressable>
         ))}
       </View>
 
@@ -421,7 +514,7 @@ export function CustomerSpendAllScreen() {
       <View style={styles.framesRow}>
         <View style={styles.frameCard}>
           <Text style={styles.frameLabel}>{tc("Income")}</Text>
-          <Text style={[styles.frameValue, styles.frameValuePos]}>
+          <Text style={styles.frameValue}>
             +{formatCompactBaht(came)}
           </Text>
         </View>
@@ -431,12 +524,7 @@ export function CustomerSpendAllScreen() {
         </View>
         <View style={styles.frameCard}>
           <Text style={styles.frameLabel}>{tc("Left over")}</Text>
-          <Text
-            style={[
-              styles.frameValue,
-              came - spent >= 0 && styles.frameValuePos,
-            ]}
-          >
+          <Text style={styles.frameValue}>
             {came - spent >= 0 ? "+" : "−"}
             {formatCompactBaht(Math.abs(came - spent))}
           </Text>
@@ -444,6 +532,41 @@ export function CustomerSpendAllScreen() {
       </View>
     </View>
   );
+
+  const messageNode = (where: "add" | "row" | "page") => {
+    if (!message || message.at !== where) return null;
+    /*
+     * Only the page-level slot ever carries a landed save: onAdd and onSave
+     * both close their own control on success and hand the line off here, so
+     * this is the one messageNode call that can ever show "Saved."/"Changed."
+     * The add/row slots only ever show a validation or failure line, and a
+     * bounce on bad news is not the one earned overshoot.
+     */
+    if (where === "page") {
+      return (
+        <Animated.Text
+          accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+          style={[
+            styles.message,
+            message.tone === "bad" && styles.messageBad,
+            savedPop,
+          ]}
+          testID={`spend-message-${message.tone}`}
+        >
+          {message.text}
+        </Animated.Text>
+      );
+    }
+    return (
+      <Text
+        accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+        style={[styles.message, message.tone === "bad" && styles.messageBad]}
+        testID={`spend-message-${message.tone}`}
+      >
+        {message.text}
+      </Text>
+    );
+  };
 
   return (
     /*
@@ -477,9 +600,16 @@ export function CustomerSpendAllScreen() {
           accessibilityState={{ expanded: adding }}
           onPress={() => {
             setMessage(null);
+            // Opening raises a form; closing abandons one. Only the first is
+            // a commitment, so only the first gets a verb.
+            if (!adding) playHaptic("sheetOpen");
+            configureStageChange(reducedMotion);
             setAdding((open) => !open);
           }}
-          style={styles.addToggle}
+          style={({ pressed }) => [
+            styles.addToggle,
+            pressed && styles.controlPressed,
+          ]}
         >
           <Text style={styles.addToggleLabel}>
             {adding ? tc("Cancel") : `＋ ${tc("Add expense")}`}
@@ -506,11 +636,17 @@ export function CustomerSpendAllScreen() {
                 const look = spendCategoryLookFor(name, ownCategories);
                 const picked = newCategory === name;
                 return (
-                  <Pressable
+                  <AnimatedPressable
                     key={name}
                     accessibilityRole="button"
                     accessibilityState={{ selected: picked }}
-                    onPress={() => setNewCategory(name)}
+                    hitSlop={CHIP_HIT_SLOP}
+                    onPress={() => {
+                      playHaptic("segmentChange");
+                      setNewCategory(name);
+                    }}
+                    onPressIn={() => setPressedChip(name)}
+                    onPressOut={() => setPressedChip(null)}
                     style={[
                       styles.chip,
                       /*
@@ -527,6 +663,8 @@ export function CustomerSpendAllScreen() {
                         ? { backgroundColor: look.hue, borderColor: look.hue }
                         : null,
                       picked && !look.hue ? styles.chipOnNeutral : null,
+                      picked ? categoryPop : null,
+                      pressedChip === name && styles.controlPressed,
                     ]}
                   >
                     <Text style={styles.chipEmoji}>{look.emoji}</Text>
@@ -539,7 +677,7 @@ export function CustomerSpendAllScreen() {
                     >
                       {tc(name)}
                     </Text>
-                  </Pressable>
+                  </AnimatedPressable>
                 );
               })}
             </View>
@@ -548,10 +686,15 @@ export function CustomerSpendAllScreen() {
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void onAdd()}
-              style={styles.primaryButton}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                busy && styles.controlDisabled,
+                pressed && !busy && styles.controlPressed,
+              ]}
             >
               <Text style={styles.primaryLabel}>{tc("Save")}</Text>
             </Pressable>
+            {messageNode("add")}
           </View>
         ) : null}
       </View>
@@ -584,20 +727,44 @@ export function CustomerSpendAllScreen() {
                   accessibilityState={{ expanded: open }}
                   accessibilityLabel={`${tc(row.category)} ${formatBaht(row.amount_minor)}`}
                   onPress={() => onOpen(row)}
-                  style={styles.row}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && styles.controlPressed,
+                  ]}
                 >
                   {/*
                    * Where the product photo sits in the apps the owner sent
-                   * (design B). The category's own colour at a tenth of its
-                   * strength, so the tile reads as a tint rather than a block
-                   * and the emoji on top stays legible on either theme.
+                   * (design B). This tile is the one SURFACE in the diary that
+                   * carries a category's identity, which is exactly where the
+                   * spec allows colour: it attaches to surfaces and categories,
+                   * never to the figures. The amount at the end of this row
+                   * stays in ink on the card, untouched.
+                   *
+                   * The TINT, not the hue at a tenth of its alpha. `hue + "1A"`
+                   * composited against whatever happened to be behind it, so
+                   * its real colour was a property of the stacking context and
+                   * no test could name it; and one alpha served both themes,
+                   * where a wash toward white can carry far more hue than the
+                   * same wash toward #1A1F1D before the tile starts to glow.
+                   * `spendCategoryPaint` mixes toward the exact card this row
+                   * sits on, per theme, and hands back an opaque colour —
+                   * measured 1.04:1 to 1.17:1 against that card across all
+                   * thirteen shipped hues, a surface that is plainly there and
+                   * still quieter than the amount beside it.
+                   *
+                   * No border here, deliberately: `spendCategoryLine`'s 3:1 was
+                   * measured against the CARD, and a tint behind it drops that
+                   * to 2.69-2.94:1 on the light theme. See the guard test.
                    */}
                   <View
+                    testID={`spend-row-tile-${row.id}`}
                     style={[
                       styles.rowChip,
                       {
-                        backgroundColor:
-                          (look.hue ?? themeColors.muted) + CHIP_TINT,
+                        backgroundColor: spendCategoryPaint(
+                          look.hue ?? themeColors.muted,
+                          themeColors.isDark,
+                        ).tint,
                       },
                     ]}
                   >
@@ -660,9 +827,7 @@ export function CustomerSpendAllScreen() {
                     </Text>
                   </View>
 
-                  <Text
-                    style={row.type === "income" ? styles.rowIn : styles.rowOut}
-                  >
+                  <Text style={styles.rowAmount}>
                     {row.type === "income" ? "+" : ""}
                     {formatBaht(row.amount_minor)}
                   </Text>
@@ -707,7 +872,11 @@ export function CustomerSpendAllScreen() {
                       accessibilityRole="button"
                       onPress={() => void onSave(row)}
                       disabled={busy}
-                      style={styles.primaryButton}
+                      style={({ pressed }) => [
+                        styles.primaryButton,
+                        busy && styles.controlDisabled,
+                        pressed && !busy && styles.controlPressed,
+                      ]}
                     >
                       <Text style={styles.primaryLabel}>
                         {tc("Save changes")}
@@ -720,7 +889,11 @@ export function CustomerSpendAllScreen() {
                         else setConfirmingDelete(true);
                       }}
                       disabled={busy}
-                      style={styles.deleteButton}
+                      style={({ pressed }) => [
+                        styles.deleteButton,
+                        busy && styles.controlDisabled,
+                        pressed && !busy && styles.controlPressed,
+                      ]}
                     >
                       <Text style={styles.deleteLabel}>
                         {confirmingDelete
@@ -728,6 +901,7 @@ export function CustomerSpendAllScreen() {
                           : tc("Delete this")}
                       </Text>
                     </Pressable>
+                    {messageNode("row")}
                   </View>
                 ) : null}
               </View>
@@ -736,19 +910,10 @@ export function CustomerSpendAllScreen() {
         </View>
       ) : null}
 
-      {message ? <Text style={styles.empty}>{message}</Text> : null}
+      {messageNode("page")}
     </ProfileSubPageFrame>
   );
 }
-
-/**
- * How strongly a category's colour tints its tile — "1A" is 10% alpha.
- *
- * The hues are pastels chosen against the dark card; used at full strength as a
- * 42pt block they shout louder than the amount beside them, which is the thing
- * the row is actually about.
- */
-const CHIP_TINT = "1A";
 
 /** Today in Bangkok as `YYYY-MM-DD` — what a row added here is filed under. */
 function bangkokToday(): string {
@@ -789,6 +954,7 @@ function createStyles(colors: ThemeColors) {
       borderColor: pickThemed(colors, "#3B4A44", colors.borderStrong),
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.md,
       padding: spacing.md,
     },
@@ -819,6 +985,8 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 10,
       borderWidth: 1,
+      /* Same level as slipMenu — one treatment for one idea across the tabs. */
+      boxShadow: elevationCss(colors, "raised"),
       marginTop: spacing.xs,
       overflow: "hidden",
     },
@@ -828,7 +996,7 @@ function createStyles(colors: ThemeColors) {
       borderBottomWidth: 1,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 40,
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
     monthMenuItemActive: {
@@ -851,54 +1019,7 @@ function createStyles(colors: ThemeColors) {
       fontVariant: ["tabular-nums"],
       lineHeight: typography.captionLineHeight,
     },
-    segmentRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    segmentButton: {
-      alignItems: "center",
-      borderColor: colors.border,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.xs,
-    },
-    /*
-     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
-     *
-     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
-     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
-     * that with brand consistency: a GoGoSpend pill must not be a different green from
-     * every other button, even a more readable one.
-     *
-     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
-     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
-     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
-     * do rather than differently. `on-primary-label` pins the label token; the ratio is
-     * asserted as a measured fact in `quest-period-chip-contrast`.
-     */
-    segmentButtonActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    segmentButtonLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 12.5,
-      fontWeight: typography.captionWeight,
-      lineHeight: 16,
-    },
-    segmentButtonLabelActive: {
-      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
-      color: colors.onPrimary,
-      fontWeight: typography.actionWeight,
-    },
-    framesRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
+    ...createSpendSharedControlStyles(colors),
     frameCard: {
       backgroundColor: colors.fieldMuted,
       borderColor: colors.border,
@@ -924,9 +1045,6 @@ function createStyles(colors: ThemeColors) {
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
-    },
-    frameValuePos: {
-      color: colors.primary,
     },
     /* The tile that stands where a product photo does in the apps sent. */
     rowChip: {
@@ -962,14 +1080,25 @@ function createStyles(colors: ThemeColors) {
     /*
      * The one tappable thing on the line. Brand green and the action weight, so
      * it reads as a control beside text that is not one.
+     *
+     * The line box IS the tap target here, and 16pt of it failed even the
+     * painted 24 that `tapTarget.ts` asks of a control. There is no other
+     * lever: RN 0.86's `Text` takes `pressRetentionOffset` and no `hitSlop`,
+     * and it cannot become a Pressable — the row around it already is one, and
+     * on web that nested a button in a button (see the note at its `onPress`).
+     * `lineHeight` rather than padding so the glyph stays centred in the box
+     * and no negative margin reaches across the note beside it. 44 is out of
+     * reach without stealing taps from the row.
      */
     rowRef: {
-      color: colors.primary,
+      // The masked reference reads as a control, so it keeps a brand colour —
+      // but the light arm has to be the legible one.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
-      lineHeight: typography.captionLineHeight,
+      lineHeight: MINIMUM_TAP_TARGET,
     },
     rowDate: {
       color: colors.placeholder,
@@ -989,41 +1118,9 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.sm,
       padding: spacing.md,
-    },
-    dayHeader: {
-      alignItems: "center",
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      paddingBottom: spacing.xs,
-    },
-    dayDate: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.label,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.labelLineHeight,
-    },
-    dayTotals: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    dayOut: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
-    },
-    dayIn: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
     },
     rowBlock: {
       gap: spacing.sm,
@@ -1061,6 +1158,7 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.md,
       padding: spacing.md,
     },
@@ -1095,6 +1193,9 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
       fontFamily: typography.family,
       fontSize: typography.title,
+      // Matches the add sheet's own amountCurrency, which has had this since
+      // it shipped — the two copies of this style had drifted apart.
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.titleWeight,
     },
     amountInput: {
@@ -1102,6 +1203,7 @@ function createStyles(colors: ThemeColors) {
       flex: 1,
       fontFamily: typography.family,
       fontSize: typography.headline,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.titleWeight,
       // Without this the field keeps its intrinsic width and pushes the row
       // past the card's right edge.
@@ -1120,7 +1222,7 @@ function createStyles(colors: ThemeColors) {
       borderWidth: 1,
       flexDirection: "row",
       gap: 6,
-      height: 32,
+      height: CHIP_HEIGHT,
       justifyContent: "center",
       paddingHorizontal: spacing.md,
     },
@@ -1187,17 +1289,16 @@ function createStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: spacing.sm,
       justifyContent: "space-between",
+      /*
+       * The whole record is one control and it had no floor of its own —
+       * `rowBlock` adds no padding, so the row was exactly as tall as the 42pt
+       * emoji tile inside it. The biggest target on the page, two points short.
+       */
+      minHeight: CONTROL_HEIGHT,
     },
     rowMain: {
       flex: 1,
       gap: 2,
-    },
-    rowTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.bodyLineHeight,
     },
     rowSub: {
       color: colors.muted,
@@ -1206,17 +1307,17 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
-    rowOut: {
+    /*
+     * One style for both directions. Income used the brand green — #00CC99 on
+     * a white card, ~2:1 — and the row already prefixes `+`, so the colour was
+     * carrying nothing the sign did not. Two identical styles would only be a
+     * place for them to drift apart again.
+     */
+    rowAmount: {
       color: colors.ink,
       fontFamily: typography.family,
       fontSize: typography.body,
-      fontWeight: typography.actionWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
-    rowIn: {
-      color: colors.primary,
-      fontFamily: typography.family,
-      fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },

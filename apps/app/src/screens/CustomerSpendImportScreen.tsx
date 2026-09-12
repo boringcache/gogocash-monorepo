@@ -13,7 +13,9 @@ import { useMarketSpendEnabled } from "@mobile/navigation/appChrome";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { ApiError } from "@mobile/api/client";
 import {
@@ -47,8 +49,37 @@ const CONTROL_HEIGHT = 44;
 /** The bank row's tile, to the point: the shelf and it are the same size. */
 const SHELF_SLOT = 67;
 
+/**
+ * The same tile, shrunk to sit in a list row.
+ *
+ * 36 is set by what it has to hold, not by taste: the app codes are four
+ * glyphs (`MEOW`, `SPND`, `MNYL`), which at `typography.caption` with 0.3
+ * tracking measure roughly 31pt. 36 leaves that a couple of points either
+ * side. happy-dom has no font metrics, so only a device can confirm it — the
+ * same limit `amountInput` records for #2630.
+ */
+const SELECT_OPTION_SLOT = 36;
+
+/**
+ * The corner every brand tile takes — shelf, counter, bank.
+ *
+ * They are three sizes (67, 67, and a fifth of the card) but one treatment,
+ * and the counter had quietly shipped at 12 next to the shelf's 14 at exactly
+ * the same 67pt. One number, so the next tile cannot drift off on its own.
+ */
+const BRAND_SLOT_RADIUS = 14;
+
 /** The breathing room above the bank row and below it. */
 const BANK_ROW_SEAM = spacing.xs + 2;
+
+/**
+ * The import poll, in the two numbers that decide it.
+ *
+ * 20 ticks at 1.5s is thirty seconds of asking. Named because the resume
+ * control, the comment above it and the test all have to agree with the loop.
+ */
+const IMPORT_POLL_INTERVAL_MS = 1500;
+const IMPORT_POLL_TICKS = 20;
 
 /**
  * Every way of bringing money in that is NOT typing it yourself: old files from
@@ -87,8 +118,25 @@ export function CustomerSpendImportScreen() {
   }, [router]);
 
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  /*
+   * Text and tone — the same shape the Records tab (`CustomerSpendAllScreen`)
+   * carries, minus the landing-place field: this page has exactly one message
+   * slot, so there is nowhere else for a line to go.
+   */
+  const [message, setMessage] = useState<{
+    text: string;
+    tone: "good" | "bad";
+  } | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
+  /*
+   * The job the fast poll gave up on, kept apart from `jobId`.
+   *
+   * `jobId` is what the poll effect is keyed on, so anything left in it is a
+   * live instruction to poll. A job that timed out is not that — it is a job
+   * the member may want to ask about again, which is a different thing and
+   * gets a different box.
+   */
+  const [stalledJobId, setStalledJobId] = useState<string | null>(null);
   /*
    * The bank card answers inside itself (owner call 2026-08-30). It cannot
    * reuse `message`: that line is shared with the import and the cashback
@@ -146,23 +194,50 @@ export function CustomerSpendImportScreen() {
           if (cancelled) return;
           if (job.status === "succeeded") {
             setJobId(null);
-            setMessage(tc("Import finished. Your numbers are up to date."));
+            setMessage({
+              text: tc("Import finished. Your numbers are up to date."),
+              tone: "good",
+            });
           } else if (job.status === "failed") {
             setJobId(null);
-            setMessage(tc(spendImportUserMessage(job.error_code)));
+            setMessage({
+              text: tc(spendImportUserMessage(job.error_code)),
+              tone: "bad",
+            });
           }
         })
         .catch(() => {
           if (!cancelled) {
             setJobId(null);
-            setMessage(tc(spendImportUserMessage()));
+            setMessage({ text: tc(spendImportUserMessage()), tone: "bad" });
           }
         });
-      if (ticks >= 20) {
+      if (ticks >= IMPORT_POLL_TICKS) {
         clearInterval(timer);
-        if (!cancelled) setMessage(tc(SPEND_IMPORT_STILL_RUNNING));
+        if (!cancelled) {
+          /*
+           * Hand the id over rather than drop it, and clear `jobId` the way
+           * the three branches above do.
+           *
+           * This branch used to leave `jobId` set. The interval was gone, so
+           * nothing polled — but the effect is keyed on `[jobId, tc]`, and
+           * `tc` changes identity when the member switches language. A switch
+           * after the timeout therefore re-armed a full thirty seconds of
+           * polling against a job that had usually finished, and overwrote
+           * this message while doing it.
+           */
+          setStalledJobId(jobId);
+          setJobId(null);
+          /*
+           * Not a success, but not silent either: thirty seconds of promised
+           * polling ended with nothing resolved, and a "Check again" button
+           * just appeared below this line — a screen-reader user needs that
+           * announced as much as an outright failure would be.
+           */
+          setMessage({ text: tc(SPEND_IMPORT_STILL_RUNNING), tone: "bad" });
+        }
       }
-    }, 1500);
+    }, IMPORT_POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearInterval(timer);
@@ -173,22 +248,25 @@ export function CustomerSpendImportScreen() {
     const picked = await pickSpendImportFile();
     if (!picked.ok) {
       if (picked.reason === "too_large") {
-        setMessage(
-          tc("That file is over 12 MB. Split the export into 12-month chunks."),
-        );
+        setMessage({
+          text: tc("That file is over 12 MB. Split the export into 12-month chunks."),
+          tone: "bad",
+        });
       } else if (picked.reason === "unavailable") {
-        setMessage(
-          tc(
+        setMessage({
+          text: tc(
             "This app build cannot pick files yet. Update GoGoCash, or open in the browser.",
           ),
-        );
+          tone: "bad",
+        });
       }
       return;
     }
     if (picked.blob.size > SPEND_MAX_UPLOAD_BYTES) {
-      setMessage(
-        tc("That file is over 12 MB. Split the export into 12-month chunks."),
-      );
+      setMessage({
+        text: tc("That file is over 12 MB. Split the export into 12-month chunks."),
+        tone: "bad",
+      });
       return;
     }
     setBusy(true);
@@ -196,17 +274,31 @@ export function CustomerSpendImportScreen() {
     try {
       trackSpendImportStarted("unknown");
       const result = await enqueueSpendImport(picked.blob, picked.filename);
+      /*
+       * A fresh import supersedes whatever the last one left behind.
+       *
+       * Without this, a stale `stalledJobId` from a PRIOR timed-out job
+       * survives this new job's whole run: its "Check again" stays gated
+       * only on `stalledJobId` being set, so it keeps rendering right through
+       * this poll, and a tap on it hands the OLD id back to `setJobId` —
+       * hijacking the effect away from the import that is actually running.
+       */
+      setStalledJobId(null);
       setJobId(result.job_id);
-      setMessage(tc("Import queued. Stay on this page while we read it."));
+      setMessage({
+        text: tc("Import queued. Stay on this page while we read it."),
+        tone: "good",
+      });
     } catch (error) {
       const code = error instanceof ApiError ? error.code : undefined;
-      setMessage(
-        tc(
+      setMessage({
+        text: tc(
           code === "IN_FLIGHT"
             ? spendImportUserMessage("IN_FLIGHT")
             : "Could not start the import. Try the file again.",
         ),
-      );
+        tone: "bad",
+      });
     } finally {
       setBusy(false);
     }
@@ -218,17 +310,42 @@ export function CustomerSpendImportScreen() {
     try {
       const result = await autologCashbackPurchases();
       trackSpendTxAdded("autolog");
-      setMessage(
-        result.added === 0 && result.skipped === 0
-          ? tc("No new cashback purchases to add.")
-          : tc("Added purchases from your cashback history."),
-      );
+      if (result.added === 0 && result.skipped === 0) {
+        /*
+         * Neither a failure nor news worth an alert — the pull ran fine and
+         * simply found nothing new. Tone "good" so it lands quietly next to
+         * the real success line below, not as a role="alert" interruption.
+         */
+        setMessage({ text: tc("No new cashback purchases to add."), tone: "good" });
+      } else {
+        setMessage({
+          text: tc("Added purchases from your cashback history."),
+          tone: "good",
+        });
+      }
     } catch {
-      setMessage(tc("Could not add cashback purchases. Try again."));
+      setMessage({
+        text: tc("Could not add cashback purchases. Try again."),
+        tone: "bad",
+      });
     } finally {
       setBusy(false);
     }
   }, [tc]);
+
+  /*
+   * The one thing to do about "still running": ask again.
+   *
+   * Putting the id back into `jobId` re-arms the same effect with a fresh tick
+   * count, so the member gets another thirty seconds of asking for one tap —
+   * rather than the page they were told to stay on never changing again.
+   */
+  const onCheckAgain = useCallback(() => {
+    if (!stalledJobId) return;
+    setMessage(null);
+    setJobId(stalledJobId);
+    setStalledJobId(null);
+  }, [stalledJobId]);
 
   if (!isSpendEnabled() || !spendLive) {
     return <Redirect href="/profile" />;
@@ -280,7 +397,11 @@ export function CustomerSpendImportScreen() {
               accessibilityLabel={tc(bank.name)}
               onPress={() => void onBankLink()}
               disabled={busy}
-              style={styles.bankColumn}
+              style={({ pressed }) => [
+                styles.bankColumn,
+                busy && styles.controlDisabled,
+                pressed && !busy && styles.controlPressed,
+              ]}
             >
               {/*
                * The bank's own colour fills the tile and the mark sits on it in
@@ -329,7 +450,11 @@ export function CustomerSpendImportScreen() {
           accessibilityRole="button"
           onPress={() => void onAutolog()}
           disabled={busy}
-          style={styles.secondaryButton}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            busy && styles.controlDisabled,
+            pressed && !busy && styles.controlPressed,
+          ]}
         >
           <Text style={styles.secondaryLabel}>
             {tc("Add my GoGoCash purchases")}
@@ -337,7 +462,40 @@ export function CustomerSpendImportScreen() {
         </Pressable>
       </View>
 
-      {message ? <Text style={styles.message}>{message}</Text> : null}
+      {message ? (
+        <Text
+          accessibilityRole={message.tone === "bad" ? "alert" : undefined}
+          style={[styles.message, message.tone === "bad" && styles.messageBad]}
+          testID={`spend-message-${message.tone}`}
+        >
+          {message.text}
+        </Text>
+      ) : null}
+      {/*
+       * `!jobId` is inert today: every setter of `jobId` or `stalledJobId`
+       * already nulls the other in the same handler, so the two can never
+       * both be truthy at a settled render. The clear in `onNativePick`
+       * above is what actually closes the hijack this guards against.
+       *
+       * Kept anyway, because that invariant is emergent, not enforced — a
+       * future handler that sets `jobId` without also clearing
+       * `stalledJobId` (the exact bug just fixed) would make this the only
+       * thing standing between the member and the same hijack again.
+       */}
+      {stalledJobId && !jobId ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={onCheckAgain}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            busy && styles.controlDisabled,
+            pressed && !busy && styles.controlPressed,
+          ]}
+        >
+          <Text style={styles.secondaryLabel}>{tc("Check again")}</Text>
+        </Pressable>
+      ) : null}
     </ProfileSubPageFrame>
   );
 }
@@ -348,10 +506,18 @@ export function CustomerSpendImportScreen() {
  * (owner call 2026-08-30).
  *
  * The select mirrors `MoneyActionSelect` on Add withdrawal method: same bar,
- * same 1.5pt frame that turns green once something is chosen, same list opening
- * in place rather than over the page. It is copied rather than imported because
- * that one is private to its screen; pulling it out into a shared component
- * would edit the withdraw flow, which is a separate change to ask for.
+ * same 1.5pt frame, same list opening in place rather than over the page. It
+ * is copied rather than imported because that one is private to its screen;
+ * pulling it out into a shared component would edit the withdraw flow, which
+ * is a separate change to ask for.
+ *
+ * One thing is deliberately NOT copied. `MoneyActionSelect` takes a nullable
+ * value and greens its frame when one arrives; here `appId` is seeded with the
+ * first app and has no way back to empty, because the card below draws that
+ * app's steps and would otherwise open blank. So the frame is green from the
+ * first paint — the state it reports, "something is chosen", is simply always
+ * true. It was written as a conditional that could never be false, over a base
+ * border colour that was never once drawn.
  */
 function ImportPicker({
   busy,
@@ -411,7 +577,10 @@ function ImportPicker({
           accessibilityRole="button"
           accessibilityState={{ expanded: open }}
           onPress={() => setOpen((isOpen) => !isOpen)}
-          style={[styles.selectBar, styles.selectBarChosen]}
+          style={({ pressed }) => [
+            styles.selectBar,
+            pressed && styles.controlPressed,
+          ]}
         >
           <Text numberOfLines={1} style={styles.selectValue}>
             {tc(chosen.name)}
@@ -429,15 +598,19 @@ function ImportPicker({
                   setAppId(app.id);
                   setOpen(false);
                 }}
-                style={[
+                style={({ pressed }) => [
                   styles.selectOption,
                   app.id === chosen.id ? styles.selectOptionPicked : null,
+                  pressed && styles.controlPressed,
                 ]}
               >
-                <View style={styles.selectOptionSlot}>
-                  <Text style={[styles.selectOptionCode, { color: app.hue }]}>
-                    {app.code}
-                  </Text>
+                <View
+                  style={[
+                    styles.selectOptionSlot,
+                    { backgroundColor: brandMarkFill(app.hue) },
+                  ]}
+                >
+                  <Text style={styles.selectOptionCode}>{app.code}</Text>
                 </View>
                 <Text style={styles.selectOptionLabel}>{tc(app.name)}</Text>
               </Pressable>
@@ -499,7 +672,11 @@ function ImportPicker({
         accessibilityRole="button"
         onPress={() => void onPress()}
         disabled={busy}
-        style={styles.primaryButton}
+        style={({ pressed }) => [
+          styles.primaryButton,
+          busy && styles.controlDisabled,
+          pressed && !busy && styles.controlPressed,
+        ]}
       >
         <Text style={styles.primaryLabel}>{tc("Upload your file")}</Text>
       </Pressable>
@@ -509,13 +686,6 @@ function ImportPicker({
 
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
-    lead: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
     /* Eight 67pt squares is the shelf's whole width — see `spendImportShelf`. */
     shelf: {
       flexDirection: "row",
@@ -534,7 +704,7 @@ function createStyles(colors: ThemeColors) {
      */
     shelfSlot: {
       alignItems: "center",
-      borderRadius: 14,
+      borderRadius: BRAND_SLOT_RADIUS,
       height: SHELF_SLOT,
       justifyContent: "center",
       width: SHELF_SLOT,
@@ -565,7 +735,7 @@ function createStyles(colors: ThemeColors) {
         colors.accentSoft,
         colors.primarySoft,
       ),
-      borderRadius: 12,
+      borderRadius: BRAND_SLOT_RADIUS,
       height: SHELF_SLOT,
       justifyContent: "center",
       width: SHELF_SLOT,
@@ -583,7 +753,10 @@ function createStyles(colors: ThemeColors) {
     },
     selectBar: {
       alignItems: "center",
-      borderColor: colors.controlLine,
+      // Green from the first paint — see the ImportPicker note. This was the
+      // theme's `controlLine` border token under a "chosen" variant that
+      // always applied.
+      borderColor: colors.primary,
       borderRadius: radii.md,
       borderWidth: 1.5,
       flexDirection: "row",
@@ -592,9 +765,6 @@ function createStyles(colors: ThemeColors) {
       overflow: "hidden",
       paddingHorizontal: spacing.md,
     },
-    selectBarChosen: {
-      borderColor: colors.primary,
-    },
     selectValue: {
       color: colors.ink,
       flex: 1,
@@ -602,9 +772,17 @@ function createStyles(colors: ThemeColors) {
       fontSize: 15,
     },
     selectMenu: {
+      /*
+       * It had no fill at all — border and clip only — so it took the page's
+       * ground and a shadow would have drawn a halo with the page showing
+       * through the middle of it. `colors.card` is what every other menu on
+       * these three tabs stands on.
+       */
+      backgroundColor: colors.card,
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "raised"),
       overflow: "hidden",
     },
     selectOption: {
@@ -615,25 +793,39 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.sm,
       minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
-      paddingVertical: 10,
+      // 36pt tile + 6 either side = 48, clear of the 44 floor.
+      paddingVertical: spacing.xs,
     },
     selectOptionPicked: {
       backgroundColor: colors.primarySoft,
     },
+    /*
+     * The shelf tile at list size — the same decision, not a second one.
+     *
+     * It was the white box with a coloured mark and a hairline that the
+     * `shelfSlot` note above records as removed, and it kept that literal
+     * `"#FFFFFF"` too: on the dark theme the menu drew three stark white
+     * squares. The fill is set per row in the markup because it depends on the
+     * brand, and `brandMarkFill` darkens only the two hues that cannot carry
+     * white.
+     */
     selectOptionSlot: {
       alignItems: "center",
-      backgroundColor: "#FFFFFF",
-      borderColor: colors.border,
-      borderRadius: 6,
-      borderWidth: 1,
-      height: 24,
+      borderRadius: radii.sm,
+      height: SELECT_OPTION_SLOT,
       justifyContent: "center",
-      width: 24,
+      width: SELECT_OPTION_SLOT,
     },
+    /*
+     * `shelfCode` at list size. It was 8pt — the smallest type in the entire
+     * app, and the same four letters this file draws at 13 twice elsewhere.
+     */
     selectOptionCode: {
+      color: "#FFFFFF",
       fontFamily: typography.family,
-      fontSize: 8,
+      fontSize: typography.caption,
       fontWeight: typography.actionWeight,
+      letterSpacing: 0.3,
     },
     selectOptionLabel: {
       color: colors.ink,
@@ -709,6 +901,7 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.borderStrong,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.xs,
       padding: spacing.md,
     },
@@ -741,7 +934,7 @@ function createStyles(colors: ThemeColors) {
       // The height follows the column width, which is never below the 44 floor:
       // five columns of the narrowest phone still leave 49 each.
       aspectRatio: 1,
-      borderRadius: 14,
+      borderRadius: BRAND_SLOT_RADIUS,
       justifyContent: "center",
     },
     bankCode: {
@@ -774,6 +967,7 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.sm,
       padding: spacing.md,
     },
@@ -791,6 +985,7 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.captionWeight,
       lineHeight: typography.captionLineHeight,
     },
+    ...createSpendSharedControlStyles(colors),
     primaryButton: {
       alignItems: "center",
       backgroundColor: colors.primary,
@@ -824,12 +1019,8 @@ function createStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
     },
-    message: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-    },
+    // `message` and `messageBad` come from the shared spread above — this
+    // page used to carry its own copy of `message` that had quietly drifted
+    // (missing the shared version's `paddingTop: spacing.xs`).
   });
 }

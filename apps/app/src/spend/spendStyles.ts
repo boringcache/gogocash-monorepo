@@ -1,7 +1,9 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, type ViewStyle } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { elevationCss, materialGlass } from "@mobile/theme/elevation";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
+import { createSpendSharedControlStyles } from "@mobile/spend/spendSharedControlStyles";
 import {
   SPEND_INTRO_CAPTION_LIFT,
   SPEND_INTRO_CUP_LOOK,
@@ -14,8 +16,6 @@ import {
   EDIT_BUTTON_HEIGHT,
   ENTRY_GROUP_OUTER_GAP,
   ENTRY_GROUP_ROW_GAP,
-  INTRO_FIGURE_LINE,
-  INTRO_FIGURE_SIZE,
   INTRO_GROUP_GAP,
   INTRO_HEADLINE_LINE,
   INTRO_HEADLINE_SIZE,
@@ -56,19 +56,35 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: pickThemed(colors, colors.borderStrong, "#34544A"),
       borderRadius: PANEL_RADIUS,
       borderWidth: 1,
-      elevation: 10,
+      /*
+       * Was `elevation: 10` plus four `shadow*` props: five keys that
+       * react-native-web 0.21 deprecates and warns on once per prop, and the
+       * second shadow API in this one file — the other surfaces here all use
+       * the CSS string. `floating` is the rung this panel always meant.
+       *
+       * The numbers move, deliberately. 0.34 opacity at radius 24 was one
+       * hand-tuned pair used unchanged on a #FFFFFF ground and a #1A1F1D one;
+       * it cannot have been right on both. Light gets softer, dark gets
+       * darker and tighter, which is the whole reason the ladder is
+       * theme-aware (theme/elevation.ts:48-98).
+       */
+      boxShadow: elevationCss(colors, "floating"),
       gap: spacing.sm,
       padding: spacing.md,
-      shadowColor: "#000000",
-      shadowOffset: { width: 0, height: 12 },
-      shadowOpacity: 0.34,
-      shadowRadius: 24,
     },
+    /*
+     * `card` — the ladder's resting rung, one step off the page and no more.
+     * This block is also the base for `cashbackCard` and `summaryHeroCard`,
+     * which are gap/border modifiers applied beside it rather than surfaces of
+     * their own, so all three lift together from here. Do not add a second
+     * shadow to either of them.
+     */
     card: {
       backgroundColor: colors.card,
       borderColor: colors.border,
       borderRadius: radii.lg,
       borderWidth: 1,
+      boxShadow: elevationCss(colors, "card"),
       gap: spacing.sm,
       padding: spacing.md,
     },
@@ -78,13 +94,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.title,
       fontWeight: typography.titleWeight,
       lineHeight: typography.titleLineHeight,
-    },
-    cardLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.labelWeight,
-      lineHeight: typography.captionLineHeight,
     },
     /* ── the first look ──────────────────────────────────────────── */
     /** The intro's whole rhythm. See INTRO_GROUP_GAP for why it lives here. */
@@ -162,10 +171,20 @@ export function createSpendStyles(colors: ThemeColors) {
     introSumBig: {
       color: SPEND_INTRO_FRAME.figure,
       fontFamily: typography.family,
-      fontSize: INTRO_FIGURE_SIZE,
+      fontSize: typography.displayLg.size,
       fontVariant: ["tabular-nums"],
       fontWeight: "700",
-      lineHeight: INTRO_FIGURE_LINE,
+      /*
+       * The THAI leading, unconditionally. 58/61 was a ratio of 1.05, under
+       * the 1.08 Anuphan floor display-type-scale.test.ts enforces on every
+       * display token — the marks Anuphan carries above and below the line had
+       * 3px to live in. A slightly loose Latin line is the cost; a clipped
+       * Thai mark is not a cost, it is a bug, and happy-dom cannot see either.
+       *
+       * Not read per-locale: these styles are memoized per THEME, so a
+       * locale-sensitive leading would go stale on a language switch.
+       */
+      lineHeight: typography.displayLg.lineTh,
     },
     introHeadline: {
       color: colors.ink,
@@ -336,8 +355,8 @@ export function createSpendStyles(colors: ThemeColors) {
     amountInput: {
       color: colors.ink,
       flex: 1,
-      // Without this the field keeps its intrinsic width and shoves the hint
-      // beside it off the panel's right edge.
+      // Without this the field keeps its intrinsic width and shoves the
+      // trailing camera button off the panel's right edge.
       minWidth: 0,
       fontFamily: typography.family,
       // +8 on the headline scale (owner call 2026-08-30) — the typed number is
@@ -359,10 +378,6 @@ export function createSpendStyles(colors: ThemeColors) {
       minHeight: CONTROL_HEIGHT + AMOUNT_TYPE_LIFT,
     },
     /*
-     * Same 38 height as Save, so the amount line ends on a control that lines
-     * up with the panel's other edges instead of a stray icon.
-     */
-    /*
      * The slip source menu. Sits in the flow under the amount rather than
      * floating: the panel is inside a scroll view, and an absolute menu here
      * was clipped by the categories row below it.
@@ -372,6 +387,13 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 12,
       borderWidth: 1,
+      /*
+       * `raised`, not `floating`: the comment above is right that this sits in
+       * the flow rather than over anything. What the depth buys is that an
+       * OPEN menu stops looking like one more bordered row in the panel it
+       * opened inside.
+       */
+      boxShadow: elevationCss(colors, "raised"),
       overflow: "hidden",
     },
     slipMenuItem: {
@@ -388,6 +410,10 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.bodyLineHeight,
     },
+    /*
+     * Same 38 height as Save, so the amount line ends on a control that lines
+     * up with the panel's other edges instead of a stray icon.
+     */
     cameraButton: {
       alignItems: "center",
       borderColor: colors.panelLine,
@@ -401,10 +427,6 @@ export function createSpendStyles(colors: ThemeColors) {
     cameraButtonOn: {
       backgroundColor: colors.primarySoft,
       borderColor: colors.primary,
-    },
-    /** Colour only — react-native-svg needs it as a prop, not a style. */
-    cameraGlyph: {
-      color: colors.primary,
     },
     slipHint: {
       color: colors.primary,
@@ -449,16 +471,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: "700",
-    },
-    amountHint: {
-      color: colors.textSoft,
-      // The input beside it is flex:1, so without this the hint is squeezed to
-      // one word per line.
-      flexShrink: 0,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontVariant: ["tabular-nums"],
-      fontWeight: typography.captionWeight,
     },
     chipRow: {
       flexDirection: "row",
@@ -655,29 +667,10 @@ export function createSpendStyles(colors: ThemeColors) {
       justifyContent: "center",
       width: 76,
     },
-    summaryTop: {
-      alignItems: "flex-end",
-      flexDirection: "row",
-      gap: spacing.sm,
-      justifyContent: "space-between",
-    },
-    summaryOut: {
-      flex: 1,
-      gap: 2,
-    },
-    summaryIn: {
-      alignItems: "flex-end",
-      gap: 2,
-    },
-    bigNumber: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.headline,
-      fontWeight: typography.pageTitleWeight,
-      lineHeight: typography.pageTitleLineHeight,
-    },
     deltaDown: {
-      color: colors.primary,
+      // #00CC99 is ~2:1 on this card. accentSoft (#007D5E, ~5.1:1) is the
+      // legible brand green and the pair duoValueIn / duoFillIn already use.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontVariant: ["tabular-nums"],
@@ -701,7 +694,9 @@ export function createSpendStyles(colors: ThemeColors) {
       lineHeight: typography.bodyLineHeight,
     },
     cashbackValue: {
-      color: colors.primary,
+      // #00CC99 is ~2:1 on this card. accentSoft (#007D5E, ~5.1:1) is the
+      // legible brand green and the pair duoValueIn / duoFillIn already use.
+      color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.body,
       fontVariant: ["tabular-nums"],
@@ -746,18 +741,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: typography.actionWeight,
       lineHeight: typography.actionLineHeight,
     },
-    message: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: typography.bodyWeight,
-      lineHeight: typography.bodyLineHeight,
-      paddingTop: spacing.xs,
-    },
-    /** Failure has to look unlike success; both were `colors.ink` before. */
-    messageBad: {
-      color: colors.danger,
-    },
     loadFailedTitle: {
       color: colors.ink,
       fontFamily: typography.family,
@@ -780,6 +763,17 @@ export function createSpendStyles(colors: ThemeColors) {
       alignItems: "center",
       backgroundColor: colors.primary,
       borderRadius: FAB_SIZE / 2,
+      /*
+       * `floating` — the top of theme/elevation.ts's ladder, and the only
+       * surface on this page that earns it. The button is absolute over a
+       * scrolling list of cards and had no depth at all: on the light theme
+       * its edge against a pale card was the only thing saying it was in
+       * front, and a card scrolling under it read as a collision.
+       *
+       * `zIndex` alone cannot say this. It settles paint order; it draws
+       * nothing.
+       */
+      boxShadow: elevationCss(colors, "floating"),
       height: FAB_SIZE,
       justifyContent: "center",
       position: "absolute",
@@ -792,16 +786,63 @@ export function createSpendStyles(colors: ThemeColors) {
     addFabGlyph: {
       color: colors.onPrimary,
     },
+    /*
+     * Lighter than the `#00000099` / `#00000066` it replaces (light was the
+     * HEAVIER of the two, at 60% black, with nothing on record saying why).
+     * The sheet is glass now, and a 60%-black scrim leaves nothing behind the
+     * pane for the blur to blur — the material would read as a flat grey card
+     * and the `floating` shadow under it would be invisible. The separation
+     * moves off the scrim and onto the sheet itself.
+     */
     sheetBackdrop: {
-      backgroundColor: pickThemed(colors, "#00000099", "#00000066"),
+      backgroundColor: pickThemed(colors, "#00000059", "#00000040"),
       flex: 1,
       justifyContent: "flex-end",
     },
+    /** The blur layer under the sheet's content — never a touch target. */
+    sheetGlass: {
+      pointerEvents: "none",
+    },
+    /*
+     * Web frost. expo-blur's web build drags a ~0.7 darkening scrim along
+     * with `intensity` (CustomerMobileBottomNav.tsx:452-459), so web drives
+     * backdrop-filter directly at materialGlass's own px value instead.
+     * `saturate(150%)` matches the bottom nav's frost exactly, so GoGoSpend
+     * gains no second glass recipe.
+     *
+     * The two web-only CSS properties are cast through a parenthesized
+     * spread, not a trailing `} as ViewStyle,` on this block itself: RN's
+     * `ViewStyle` has no `backdropFilter` member (see `bottomNavBlurWeb` for
+     * the same cast), and a cast suffixed onto THIS block's own close is
+     * exactly what spend-depth-ladder.test.ts's block scanner cannot read —
+     * it finds a style by its bare `},` close, and a suffixed close makes it
+     * swallow the next style whole.
+     */
+    sheetGlassWeb: {
+      ...({
+        backdropFilter: `blur(${materialGlass(colors).blurCssPx}px) saturate(150%)`,
+        WebkitBackdropFilter: `blur(${materialGlass(colors).blurCssPx}px) saturate(150%)`,
+      } as ViewStyle),
+      pointerEvents: "none",
+    },
     sheet: {
-      backgroundColor: colors.card,
+      /*
+       * The translucent fallback, not `colors.card`. On a path where the blur
+       * cannot render — an Android Modal is its own window, so
+       * dimezisBlurView may have nothing behind it to sample — this alone
+       * still reads as a tinted pane over the month rather than a clear one.
+       */
+      backgroundColor: materialGlass(colors).backgroundColor,
       borderTopLeftRadius: radii.lg,
       borderTopRightRadius: radii.lg,
+      boxShadow: elevationCss(colors, "floating"),
       gap: spacing.sm,
+      /*
+       * Load-bearing with the glass: the blur layer is an absolute fill, and
+       * without a clip it paints square corners straight over the two top
+       * radii above it.
+       */
+      overflow: "hidden",
       /*
        * Room for the sheet to grow with its content, but never the whole
        * screen: leaving the page visible behind it is what says this is a
@@ -880,6 +921,8 @@ export function createSpendStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: 10,
       borderWidth: 1,
+      /* Same level as slipMenu — one treatment for one idea across the tabs. */
+      boxShadow: elevationCss(colors, "raised"),
       marginTop: spacing.xs,
       overflow: "hidden",
     },
@@ -889,7 +932,7 @@ export function createSpendStyles(colors: ThemeColors) {
       borderBottomWidth: 1,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 40,
+      minHeight: CONTROL_HEIGHT,
       paddingHorizontal: spacing.md,
     },
     monthMenuItemActive: {
@@ -912,54 +955,7 @@ export function createSpendStyles(colors: ThemeColors) {
       fontVariant: ["tabular-nums"],
       lineHeight: typography.captionLineHeight,
     },
-    segmentRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    segmentButton: {
-      alignItems: "center",
-      borderColor: colors.border,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.xs,
-    },
-    /*
-     * The BRAND green, one colour for every button in the app (owner call 2026-09-12).
-     *
-     * This pill briefly carried a deeper per-theme green (`accent` on light, #007D5E on
-     * dark) chosen on 2026-09-11 so a white label could clear 4.5:1. The owner replaced
-     * that with brand consistency: a GoGoSpend pill must not be a different green from
-     * every other button, even a more readable one.
-     *
-     * THE COST, recorded rather than hidden: white on #00CC99 is 2.08:1, under the 4.5:1
-     * normal-text bar. That is the same figure the app already accepts on ~100 other brand
-     * buttons — see `onPrimary` in `colorPalettes` — so this pill now fails exactly as they
-     * do rather than differently. `on-primary-label` pins the label token; the ratio is
-     * asserted as a measured fact in `quest-period-chip-contrast`.
-     */
-    segmentButtonActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    segmentButtonLabel: {
-      color: colors.muted,
-      fontFamily: typography.family,
-      fontSize: 12.5,
-      fontWeight: typography.captionWeight,
-      lineHeight: 16,
-    },
-    segmentButtonLabelActive: {
-      /** 7.91:1 on light, 5.13:1 on dark. See the fill for why it moved. */
-      color: colors.onPrimary,
-      fontWeight: typography.actionWeight,
-    },
-    framesRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
+    ...createSpendSharedControlStyles(colors),
     frameCard: {
       backgroundColor: colors.fieldMuted,
       borderColor: colors.border,
@@ -985,9 +981,6 @@ export function createSpendStyles(colors: ThemeColors) {
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
       lineHeight: 18,
-    },
-    frameValuePos: {
-      color: colors.primary,
     },
     /*
      * The card is read in bands — filters, then the chart, then the
@@ -1084,17 +1077,27 @@ export function createSpendStyles(colors: ThemeColors) {
       fontSize: typography.caption,
       lineHeight: typography.captionLineHeight,
     },
+    /*
+     * The month's answer, so it gets what every other amount on this card
+     * already has: tabular digits, so it lines up under the two bar totals it
+     * is the difference of, and a line box of its own — the #2630 clipping
+     * class, which happy-dom cannot see.
+     */
     duoBalanceLeft: {
       color: pickThemed(colors, colors.accentSoft, colors.primary),
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
     },
     duoBalanceShort: {
       color: colors.danger,
       fontFamily: typography.family,
       fontSize: typography.body,
+      fontVariant: ["tabular-nums"],
       fontWeight: typography.actionWeight,
+      lineHeight: typography.bodyLineHeight,
     },
     /** One direction's categories, headed only when both are on screen. */
     groupWrap: {

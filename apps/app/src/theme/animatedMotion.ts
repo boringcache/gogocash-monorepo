@@ -1,4 +1,11 @@
-import { Animated, type EasingFunction } from "react-native";
+import type { ComponentProps, ComponentType } from "react";
+import {
+  Animated,
+  Pressable,
+  type EasingFunction,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { motion } from "@mobile/theme/motion";
 
@@ -140,4 +147,77 @@ export function runFadeSlideTiming({
       toValue: visible ? 0 : slideOffset,
     }),
   ]);
+}
+
+/**
+ * A Pressable whose own style can carry an Animated value.
+ *
+ * The house pattern so far wraps a pressable's CONTENT in an `Animated.View`
+ * (CustomerAuthScreen's checkmarks, CustomerHomeScreen's chevron). That works
+ * for a glyph inside a fixed box and is wrong for a segment pill or a category
+ * chip, where the thing that should move is the pill itself — scaling only its
+ * label leaves the border sitting still around a shrinking word.
+ *
+ * One shared animated component rather than one per screen: Animated caches
+ * per wrapped component, and two wrappers of Pressable is two caches.
+ *
+ * Pressable's function-style `style` prop — `({ pressed }) => ...` — is NOT
+ * supported here: `Animated.createAnimatedComponent` cannot read a function
+ * style, and silently mis-renders if given one. `AnimatedPressableProps`
+ * below narrows `style` to the array/object shape Animated can actually
+ * read, so the function arm is a compile error here, not just a warning in
+ * this comment.
+ */
+type AnimatedPressableProps = Omit<ComponentProps<typeof Pressable>, "style"> & {
+  style?: Animated.WithAnimatedValue<StyleProp<ViewStyle>>;
+};
+
+export const AnimatedPressable: ComponentType<AnimatedPressableProps> =
+  Animated.createAnimatedComponent(Pressable);
+
+/** The three fields `motion.spring.*` carries; also what Animated.spring reads. */
+type SpringPhysics = {
+  readonly damping: number;
+  readonly mass: number;
+  readonly stiffness: number;
+};
+
+type SpringTransformConfig = {
+  toValue: number;
+  /** Defaults to `snappy` — arrives and stops. Overshoot is opt-in. */
+  spring?: SpringPhysics;
+  reducedMotion?: boolean;
+};
+
+/**
+ * One spring flight on a transform value.
+ *
+ * These numbers trace back to reanimated's `withSpring` tuning conventions.
+ * Animated.spring reads the same three fields, and these screens have no
+ * reanimated: same physics, the house's own driver.
+ *
+ * Reduced motion snaps at CONSTRUCTION, not at start: the caller sets the dip
+ * before starting the flight, so deferring the snap would show the dip for a
+ * frame to exactly the member who asked not to see it.
+ */
+export function runSpringTransform(
+  value: Animated.Value,
+  {
+    toValue,
+    spring = motion.spring.snappy,
+    reducedMotion = false,
+  }: SpringTransformConfig,
+): Animated.CompositeAnimation {
+  if (reducedMotion) {
+    value.setValue(toValue);
+    return Animated.parallel([]);
+  }
+
+  return Animated.spring(value, {
+    damping: spring.damping,
+    mass: spring.mass,
+    stiffness: spring.stiffness,
+    toValue,
+    useNativeDriver: motion.useNativeDriver,
+  });
 }
