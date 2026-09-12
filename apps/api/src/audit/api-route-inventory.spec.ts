@@ -387,17 +387,21 @@ describe('API route inventory', () => {
     // from: whoever can see the total can see the lines that made it. Read
     // only; it credits nothing.
     // +1 controller / +1 path / +1 total / +1 public 2026-09-11:
-    // SponsorMissionsController GET /sponsor/missions/live (#2465)
-    // +0 controllers / +5 paths / +5 total / +5 role_gated 2026-09-11:
-    // #2466 month-close CSVs + CPA create/submit-signoff/signoff under /admin/sponsors. — public
+    // SponsorMissionsController GET /sponsor/missions/live (#2465) — public
     // Quest-board feed of live + badge-gated missions with /go codes only.
     // No destination_url; no Partner Connect events scaffold.
+    // +0 controllers / +5 paths / +5 total / +5 role_gated 2026-09-11:
+    // #2466 month-close CSVs + CPA create/submit-signoff/signoff under /admin/sponsors.
+    // +0 controllers / +1 path / +1 total / +1 authenticated
+    // 2026-09-11: GET /notifications/activity (#2302) — the member's own money
+    // and account events. Same guard pair as the preference routes it sits
+    // beside; the subject comes from the token, never from the query.
     expect(inventory.counts).toEqual({
-      total: 536,
+      total: 537,
       controllers: 81,
-      paths: 462,
+      paths: 463,
       public: 86,
-      authenticated: 119,
+      authenticated: 120,
       role_gated: 324,
       partner_scoped: 1,
       internal: 6,
