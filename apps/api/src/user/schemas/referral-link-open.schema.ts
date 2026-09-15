@@ -28,6 +28,15 @@ export type ReferralLinkOpenDocument = HydratedDocument<ReferralLinkOpen>;
  *
  * The code itself is not personal data of the OPENER — it identifies the
  * INVITER, who is a member and already owns it publicly on their own link.
+ *
+ * SUPERSEDED IN PART, 2026-09-15. The owner changed the call the following day:
+ * a visiting friend now also gets a temporary, self-deleting identity so the
+ * dead spot in the flow can actually be found. That lives in `ReferralVisit`,
+ * beside this, and everything above still describes THIS collection exactly —
+ * it identifies nobody and it never will. What is no longer certain is the last
+ * consequence: for a friend whose phone sent the consent header, repeat opens
+ * can now be told from repeat people, and joining an open to a later signup
+ * becomes possible rather than structurally impossible.
  */
 @Schema({ timestamps: true, collection: 'referrallinkopens' })
 export class ReferralLinkOpen {
