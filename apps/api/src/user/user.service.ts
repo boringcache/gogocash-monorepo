@@ -23,8 +23,13 @@ import {
 } from './referral-share';
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
+import { convertReferralVisitToMember } from './referral-visit-conversion';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
-import { recordReferralVisitStep } from './referral-visit';
+import {
+  type ClientReportableReferralStep,
+  isClientReportableReferralStep,
+  recordReferralVisitStep,
+} from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
@@ -432,6 +437,78 @@ export class UserService {
     if (input.resolved) {
       await recordReferralVisitStep(deps, { ...base, step: 'inviter_shown' });
     }
+  }
+
+  /**
+   * A friend got one step further through an invitation.
+   *
+   * Everything after the landing, reported by the browser because the server
+   * cannot see it: one request looks the same whether a banner appeared or a
+   * button was tapped. The step is re-checked against the client-reportable
+   * allow-list here as well as in the DTO — this method is reachable from any
+   * caller, and the list is the boundary that stops a public endpoint claiming
+   * somebody became a member.
+   *
+   * Never throws, by the same contract as the landing beacon: the friend is
+   * mid-signup and nothing they see depends on this.
+   */
+  async recordReferralStep(input: {
+    value?: string | null;
+    step?: string | null;
+    consentId?: string | null;
+    viewId?: string | null;
+    userAgent?: string | null;
+  }): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+    if (!isClientReportableReferralStep(input.step)) return;
+
+    const referralCode = normalizeReferralLinkValue(input.value);
+    if (!referralCode) return;
+
+    await recordReferralVisitStep(
+      {
+        funnelModel: this.referralFunnelDayModel,
+        visitModel: this.referralVisitModel,
+      },
+      {
+        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+        device: referralVisitDevice(input.userAgent),
+        referralCode,
+        step: input.step as ClientReportableReferralStep,
+        viewId: input.viewId ?? null,
+      },
+    );
+  }
+
+  /**
+   * A visitor became a member (B2).
+   *
+   * Called from the one moment the server certainly holds an install id and a
+   * user id together — the sign-in that mints a session. Best-effort by the same
+   * contract as the consent account-link beside it: identity plumbing must never
+   * block or roll back a sign-in.
+   */
+  async convertReferralVisitOnSignIn(input: {
+    consentId?: string | null;
+    userId?: string | null;
+    userAgent?: string | null;
+  }): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+
+    await convertReferralVisitToMember(
+      {
+        funnelModel: this.referralFunnelDayModel,
+        visitModel: this.referralVisitModel,
+      },
+      {
+        consentGranted: await this.hasReferralTrackingConsent(input.consentId),
+        consentId: input.consentId,
+        device: referralVisitDevice(input.userAgent),
+        userId: input.userId,
+      },
+    );
   }
 
   /**

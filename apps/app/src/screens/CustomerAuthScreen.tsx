@@ -118,11 +118,7 @@ import {
   requestTelegramLogin,
 } from "@mobile/auth/telegramLogin";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
-import {
-  fetchReferrerCard,
-  type ReferrerCard,
-} from "@mobile/auth/referrerCard";
-import { ReferrerInviteCard } from "@mobile/components/ReferrerInviteCard";
+import { reportReferralStep } from "@mobile/auth/referralStep";
 import {
   beginMobileAuthIntent,
   buildDemoMobileSession,
@@ -1585,27 +1581,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     [reducedMotion],
   );
 
-  // Who invited you. Decoration only: the lookup never blocks the form, and any
-  // failure leaves `referrerCard` null so the card simply does not render.
-  const [referrerCard, setReferrerCard] = useState<ReferrerCard | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const referralId = await peekPendingReferralId();
-      if (!referralId) {
-        return;
-      }
-      const card = await fetchReferrerCard({ apiUrl: env.apiUrl, referralId });
-      if (!cancelled) {
-        setReferrerCard(card);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [env.apiUrl]);
-
   const handleSocialSignIn = (provider: SocialProvider) => {
+    // An invited friend has started actually signing up. Reports nothing for a
+    // visit that came from no invitation.
+    reportReferralStep({ apiUrl: env.apiUrl, step: "signup_started" });
     if (socialBusyProviderId || isAuthOperationInFlight()) {
       return;
     }
@@ -2547,11 +2526,6 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   <Text style={styles.formTitle}>{title}</Text>
                   <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
                 </View>
-
-                <ReferrerInviteCard
-                  avatarUrl={referrerCard?.avatarUrl ?? null}
-                  username={referrerCard?.username}
-                />
 
                 {shouldShowLineAppLoginNotice(mode) ? (
                   <View
