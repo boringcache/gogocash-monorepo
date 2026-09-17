@@ -41,6 +41,21 @@ import {
 import { ReferralFunnelDay } from './schemas/referral-funnel-day.schema';
 import { referralVisitDevice } from './referral-device';
 import { convertReferralVisitToMember } from './referral-visit-conversion';
+import { routeConfirmsInviter } from './referral-attribution';
+import { recordReferralCodeEntry } from './referral-code-entry';
+import { resolveReferralCodeToUserId } from './referral-code.util';
+import {
+  type ReferralNameInviterRefusal,
+  decideNameInviter,
+} from './referral-name-inviter';
+import {
+  ReferralCodeEntry,
+  type ReferralCodeEntryDocument,
+} from './schemas/referral-code-entry.schema';
+import {
+  type ReferralMemberStep,
+  recordReferralMemberStep,
+} from './referral-member-step';
 import { isReferralViewTrackingEnabled } from './referral-view-id';
 import {
   type ClientReportableReferralStep,
@@ -323,6 +338,9 @@ export class UserService {
     @InjectModel(ReferralFunnelDay.name)
     private readonly referralFunnelDayModel?: Model<ReferralFunnelDay>,
     @Optional()
+    @InjectModel(ReferralCodeEntry.name)
+    private readonly referralCodeEntryModel?: Model<ReferralCodeEntryDocument>,
+    @Optional()
     @InjectModel(ReferralShare.name)
     private readonly referralShareModel?: Model<ReferralShare>,
     /*
@@ -537,6 +555,44 @@ export class UserService {
   }
 
   /**
+   * How far an invited friend got AFTER signing up.
+   *
+   * The visitor funnel ends at `signup_completed`, which is one step short of
+   * the only outcome that pays anybody: nobody earns at signup, the inviter
+   * earns a share of the friend's approved cashback. These steps carry the same
+   * thread forward to that moment, so an invitation can be told apart from an
+   * invitation that was worth something.
+   *
+   * Keyed by the member rather than the install, because by now the install may
+   * be long gone — a friend verifying a phone a week later is usually on a
+   * fresh session. Best-effort by the same contract as every other write here:
+   * a member is moving money, and no part of that may fail for a funnel row.
+   */
+  async recordReferralMemberStepFor(
+    userId: Types.ObjectId | string | undefined | null,
+    step: ReferralMemberStep,
+  ): Promise<void> {
+    if (!this.referralVisitModel || !this.referralFunnelDayModel) return;
+    if (!isReferralViewTrackingEnabled()) return;
+
+    const id =
+      userId instanceof Types.ObjectId
+        ? userId
+        : typeof userId === 'string' && Types.ObjectId.isValid(userId)
+          ? new Types.ObjectId(userId)
+          : null;
+    if (!id) return;
+
+    await recordReferralMemberStep(
+      {
+        funnelModel: this.referralFunnelDayModel,
+        visitModel: this.referralVisitModel,
+      },
+      { step, userId: id },
+    );
+  }
+
+  /**
    * "Somebody invited me, and it was not counted" (C3).
    *
    * Files a request; it pays nothing and changes nothing about who earns from
@@ -626,9 +682,25 @@ export class UserService {
      * The write itself lives beside the settle path — one readable place for
      * every change to who earns from whom.
      */
+    /*
+     * Ask our own funnel before writing this down as somebody's word.
+     *
+     * An inviter naming a friend is the only attribution nobody vouches for —
+     * the friend is never asked. The owner chose to credit it anyway AND to
+     * record which ones were proven, so abuse would be visible rather than
+     * invisible. This is the only moment that difference can be established:
+     * afterwards the row looks identical either way.
+     *
+     * A failed lookup answers `inviter_reported`, never an error. The evidence
+     * label is a note on an audit row; it must not be able to stop a credit
+     * the rules already allowed.
+     */
+    const evidence = await this.routeEvidenceFor(friendId, inviterId);
+
     const { credited } = await creditReferralClaimNow(
       { claimModel: this.referralClaimModel, userModel: this.userModel },
       {
+        evidence,
         friendId,
         inviterId,
         masked,
@@ -639,6 +711,137 @@ export class UserService {
     if (!credited) return { filed: false, reason: 'already_referred' };
 
     return { filed: true };
+  }
+
+  /**
+   * "Who invited you?" — the friend's own answer (owner call 2026-09-17).
+   *
+   * The strongest attribution we can collect. A route row is an observation and
+   * cannot be faked from outside, but it is still a coincidence of clicks; the
+   * inviter's report has nobody vouching for it at all. This is the one person
+   * with no incentive to lie, deliberately saying so.
+   *
+   * EVERY ATTEMPT IS RECORDED, right or wrong. A code one character off a real
+   * one is an invitation that happened and was missed, and it is only findable
+   * afterwards if it was written down at the time — the owner's call, and the
+   * reason a refusal still leaves a row behind.
+   *
+   * The credit goes through `creditReferralClaimNow` like every other path, so
+   * an existing inviter is never overwritten and the condition rides in the
+   * update filter rather than only in a read before it.
+   */
+  async nameMyInviter(input: { userId: string; code: string }): Promise<{
+    named: boolean;
+    reason?: ReferralNameInviterRefusal | 'already_pending';
+  }> {
+    const friendIdRaw = typeof input.userId === 'string' ? input.userId : '';
+    if (!Types.ObjectId.isValid(friendIdRaw)) {
+      return { named: false, reason: 'not_found' };
+    }
+    const friendId = new Types.ObjectId(friendIdRaw);
+
+    const friend = await this.userModel
+      .findById(friendId)
+      .select('referred_by createdAt')
+      .lean()
+      .exec();
+
+    const resolvedInviterId = await resolveReferralCodeToUserId(
+      this.userModel,
+      input.code,
+    );
+
+    /*
+     * Written before the decision, not after. The evidence the owner asked for
+     * is precisely the attempt that FAILS, so recording it only on success
+     * would keep the rows nobody needs and throw away the ones that matter.
+     */
+    if (this.referralCodeEntryModel) {
+      await recordReferralCodeEntry(
+        { entryModel: this.referralCodeEntryModel },
+        {
+          resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+          source: 'named_after',
+          typed: input.code,
+          userId: friendId,
+        },
+      );
+    }
+
+    const decision = decideNameInviter({
+      accountCreatedAt: (friend as { createdAt?: unknown } | null)?.createdAt,
+      friendId: friendId.toHexString(),
+      now: new Date(),
+      referredBy: (friend as { referred_by?: unknown } | null)?.referred_by,
+      resolvedInviterId: resolvedInviterId?.toHexString() ?? null,
+    });
+    if (decision.ok !== true) {
+      return { named: false, reason: decision.reason };
+    }
+
+    if (!this.referralClaimModel) {
+      return { named: false, reason: 'not_found' };
+    }
+
+    const { credited } = await creditReferralClaimNow(
+      { claimModel: this.referralClaimModel, userModel: this.userModel },
+      {
+        evidence: 'friend_named',
+        friendId,
+        inviterId: resolvedInviterId!.toHexString(),
+        // No detail of anybody is masked here: the friend named a CODE, which
+        // is the inviter's own public identifier, so there is nothing to hide.
+        masked: '',
+        namedBy: '',
+        now: new Date(),
+      },
+    );
+    if (!credited) return { named: false, reason: 'already_referred' };
+
+    return { named: true };
+  }
+
+  /**
+   * `route` when our own funnel watched this friend arrive on this inviter's
+   * invite, `inviter_reported` otherwise.
+   *
+   * Reads the inviter's own code and compares it against the friend's
+   * converted funnel rows. Both link shapes are checked: the newer `?ref=`
+   * links carry the six-character code and the older `?referral_id=` links
+   * carry the raw id, and plenty of the second are still in circulation.
+   *
+   * Never throws and never blocks. If the funnel is off, unreachable, or has
+   * no row, the honest answer is that nobody vouched for this — which is
+   * exactly what `inviter_reported` says.
+   */
+  private async routeEvidenceFor(
+    friendId: Types.ObjectId,
+    inviterId: string,
+  ): Promise<'route' | 'inviter_reported'> {
+    if (!this.referralVisitModel) return 'inviter_reported';
+    try {
+      const inviter = await this.userModel
+        .findById(inviterId)
+        .select('referral_code')
+        .lean()
+        .exec();
+      const visits = await this.referralVisitModel
+        .find({ converted_user_id: friendId })
+        .select('referral_code converted_at')
+        .lean()
+        .exec();
+
+      return routeConfirmsInviter({
+        inviterCode: (inviter as { referral_code?: string } | null)
+          ?.referral_code,
+        inviterId,
+        visits: visits as { converted_at?: unknown; referral_code?: unknown }[],
+      })
+        ? 'route'
+        : 'inviter_reported';
+    } catch {
+      return 'inviter_reported';
+    }
   }
 
   /**
@@ -985,6 +1188,16 @@ export class UserService {
       );
       if (updated) {
         await this.enqueueReferralPhoneVerifiedRecovery(updated);
+        /*
+         * Recorded for EVERY verified friend, not only one who already has an
+         * inviter. A friend who verified a phone and still has nobody credited
+         * is precisely the row the backward check exists to find, so gating
+         * this on `referred_by` would hide the cases worth looking at.
+         */
+        await this.recordReferralMemberStepFor(
+          (updated as { _id?: Types.ObjectId })._id,
+          'phone_verified',
+        );
       }
       return updated;
     } catch (error) {
