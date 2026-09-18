@@ -285,6 +285,10 @@ export function captureLineAuthReturnHref(
  * When LINE/LIFF returns to the Endpoint URL (or any non-callback path) with
  * OAuth params, build a same-origin handoff onto `/auth/line-callback` so
  * `resumeLineLogin()` can finish the exchange.
+ *
+ * Copies return params via URLSearchParams so nested `?` is `%3F`. LIFF
+ * v2.31.1 (7 Oct 2026) stopped rewriting raw `?` in values to `&` in the LIFF
+ * browser; encoding is still required.
  */
 export function buildLineAuthCallbackHandoffUrl(
   currentHref: string,
