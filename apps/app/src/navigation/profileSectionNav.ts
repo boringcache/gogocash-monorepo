@@ -46,6 +46,10 @@ const PROFILE_SECTION_PREFIXES = [
   "/subscription",
   "/pricing",
   "/billing",
+  // FAQs renders the desktop rail so its accordion submenu is visible where
+  // the answers are — a submenu that only exists on other pages is a launcher,
+  // not navigation.
+  "/faqs",
 ] as const;
 
 export function isProfileSectionPath(pathname: string | null | undefined): boolean {
@@ -137,6 +141,62 @@ export function isGoGoTrackSubNavItemActive(pathname: string, href: string): boo
 /** Keep the GoGoTrack accordion expanded whenever the user is on a GoGoTrack route. */
 export function shouldAutoExpandGoGoTrackSubNav(pathname: string | null | undefined): boolean {
   return isGoGoTrackSectionHubActive(pathname);
+}
+
+/**
+ * FAQs rail accordion (same submenu pattern as Profile): one sub-item per
+ * FAQ group, addressed by ?section=. The page drops unknown sections to its
+ * top rather than stranding the member, so parsing is total but nullable.
+ */
+export type FaqsSectionId = "cashback" | "referral" | "membership";
+
+const FAQS_SECTION_IDS: readonly FaqsSectionId[] = [
+  "cashback",
+  "referral",
+  "membership",
+];
+
+export function parseFaqsSectionParam(param: unknown): FaqsSectionId | null {
+  const first = Array.isArray(param) ? param[0] : param;
+  if (typeof first !== "string") {
+    return null;
+  }
+  return (FAQS_SECTION_IDS as readonly string[]).includes(first)
+    ? (first as FaqsSectionId)
+    : null;
+}
+
+export function buildFaqsSectionHref(section: FaqsSectionId): string {
+  return `/faqs?section=${section}`;
+}
+
+/** Keep the FAQs accordion expanded whenever the user is on /faqs. */
+export function shouldAutoExpandFaqsSubNav(
+  pathname: string | null | undefined,
+): boolean {
+  if (!pathname) {
+    return false;
+  }
+  return matchesPrefix(pathname.split("?")[0]!, "/faqs");
+}
+
+/**
+ * Active state for an FAQs sub-item: on /faqs AND the selected section.
+ * A bare /faqs (no section) highlights nothing — the page top belongs to no
+ * single group.
+ */
+export function isFaqsSubNavItemActive(
+  pathname: string | null | undefined,
+  section: FaqsSectionId | null,
+  href: string,
+): boolean {
+  if (!pathname || !section) {
+    return false;
+  }
+  return (
+    matchesPrefix(pathname.split("?")[0]!, "/faqs") &&
+    href === buildFaqsSectionHref(section)
+  );
 }
 
 /** Active state for a top-level rail menu item (Profile row uses the hub check). */

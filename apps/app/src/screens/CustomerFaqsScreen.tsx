@@ -1,7 +1,21 @@
-import { useRouter } from "expo-router";
-import { StyleSheet, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useRef } from "react";
+import {
+  findNodeHandle,
+  StyleSheet,
+  View,
+  type ScrollView,
+} from "react-native";
 
 import { CustomerFaqAccordion } from "@mobile/components/CustomerFaqAccordion";
+import {
+  faqSectionAnchorTestId,
+  scrollFaqSectionIntoView,
+} from "@mobile/faq/faqSectionFocus";
+import {
+  parseFaqsSectionParam,
+  type FaqsSectionId,
+} from "@mobile/navigation/profileSectionNav";
 import { ProfileSubPageFrame } from "@mobile/components/ProfileSubPageFrame";
 import { ShortcutCardGroup } from "@mobile/components/ShortcutCardGroup";
 import { customerFaqGroups } from "@mobile/design/faqCatalog";
@@ -37,6 +51,32 @@ export function CustomerFaqsScreen() {
   const groups = customerFaqGroups({
     referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
   });
+  // Rail submenu deep-links (?section=): scroll to the group, or stay at the
+  // page top for a bare /faqs. Group Views register here for the native
+  // measure-layout path; web scrolls by anchor testID instead.
+  const params = useLocalSearchParams<{ section?: string | string[] }>();
+  const section = parseFaqsSectionParam(params.section);
+  const pageScrollRef = useRef<ScrollView | null>(null);
+  const groupRefs = useRef(new Map<FaqsSectionId, View>());
+  useEffect(() => {
+    if (!section) {
+      return;
+    }
+    scrollFaqSectionIntoView(section, () => {
+      const scroll = pageScrollRef.current;
+      const anchor = groupRefs.current.get(section);
+      if (!scroll || !anchor) return;
+      const scrollHandle = findNodeHandle(scroll);
+      if (!scrollHandle) return;
+      anchor.measureLayout(
+        scrollHandle,
+        (_x, y) => {
+          scroll.scrollTo({ animated: true, y: Math.max(0, y - 16) });
+        },
+        () => undefined,
+      );
+    });
+  }, [section]);
 
   /*
    * The frame's default back row is a fixed Link to /profile, which is right only for a
@@ -53,9 +93,24 @@ export function CustomerFaqsScreen() {
   };
 
   return (
-    <ProfileSubPageFrame onBackPress={goBackFromFaqs} title={tc("FAQs")}>
+    <ProfileSubPageFrame
+      onBackPress={goBackFromFaqs}
+      scrollRef={pageScrollRef}
+      title={tc("FAQs")}
+    >
       {groups.map((group) => (
-        <View key={group.heading} style={styles.group}>
+        <View
+          key={group.heading}
+          ref={(node) => {
+            if (node) {
+              groupRefs.current.set(group.id, node);
+            } else {
+              groupRefs.current.delete(group.id);
+            }
+          }}
+          style={styles.group}
+          testID={faqSectionAnchorTestId(group.id)}
+        >
           <Text style={styles.groupHeading}>{tc(group.heading)}</Text>
           <CustomerFaqAccordion items={group.items} />
         </View>

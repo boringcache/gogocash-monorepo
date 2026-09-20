@@ -603,6 +603,7 @@
   "mobileGoLinkActivationFailed": "ไม่สามารถเปิดใช้การติดตามเงินคืนได้ โปรดลองอีกครั้ง",
   "mobileMissingOrderClaimReference": "หมายเลขอ้างอิง: {id}",
   "mobileWithdrawUncertainResult": "การเชื่อมต่อขัดข้อง คำขอถอนเงินของคุณอาจได้รับการดำเนินการแล้ว โปรดตรวจสอบวอลเล็ตก่อนลองอีกครั้ง",
+  "mobileFaqCashbackGroup": "คำถามเกี่ยวกับเงินคืน",
   "mobileGoLinkLinkUnresolved": "เราไม่สามารถตรวจสอบปลายทางของลิงก์นี้ได้",
   "mobileGoLinkLinkUnresolvedHint": "โปรดคัดลอกลิงก์แล้วลองใหม่อีกครั้ง ระบบต้องทราบปลายทางของลิงก์จึงจะติดตามเงินคืนได้",
   "mobileGoLinkCoverageCheckFailed": "เราไม่สามารถตรวจสอบเงินคืนสำหรับลิงก์นี้ได้",

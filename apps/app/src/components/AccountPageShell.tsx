@@ -1,4 +1,4 @@
-import { Link, usePathname } from "expo-router";
+import { Link, useLocalSearchParams, usePathname } from "expo-router";
 import {
   Banknote as BanknoteIcon,
   ChevronDown as ChevronDownIcon,
@@ -39,11 +39,16 @@ import { useCopy } from "@mobile/i18n/useCopy";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { normalizePathname } from "@mobile/auth/routeGuard";
 import {
+  buildFaqsSectionHref,
+  isFaqsSubNavItemActive,
   isProfileMenuItemActive,
   isProfileSectionPath,
   isProfileSubNavItemActive,
+  parseFaqsSectionParam,
+  shouldAutoExpandFaqsSubNav,
   shouldAutoExpandProfileSubNav,
 } from "@mobile/navigation/profileSectionNav";
+import { customerFaqGroups } from "@mobile/design/faqCatalog";
 import { GoGoPassAvatar } from "@mobile/components/GoGoPassAvatar";
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
@@ -59,7 +64,11 @@ import {
 } from "@mobile/components/bottomNavScrollCollapse";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { FeatureBetaBadge } from "@mobile/components/FeatureBetaBadge";
-import { profileRowShowsBeta, useSessionAppChrome } from "@mobile/navigation/appChrome";
+import {
+  profileRowShowsBeta,
+  resolveMarketLiveFeature,
+  useSessionAppChrome,
+} from "@mobile/navigation/appChrome";
 import { useProductAccessMe } from "@mobile/productAccess";
 import {
   getAccountShellFrameMetrics,
@@ -427,6 +436,19 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   const profileMenuItems = useLegalProfileMenuItems();
   const chrome = useSessionAppChrome();
   const access = useProductAccessMe();
+  // FAQs accordion (same submenu pattern as Profile): one sub-item per FAQ
+  // group, addressed by ?section=. Groups already carry the market's referral
+  // gate, so no second filter pass here.
+  const { section: faqsSectionParam } = useLocalSearchParams<{
+    section?: string | string[];
+  }>();
+  const faqsSection = parseFaqsSectionParam(faqsSectionParam);
+  const [faqsSubOpen, setFaqsSubOpen] = useState(() =>
+    shouldAutoExpandFaqsSubNav(pathname),
+  );
+  const faqsGroups = customerFaqGroups({
+    referralLive: resolveMarketLiveFeature(chrome.features.referral, true),
+  });
 
   return (
     <View style={styles.desktopRail}>
@@ -478,6 +500,67 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
                               {tc(sub.label)}
                             </Text>
                             {profileRowShowsBeta(sub.href, chrome) ? <FeatureBetaBadge /> : null}
+                          </View>
+                        </MotionPressable>
+                      </Link>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+          );
+        }
+
+        // "FAQs" is an accordion that reveals one sub-item per FAQ group,
+        // mirroring the Profile hub sub-nav above.
+        if (item.href === "/faqs") {
+          return (
+            <View key={item.label} style={styles.railAccordion}>
+              <MotionPressable
+                accessibilityLabel={label}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: faqsSubOpen, selected: active }}
+                onPress={() => setFaqsSubOpen((open) => !open)}
+                pressScale={0.98}
+                style={StyleSheet.flatten([styles.railRow, active ? styles.railRowActive : null])}
+              >
+                <Icon color={iconColor} size={22} strokeWidth={typography.iconStrokeWidth} />
+                <Text style={[styles.railLabel, active ? styles.railLabelActive : null]}>{label}</Text>
+                {faqsSubOpen ? (
+                  <ChevronUpIcon color={iconColor} size={20} strokeWidth={typography.iconStrokeWidth} />
+                ) : (
+                  <ChevronDownIcon color={iconColor} size={20} strokeWidth={typography.iconStrokeWidth} />
+                )}
+              </MotionPressable>
+              {faqsSubOpen ? (
+                <View style={styles.railSubNav}>
+                  {faqsGroups.map((group) => {
+                    const subHref = buildFaqsSectionHref(group.id);
+                    const subActive = isFaqsSubNavItemActive(
+                      pathname,
+                      faqsSection,
+                      subHref,
+                    );
+                    return (
+                      <Link
+                        asChild
+                        href={{ pathname: "/faqs", params: { section: group.id } } as never}
+                        key={group.id}
+                      >
+                        <MotionPressable
+                          accessibilityLabel={tc(group.subLabel)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: subActive }}
+                          pressScale={0.98}
+                          style={StyleSheet.flatten([
+                            styles.railSubRow,
+                            subActive ? styles.railSubRowActive : null,
+                          ])}
+                        >
+                          <View style={{ alignItems: "center", flexDirection: "row", flex: 1 }}>
+                            <Text style={[styles.railSubLabel, subActive ? styles.railSubLabelActive : null]}>
+                              {tc(group.subLabel)}
+                            </Text>
                           </View>
                         </MotionPressable>
                       </Link>

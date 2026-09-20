@@ -52,7 +52,15 @@ export const MEMBERSHIP_FAQ_ITEMS: readonly CustomerFaqItem[] = [
 const MEMBERSHIP_FAQ_HEADING = "Billing & membership FAQ";
 
 export type CustomerFaqGroup = {
+  /** Stable section id — rail sub-nav hrefs and the ?section= anchor. */
+  readonly id: "cashback" | "referral" | "membership";
   readonly heading: string;
+  /**
+   * Short rail sub-nav label. Groups 2–3 reuse their (already translated)
+   * headings; group 1's heading is a full sentence, so it gets its own
+   * catalogued label instead.
+   */
+  readonly subLabel: string;
   readonly items: readonly CustomerFaqItem[];
 };
 
@@ -69,18 +77,29 @@ export function customerFaqGroups(
   options: { referralLive?: boolean } = {},
 ): readonly CustomerFaqGroup[] {
   const { referralLive = true } = options;
-  return [
-    { heading: webMissingOrdersPage.faqTitle, items: webMissingOrdersPage.faqs },
+  const groups: CustomerFaqGroup[] = [
+    {
+      heading: webMissingOrdersPage.faqTitle,
+      id: "cashback",
+      items: webMissingOrdersPage.faqs,
+      subLabel: "Cashback FAQs",
+    },
+  ];
+  if (referralLive) {
     // A market with referral hidden drops the group entirely rather than
     // answering questions about a programme it does not run.
-    ...(referralLive
-      ? [
-          {
-            heading: webReferralPage.faq.title,
-            items: referralFaqItems(),
-          },
-        ]
-      : []),
-    { heading: MEMBERSHIP_FAQ_HEADING, items: MEMBERSHIP_FAQ_ITEMS },
-  ];
+    groups.push({
+      heading: webReferralPage.faq.title,
+      id: "referral",
+      items: referralFaqItems(),
+      subLabel: webReferralPage.faq.title,
+    });
+  }
+  groups.push({
+    heading: MEMBERSHIP_FAQ_HEADING,
+    id: "membership",
+    items: MEMBERSHIP_FAQ_ITEMS,
+    subLabel: MEMBERSHIP_FAQ_HEADING,
+  });
+  return groups;
 }

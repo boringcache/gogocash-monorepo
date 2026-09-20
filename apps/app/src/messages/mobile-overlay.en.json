@@ -603,6 +603,7 @@
   "mobileGoLinkActivationFailed": "Cashback tracking could not be activated. Please try again.",
   "mobileMissingOrderClaimReference": "Reference ID: {id}",
   "mobileWithdrawUncertainResult": "Connection interrupted. Your withdrawal may have been received — check your wallet before trying again.",
+  "mobileFaqCashbackGroup": "Cashback FAQs",
   "mobileGoLinkLinkUnresolved": "We couldn't check where this link leads.",
   "mobileGoLinkLinkUnresolvedHint": "Copy the link again and retry. Cashback can't be tracked without the destination.",
   "mobileGoLinkCoverageCheckFailed": "We couldn't check cashback for this link.",
