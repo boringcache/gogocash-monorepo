@@ -90,6 +90,47 @@ export class ReferralProgramme {
   @Prop({ type: Boolean, required: false })
   referral_bonus_paused?: boolean;
 
+  /**
+   * When the referral bonus programme started paying.
+   *
+   * System-stamped, not operator-edited, and deliberately absent from the
+   * editable field list: it is a record of something that happened, not a
+   * setting. Written once, the first time the bonus is seen switched on, and
+   * never rewritten — a pause and restart must not move a line that decides
+   * which purchases were ever eligible.
+   */
+  @Prop({ type: Date, required: false })
+  inviter_bonus_started_at?: Date;
+
+  /**
+   * A special bonus earning period. Both ends inclusive, both required for the
+   * period to mean anything — half a period is no period.
+   *
+   * Inside it the per-friend limit does not apply to friends who JOINED inside
+   * it, on purchases APPROVED inside it. The payouts it produces are marked on
+   * the audit row so they never spend that friend's ordinary allowance once
+   * the period closes.
+   */
+  @Prop({ type: Date, required: false })
+  bonus_period_starts_at?: Date;
+
+  @Prop({ type: Date, required: false })
+  bonus_period_ends_at?: Date;
+
+  /**
+   * The campaign's own limits, active only while it runs.
+   *
+   * Absent means the campaign says nothing about that number and the everyday
+   * one applies inside the window too. A ZERO on conversions means "no limit",
+   * the way a zero on a ceiling means "no ceiling"; the everyday conversions
+   * field refuses a zero, so the two can never be confused.
+   */
+  @Prop({ type: Number, required: false, min: 0 })
+  bonus_period_max_conversions?: number;
+
+  @Prop({ type: Number, required: false, min: 0 })
+  bonus_period_max_cap?: number;
+
   /** Who last changed the words a member reads. Never blank on a real save. */
   @Prop({ type: String, required: false })
   updated_by?: string;

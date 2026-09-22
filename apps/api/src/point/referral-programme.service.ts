@@ -1,9 +1,18 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 
 import type { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
-import { REFERRAL_BONUS_DEFAULT_PERCENT } from './referral-bonus';
+import {
+  REFERRAL_BONUS_DEFAULT_PERCENT,
+  isReferralBonusEnabled,
+} from './referral-bonus';
+import { planStartLineStamp, readStoredDate } from './referral-bonus-launch';
 import {
   REFERRAL_COPY_FIELDS,
   resolveReferralProgrammeOverrides,
@@ -16,6 +25,7 @@ import {
 import { ReferralProgramme } from './schemas/referral-programme.schema';
 import {
   resolveInviterRewardSettings,
+  validateBonusPeriodPatch,
   validateInviterRewardPatch,
   type InviterRewardSettings,
 } from './referral-reward-settings';
@@ -36,6 +46,26 @@ const REFERRAL_REWARD_FIELDS = [
   'referral_bonus_paused',
 ] as const;
 
+/**
+ * The campaign's own fields, kept apart from the everyday numbers above.
+ *
+ * Two reasons they cannot share that loop: two of them are DATES, which the
+ * numeric branch would drop on the floor, and all four must be CLEARABLE — an
+ * operator switching a campaign off sends nulls, and a null has to remove the
+ * stored value rather than being ignored as "not a number".
+ */
+const REFERRAL_CAMPAIGN_FIELDS = [
+  'bonus_period_starts_at',
+  'bonus_period_ends_at',
+  'bonus_period_max_conversions',
+  'bonus_period_max_cap',
+] as const;
+
+const REFERRAL_CAMPAIGN_DATE_FIELDS = new Set<string>([
+  'bonus_period_starts_at',
+  'bonus_period_ends_at',
+]);
+
 export interface ReferralProgrammeForAdmin {
   referral_bonus_percent: number;
   copy: ReferralProgrammeCopy;
@@ -55,7 +85,9 @@ export interface ReferralProgrammeForAdmin {
  * the state that produces a card promising a number nobody is paying.
  */
 @Injectable()
-export class ReferralProgrammeService {
+export class ReferralProgrammeService implements OnModuleInit {
+  private readonly logger = new Logger(ReferralProgrammeService.name);
+
   constructor(
     @InjectModel('FeeRate')
     private readonly feeRateModel: Model<FeeRate>,
@@ -112,7 +144,102 @@ export class ReferralProgrammeService {
         out[field] = value;
       }
     }
+    /*
+     * Carried separately, on purpose. The loop above walks the fields an
+     * OPERATOR may type, and the start line is not one of them — it is a
+     * record of something that happened. Adding it to that list would put it
+     * in a text box and let somebody move a line that decides which purchases
+     * were ever eligible.
+     */
+    const startedAt = readStoredDate(row.inviter_bonus_started_at);
+    if (startedAt) out.inviter_bonus_started_at = startedAt;
+    const periodFrom = readStoredDate(row.bonus_period_starts_at);
+    if (periodFrom) out.bonus_period_starts_at = periodFrom;
+    const periodTo = readStoredDate(row.bonus_period_ends_at);
+    if (periodTo) out.bonus_period_ends_at = periodTo;
+    for (const field of [
+      'bonus_period_max_conversions',
+      'bonus_period_max_cap',
+    ] as const) {
+      const value = row[field];
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        out[field] = value;
+      }
+    }
     return out as Partial<InviterRewardSettings>;
+  }
+
+  /** The campaign's stored fields, before resolution. */
+  private async storedCampaign(): Promise<Record<string, unknown>> {
+    const row = (await this.programmeModel
+      .findOne()
+      .lean()) as unknown as Record<string, unknown> | null;
+    if (!row) return {};
+    const out: Record<string, unknown> = {};
+    for (const field of REFERRAL_CAMPAIGN_FIELDS) {
+      const value = row[field];
+      if (REFERRAL_CAMPAIGN_DATE_FIELDS.has(field)) {
+        const parsed = readStoredDate(value);
+        if (parsed) out[field] = parsed;
+        continue;
+      }
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        out[field] = value;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Draw the programme's start line if it has never been drawn, and report it.
+   *
+   * Called at boot and again on the nightly run. On Railway, changing
+   * `REFERRAL_BONUS_ENABLED` restarts the service, so boot IS the moment an
+   * operator switches the programme on — which is the line the owner asked
+   * for. The nightly call covers a service that was already running.
+   *
+   * NEVER THROWS. This runs during startup, and a programme that cannot record
+   * its own start line must not stop the application from serving.
+   */
+  async ensureStartLine(now: Date): Promise<Date | null> {
+    try {
+      const current = (await this.rewardSettings()).inviter_bonus_started_at;
+      const stamp = planStartLineStamp({
+        enabled: isReferralBonusEnabled(),
+        storedStartedAt: current,
+        now,
+      });
+      if (!stamp) return current;
+
+      /*
+       * `{ inviter_bonus_started_at: null }` matches a record that has no line
+       * yet AND cannot match one that does, so a second process cannot move a
+       * line another already drew. Upsert follows the singleton idiom used by
+       * the save path above; the only way to duplicate the record is two
+       * processes racing on a database that has never held one, which resolves
+       * itself the moment either writes.
+       */
+      await this.programmeModel.updateOne(
+        { inviter_bonus_started_at: null },
+        { $set: { inviter_bonus_started_at: stamp } },
+        { upsert: true },
+      );
+      this.logger.log(
+        `Referral programme start line drawn at ${stamp.toISOString()}. ` +
+          'Only purchases approved from this moment on can pay an inviter.',
+      );
+      return stamp;
+    } catch (error) {
+      this.logger.error(
+        'Could not read or draw the referral programme start line.',
+        error instanceof Error ? error.stack : String(error),
+      );
+      return null;
+    }
+  }
+
+  async onModuleInit(): Promise<void> {
+    await this.ensureStartLine(new Date());
   }
 
   /**
@@ -282,15 +409,68 @@ export class ReferralProgrammeService {
     }
 
     /*
+     * The campaign, judged on the record the save would leave, like everything
+     * above it. A null clears — that is how an operator switches a campaign
+     * off — and an unreadable date is refused rather than stored as an Invalid
+     * Date, which compares false against every purchase and would make the
+     * campaign silently apply to nobody.
+     */
+    const currentCampaign = await this.storedCampaign();
+    const mergedCampaign: Record<string, unknown> = { ...currentCampaign };
+    const clearedCampaign: string[] = [];
+    const campaignErrors: ReferralCopyError[] = [];
+
+    for (const field of REFERRAL_CAMPAIGN_FIELDS) {
+      if (!(field in input)) continue;
+      const value = (input as Record<string, unknown>)[field];
+      if (value === null || value === '') {
+        delete mergedCampaign[field];
+        clearedCampaign.push(field);
+        continue;
+      }
+      if (REFERRAL_CAMPAIGN_DATE_FIELDS.has(field)) {
+        const parsed = readStoredDate(value);
+        if (!parsed) {
+          campaignErrors.push({
+            field,
+            reason: 'That is not a date this page can read.',
+          });
+          continue;
+        }
+        mergedCampaign[field] = parsed;
+        continue;
+      }
+      if (typeof value === 'number') mergedCampaign[field] = value;
+    }
+
+    campaignErrors.push(
+      ...validateBonusPeriodPatch(
+        mergedCampaign as Partial<InviterRewardSettings>,
+      ),
+    );
+    if (campaignErrors.length) {
+      throw new BadRequestException({
+        message: 'The special bonus period was not saved.',
+        errors: campaignErrors,
+      });
+    }
+
+    /*
      * `$unset` rather than storing "": an emptied pair is how an operator asks
      * for the app's own words back, and a stored empty string would render as a
      * blank line on the card instead.
      */
     const update: Record<string, unknown> = {
-      $set: { ...trimmed, ...mergedReward, updated_by: updatedBy.trim() },
+      $set: {
+        ...trimmed,
+        ...mergedReward,
+        ...mergedCampaign,
+        updated_by: updatedBy.trim(),
+      },
     };
-    if (cleared.length) {
-      update.$unset = Object.fromEntries(cleared.map((f) => [f, '']));
+    const unset = [...cleared, ...clearedCampaign];
+    if (unset.length) {
+      update.$unset = Object.fromEntries(unset.map((f) => [f, '']));
     }
 
     await this.programmeModel.updateOne({}, update, { upsert: true });
