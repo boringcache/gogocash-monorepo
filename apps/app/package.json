@@ -91,7 +91,7 @@
     "posthog-react-native": "4.71.0",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "react-intl": "^10.2.2",
+    "react-intl": "^12.0.1",
     "react-native": "0.88.0-rc.0",
     "react-native-fbsdk-next": "13.4.3",
     "react-native-google-mobile-ads": "16.3.4",
