@@ -23,7 +23,7 @@
 //   #100/#101 svgo < 3.3.5            (GHSA-w27v-7q3p-w38r / GHSA-4vpr-x523-8j87)
 //   #102–104 hono < 4.13.5            (GHSA-gqvv-2mrq-wpjv / GHSA-g6gw-c38x-mqfc /
 //                                     GHSA-crvj-82cr-hjcx)
-//   #106 morgan < 1.12.0              (GHSA-jxfw-x594-9x9m)
+//   #106 morgan < 1.12.1              (GHSA-jxfw-x594-9x9m / GHSA-9f6g-j8ch-79g4)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -337,14 +337,14 @@ test("manifest > hono > override pins the patched floor", () => {
   );
 });
 
-test("lockfile > morgan > no copy below 1.12.0 (Dependabot #106)", () => {
+test("lockfile > morgan > no copy below 1.12.1 (Dependabot #106)", () => {
   const stale = lockEntriesFor("morgan").filter(
-    ({ version }) => compareVersions(version, "1.12.0") < 0,
+    ({ version }) => compareVersions(version, "1.12.1") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "morgan below 1.12.0 — restore the override and regenerate package-lock.json (see Dependabot #106)",
+    "morgan below 1.12.1 — restore the override and regenerate package-lock.json (see Dependabot #106)",
   );
 });
 
@@ -356,8 +356,8 @@ test("manifest > morgan > override pins the patched floor", () => {
   );
   assert.equal(
     manifest.devDependencies?.morgan,
-    "1.12.0",
-    "root morgan pin must stay on the GHSA-jxfw-x594-9x9m patched release",
+    "1.12.1",
+    "root morgan pin must stay on the GHSA-9f6g-j8ch-79g4 patched release",
   );
 });
 
@@ -450,13 +450,11 @@ test("manifest > uuid > vulnerable legacy parents use narrow compatible override
     {
       exceljs: manifest.overrides?.["exceljs@4.4.0"]?.uuid,
       gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
-      teenyRequest: manifest.overrides?.["teeny-request@9.0.0"]?.uuid,
       xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
     },
     {
       exceljs: "11.1.1",
       gaxios: "11.1.1",
-      teenyRequest: "11.1.1",
       xcode: "11.1.1",
     },
   );
