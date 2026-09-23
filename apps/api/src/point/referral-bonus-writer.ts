@@ -1,4 +1,5 @@
 import { Types } from 'mongoose';
+import { isInsideBonusPeriod, type BonusPeriod } from './referral-bonus-launch';
 import {
   calculateReferralBonusPoints,
   referralBonusPayoutKey,
@@ -88,6 +89,24 @@ export interface ReferralBonusInput {
   sourceConversionId: number;
   /** The friend's own purchase payout key (namespaces the bonus key). */
   sourcePayoutKey: string;
+  /**
+   * When the referred friend's own account was created.
+   *
+   * A special bonus period prices the cohort it recruited, so this is what
+   * decides whether a friend belongs to one. Null when unknown, which keeps
+   * the ordinary limit.
+   */
+  friendJoinedAt?: Date | null;
+  /**
+   * When the NETWORK APPROVED this purchase — not when the friend shopped.
+   *
+   * Approval is when the money became real: the brand paid GoGoCash, GoGoCash
+   * paid the customer, and only then is there a share to pass on. The shopping
+   * date deliberately does not matter here, and the friend's first ten
+   * APPROVED conversions are what the per-friend limit counts, so the launch
+   * line has to be drawn against the same date the limit is.
+   */
+  sourceApprovedAt?: Date | null;
 }
 
 export interface ReferrerCashCredit {
@@ -138,6 +157,22 @@ export interface ReferralBonusDeps {
    * engine shipped with, so composing without it moves nobody's money.
    */
   maxConversionsProvider?: () => Promise<number>;
+  /**
+   * When the referral bonus programme started paying, or null before it ever
+   * has. Nothing approved before that instant earns anybody anything.
+   *
+   * ABSENT MEANS NO LINE, WHICH PAYS. That reading is deliberate: the line is
+   * only ever missing when the programme has never been switched on, and a
+   * composition that forgets to pass this must not silently stop paying every
+   * inviter. The switch itself (`enabled`) is what fails closed.
+   */
+  programmeStartedAt?: () => Promise<Date | null>;
+  /**
+   * The special bonus period, if one is configured. Inside it the per-friend
+   * limit does not apply, and the payout is recorded so it never spends that
+   * friend's ordinary allowance once the period closes.
+   */
+  bonusPeriodProvider?: () => Promise<BonusPeriod>;
   now?: Date;
 }
 
@@ -147,6 +182,7 @@ export type ReferralBonusResult =
   | { status: 'self_referral' }
   | { status: 'zero_bonus' }
   | { status: 'friend_limit_reached' }
+  | { status: 'before_launch' }
   | {
       status: 'paid';
       referrerId: string;
@@ -162,6 +198,43 @@ export async function awardReferralBonusForConversion(
   deps: ReferralBonusDeps,
 ): Promise<ReferralBonusResult> {
   if (!deps.enabled) return { status: 'disabled' };
+
+  /*
+   * The launch line, before any lookup or arithmetic.
+   *
+   * Placed first among the per-conversion checks on purpose: a purchase from
+   * before the programme must not consume one of the friend's ten paying
+   * conversions. Charging the allowance for a purchase that paid nobody would
+   * let a friend arrive on launch day already spent.
+   */
+  if (deps.programmeStartedAt) {
+    const startedAt = await deps.programmeStartedAt();
+    if (startedAt) {
+      /*
+       * THROWS rather than refusing. A conversion with no approval date cannot
+       * be proved to sit on either side of the line, and both silent answers
+       * are wrong: paying risks a pre-launch bonus, and refusing would stamp
+       * the purchase settled, which nothing ever revisits — a permanent loss
+       * recorded as a correct decision.
+       *
+       * Throwing is the one answer that keeps the question open. The caller
+       * already marks the purchase "inviter bonus owed" before this runs, so a
+       * throw leaves a debt the nightly sweep retries and the 6am note
+       * reports. Unreachable by construction anyway: the hook resolves the
+       * date from the approval moment and falls back to the conversion date,
+       * which every conversion carries.
+       */
+      if (!input.sourceApprovedAt) {
+        throw new Error(
+          'Referral bonus cannot be decided: the purchase carries no approval date, ' +
+            'and the programme start line needs one.',
+        );
+      }
+      if (input.sourceApprovedAt.getTime() < startedAt.getTime()) {
+        return { status: 'before_launch' };
+      }
+    }
+  }
 
   const referrerId = (await deps.referrerLookup(input.refereeUserId))
     ?.toString()
@@ -180,26 +253,57 @@ export async function awardReferralBonusForConversion(
     percent,
   );
   /*
+   * WHICH SETTINGS ARE ACTIVE, resolved before the ceiling is applied.
+   *
+   * The everyday numbers are the foundation. A special bonus period is a short
+   * window with its own, and while a purchase falls inside it those are the
+   * ones that run. A campaign that says nothing about a number leaves the
+   * everyday one in force, so it only ever changes what it was given.
+   */
+  const period = deps.bonusPeriodProvider && (await deps.bonusPeriodProvider());
+  const inBonusPeriod = period
+    ? isInsideBonusPeriod({
+        approvedAt: input.sourceApprovedAt ?? null,
+        friendJoinedAt: input.friendJoinedAt ?? null,
+        period,
+      })
+    : false;
+  const active = inBonusPeriod && period ? period : null;
+
+  /*
    * The ceiling is applied HERE, before the wallet credit and before the audit
    * row, so both carry the figure that actually moved. A cap applied after the
    * credit would make every capped payout look short by the difference to
    * anyone reconciling the ledger later.
    */
-  const bonus = applyInviterCap(
-    uncapped,
-    deps.maxCapProvider ? await deps.maxCapProvider() : 0,
-  );
+  const everydayCap = deps.maxCapProvider ? await deps.maxCapProvider() : 0;
+  const bonus = applyInviterCap(uncapped, active?.maxCap ?? everydayCap);
   if (bonus <= 0) return { status: 'zero_bonus' };
 
-  const alreadyPaid = await deps.paidBonusCountForReferee(
-    input.refereeUserId,
-    input.sourceConversionId,
-  );
-  const maxConversions = deps.maxConversionsProvider
-    ? await deps.maxConversionsProvider()
-    : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND;
-  if (alreadyPaid >= maxConversions) {
-    return { status: 'friend_limit_reached' };
+  /*
+   * The per-friend limit. A period does not EXEMPT its payments from it —
+   * every payout it makes is an ordinary payout row and still counts — it
+   * replaces the number while the window is open. So the everyday ten resumes
+   * afterwards against whatever total the campaign left behind: twelve earned
+   * inside a period means that friend never pays again, eight means they have
+   * two left. The owner settled both cases on 2026-09-20.
+   */
+  const activeMaxConversions =
+    active?.maxConversions ??
+    (deps.maxConversionsProvider
+      ? await deps.maxConversionsProvider()
+      : REFERRAL_BONUS_MAX_CONVERSIONS_PER_FRIEND);
+
+  // Zero is the campaign saying "no limit"; the everyday field refuses a zero,
+  // so the two spellings can never be confused for one another.
+  if (activeMaxConversions > 0) {
+    const alreadyPaid = await deps.paidBonusCountForReferee(
+      input.refereeUserId,
+      input.sourceConversionId,
+    );
+    if (alreadyPaid >= activeMaxConversions) {
+      return { status: 'friend_limit_reached' };
+    }
   }
 
   const key = referralBonusPayoutKey(input.sourcePayoutKey);
