@@ -212,6 +212,56 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "@vitest/coverage-v8"
         update-types: ["version-update:semver-major"]
+      # React minors move with the Expo SDK, not with a weekly group. #2783
+      # took react / react-dom / react-test-renderer 19.2.8 -> 19.3.0 and failed
+      # two guards:
+      #   apps/app/src/__tests__/expo-go-compatibility.test.ts:45 —
+      #     expected '19.3.0' to match /^19\.2\./ (Expo SDK 58 preview.2 /
+      #     RN 0.88 RC target React 19.2.x)
+      #   scripts/api-react-email-hoist.test.mjs:19 — root react stays the
+      #     exact version the API's @react-email/render resolves
+      # Every workspace shares one hoisted React, so admin cannot take 19.3 on
+      # its own. @types/react and @types/react-dom are held with the runtime so
+      # the types never describe APIs the installed React lacks.
+      # PATCH IS DELIBERATELY STILL ALLOWED: React has shipped security fixes
+      # as 19.x patches. Revisit with the Expo SDK that moves React to 19.3:
+      # move the pins, both guards and this ignore in one commit.
+      - dependency-name: "react"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-dom"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "react-test-renderer"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@types/react"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      - dependency-name: "@types/react-dom"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+      # mongoose 9.10.0 added projection-based type narrowing for find and
+      # findOne (Automattic/mongoose#16500). apps/api compiles with
+      # `strictNullChecks: false` (apps/api/tsconfig.json), and there a
+      # positional `null` satisfies the new projection overload, so
+      # `model.findOne(filter, null, { session })` is typed as selecting no
+      # fields. #2783 failed `api · typecheck` with 27 TS2339/TS2345/TS2322
+      # errors across the quest-task-engine and quest-provisional-score
+      # services; 18 more call sites compile but get the wrong type. Upstream
+      # type tests run in strict mode only, so they do not see it. Runtime is
+      # unaffected: a null projection still returns every field. 9.10.1, 9.10.2
+      # and the 9.11 branch ship the same overloads, and 9.10.x carries no
+      # security fix over 9.9.5 (sift stays 17.1.3). PATCH within 9.9 is still
+      # allowed. Revisit when upstream excludes null from that overload, or
+      # when the api stops passing a positional null projection.
+      - dependency-name: "mongoose"
+        update-types: ["version-update:semver-minor"]
 
   # ── GitHub Actions (also addresses #50) ───────────────────────────────────
   - package-ecosystem: github-actions

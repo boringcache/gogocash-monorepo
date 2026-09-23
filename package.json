@@ -118,8 +118,8 @@
     "depot:build:backup": "depot build -f scripts/backup/Dockerfile --project 8jr212srbj --save --save-tag gogocash-mongo-backup-local scripts/backup"
   },
   "dependencies": {
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@mui/material": "^9.4.0",
@@ -139,10 +139,10 @@
     "js-yaml": "4.3.2",
     "knip": "^6.35.1",
     "morgan": "1.12.1",
-    "mongoose": "9.10.0",
+    "mongoose": "9.9.5",
     "react-native-screens": "4.27.0",
     "react-native-worklets": "0.12.2",
-    "react-test-renderer": "19.3.0",
+    "react-test-renderer": "19.2.8",
     "reflect-metadata": "0.2.2",
     "repomix": "^1.18.0",
     "rxjs": "7.8.2",
