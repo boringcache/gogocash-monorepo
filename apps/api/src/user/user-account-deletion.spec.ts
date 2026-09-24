@@ -30,6 +30,31 @@ const {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * Evaluates a users-collection filter against one row. Only the operators the
+ * "does a live account use this login?" check sends are supported; anything
+ * else throws, so a changed query fails loudly instead of matching by chance.
+ */
+function rowMatches(
+  row: Record<string, unknown>,
+  filter: Record<string, unknown>,
+): boolean {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === '$or') {
+      return (expected as Array<Record<string, unknown>>).some((branch) =>
+        rowMatches(row, branch),
+      );
+    }
+    if (expected === null) return row[key] == null;
+    if (typeof expected === 'string') return row[key] === expected;
+    const operators = expected as Record<string, unknown>;
+    if (Object.keys(operators).length === 1 && '$ne' in operators) {
+      return String(row[key]) !== String(operators.$ne);
+    }
+    throw new Error(`rowMatches: unsupported filter on "${key}"`);
+  });
+}
+
+/**
  * Google Play account-deletion policy (launch blocker, 2026-07-11): users who
  * can create an account must be able to delete it. Semantics chosen by the
  * founder: 30-day SOFT delete — the request schedules an anonymizing purge
@@ -728,31 +753,82 @@ describe('UserService account deletion', () => {
     });
 
     /**
-     * Linking checks only the same field, so a member can link, onto this
-     * account, the Google login their other account signs in with. Removing
-     * it would lock that other account out and orphan its balance.
+     * Stands in for the users collection behind "does a live account sign in
+     * with this login?", so these tests judge the rows that check would really
+     * match, not whatever filter it happens to send.
      */
-    it('given a linked login that another live account signs in with > then it is left alone, not queued, and the rest is still erased', async () => {
+    const usersCollection = (rows: Array<Record<string, unknown>>) =>
+      exists.mockImplementation(async (filter: Record<string, unknown>) => {
+        const row = rows.find((candidate) => rowMatches(candidate, filter));
+        return row ? { _id: row._id } : null;
+      });
+
+    it('given only the account being erased holds its logins > then every one is removed', async () => {
+      // The account is still live while it is being erased, so the check
+      // must not count it as "another" owner of its own logins.
       const dueUser = {
         _id: new Types.ObjectId(),
         id_firebase: 'uid-main',
-        id_google: 'uid-shared',
+        id_google: 'uid-google',
       };
       users({ due: [dueUser] });
-      exists.mockImplementation(async (filter: object) =>
-        JSON.stringify(filter).includes('uid-shared')
-          ? { _id: new Types.ObjectId() }
-          : null,
-      );
+      usersCollection([dueUser]);
 
-      const purged = await service.purgeDueAccountDeletions(new Date());
+      await service.purgeDueAccountDeletions(new Date());
 
-      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
-      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-shared');
-      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
-        'firebase_uids_pending_delete',
-      );
-      expect(purged).toBe(1);
+      expect(deleteFirebaseUser.mock.calls.map(([uid]) => uid).sort()).toEqual([
+        'uid-google',
+        'uid-main',
+      ]);
+    });
+
+    /**
+     * Linking checks only the same field, so a member can link, onto this
+     * account, a login their other account signs in with. Removing it would
+     * lock that other account out and orphan its balance.
+     */
+    it.each(['id_firebase', 'id_google', 'id_facebook', 'id_password'])(
+      'given another live account holds the login in %s > then it is left alone, not queued, and the rest is still erased',
+      async (field) => {
+        const dueUser = {
+          _id: new Types.ObjectId(),
+          id_firebase: 'uid-main',
+          id_google: 'uid-shared',
+        };
+        const otherAccount = {
+          _id: new Types.ObjectId(),
+          [field]: 'uid-shared',
+        };
+        users({ due: [dueUser] });
+        usersCollection([dueUser, otherAccount]);
+
+        const purged = await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+        expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-shared');
+        expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+          'firebase_uids_pending_delete',
+        );
+        expect(purged).toBe(1);
+      },
+    );
+
+    it('given the other account holding the login is itself already erased > then the login is removed', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_google: 'uid-shared',
+      };
+      const erasedAccount = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-shared',
+        anonymized_at: new Date(),
+      };
+      users({ due: [dueUser] });
+      usersCollection([dueUser, erasedAccount]);
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-shared');
     });
 
     it('given who else uses a login cannot be checked > then it is queued instead of removed, and the rest is still erased', async () => {
