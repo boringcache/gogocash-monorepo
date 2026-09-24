@@ -17,15 +17,23 @@ import { getAuth } from 'firebase-admin/auth';
  *
  * The value is never echoed — not in an error, not in a log.
  */
-function serviceAccountCredential(projectId: string): Credential | undefined {
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+function serviceAccountCredential(
+  projectId: string,
+  keyVariable:
+    | 'FIREBASE_SERVICE_ACCOUNT_JSON'
+    | 'FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON' = 'FIREBASE_SERVICE_ACCOUNT_JSON',
+  projectVariable:
+    | 'FIREBASE_PROJECT_ID'
+    | 'FIREBASE_SECONDARY_PROJECT_ID' = 'FIREBASE_PROJECT_ID',
+): Credential | undefined {
+  const raw = process.env[keyVariable]?.trim();
   if (!raw) return undefined;
 
   let parsed: { project_id?: unknown };
   try {
     parsed = JSON.parse(raw) as { project_id?: unknown };
   } catch {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.');
+    throw new Error(`${keyVariable} is not valid JSON.`);
   }
 
   // A key from another project would authenticate, then act on that project's
@@ -34,7 +42,7 @@ function serviceAccountCredential(projectId: string): Credential | undefined {
     typeof parsed.project_id === 'string' ? parsed.project_id : '';
   if (keyProject !== projectId) {
     throw new Error(
-      `FIREBASE_SERVICE_ACCOUNT_JSON belongs to project "${keyProject}", but FIREBASE_PROJECT_ID is "${projectId}".`,
+      `${keyVariable} belongs to project "${keyProject}", but ${projectVariable} is "${projectId}".`,
     );
   }
 
@@ -82,9 +90,18 @@ export function getSecondaryAdminAuth(): ReturnType<typeof getAuth> | null {
     return null;
   }
   const existing = getApps().find((app) => app.name === SECONDARY_APP_NAME);
-  const app =
-    existing ?? initializeApp({ projectId: secondaryId }, SECONDARY_APP_NAME);
-  return getAuth(app);
+  if (existing) return getAuth(existing);
+
+  // #2798 — verifying a token needs no key, but removing a login on account
+  // erasure does. Worker only, like the primary key.
+  const options: AppOptions = { projectId: secondaryId };
+  const keyCredential = serviceAccountCredential(
+    secondaryId,
+    'FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON',
+    'FIREBASE_SECONDARY_PROJECT_ID',
+  );
+  if (keyCredential) options.credential = keyCredential;
+  return getAuth(initializeApp(options, SECONDARY_APP_NAME));
 }
 
 /**

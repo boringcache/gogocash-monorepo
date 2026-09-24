@@ -18,10 +18,14 @@ import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
+  getSecondaryAdminAuth: jest.fn(),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { getAdminAuth } = require('src/auth/firebase-admin.provider');
+const {
+  getAdminAuth,
+  getSecondaryAdminAuth,
+} = require('src/auth/firebase-admin.provider');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -84,6 +88,8 @@ describe('UserService account deletion', () => {
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
+    // No old (cutover) project unless a test sets one up (#2798).
+    (getSecondaryAdminAuth as jest.Mock).mockReturnValue(null);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -272,7 +278,7 @@ describe('UserService account deletion', () => {
     );
     // The login went, so nothing is left to retry.
     expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
-      'firebase_uid_pending_delete',
+      'firebase_uids_pending_delete',
     );
     expect(purged).toBe(1);
   });
@@ -543,7 +549,7 @@ describe('UserService account deletion', () => {
         exec: jest
           .fn()
           .mockResolvedValue(
-            'firebase_uid_pending_delete' in filter ? pending : due,
+            JSON.stringify(filter).includes('pending_delete') ? pending : due,
           ),
       }));
 
@@ -570,7 +576,7 @@ describe('UserService account deletion', () => {
         expect.objectContaining({
           $set: expect.objectContaining({
             anonymized_at: expect.any(Date),
-            firebase_uid_pending_delete: 'firebase-uid-2',
+            firebase_uids_pending_delete: ['firebase-uid-2'],
           }),
           $unset: expect.objectContaining({ mobile: '' }),
         }),
@@ -582,7 +588,7 @@ describe('UserService account deletion', () => {
     it('given an erased account still waiting on its login > then the next run removes the login and clears the marker', async () => {
       const erased = {
         _id: new Types.ObjectId(),
-        firebase_uid_pending_delete: 'firebase-uid-9',
+        firebase_uids_pending_delete: ['firebase-uid-9'],
       };
       users({ pending: [erased] });
 
@@ -590,15 +596,20 @@ describe('UserService account deletion', () => {
 
       expect(deleteFirebaseUser).toHaveBeenCalledWith('firebase-uid-9');
       expect(updateOne).toHaveBeenCalledWith(
-        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-9' },
-        { $unset: { firebase_uid_pending_delete: '' } },
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
       );
     });
 
     it('given that login is already gone at Google > then the marker is cleared too', async () => {
       const erased = {
         _id: new Types.ObjectId(),
-        firebase_uid_pending_delete: 'firebase-uid-gone',
+        firebase_uids_pending_delete: ['firebase-uid-gone'],
       };
       users({ pending: [erased] });
       deleteFirebaseUser.mockRejectedValue(
@@ -608,8 +619,13 @@ describe('UserService account deletion', () => {
       await service.purgeDueAccountDeletions(new Date());
 
       expect(updateOne).toHaveBeenCalledWith(
-        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-gone' },
-        { $unset: { firebase_uid_pending_delete: '' } },
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
       );
     });
 
@@ -632,7 +648,7 @@ describe('UserService account deletion', () => {
 
         expect(deleteFirebaseUser).not.toHaveBeenCalled();
         expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
-          'firebase_uid_pending_delete',
+          'firebase_uids_pending_delete',
         );
       },
     );
@@ -642,7 +658,7 @@ describe('UserService account deletion', () => {
       // account out and orphan its balance.
       const erased = {
         _id: new Types.ObjectId(),
-        firebase_uid_pending_delete: 'firebase-uid-back',
+        firebase_uids_pending_delete: ['firebase-uid-back'],
       };
       users({ pending: [erased] });
       exists.mockResolvedValue({ _id: new Types.ObjectId() });
@@ -651,15 +667,202 @@ describe('UserService account deletion', () => {
 
       expect(deleteFirebaseUser).not.toHaveBeenCalled();
       expect(updateOne).toHaveBeenCalledWith(
-        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-back' },
-        { $unset: { firebase_uid_pending_delete: '' } },
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    /**
+     * #2800 — a member can link Google, Facebook or an email-password login
+     * from Profile. Each is a separate login at Google, holding that
+     * provider's email, name and photo, and erasure used to remove only the
+     * main one.
+     */
+    it('given linked Google, Facebook and email-password logins > then every one of them is removed', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-main',
+        id_google: 'uid-google',
+        id_facebook: 'uid-facebook',
+        id_password: 'uid-password',
+      };
+      users({ due: [dueUser] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser.mock.calls.map(([uid]) => uid).sort()).toEqual([
+        'uid-facebook',
+        'uid-google',
+        'uid-main',
+        'uid-password',
+      ]);
+      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'firebase_uids_pending_delete',
+      );
+    });
+
+    it('given one linked login cannot be removed > then only that one is queued', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'line_U123',
+        id_google: 'uid-google',
+        id_facebook: 'uid-facebook',
+      };
+      users({ due: [dueUser] });
+      deleteFirebaseUser.mockImplementation(async (uid: string) => {
+        if (uid === 'uid-google') throw new Error('firebase down');
+      });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      // The LINE stand-in is never sent to Google (#2781).
+      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('line_U123');
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+      ).toEqual(['uid-google']);
+    });
+
+    /**
+     * Linking checks only the same field, so a member can link, onto this
+     * account, the Google login their other account signs in with. Removing
+     * it would lock that other account out and orphan its balance.
+     */
+    it('given a linked login that another live account signs in with > then it is left alone, not queued, and the rest is still erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-main',
+        id_google: 'uid-shared',
+      };
+      users({ due: [dueUser] });
+      exists.mockImplementation(async (filter: object) =>
+        JSON.stringify(filter).includes('uid-shared')
+          ? { _id: new Types.ObjectId() }
+          : null,
+      );
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-main');
+      expect(deleteFirebaseUser).not.toHaveBeenCalledWith('uid-shared');
+      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'firebase_uids_pending_delete',
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given who else uses a login cannot be checked > then it is queued instead of removed, and the rest is still erased', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'uid-main',
+        id_google: 'uid-google',
+      };
+      users({ due: [dueUser] });
+      exists.mockRejectedValue(new Error('mongo timeout'));
+
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      // Never removed on a guess: the retry asks again next run.
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+      ).toEqual(['uid-main', 'uid-google']);
+      expect(purged).toBe(1);
+    });
+
+    /**
+     * #2798 — during the cutover window a login may have been minted by the
+     * old project. The current project answers "not found" for it, which is
+     * not the same as gone.
+     */
+    it('given a login the current project does not have and the old project is set up > then it is removed from the old project', async () => {
+      const oldProjectDelete = jest.fn().mockResolvedValue(undefined);
+      (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        deleteUser: oldProjectDelete,
+      });
+      deleteFirebaseUser.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-old' };
+      users({ due: [dueUser] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(oldProjectDelete).toHaveBeenCalledWith('uid-old');
+      expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+        'firebase_uids_pending_delete',
+      );
+    });
+
+    it('given the old project cannot remove it either > then the login is queued, not counted as gone', async () => {
+      (getSecondaryAdminAuth as jest.Mock).mockReturnValue({
+        deleteUser: jest.fn().mockRejectedValue(new Error('no credential')),
+      });
+      deleteFirebaseUser.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+      const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-old' };
+      users({ due: [dueUser] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(
+        updateOne.mock.calls[0][1].$set.firebase_uids_pending_delete,
+      ).toEqual(['uid-old']);
+    });
+
+    it('given a login queued by the earlier single marker > then it is still retried and that marker is cleared', async () => {
+      // #2799 shipped a one-login marker. Anything it queued before this
+      // change must not be forgotten.
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'uid-legacy',
+      };
+      users({ pending: [erased] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('uid-legacy');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id },
+        {
+          $unset: {
+            firebase_uids_pending_delete: '',
+            firebase_uid_pending_delete: '',
+          },
+        },
+      );
+    });
+
+    it('given two queued logins where one goes and one fails > then only the failed one stays queued', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uids_pending_delete: ['uid-a', 'uid-b'],
+      };
+      users({ pending: [erased] });
+      deleteFirebaseUser.mockImplementation(async (uid: string) => {
+        if (uid === 'uid-b') throw new Error('firebase down');
+      });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id },
+        {
+          $set: { firebase_uids_pending_delete: ['uid-b'] },
+          $unset: { firebase_uid_pending_delete: '' },
+        },
       );
     });
 
     it('given the login removal fails again > then the marker stays for the next run', async () => {
       const erased = {
         _id: new Types.ObjectId(),
-        firebase_uid_pending_delete: 'firebase-uid-still',
+        firebase_uids_pending_delete: ['firebase-uid-still'],
       };
       users({ pending: [erased] });
       deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
@@ -682,13 +885,15 @@ describe('UserService account deletion', () => {
       const stuck = { _id: new Types.ObjectId(), id_firebase: 'uid-stuck' };
       const waiting = {
         _id: new Types.ObjectId(),
-        firebase_uid_pending_delete: 'uid-waiting',
+        firebase_uids_pending_delete: ['uid-waiting'],
       };
       find.mockImplementation((filter: Record<string, unknown>) => ({
         exec: jest
           .fn()
           .mockResolvedValue(
-            'firebase_uid_pending_delete' in filter ? [waiting] : [stuck],
+            JSON.stringify(filter).includes('pending_delete')
+              ? [waiting]
+              : [stuck],
           ),
       }));
       deleteFirebaseUser.mockImplementation(async (uid: string) => {
@@ -817,6 +1022,8 @@ describe('UserService account deletion', () => {
       deletion_scheduled_for: 'deletion audit trail',
       // #2781 — present only while the Firebase login removal is still being
       // retried; the retry clears it the moment the login is gone.
+      firebase_uids_pending_delete:
+        'held only until each queued login is removed, then cleared',
       firebase_uid_pending_delete:
         'held only until the login removal succeeds, then cleared',
 
