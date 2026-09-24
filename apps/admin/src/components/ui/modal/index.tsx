@@ -117,11 +117,15 @@ export const Modal: React.FC<ModalProps> = ({
 
   const fillsViewport = isFullscreen && !fillsContentArea;
 
+  // Native-dialog branch: centering comes from `m-auto` alone against the
+  // max-w/max-h caps. Fixed mx-*/my-* gutters must NOT sit beside it — they
+  // override the auto inline margins and pin the card to the left instead of
+  // centring it. (The max-w/max-h caps already hold the viewport gutters.)
   const contentClasses = fillsContentArea
     ? "relative z-[1] flex min-h-0 w-full flex-1 flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
     : fillsViewport
       ? "fixed inset-0 z-[100001] flex h-screen min-h-screen w-full flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
-      : "admin-native-dialog relative z-[1000] m-auto my-4 mx-4 w-full max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900 sm:mx-6 sm:my-6 sm:max-w-2xl";
+      : "admin-native-dialog relative z-[1000] m-auto w-full max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900 sm:max-w-2xl";
 
   const wrapperClasses = fillsContentArea
     ? `modal ${ADMIN_CONTENT_OVERLAY_CLASS} z-40 flex min-h-0 items-stretch justify-center overflow-clip p-0`

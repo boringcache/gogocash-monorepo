@@ -79,6 +79,10 @@ import {
   canonicalConversionStatus,
   isApprovedConversionStatus,
 } from "@/lib/conversionStatus";
+import {
+  classifyConversionType,
+  CONVERSION_TYPE_META,
+} from "@/lib/conversionType";
 
 const WithdrawDetailDataGrid = dynamic(
   () => import("./WithdrawDetailLazyGrids"),
@@ -433,6 +437,27 @@ const WithdrawDetail = () => {
                 </span>
               ) : null}
             </div>
+          );
+        },
+      },
+      {
+        // What kind of money this row is: a brand purchase, or money GoGoCash
+        // minted (quest prize, referral bonus, manual credit). Classified with
+        // the backend's synthetic-payout rules so the grid can never disagree
+        // with the money pipeline.
+        field: "conversion_type",
+        headerName: "Type",
+        width: 120,
+        valueGetter: (_value, row) => classifyConversionType(row),
+        renderCell: (params) => {
+          const meta = CONVERSION_TYPE_META[classifyConversionType(params.row)];
+          return (
+            <span
+              title={meta.title}
+              className={`text-head-sm-desc inline-flex shrink-0 items-center rounded-full px-2 py-0.5 font-medium ${meta.pill}`}
+            >
+              {meta.label}
+            </span>
           );
         },
       },
