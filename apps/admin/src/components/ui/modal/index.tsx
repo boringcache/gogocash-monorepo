@@ -1,6 +1,7 @@
 "use client";
 import React, { useRef, useEffect, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { twMerge } from "tailwind-merge";
 import { ADMIN_CONTENT_OVERLAY_CLASS } from "@/lib/adminResponsive";
 import { shouldLightDismissDialog } from "@/lib/dialogLightDismiss";
 
@@ -21,6 +22,8 @@ interface ModalProps {
    * full-screen sheet hides every other route while it is open (owner, 2026-09-05).
    */
   fillsContentArea?: boolean;
+  /** Id of the visible heading that names the dialog (aria-labelledby). */
+  labelledBy?: string;
 }
 
 function CloseButton({ onClose }: { onClose: () => void }) {
@@ -28,7 +31,8 @@ function CloseButton({ onClose }: { onClose: () => void }) {
     <button
       type="button"
       onClick={onClose}
-      className="absolute top-3 right-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-full bg-gray-100 text-gray-400 transition-colors duration-200 ease-out hover:bg-gray-200 hover:text-gray-700 active:scale-95 sm:top-6 sm:right-6 sm:h-11 sm:w-11 dark:bg-white/[0.02] dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
+      aria-label="Close"
+      className="absolute top-3 right-3 z-999 flex h-9.5 w-9.5 items-center justify-center rounded-full bg-gray-100 text-gray-600 transition-colors duration-200 ease-out hover:bg-gray-200 hover:text-gray-700 active:scale-95 sm:top-6 sm:right-6 sm:h-11 sm:w-11 dark:bg-white/[0.02] dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-white"
     >
       <svg
         width="24"
@@ -36,6 +40,7 @@ function CloseButton({ onClose }: { onClose: () => void }) {
         viewBox="0 0 24 24"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
+        aria-hidden="true"
       >
         <path
           fillRule="evenodd"
@@ -56,6 +61,7 @@ export const Modal: React.FC<ModalProps> = ({
   showCloseButton = true, // Default to true for backwards compatibility
   isFullscreen = false,
   fillsContentArea = false,
+  labelledBy,
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const mounted = useSyncExternalStore(
@@ -117,15 +123,37 @@ export const Modal: React.FC<ModalProps> = ({
 
   const fillsViewport = isFullscreen && !fillsContentArea;
 
-  // Native-dialog branch: centering comes from `m-auto` alone against the
-  // max-w/max-h caps. Fixed mx-*/my-* gutters must NOT sit beside it — they
-  // override the auto inline margins and pin the card to the left instead of
-  // centring it. (The max-w/max-h caps already hold the viewport gutters.)
+  // Native-dialog branch: centering comes from `m-auto` alone. Fixed
+  // mx-*/my-* gutters must NOT sit beside it — they override the auto inline
+  // margins and pin the card to the left instead of centring it. The viewport
+  // gutter rides on the WIDTH, not on a max-width: a caller's own `max-w-*`
+  // replaced a `max-w-[calc(100vw-2rem)]` cap, so a `max-w-sm` modal touched
+  // both edges of a phone screen. No position class either: an open modal
+  // dialog is `position: fixed` by the UA stylesheet, and `relative` turned it
+  // into `absolute`, centred on the document instead of the viewport.
   const contentClasses = fillsContentArea
     ? "relative z-[1] flex min-h-0 w-full flex-1 flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
     : fillsViewport
       ? "fixed inset-0 z-[100001] flex h-screen min-h-screen w-full flex-col overflow-clip rounded-none bg-white dark:bg-gray-900"
-      : "admin-native-dialog relative z-[1000] m-auto w-full max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900 sm:max-w-2xl";
+      : "admin-native-dialog z-[1000] m-auto w-[calc(100%-2rem)] max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto rounded-3xl bg-white dark:bg-gray-900";
+
+  // Caller classes win over the defaults they conflict with. Plain
+  // concatenation left that to stylesheet order. tailwind-merge only treats
+  // classes with the same variant as a conflict, so the default cap is an
+  // unprefixed `max-w-2xl`: as `sm:max-w-2xl` it survived the merge and beat
+  // every caller's plain `max-w-*` from 640px up.
+  const dialogClasses = twMerge(contentClasses, className);
+
+  // Through dialog.close() when native, so the browser hands focus back to
+  // the control that opened the dialog; the "close" listener calls onClose.
+  const requestClose = () => {
+    const node = dialogRef.current;
+    if (useNativeDialog && node?.open) {
+      node.close();
+    } else {
+      onClose();
+    }
+  };
 
   const wrapperClasses = fillsContentArea
     ? `modal ${ADMIN_CONTENT_OVERLAY_CLASS} z-40 flex min-h-0 items-stretch justify-center overflow-clip p-0`
@@ -135,7 +163,7 @@ export const Modal: React.FC<ModalProps> = ({
 
   const body = (
     <>
-      {showCloseButton && <CloseButton onClose={onClose} />}
+      {showCloseButton && <CloseButton onClose={requestClose} />}
       <div
         className={
           isFullscreen || fillsContentArea
@@ -152,9 +180,10 @@ export const Modal: React.FC<ModalProps> = ({
     <dialog
       ref={dialogRef}
       closedby="any"
-      className={`${contentClasses} ${className ?? ""}`}
+      className={dialogClasses}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={labelledBy}
       onClick={(event) => {
         if (
           shouldLightDismissDialog(
@@ -179,10 +208,11 @@ export const Modal: React.FC<ModalProps> = ({
         />
       )}
       <div
-        className={`${contentClasses} ${className ?? ""}`}
+        className={dialogClasses}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={labelledBy}
       >
         {body}
       </div>

@@ -849,25 +849,42 @@ span.flatpickr-weekday,
 
 /* Native <dialog> reset + top-layer entry. Chrome Modern Web Guidance:
    light-dismiss-a-dialog, animate-to-from-top-layer.
-   :where() keeps this at zero specificity on purpose: the reset kills the UA
-   defaults (1em padding, UA max-width), but per-modal Tailwind utilities
-   (max-w-*, p-*) must win. As a plain `dialog.admin-native-dialog` selector
-   this rule outranks every utility and every centred modal rendered
-   full-bleed with zero padding. */
-:where(dialog.admin-native-dialog) {
-  border: none;
-  padding: 0;
-  max-width: none;
-  opacity: 1;
-  transform: scale(1);
-  transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.3s;
-  transition-timing-function: ease-out;
-  transition-behavior: allow-discrete;
+   The reset kills the UA defaults (1em padding, UA max-width), but per-modal
+   Tailwind utilities (max-w-*, p-*) must win, so it MUST live in
+   `@layer base`. Tailwind v4 emits utilities into `@layer utilities`, and
+   unlayered CSS beats every layered rule whatever its specificity: as a
+   top-level rule this reset outranked every utility (even wrapped in a
+   zero-specificity :where()), and every centred modal rendered full-bleed with
+   zero padding. Pinned by nativeDialogCascade.css.test.ts. */
+@layer base {
+  dialog.admin-native-dialog {
+    border: none;
+    padding: 0;
+    max-width: none;
+    opacity: 1;
+    transform: scale(1);
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.3s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
 
-  @starting-style {
-    opacity: 0;
-    transform: scale(0.96);
+    @starting-style {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    dialog.admin-native-dialog {
+      transform: none;
+      transition-duration: 0.1s;
+    }
+
+    @starting-style {
+      dialog.admin-native-dialog {
+        transform: none;
+      }
+    }
   }
 }
 
@@ -881,18 +898,5 @@ dialog.admin-native-dialog::backdrop {
 
   @starting-style {
     background-color: rgb(0 0 0 / 0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where(dialog.admin-native-dialog) {
-    transform: none;
-    transition-duration: 0.1s;
-  }
-
-  @starting-style {
-    :where(dialog.admin-native-dialog) {
-      transform: none;
-    }
   }
 }
