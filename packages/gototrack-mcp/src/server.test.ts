@@ -174,7 +174,9 @@ describe('createGototrackMcpServer', () => {
       assert.deepEqual(result.content, [
         {
           type: 'text',
-          text: JSON.stringify({ query: 'Shopee' }, null, 2),
+          // Compact, not pretty-printed: indentation is roughly a quarter of a
+          // list payload and buys a model nothing.
+          text: JSON.stringify({ query: 'Shopee' }),
         },
       ]);
     } finally {
@@ -194,7 +196,7 @@ describe('createGototrackMcpServer', () => {
       assert.deepEqual(result.content, [
         {
           type: 'text',
-          text: JSON.stringify({ events: [] }, null, 2),
+          text: JSON.stringify({ events: [] }),
         },
       ]);
     } finally {
