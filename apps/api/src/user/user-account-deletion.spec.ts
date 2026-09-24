@@ -38,6 +38,7 @@ describe('UserService account deletion', () => {
   let findOneAndUpdate: jest.Mock;
   let find: jest.Mock;
   let updateOne: jest.Mock;
+  let exists: jest.Mock;
   let deleteManyQuestActivities: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
   let analytics: { capture: jest.Mock };
@@ -55,6 +56,7 @@ describe('UserService account deletion', () => {
     findOneAndUpdate = jest.fn();
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     find = jest.fn();
+    exists = jest.fn().mockResolvedValue(null);
     deleteManyQuestActivities = jest
       .fn()
       .mockResolvedValue({ deletedCount: 0 });
@@ -88,7 +90,7 @@ describe('UserService account deletion', () => {
         UserService,
         {
           provide: getModelToken(User.name),
-          useValue: { findOneAndUpdate, find, updateOne },
+          useValue: { findOneAndUpdate, find, updateOne, exists },
         },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -242,14 +244,16 @@ describe('UserService account deletion', () => {
       expect.objectContaining({
         $set: expect.objectContaining({
           disabled: true,
-          email: '',
-          mobile: '',
           username: '',
           avatar_url: '',
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
         }),
         $unset: {
+          // Removed, never blanked: production enforces unique email and
+          // phone, and a blank is a value the second erasure collides on.
+          email: '',
+          mobile: '',
           membership_tier: '',
           revenuecat_app_user_id: '',
           verified_phone_e164: '',
@@ -503,6 +507,10 @@ describe('UserService account deletion', () => {
     expect(Object.keys(update)).toEqual(['$set', '$unset']);
     expect(options).toEqual({ strict: false });
     expect(update.$unset).toEqual({
+      // #2781 — contact fields removed rather than blanked (unique sparse
+      // indexes in production). Neither is a withdraw or MyCashback field.
+      email: '',
+      mobile: '',
       membership_tier: '',
       revenuecat_app_user_id: '',
       verified_phone_e164: '',
@@ -562,9 +570,9 @@ describe('UserService account deletion', () => {
         expect.objectContaining({
           $set: expect.objectContaining({
             anonymized_at: expect.any(Date),
-            mobile: '',
             firebase_uid_pending_delete: 'firebase-uid-2',
           }),
+          $unset: expect.objectContaining({ mobile: '' }),
         }),
         { strict: false },
       );
@@ -601,6 +609,49 @@ describe('UserService account deletion', () => {
 
       expect(updateOne).toHaveBeenCalledWith(
         { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-gone' },
+        { $unset: { firebase_uid_pending_delete: '' } },
+      );
+    });
+
+    it.each([
+      ['LINE', 'line_U1234567890abcdef'],
+      ['Telegram', 'telegram_424242'],
+      ['a wallet', 'minipay:0xabc0000000000000000000000000000000000def'],
+      ['an email code', 'email_jane@example.com'],
+    ])(
+      'given an account that signed in with %s (no Google login) > then Google is not asked and the stand-in id is not kept',
+      async (_kind, standInId) => {
+        // These ids are stand-ins minted by our own sign-in code, not Google
+        // logins. Queuing one would keep a LINE id, a wallet address or an
+        // email address on a row that is meant to be erased.
+        const dueUser = { _id: new Types.ObjectId(), id_firebase: standInId };
+        users({ due: [dueUser] });
+        deleteFirebaseUser.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+          'firebase_uid_pending_delete',
+        );
+      },
+    );
+
+    it('given the person signed up again with that login while it was waiting > then the retry leaves the login alone and clears the marker', async () => {
+      // The login now belongs to a live account. Removing it would lock that
+      // account out and orphan its balance.
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'firebase-uid-back',
+      };
+      users({ pending: [erased] });
+      exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-back' },
         { $unset: { firebase_uid_pending_delete: '' } },
       );
     });
@@ -661,6 +712,37 @@ describe('UserService account deletion', () => {
       expect(payload).not.toContain('uid-');
       expect(payload).not.toContain(stuck._id.toHexString());
       expect(payload).not.toContain(waiting._id.toHexString());
+    });
+
+    it('given the final write fails for one account > then the next account is still erased and ops is told', async () => {
+      // Production enforces unique email and phone; before #2781 a blank
+      // collided on the second erasure and the throw ended the whole night,
+      // alert included. One bad row must cost one account, not everyone.
+      const first = { _id: new Types.ObjectId(), id_firebase: 'uid-first' };
+      const second = { _id: new Types.ObjectId(), id_firebase: 'uid-second' };
+      find.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([first, second]),
+      });
+      updateOne
+        .mockRejectedValueOnce(
+          Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+        )
+        .mockResolvedValue({ modifiedCount: 1 });
+
+      const purged = await service.purgeDueAccountDeletions(night);
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: second._id },
+        expect.anything(),
+        { strict: false },
+      );
+      expect(purged).toBe(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          vars: expect.objectContaining({ count: '1' }),
+        }),
+      );
     });
 
     it('given every erasure finished > then no alert is sent', async () => {

@@ -65,6 +65,7 @@ import {
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
+import { isSyntheticFirebaseId } from 'src/auth/social-link-policy';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
@@ -297,6 +298,14 @@ export const USER_LIST_PROJECTION = {
   address: 1,
   market: 1,
 } as const;
+
+/** #2781 — what one night's account erasure got through, for the ops alert. */
+type ErasureTally = {
+  due: number;
+  purged: number;
+  loginsQueued: number;
+  loginsStillPending: number;
+};
 
 @Injectable()
 export class UserService {
@@ -1494,6 +1503,24 @@ export class UserService {
   }
 
   /**
+   * #2781 — whether `id_firebase` names a real Firebase login at all. LINE,
+   * Telegram, MiniPay and email-code sign-ins store a stand-in minted by our
+   * own auth code (`line_…`, `telegram_…`, `minipay:…`, `email_<address>`).
+   * There is nothing at Google to remove for those, and queuing one for retry
+   * would keep a LINE id, a wallet or an email address on an erased row.
+   * `email_` is checked here because `isSyntheticFirebaseId` predates it and
+   * also drives the unlink guard, which this fix does not touch.
+   */
+  private static hasFirebaseLogin(idFirebase: string | undefined): boolean {
+    const value = idFirebase?.trim() ?? '';
+    return (
+      !isSyntheticFirebaseId(value) &&
+      !value.startsWith('email_') &&
+      !value.startsWith('deleted:')
+    );
+  }
+
+  /**
    * Removes a Firebase login. True when the login is gone — including when it
    * was already gone — so the caller can tell "done" from "try again".
    */
@@ -1534,21 +1561,39 @@ export class UserService {
       if (typeof firebaseUid !== 'string' || !firebaseUid) continue;
 
       const userIdHex = String(user._id);
-      if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
-        stillPending += 1;
-        continue;
-      }
       try {
-        // Scoped to the uid it just removed, so a concurrent run cannot clear
-        // a marker it did not act on.
+        // The person may have signed up again with the same login while it
+        // waited here. It then belongs to a live account, and removing it would
+        // lock that account out and orphan its balance.
+        const ownedByLiveAccount = await this.userModel.exists({
+          _id: { $ne: user._id },
+          anonymized_at: null,
+          $or: [
+            { id_firebase: firebaseUid },
+            { id_google: firebaseUid },
+            { id_facebook: firebaseUid },
+            { id_password: firebaseUid },
+          ],
+        });
+        if (ownedByLiveAccount) {
+          this.deletionLogger.warn(
+            `Pending login for erased user ${userIdHex} now belongs to a live account — left in place, marker cleared`,
+          );
+        } else if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
+          stillPending += 1;
+          continue;
+        }
+        // Scoped to the uid it just acted on, so a concurrent run cannot clear
+        // a marker it did not handle.
         await this.userModel.updateOne(
           { _id: user._id, firebase_uid_pending_delete: firebaseUid },
           { $unset: { firebase_uid_pending_delete: '' } },
         );
       } catch (error) {
-        // The login is gone; the next run finds it gone and clears the marker.
+        // Nothing irreversible is left half-done: the next run checks again,
+        // finds the login gone or owned, and clears the marker.
         this.deletionLogger.error(
-          `Clearing the pending login marker failed for user ${userIdHex} — retrying next run`,
+          `Pending login retry failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
         stillPending += 1;
@@ -1558,9 +1603,34 @@ export class UserService {
   }
 
   async purgeDueAccountDeletions(now: Date): Promise<number> {
+    const tally: ErasureTally = {
+      due: 0,
+      purged: 0,
+      loginsQueued: 0,
+      loginsStillPending: 0,
+    };
+    try {
+      await this.runAccountErasures(now, tally);
+    } finally {
+      // In `finally` so the night is reported even when something unexpected
+      // ends the run early.
+      await this.alertIncompleteErasures(
+        now,
+        tally.due - tally.purged,
+        tally.loginsStillPending + tally.loginsQueued,
+      );
+    }
+    return tally.purged;
+  }
+
+  /** The erasure itself. Counts into `tally` as it goes, for the alert. */
+  private async runAccountErasures(
+    now: Date,
+    tally: ErasureTally,
+  ): Promise<void> {
     // Yesterday's leftovers first, so a login that failed tonight waits for the
     // next run instead of being retried seconds later against the same outage.
-    const loginsStillPending = await this.retryPendingFirebaseLoginRemovals();
+    tally.loginsStillPending = await this.retryPendingFirebaseLoginRemovals();
 
     const due = await this.userModel
       .find({
@@ -1568,20 +1638,18 @@ export class UserService {
         anonymized_at: null,
       })
       .exec();
+    tally.due = due.length;
 
-    let purged = 0;
-    let loginsQueued = 0;
     for (const user of due) {
       const userIdHex = String(user._id);
 
       // #2781 — the login lives at Google, and a Google failure used to skip
       // this person's erasure entirely, every night. Our own erasure no longer
       // waits on it: a login that cannot be removed now is queued below and
-      // retried on its own.
-      const loginRemoved = await this.removeFirebaseLogin(
-        user.id_firebase,
-        userIdHex,
-      );
+      // retried on its own. A stand-in id has no login to remove.
+      const loginRemoved = UserService.hasFirebaseLogin(user.id_firebase)
+        ? await this.removeFirebaseLogin(user.id_firebase, userIdHex)
+        : true;
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
@@ -1707,88 +1775,104 @@ export class UserService {
         continue;
       }
 
-      await this.userModel.updateOne(
-        { _id: user._id },
-        {
-          $set: {
-            anonymized_at: now,
-            disabled: true,
-            address: '',
-            avatar_url: '',
-            birthdate: '',
-            city: '',
-            // Derived profile. Scored from this person's behaviour, so it has no
-            // purpose once the account is anonymized. Reset to the schema
-            // defaults rather than unset so the fields stay well-typed.
-            credit_score: 0,
-            credit_tier: 'none',
-            email: '',
-            email_mcb: '',
-            gender: '',
-            id_crossmint: '',
-            id_firebase: `deleted:${String(user._id)}`,
-            // #2781 — the one identifier kept, and only while the login at
-            // Google still has to go. The retry unsets it once it has.
-            ...(loginRemoved
-              ? {}
-              : { firebase_uid_pending_delete: user.id_firebase }),
-            id_line: '',
-            id_telegram: '',
-            id_twitter: '',
-            legal_address: '',
-            mobile: '',
-            state: '',
-            username: '',
-            zip: '',
-            // Release the MyCashback authorisation grant. `[]` rather than
-            // unset: it matches the schema default, and the unique index keys
-            // on `mycashback_linked_ids.0`, so an empty array drops out of the
-            // index and frees the account for its genuine owner.
-            //
-            // `mycashback_linked_at` / `mycashback_linked_by` are deliberately
-            // NOT cleared. They record which operation granted an authorisation
-            // that moved real money, and a settled withdrawal can still be
-            // disputed after the account is gone — that is exactly when the
-            // provenance matters, since the contact fields are blanked. Neither
-            // identifies the data subject: one is a timestamp, the other names
-            // an operation (`backfill:unambiguous-phone`, `admin:<id>`).
-            ...(releasedMyCashbackIds.length > 0
-              ? { mycashback_link_released_at: now }
-              : {}),
-            mycashback_linked_ids: [],
+      try {
+        await this.userModel.updateOne(
+          { _id: user._id },
+          {
+            $set: {
+              anonymized_at: now,
+              disabled: true,
+              address: '',
+              avatar_url: '',
+              birthdate: '',
+              city: '',
+              // Derived profile. Scored from this person's behaviour, so it has no
+              // purpose once the account is anonymized. Reset to the schema
+              // defaults rather than unset so the fields stay well-typed.
+              credit_score: 0,
+              credit_tier: 'none',
+              email_mcb: '',
+              gender: '',
+              id_crossmint: '',
+              id_firebase: `deleted:${String(user._id)}`,
+              // #2781 — the one identifier kept, and only while the login at
+              // Google still has to go. The retry unsets it once it has.
+              ...(loginRemoved
+                ? {}
+                : { firebase_uid_pending_delete: user.id_firebase }),
+              id_line: '',
+              id_telegram: '',
+              id_twitter: '',
+              legal_address: '',
+              state: '',
+              username: '',
+              zip: '',
+              // Release the MyCashback authorisation grant. `[]` rather than
+              // unset: it matches the schema default, and the unique index keys
+              // on `mycashback_linked_ids.0`, so an empty array drops out of the
+              // index and frees the account for its genuine owner.
+              //
+              // `mycashback_linked_at` / `mycashback_linked_by` are deliberately
+              // NOT cleared. They record which operation granted an authorisation
+              // that moved real money, and a settled withdrawal can still be
+              // disputed after the account is gone — that is exactly when the
+              // provenance matters, since the contact fields are blanked. Neither
+              // identifies the data subject: one is a timestamp, the other names
+              // an operation (`backfill:unambiguous-phone`, `admin:<id>`).
+              ...(releasedMyCashbackIds.length > 0
+                ? { mycashback_link_released_at: now }
+                : {}),
+              mycashback_linked_ids: [],
+            },
+            $unset: {
+              // #2781 — removed, never blanked. Production enforces unique email
+              // and phone through sparse indexes, and a blank is a real value:
+              // the first erasure claims it and every later one collided on it
+              // (docs/mongo-index-baseline.md). Registration omits them the same
+              // way.
+              email: '',
+              mobile: '',
+              membership_tier: '',
+              revenuecat_app_user_id: '',
+              // Optional fields, so unset rather than blank — `''` would leave a
+              // present-but-empty key that reads as "verified, no number".
+              //
+              // `verified_phone_e164` is the canonical E.164 identity Firebase
+              // confirmed. `mobile` beside it was already blanked; this one was
+              // added later and never joined the list, so an anonymized account
+              // still carried a working phone number.
+              verified_phone_e164: '',
+              // The remaining federated sign-in links. `id_line`, `id_telegram`
+              // and `id_twitter` were blanked above while these were not, which
+              // left the account reachable through the providers that were
+              // missed. `id_firebase` is deliberately rewritten rather than
+              // removed, so it stays in the `$set`.
+              id_google: '',
+              id_facebook: '',
+              id_password: '',
+              // Legacy identity documents. No longer schema fields, so `$set: ''`
+              // would re-add the keys it was meant to clear. `$unset` removes any
+              // value stored before collection was withdrawn, which also means an
+              // account anonymized before the purge script runs is still cleaned.
+              id_card: '',
+              passport: '',
+            },
           },
-          $unset: {
-            membership_tier: '',
-            revenuecat_app_user_id: '',
-            // Optional fields, so unset rather than blank — `''` would leave a
-            // present-but-empty key that reads as "verified, no number".
-            //
-            // `verified_phone_e164` is the canonical E.164 identity Firebase
-            // confirmed. `mobile` beside it was already blanked; this one was
-            // added later and never joined the list, so an anonymized account
-            // still carried a working phone number.
-            verified_phone_e164: '',
-            // The remaining federated sign-in links. `id_line`, `id_telegram`
-            // and `id_twitter` were blanked above while these were not, which
-            // left the account reachable through the providers that were
-            // missed. `id_firebase` is deliberately rewritten rather than
-            // removed, so it stays in the `$set`.
-            id_google: '',
-            id_facebook: '',
-            id_password: '',
-            // Legacy identity documents. No longer schema fields, so `$set: ''`
-            // would re-add the keys it was meant to clear. `$unset` removes any
-            // value stored before collection was withdrawn, which also means an
-            // account anonymized before the purge script runs is still cleaned.
-            id_card: '',
-            passport: '',
-          },
-        },
-        // `id_card` / `passport` are no longer schema paths. Mongoose strict
-        // would strip them from `$unset` and leave the national ID on an
-        // anonymized document (identity-document-mongoose-strict.spec.ts).
-        { strict: false },
-      );
+          // `id_card` / `passport` are no longer schema paths. Mongoose strict
+          // would strip them from `$unset` and leave the national ID on an
+          // anonymized document (identity-document-mongoose-strict.spec.ts).
+          { strict: false },
+        );
+      } catch (error) {
+        // #2781 — one account's final write failing must cost that account,
+        // not the rest of the night. It stays due, is retried next run, and is
+        // counted in tonight's alert.
+        this.deletionLogger.error(
+          `Anonymize write failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
       if (releasedMyCashbackIds.length > 0) {
         this.deletionLogger.log(
           `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
@@ -1818,21 +1902,14 @@ export class UserService {
         }
       }
 
-      purged += 1;
+      tally.purged += 1;
       if (!loginRemoved) {
-        loginsQueued += 1;
+        tally.loginsQueued += 1;
         this.deletionLogger.warn(
           `Erased user ${userIdHex}; Firebase login removal queued for the next run`,
         );
       }
     }
-
-    await this.alertIncompleteErasures(
-      now,
-      due.length - purged,
-      loginsStillPending + loginsQueued,
-    );
-    return purged;
   }
 
   /**
