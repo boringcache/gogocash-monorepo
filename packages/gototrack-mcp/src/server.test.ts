@@ -227,6 +227,30 @@ describe('createGototrackMcpServer', () => {
     }
   });
 
+  it('search_merchants > given no auth token > then asks for one without calling the API', async () => {
+    // #2795 — the search route has required a signed-in customer since #972.
+    // Without a token the call can only come back 401, so say what is missing
+    // the way the other three tools do instead of surfacing a raw failure.
+    const pair = await createTestPair('');
+    try {
+      const result = await pair.client.callTool({
+        name: 'search_merchants',
+        arguments: { query: 'Shopee' },
+      });
+
+      assert.equal(result.isError, true);
+      assert.deepEqual(result.content, [
+        {
+          type: 'text',
+          text: 'GOGOTRACK_AUTH_TOKEN is required for search_merchants.',
+        },
+      ]);
+      assert.equal(pair.gototrackClient.searchMerchants.mock.calls.length, 0);
+    } finally {
+      await pair.close();
+    }
+  });
+
   it('never lists an audience:internal concept', async () => {
     const root = await writeMixedKnowledgeTree();
     const pair = await createTestPair(
