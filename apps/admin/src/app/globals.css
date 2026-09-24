@@ -848,8 +848,13 @@ span.flatpickr-weekday,
 }
 
 /* Native <dialog> reset + top-layer entry. Chrome Modern Web Guidance:
-   light-dismiss-a-dialog, animate-to-from-top-layer. */
-dialog.admin-native-dialog {
+   light-dismiss-a-dialog, animate-to-from-top-layer.
+   :where() keeps this at zero specificity on purpose: the reset kills the UA
+   defaults (1em padding, UA max-width), but per-modal Tailwind utilities
+   (max-w-*, p-*) must win. As a plain `dialog.admin-native-dialog` selector
+   this rule outranks every utility and every centred modal rendered
+   full-bleed with zero padding. */
+:where(dialog.admin-native-dialog) {
   border: none;
   padding: 0;
   max-width: none;
@@ -880,13 +885,13 @@ dialog.admin-native-dialog::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  dialog.admin-native-dialog {
+  :where(dialog.admin-native-dialog) {
     transform: none;
     transition-duration: 0.1s;
   }
 
   @starting-style {
-    dialog.admin-native-dialog {
+    :where(dialog.admin-native-dialog) {
       transform: none;
     }
   }
