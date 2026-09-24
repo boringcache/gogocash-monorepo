@@ -6,7 +6,7 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 
 | Tool | Auth | Maps to |
 | --- | --- | --- |
-| `search_merchants` | Public | `GET /agent/v1/gototrack/merchants/search` |
+| `search_merchants` | Customer JWT | `GET /agent/v1/gototrack/merchants/search` |
 | `match_merchant` | Customer JWT | `POST /agent/v1/gototrack/match-merchant` |
 | `activate_cashback` | Customer JWT | `POST /agent/v1/gototrack/activate-cashback` |
 | `get_timeline` | Customer JWT | `GET /agent/v1/gototrack/timeline` |
@@ -16,7 +16,7 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 | Variable | Required | Default |
 | --- | --- | --- |
 | `GOGOCASH_API_URL` | No | `https://api-staging.gogocash.co` |
-| `GOGOTRACK_AUTH_TOKEN` | For auth tools | — |
+| `GOGOTRACK_AUTH_TOKEN` | Yes — every tool needs a signed-in customer | — |
 | `GOGOCASH_OKF_RESOURCES` | No | unset — resources **disabled**. Set to `1` to expose `audience:public` OKF concepts. |
 | `GOGOCASH_OKF_ROOT` | No | `knowledge` |
 | `GOGOCASH_MCP_ANALYTICS_ENABLED` | No | unset — MCP Analytics **disabled**. Only the literal `1` enables it. |

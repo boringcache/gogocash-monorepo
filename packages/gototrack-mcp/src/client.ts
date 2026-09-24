@@ -49,7 +49,8 @@ export function createGototrackClient(config: GototrackMcpConfig) {
       const params = trimmed ? `?q=${encodeURIComponent(trimmed)}` : '';
       const response = await fetch(
         `${baseUrl}/agent/v1/gototrack/merchants/search${params}`,
-        { headers: buildHeaders(config.authToken, false) },
+        // Signed-in only since #972; the catalogue and its rates are not public.
+        { headers: buildHeaders(config.authToken, true) },
       );
       return readJson(response, 'searchMerchants');
     },

@@ -89,7 +89,9 @@ export function createGototrackMcpServer({
     },
     async (input: unknown) => {
       const { query } = searchMerchantsSchema.parse(input);
-      return jsonToolResponse(await client.searchMerchants(query));
+      return withAuthTool('search_merchants', () =>
+        client.searchMerchants(query),
+      );
     },
   );
 
