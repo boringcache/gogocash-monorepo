@@ -396,13 +396,22 @@ export class User {
   anonymized_at: Date | null;
 
   /**
-   * #2781 — the Firebase uid of an erased account whose LOGIN could not be
-   * removed yet. Our own data is erased without waiting on Google; this is the
-   * one identifier kept, and only until a later run removes the login and
-   * unsets it. Absent on every account that is not in that state.
+   * #2781 — superseded by `firebase_uids_pending_delete` (#2800). Read only, so
+   * a login queued before the list existed is still retried; the retry clears
+   * it. Nothing writes it any more.
    */
   @Prop({ type: String, required: false })
   firebase_uid_pending_delete?: string;
+
+  /**
+   * #2781 / #2800 — Firebase logins of an erased account that could not be
+   * removed yet: the main one and any linked from Profile. Our own data is
+   * erased without waiting on Google; these are the only identifiers kept, and
+   * only until a later run removes each login. Absent on every other account.
+   * `default: undefined` so Mongoose does not stamp `[]` on every user.
+   */
+  @Prop({ type: [String], required: false, default: undefined })
+  firebase_uids_pending_delete?: string[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

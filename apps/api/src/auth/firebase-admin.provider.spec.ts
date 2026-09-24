@@ -134,6 +134,76 @@ describe('getAdminAuth', () => {
     });
   });
 
+  // #2798 — a login minted by the old (cutover) project can only be removed
+  // by that project, with a key of its own.
+  describe('FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON', () => {
+    const oldProjectKey = {
+      type: 'service_account',
+      project_id: 'gogocash-staging',
+      client_email: 'erasure@gogocash-staging.iam.gserviceaccount.com',
+      private_key: 'test-only-not-a-real-key',
+    };
+
+    it('getSecondaryAdminAuth > given a key for the old project > then the old-project app uses that key', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON =
+        JSON.stringify(oldProjectKey);
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getSecondaryAdminAuth } = require('./firebase-admin.provider');
+
+      getSecondaryAdminAuth();
+
+      expect(adminApp.initializeApp).toHaveBeenCalledWith(
+        {
+          projectId: 'gogocash-staging',
+          credential: { type: 'cert', serviceAccount: oldProjectKey },
+        },
+        'cutover-secondary',
+      );
+    });
+
+    it('getSecondaryAdminAuth > given a key for a different project > then refuses it', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON = JSON.stringify({
+        ...oldProjectKey,
+        project_id: 'gogocash-production',
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getSecondaryAdminAuth } = require('./firebase-admin.provider');
+
+      expect(() => getSecondaryAdminAuth()).toThrow(
+        /FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON.*gogocash-production.*gogocash-staging/,
+      );
+      expect(adminApp.initializeApp).not.toHaveBeenCalled();
+    });
+
+    it('getSecondaryAdminAuth > given no key > then the old project still verifies logins as before, with no credential', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SECONDARY_PROJECT_ID = 'gogocash-staging';
+      delete process.env.FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getSecondaryAdminAuth } = require('./firebase-admin.provider');
+
+      getSecondaryAdminAuth();
+
+      expect(adminApp.initializeApp).toHaveBeenCalledWith(
+        { projectId: 'gogocash-staging' },
+        'cutover-secondary',
+      );
+    });
+  });
+
   describe('dual-project verification window (FIREBASE_SECONDARY_PROJECT_ID)', () => {
     const requireFresh = () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require

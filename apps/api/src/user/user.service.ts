@@ -64,7 +64,10 @@ import {
 } from './referral-visit';
 import { normalizeUserLocale, type UserLocale } from '@gogocash/contracts';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { getAdminAuth } from 'src/auth/firebase-admin.provider';
+import {
+  getAdminAuth,
+  getSecondaryAdminAuth,
+} from 'src/auth/firebase-admin.provider';
 import { isSyntheticFirebaseId } from 'src/auth/social-link-policy';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { actorKeyForUserId } from 'src/analytics/actor-key';
@@ -1521,22 +1524,65 @@ export class UserService {
   }
 
   /**
+   * #2800 — every Firebase login on the account: the main one, plus any
+   * Google, Facebook or email-password login linked from Profile. Each linked
+   * one is a separate login at Google holding that provider's email, name and
+   * photo. Stand-ins are left out; the same uid is never listed twice.
+   */
+  private static firebaseLoginsOf(user: {
+    id_firebase?: string;
+    id_google?: string;
+    id_facebook?: string;
+    id_password?: string;
+  }): string[] {
+    const logins = [
+      user.id_firebase,
+      user.id_google,
+      user.id_facebook,
+      user.id_password,
+    ]
+      .filter((uid): uid is string => typeof uid === 'string')
+      .map((uid) => uid.trim())
+      .filter((uid) => UserService.hasFirebaseLogin(uid));
+    return [...new Set(logins)];
+  }
+
+  /**
    * Removes a Firebase login. True when the login is gone — including when it
    * was already gone — so the caller can tell "done" from "try again".
+   *
+   * #2798 — "not found" in the current project is not proof it is gone. During
+   * the cutover window a login may have been minted by the old project, which
+   * is the only one that can remove it. When the old project is configured it
+   * is asked too, and a failure there queues the login like any other.
    */
   private async removeFirebaseLogin(
     firebaseUid: string,
     userIdHex: string,
   ): Promise<boolean> {
+    const isGone = (error: unknown) =>
+      (error as { code?: string })?.code === 'auth/user-not-found';
     try {
       await getAdminAuth().deleteUser(firebaseUid);
       return true;
     } catch (error) {
-      if ((error as { code?: string })?.code === 'auth/user-not-found') {
-        return true;
+      if (!isGone(error)) {
+        this.deletionLogger.error(
+          `Firebase login removal failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return false;
       }
+    }
+    try {
+      const oldProject = getSecondaryAdminAuth();
+      if (!oldProject) return true;
+      await oldProject.deleteUser(firebaseUid);
+      return true;
+    } catch (error) {
+      if (isGone(error)) return true;
       this.deletionLogger.error(
-        `Firebase login removal failed for user ${userIdHex} — retrying next run`,
+        `Firebase login removal failed in the old (cutover) project for user ${userIdHex} — retrying next run`,
         error instanceof Error ? error.stack : String(error),
       );
       return false;
@@ -1544,59 +1590,103 @@ export class UserService {
   }
 
   /**
-   * #2781 — retries the logins of accounts already erased while Google was
-   * unreachable. Returns how many are still waiting.
+   * The person may have signed up again with the same login while it waited
+   * for removal. It then belongs to a live account, and removing it would lock
+   * that account out and orphan its balance.
+   */
+  private async loginOwnedByLiveAccount(
+    erasedUserId: unknown,
+    firebaseUid: string,
+  ): Promise<boolean> {
+    const owner = await this.userModel.exists({
+      _id: { $ne: erasedUserId },
+      anonymized_at: null,
+      $or: [
+        { id_firebase: firebaseUid },
+        { id_google: firebaseUid },
+        { id_facebook: firebaseUid },
+        { id_password: firebaseUid },
+      ],
+    });
+    return Boolean(owner);
+  }
+
+  /**
+   * #2781 / #2800 — retries the logins of accounts already erased while Google
+   * was unreachable. Returns how many logins are still waiting.
    */
   private async retryPendingFirebaseLoginRemovals(): Promise<number> {
     const pending = await this.userModel
       .find(
-        { firebase_uid_pending_delete: { $type: 'string' } },
-        { firebase_uid_pending_delete: 1 },
+        {
+          $or: [
+            { 'firebase_uids_pending_delete.0': { $exists: true } },
+            // Queued by #2799 before the list existed.
+            { firebase_uid_pending_delete: { $type: 'string' } },
+          ],
+        },
+        { firebase_uids_pending_delete: 1, firebase_uid_pending_delete: 1 },
       )
       .exec();
 
     let stillPending = 0;
     for (const user of pending) {
-      const firebaseUid = user.firebase_uid_pending_delete;
-      if (typeof firebaseUid !== 'string' || !firebaseUid) continue;
+      const legacy =
+        typeof user.firebase_uid_pending_delete === 'string'
+          ? user.firebase_uid_pending_delete.trim()
+          : '';
+      const queued = [
+        ...new Set(
+          [...(user.firebase_uids_pending_delete ?? []), legacy].filter(
+            (uid) => typeof uid === 'string' && uid.length > 0,
+          ),
+        ),
+      ];
+      if (queued.length === 0) continue;
 
       const userIdHex = String(user._id);
       try {
-        // The person may have signed up again with the same login while it
-        // waited here. It then belongs to a live account, and removing it would
-        // lock that account out and orphan its balance.
-        const ownedByLiveAccount = await this.userModel.exists({
-          _id: { $ne: user._id },
-          anonymized_at: null,
-          $or: [
-            { id_firebase: firebaseUid },
-            { id_google: firebaseUid },
-            { id_facebook: firebaseUid },
-            { id_password: firebaseUid },
-          ],
-        });
-        if (ownedByLiveAccount) {
-          this.deletionLogger.warn(
-            `Pending login for erased user ${userIdHex} now belongs to a live account — left in place, marker cleared`,
-          );
-        } else if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
-          stillPending += 1;
+        const remaining: string[] = [];
+        for (const uid of queued) {
+          if (await this.loginOwnedByLiveAccount(user._id, uid)) {
+            this.deletionLogger.warn(
+              `A pending login for erased user ${userIdHex} now belongs to a live account — left in place, no longer queued`,
+            );
+            continue;
+          }
+          if (!(await this.removeFirebaseLogin(uid, userIdHex))) {
+            remaining.push(uid);
+          }
+        }
+
+        // Nothing went and there is no old marker to fold in: leave the row.
+        if (remaining.length === queued.length && !legacy) {
+          stillPending += remaining.length;
           continue;
         }
-        // Scoped to the uid it just acted on, so a concurrent run cannot clear
-        // a marker it did not handle.
         await this.userModel.updateOne(
-          { _id: user._id, firebase_uid_pending_delete: firebaseUid },
-          { $unset: { firebase_uid_pending_delete: '' } },
+          { _id: user._id },
+          remaining.length > 0
+            ? {
+                $set: { firebase_uids_pending_delete: remaining },
+                $unset: { firebase_uid_pending_delete: '' },
+              }
+            : {
+                $unset: {
+                  firebase_uids_pending_delete: '',
+                  firebase_uid_pending_delete: '',
+                },
+              },
         );
+        stillPending += remaining.length;
       } catch (error) {
-        // Nothing irreversible is left half-done: the next run checks again,
-        // finds the login gone or owned, and clears the marker.
+        // Nothing irreversible is left half-done: the next run asks again and
+        // finds each login gone, owned, or still waiting.
         this.deletionLogger.error(
           `Pending login retry failed for user ${userIdHex} — retrying next run`,
           error instanceof Error ? error.stack : String(error),
         );
-        stillPending += 1;
+        stillPending += queued.length;
       }
     }
     return stillPending;
@@ -1643,13 +1733,16 @@ export class UserService {
     for (const user of due) {
       const userIdHex = String(user._id);
 
-      // #2781 — the login lives at Google, and a Google failure used to skip
+      // #2781 — the logins live at Google, and a Google failure used to skip
       // this person's erasure entirely, every night. Our own erasure no longer
-      // waits on it: a login that cannot be removed now is queued below and
-      // retried on its own. A stand-in id has no login to remove.
-      const loginRemoved = UserService.hasFirebaseLogin(user.id_firebase)
-        ? await this.removeFirebaseLogin(user.id_firebase, userIdHex)
-        : true;
+      // waits on them: a login that cannot be removed now is queued below and
+      // retried on its own. #2800 — every login, not just the main one.
+      const loginsLeft: string[] = [];
+      for (const firebaseUid of UserService.firebaseLoginsOf(user)) {
+        if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
+          loginsLeft.push(firebaseUid);
+        }
+      }
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
@@ -1795,11 +1888,11 @@ export class UserService {
               gender: '',
               id_crossmint: '',
               id_firebase: `deleted:${String(user._id)}`,
-              // #2781 — the one identifier kept, and only while the login at
-              // Google still has to go. The retry unsets it once it has.
-              ...(loginRemoved
-                ? {}
-                : { firebase_uid_pending_delete: user.id_firebase }),
+              // #2781 / #2800 — the only identifiers kept, and only while those
+              // logins at Google still have to go. The retry clears each one.
+              ...(loginsLeft.length > 0
+                ? { firebase_uids_pending_delete: loginsLeft }
+                : {}),
               id_line: '',
               id_telegram: '',
               id_twitter: '',
@@ -1903,10 +1996,10 @@ export class UserService {
       }
 
       tally.purged += 1;
-      if (!loginRemoved) {
-        tally.loginsQueued += 1;
+      if (loginsLeft.length > 0) {
+        tally.loginsQueued += loginsLeft.length;
         this.deletionLogger.warn(
-          `Erased user ${userIdHex}; Firebase login removal queued for the next run`,
+          `Erased user ${userIdHex}; ${loginsLeft.length} Firebase login removal(s) queued for the next run`,
         );
       }
     }
