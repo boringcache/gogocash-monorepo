@@ -74,6 +74,7 @@ import { ProductAccessService } from 'src/product-access/product-access.service'
 import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { SupportInboxService } from 'src/support-inbox/support-inbox.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
@@ -351,6 +352,12 @@ export class UserService {
     @Optional()
     @InjectModel(ReferralClaim.name)
     private readonly referralClaimModel?: Model<ReferralClaim>,
+    /**
+     * #2781 — tells the ops mailbox when a night's account erasure could not
+     * finish. Optional like the rest: a missing mailer must never stop the
+     * erasure itself.
+     */
+    @Optional() private readonly opsAlerts?: OpsAlertService,
   ) {}
 
   /**
@@ -1486,7 +1493,75 @@ export class UserService {
     }
   }
 
+  /**
+   * Removes a Firebase login. True when the login is gone — including when it
+   * was already gone — so the caller can tell "done" from "try again".
+   */
+  private async removeFirebaseLogin(
+    firebaseUid: string,
+    userIdHex: string,
+  ): Promise<boolean> {
+    try {
+      await getAdminAuth().deleteUser(firebaseUid);
+      return true;
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'auth/user-not-found') {
+        return true;
+      }
+      this.deletionLogger.error(
+        `Firebase login removal failed for user ${userIdHex} — retrying next run`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return false;
+    }
+  }
+
+  /**
+   * #2781 — retries the logins of accounts already erased while Google was
+   * unreachable. Returns how many are still waiting.
+   */
+  private async retryPendingFirebaseLoginRemovals(): Promise<number> {
+    const pending = await this.userModel
+      .find(
+        { firebase_uid_pending_delete: { $type: 'string' } },
+        { firebase_uid_pending_delete: 1 },
+      )
+      .exec();
+
+    let stillPending = 0;
+    for (const user of pending) {
+      const firebaseUid = user.firebase_uid_pending_delete;
+      if (typeof firebaseUid !== 'string' || !firebaseUid) continue;
+
+      const userIdHex = String(user._id);
+      if (!(await this.removeFirebaseLogin(firebaseUid, userIdHex))) {
+        stillPending += 1;
+        continue;
+      }
+      try {
+        // Scoped to the uid it just removed, so a concurrent run cannot clear
+        // a marker it did not act on.
+        await this.userModel.updateOne(
+          { _id: user._id, firebase_uid_pending_delete: firebaseUid },
+          { $unset: { firebase_uid_pending_delete: '' } },
+        );
+      } catch (error) {
+        // The login is gone; the next run finds it gone and clears the marker.
+        this.deletionLogger.error(
+          `Clearing the pending login marker failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        stillPending += 1;
+      }
+    }
+    return stillPending;
+  }
+
   async purgeDueAccountDeletions(now: Date): Promise<number> {
+    // Yesterday's leftovers first, so a login that failed tonight waits for the
+    // next run instead of being retried seconds later against the same outage.
+    const loginsStillPending = await this.retryPendingFirebaseLoginRemovals();
+
     const due = await this.userModel
       .find({
         deletion_scheduled_for: { $lte: now, $ne: null },
@@ -1495,24 +1570,22 @@ export class UserService {
       .exec();
 
     let purged = 0;
+    let loginsQueued = 0;
     for (const user of due) {
-      try {
-        await getAdminAuth().deleteUser(user.id_firebase);
-      } catch (error) {
-        const code = (error as { code?: string })?.code;
-        if (code !== 'auth/user-not-found') {
-          this.deletionLogger.error(
-            `Firebase delete failed for user ${String(user._id)} — retrying next run`,
-            error instanceof Error ? error.stack : String(error),
-          );
-          continue;
-        }
-      }
+      const userIdHex = String(user._id);
+
+      // #2781 — the login lives at Google, and a Google failure used to skip
+      // this person's erasure entirely, every night. Our own erasure no longer
+      // waits on it: a login that cannot be removed now is queued below and
+      // retried on its own.
+      const loginRemoved = await this.removeFirebaseLogin(
+        user.id_firebase,
+        userIdHex,
+      );
 
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
       const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
-      const userIdHex = String(user._id);
 
       // First-party quest telemetry stores HMAC(actor) only — recompute and wipe.
       try {
@@ -1654,6 +1727,11 @@ export class UserService {
             gender: '',
             id_crossmint: '',
             id_firebase: `deleted:${String(user._id)}`,
+            // #2781 — the one identifier kept, and only while the login at
+            // Google still has to go. The retry unsets it once it has.
+            ...(loginRemoved
+              ? {}
+              : { firebase_uid_pending_delete: user.id_firebase }),
             id_line: '',
             id_telegram: '',
             id_twitter: '',
@@ -1741,8 +1819,48 @@ export class UserService {
       }
 
       purged += 1;
+      if (!loginRemoved) {
+        loginsQueued += 1;
+        this.deletionLogger.warn(
+          `Erased user ${userIdHex}; Firebase login removal queued for the next run`,
+        );
+      }
     }
+
+    await this.alertIncompleteErasures(
+      now,
+      due.length - purged,
+      loginsStillPending + loginsQueued,
+    );
     return purged;
+  }
+
+  /**
+   * #2781 — one email to ops for a night where any erasure could not finish.
+   * Before this, the only trace was an error line in the worker log, and the
+   * erasure failed every night for weeks without anyone seeing it.
+   *
+   * Counts only: never a name, a phone number, a user id or a login id. One
+   * alert per night — the occurrence id is the date, so a rerun cannot email
+   * twice.
+   */
+  private async alertIncompleteErasures(
+    now: Date,
+    accountsNotErased: number,
+    loginsPending: number,
+  ): Promise<void> {
+    if (!this.opsAlerts || accountsNotErased + loginsPending === 0) return;
+    const night = now.toISOString().slice(0, 10);
+    await this.opsAlerts.dispatch({
+      event: 'ops.account.erasure_incomplete',
+      occurrenceId: `account-erasure:${night}`,
+      batchSize: accountsNotErased + loginsPending,
+      vars: {
+        count: String(accountsNotErased),
+        loginsPending: String(loginsPending),
+        occurredAt: night,
+      },
+    });
   }
 
   /**

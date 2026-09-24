@@ -936,3 +936,46 @@ describe('ops.scheduler.heartbeat_healthy > the referral money line', () => {
     );
   });
 });
+
+/**
+ * #2781 — a customer asked to be deleted and the nightly erasure could not
+ * finish. The reader is an operator, not a developer: what is left over, that
+ * it retries by itself, and when to call someone. Never who the person is.
+ */
+describe('ops.account.erasure_incomplete', () => {
+  it('given accounts not erased and logins waiting > then it says how many, that it retries, and when to get a developer', () => {
+    const rendered = renderOpsAlertEvent('ops.account.erasure_incomplete', {
+      count: '1',
+      loginsPending: '2',
+      occurredAt: '2026-09-24',
+    });
+
+    expect(rendered.subject).toBe('1 deleted account(s) could not be erased');
+    expect(rendered.rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Accounts not erased', value: '1' }),
+        expect.objectContaining({
+          label: 'Logins still to remove',
+          value: '2',
+        }),
+        expect.objectContaining({ label: 'Night of', value: '2026-09-24' }),
+      ]),
+    );
+    expect(rendered.text).toContain('try again');
+    expect(rendered.text).toContain('developer');
+    // Written for an operator: no system names, variables or ticket numbers.
+    expect(rendered.text).not.toMatch(/firebase|FIREBASE_|#\d{4}|anonymi/i);
+  });
+
+  it('given only logins still waiting > then the headline says that, not "0 accounts"', () => {
+    const rendered = renderOpsAlertEvent('ops.account.erasure_incomplete', {
+      count: '0',
+      loginsPending: '3',
+    });
+
+    expect(rendered.subject).toBe(
+      '3 deleted account(s) still have a login to remove',
+    );
+    expect(rendered.subject).not.toContain('0 ');
+  });
+});
