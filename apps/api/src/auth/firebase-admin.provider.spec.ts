@@ -1,5 +1,9 @@
 jest.mock('firebase-admin/app', () => ({
   applicationDefault: jest.fn(() => ({ type: 'adc' })),
+  cert: jest.fn((serviceAccount: object) => ({
+    type: 'cert',
+    serviceAccount,
+  })),
   getApps: jest.fn(() => []),
   initializeApp: jest.fn(),
 }));
@@ -54,6 +58,80 @@ describe('getAdminAuth', () => {
       credential: { type: 'adc' },
     });
     expect(adminApp.applicationDefault).toHaveBeenCalled();
+  });
+
+  // #2781 — deleting a Firebase user is a privileged Admin call, unlike token
+  // verification. Railway cannot mount a key file, so the worker takes the
+  // service-account key as a variable instead.
+  describe('FIREBASE_SERVICE_ACCOUNT_JSON', () => {
+    const serviceAccount = {
+      type: 'service_account',
+      project_id: 'gogocash-production',
+      client_email: 'erasure@gogocash-production.iam.gserviceaccount.com',
+      private_key: 'test-only-not-a-real-key',
+    };
+
+    it('getAdminAuth > given a service-account key for the same project > then initializes with that key', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON =
+        JSON.stringify(serviceAccount);
+      delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getAdminAuth } = require('./firebase-admin.provider');
+
+      getAdminAuth();
+
+      expect(adminApp.cert).toHaveBeenCalledWith(serviceAccount);
+      expect(adminApp.initializeApp).toHaveBeenCalledWith({
+        projectId: 'gogocash-production',
+        credential: { type: 'cert', serviceAccount },
+      });
+    });
+
+    it('getAdminAuth > given a key that is not valid JSON > then fails naming the variable, never echoing its content', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON = '{"private_key": "abc-secret';
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getAdminAuth } = require('./firebase-admin.provider');
+
+      let thrown: unknown;
+      try {
+        getAdminAuth();
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toContain(
+        'FIREBASE_SERVICE_ACCOUNT_JSON',
+      );
+      expect((thrown as Error).message).not.toContain('abc-secret');
+      expect(adminApp.initializeApp).not.toHaveBeenCalled();
+    });
+
+    it('getAdminAuth > given a key for a different project > then refuses it instead of acting on the wrong users', () => {
+      process.env.FIREBASE_PROJECT_ID = 'gogocash-production';
+      process.env.FIREBASE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+        ...serviceAccount,
+        project_id: 'gogocash-staging',
+      });
+
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const adminApp = require('firebase-admin/app');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- jest.resetModules() needs require
+      const { getAdminAuth } = require('./firebase-admin.provider');
+
+      expect(() => getAdminAuth()).toThrow(
+        /gogocash-staging.*gogocash-production/,
+      );
+      expect(adminApp.initializeApp).not.toHaveBeenCalled();
+    });
   });
 
   describe('dual-project verification window (FIREBASE_SECONDARY_PROJECT_ID)', () => {

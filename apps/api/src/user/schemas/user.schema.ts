@@ -394,6 +394,15 @@ export class User {
 
   @Prop({ type: Date, required: false, default: null })
   anonymized_at: Date | null;
+
+  /**
+   * #2781 — the Firebase uid of an erased account whose LOGIN could not be
+   * removed yet. Our own data is erased without waiting on Google; this is the
+   * one identifier kept, and only until a later run removes the login and
+   * unsets it. Absent on every account that is not in that state.
+   */
+  @Prop({ type: String, required: false })
+  firebase_uid_pending_delete?: string;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

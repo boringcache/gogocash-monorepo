@@ -66,6 +66,7 @@ import { ProductAccessModule } from 'src/product-access/product-access.module';
 import { SpendModule } from 'src/spend/spend.module';
 import { SupportInboxModule } from 'src/support-inbox/support-inbox.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import {
   WithdrawMethod,
   WithdrawMethodSchema,
@@ -121,6 +122,9 @@ import {
     PdpaModule,
     ProductAccessModule,
     AdminActivityModule,
+    // #2781 — a night whose account erasure could not finish emails ops.
+    // OpsAlertModule imports nothing from here, so this adds no cycle.
+    OpsAlertModule,
   ],
   controllers: [UserController],
   providers: [

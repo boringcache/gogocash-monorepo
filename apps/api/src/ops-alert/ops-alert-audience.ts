@@ -49,6 +49,8 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.conversion.attributed_quarantine': ['superadmin', 'approver'],
   'ops.scheduler.heartbeat_healthy': ['superadmin', 'approver'],
   'ops.affiliate.involve_mint_quota_warn': ['superadmin', 'approver'],
+  // #2781 — a privacy obligation. Escalated by the people who can act on it.
+  'ops.account.erasure_incomplete': ['superadmin'],
 };
 
 export function audienceForOpsAlert(

@@ -34,6 +34,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.affiliate.tracking_hop_hidden_batch',
   'ops.affiliate.involve_mint_quota_warn',
   'ops.scheduler.heartbeat_healthy',
+  'ops.account.erasure_incomplete',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -94,6 +95,11 @@ export interface OpsAlertVars {
   /** What the reader should actually do about the failure. */
   readonly machineAction?: string;
   readonly items?: string;
+  /**
+   * #2781 — erased accounts whose login at Google could not be removed yet. A
+   * count, beside `count` (accounts whose erasure could not run at all).
+   */
+  readonly loginsPending?: string;
   readonly occurredAt?: string;
   /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
   readonly dueAt?: string;
@@ -611,6 +617,35 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // act on, and the old copy printed both of them side by side.
     closingLines: () => [
       'This is a settings problem, not a code problem. Send this email to a developer — only one machine should be doing this work.',
+    ],
+  },
+  'ops.account.erasure_incomplete': {
+    key: 'ops.account.erasure_incomplete',
+    label: 'Deleted accounts not fully erased (ops)',
+    tag: 'Privacy',
+    // #2781. Accounts come first: a person whose data is still here is the
+    // larger problem than a login left at Google after the data is gone.
+    subject: (vars) => {
+      const accounts = Number(vars.count ?? '0');
+      const logins = Number(vars.loginsPending ?? '0');
+      if (accounts > 0) {
+        return `${accounts} deleted account(s) could not be erased`;
+      }
+      if (logins > 0) {
+        return `${logins} deleted account(s) still have a login to remove`;
+      }
+      return 'A deleted account could not be fully erased';
+    },
+    // No system names. The reader needs to know it is a legal duty, that it
+    // retries by itself, and when it stops being something to wait out.
+    lines: () => [
+      "Customer(s) asked us to delete their account, and tonight's erasure could not finish for them. The law requires it to happen.",
+      'We will try again automatically tomorrow night. If this email comes again, ask a developer to look.',
+    ],
+    rows: (vars) => [
+      ...optionalRow('Accounts not erased', vars.count),
+      ...optionalRow('Logins still to remove', vars.loginsPending),
+      ...optionalRow('Night of', vars.occurredAt),
     ],
   },
   'ops.affiliate.involve_mint_quota_warn': {

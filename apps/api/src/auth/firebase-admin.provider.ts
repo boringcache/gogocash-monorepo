@@ -1,10 +1,45 @@
 import {
   applicationDefault,
+  cert,
   getApps,
   initializeApp,
   type AppOptions,
+  type Credential,
+  type ServiceAccount,
 } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
+
+/**
+ * #2781 — the service-account key for privileged Admin calls (deleting a user
+ * on account erasure), passed as the key JSON itself. Railway cannot mount a
+ * key file for GOOGLE_APPLICATION_CREDENTIALS to point at. Set it on the
+ * worker only: token verification needs no credential, so the API does not.
+ *
+ * The value is never echoed — not in an error, not in a log.
+ */
+function serviceAccountCredential(projectId: string): Credential | undefined {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!raw) return undefined;
+
+  let parsed: { project_id?: unknown };
+  try {
+    parsed = JSON.parse(raw) as { project_id?: unknown };
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.');
+  }
+
+  // A key from another project would authenticate, then act on that project's
+  // users. Refuse it rather than erase or miss the wrong people.
+  const keyProject =
+    typeof parsed.project_id === 'string' ? parsed.project_id : '';
+  if (keyProject !== projectId) {
+    throw new Error(
+      `FIREBASE_SERVICE_ACCOUNT_JSON belongs to project "${keyProject}", but FIREBASE_PROJECT_ID is "${projectId}".`,
+    );
+  }
+
+  return cert(parsed as ServiceAccount);
+}
 
 export function getAdminAuth() {
   if (!getApps().length) {
@@ -17,8 +52,11 @@ export function getAdminAuth() {
 
     const options: AppOptions = { projectId };
     // Railway has no ambient GCP identity. verifyIdToken only needs projectId +
-    // Google's public certs; ADC is optional for GCS and other privileged ops.
-    if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
+    // Google's public certs; a credential is needed only for privileged ops.
+    const keyCredential = serviceAccountCredential(projectId);
+    if (keyCredential) {
+      options.credential = keyCredential;
+    } else if (process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim()) {
       options.credential = applicationDefault();
     }
 

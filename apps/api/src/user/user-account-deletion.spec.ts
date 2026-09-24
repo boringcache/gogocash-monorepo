@@ -14,6 +14,7 @@ import { SpendImportService } from 'src/spend/spend-import.service';
 import { PdpaExportRetentionService } from 'src/pdpa/pdpa-export-retention.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
   getAdminAuth: jest.fn(),
@@ -37,6 +38,7 @@ describe('UserService account deletion', () => {
   let findOneAndUpdate: jest.Mock;
   let find: jest.Mock;
   let updateOne: jest.Mock;
+  let exists: jest.Mock;
   let deleteManyQuestActivities: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
   let analytics: { capture: jest.Mock };
@@ -46,6 +48,7 @@ describe('UserService account deletion', () => {
   let pdpaExportRetention: { purgeExportsForUser: jest.Mock };
   let pdpaConsent: { detachUserOnAccountDeletion: jest.Mock };
   let deleteManyWithdrawMethods: jest.Mock;
+  let opsAlerts: { dispatch: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -53,6 +56,7 @@ describe('UserService account deletion', () => {
     findOneAndUpdate = jest.fn();
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     find = jest.fn();
+    exists = jest.fn().mockResolvedValue(null);
     deleteManyQuestActivities = jest
       .fn()
       .mockResolvedValue({ deletedCount: 0 });
@@ -76,6 +80,7 @@ describe('UserService account deletion', () => {
     deleteManyWithdrawMethods = jest.fn().mockResolvedValue({
       deletedCount: 0,
     });
+    opsAlerts = { dispatch: jest.fn().mockResolvedValue({ status: 'sent' }) };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -85,7 +90,7 @@ describe('UserService account deletion', () => {
         UserService,
         {
           provide: getModelToken(User.name),
-          useValue: { findOneAndUpdate, find, updateOne },
+          useValue: { findOneAndUpdate, find, updateOne, exists },
         },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
@@ -121,6 +126,7 @@ describe('UserService account deletion', () => {
           provide: PdpaConsentService,
           useValue: pdpaConsent,
         },
+        { provide: OpsAlertService, useValue: opsAlerts },
       ],
     }).compile();
 
@@ -238,14 +244,16 @@ describe('UserService account deletion', () => {
       expect.objectContaining({
         $set: expect.objectContaining({
           disabled: true,
-          email: '',
-          mobile: '',
           username: '',
           avatar_url: '',
           id_firebase: `deleted:${dueUser._id.toHexString()}`,
           anonymized_at: expect.any(Date),
         }),
         $unset: {
+          // Removed, never blanked: production enforces unique email and
+          // phone, and a blank is a value the second erasure collides on.
+          email: '',
+          mobile: '',
           membership_tier: '',
           revenuecat_app_user_id: '',
           verified_phone_e164: '',
@@ -261,6 +269,10 @@ describe('UserService account deletion', () => {
       // Mongoose strict would otherwise drop `$unset.id_card` / `passport`
       // (see identity-document-mongoose-strict.spec.ts).
       { strict: false },
+    );
+    // The login went, so nothing is left to retry.
+    expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+      'firebase_uid_pending_delete',
     );
     expect(purged).toBe(1);
   });
@@ -368,7 +380,10 @@ describe('UserService account deletion', () => {
     });
   });
 
-  it('purgeDueAccountDeletions > given a Firebase delete failure > then never enqueues a PostHog person-deletion job (anonymize never ran)', async () => {
+  it('purgeDueAccountDeletions > given a Firebase delete failure > then still enqueues the PostHog person-deletion job, because the anonymize ran (#2781)', async () => {
+    // Before #2781 a failed login removal skipped the whole erasure, so there
+    // was no anonymize to follow. The erasure now runs regardless; the login
+    // removal is retried on its own.
     const dueUser = {
       _id: new Types.ObjectId(),
       id_firebase: 'firebase-uid-posthog-skip',
@@ -378,7 +393,10 @@ describe('UserService account deletion', () => {
 
     await service.purgeDueAccountDeletions(new Date());
 
-    expect(posthogPersonDeletion.enqueueDeletion).not.toHaveBeenCalled();
+    expect(posthogPersonDeletion.enqueueDeletion).toHaveBeenCalledWith({
+      distinctId: dueUser._id.toHexString(),
+      userId: dueUser._id.toHexString(),
+    });
   });
 
   it('purgeDueAccountDeletions > given the PostHog enqueue throws > then still counts the anonymize as purged (already committed)', async () => {
@@ -489,6 +507,10 @@ describe('UserService account deletion', () => {
     expect(Object.keys(update)).toEqual(['$set', '$unset']);
     expect(options).toEqual({ strict: false });
     expect(update.$unset).toEqual({
+      // #2781 — contact fields removed rather than blanked (unique sparse
+      // indexes in production). Neither is a withdraw or MyCashback field.
+      email: '',
+      mobile: '',
       membership_tier: '',
       revenuecat_app_user_id: '',
       verified_phone_e164: '',
@@ -500,18 +522,237 @@ describe('UserService account deletion', () => {
     });
   });
 
-  it('purgeDueAccountDeletions > given a Firebase delete failure > then skips that user for the next run', async () => {
-    const dueUser = {
-      _id: new Types.ObjectId(),
-      id_firebase: 'firebase-uid-2',
-    };
-    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
-    deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
+  /**
+   * #2781 — the login removal is a call to Google, and it was the FIRST step:
+   * when it failed (no credential on the worker, every night), the handler
+   * skipped the person entirely and left every byte of their data in place.
+   * Our own erasure no longer waits on Google. The login is queued and
+   * retried on its own until it goes.
+   */
+  describe('purgeDueAccountDeletions > when the Firebase login cannot be removed (#2781)', () => {
+    // Answers the due-accounts query and the pending-logins query separately,
+    // by what each one asks for rather than by call order.
+    const users = ({
+      due = [],
+      pending = [],
+    }: {
+      due?: object[];
+      pending?: object[];
+    }) =>
+      find.mockImplementation((filter: Record<string, unknown>) => ({
+        exec: jest
+          .fn()
+          .mockResolvedValue(
+            'firebase_uid_pending_delete' in filter ? pending : due,
+          ),
+      }));
 
-    const purged = await service.purgeDueAccountDeletions(new Date());
+    it('given the login removal fails > then our data is still erased and the login is queued for retry', async () => {
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-2',
+      };
+      users({ due: [dueUser] });
+      deleteFirebaseUser.mockRejectedValue(
+        new Error('Could not load the default credentials'),
+      );
 
-    expect(updateOne).not.toHaveBeenCalled();
-    expect(purged).toBe(0);
+      const purged = await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteManyWithdrawMethods).toHaveBeenCalledWith({
+        user_id: dueUser._id,
+      });
+      expect(pdpaExportRetention.purgeExportsForUser).toHaveBeenCalledWith(
+        dueUser._id,
+      );
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: dueUser._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            anonymized_at: expect.any(Date),
+            firebase_uid_pending_delete: 'firebase-uid-2',
+          }),
+          $unset: expect.objectContaining({ mobile: '' }),
+        }),
+        { strict: false },
+      );
+      expect(purged).toBe(1);
+    });
+
+    it('given an erased account still waiting on its login > then the next run removes the login and clears the marker', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'firebase-uid-9',
+      };
+      users({ pending: [erased] });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).toHaveBeenCalledWith('firebase-uid-9');
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-9' },
+        { $unset: { firebase_uid_pending_delete: '' } },
+      );
+    });
+
+    it('given that login is already gone at Google > then the marker is cleared too', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'firebase-uid-gone',
+      };
+      users({ pending: [erased] });
+      deleteFirebaseUser.mockRejectedValue(
+        Object.assign(new Error('no user'), { code: 'auth/user-not-found' }),
+      );
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-gone' },
+        { $unset: { firebase_uid_pending_delete: '' } },
+      );
+    });
+
+    it.each([
+      ['LINE', 'line_U1234567890abcdef'],
+      ['Telegram', 'telegram_424242'],
+      ['a wallet', 'minipay:0xabc0000000000000000000000000000000000def'],
+      ['an email code', 'email_jane@example.com'],
+    ])(
+      'given an account that signed in with %s (no Google login) > then Google is not asked and the stand-in id is not kept',
+      async (_kind, standInId) => {
+        // These ids are stand-ins minted by our own sign-in code, not Google
+        // logins. Queuing one would keep a LINE id, a wallet address or an
+        // email address on a row that is meant to be erased.
+        const dueUser = { _id: new Types.ObjectId(), id_firebase: standInId };
+        users({ due: [dueUser] });
+        deleteFirebaseUser.mockRejectedValue(new Error('no credential'));
+
+        await service.purgeDueAccountDeletions(new Date());
+
+        expect(deleteFirebaseUser).not.toHaveBeenCalled();
+        expect(updateOne.mock.calls[0][1].$set).not.toHaveProperty(
+          'firebase_uid_pending_delete',
+        );
+      },
+    );
+
+    it('given the person signed up again with that login while it was waiting > then the retry leaves the login alone and clears the marker', async () => {
+      // The login now belongs to a live account. Removing it would lock that
+      // account out and orphan its balance.
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'firebase-uid-back',
+      };
+      users({ pending: [erased] });
+      exists.mockResolvedValue({ _id: new Types.ObjectId() });
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(deleteFirebaseUser).not.toHaveBeenCalled();
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: erased._id, firebase_uid_pending_delete: 'firebase-uid-back' },
+        { $unset: { firebase_uid_pending_delete: '' } },
+      );
+    });
+
+    it('given the login removal fails again > then the marker stays for the next run', async () => {
+      const erased = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'firebase-uid-still',
+      };
+      users({ pending: [erased] });
+      deleteFirebaseUser.mockRejectedValue(new Error('firebase down'));
+
+      await service.purgeDueAccountDeletions(new Date());
+
+      expect(updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * #2781 — the erasure failed every night for weeks and the only trace was a
+   * log line nobody reads. A failed night now emails the ops mailbox once,
+   * with counts only: never a name, a phone number or a login id.
+   */
+  describe('purgeDueAccountDeletions > telling ops when an erasure could not finish (#2781)', () => {
+    const night = new Date('2026-09-24T03:00:00Z');
+
+    it('given an account whose erasure failed and a login still waiting > then ops gets one alert for the night, with counts only', async () => {
+      const stuck = { _id: new Types.ObjectId(), id_firebase: 'uid-stuck' };
+      const waiting = {
+        _id: new Types.ObjectId(),
+        firebase_uid_pending_delete: 'uid-waiting',
+      };
+      find.mockImplementation((filter: Record<string, unknown>) => ({
+        exec: jest
+          .fn()
+          .mockResolvedValue(
+            'firebase_uid_pending_delete' in filter ? [waiting] : [stuck],
+          ),
+      }));
+      deleteFirebaseUser.mockImplementation(async (uid: string) => {
+        if (uid === 'uid-waiting') throw new Error('firebase down');
+      });
+      deleteManyWithdrawMethods.mockRejectedValue(new Error('mongo down'));
+
+      await service.purgeDueAccountDeletions(night);
+
+      expect(opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      const [alert] = opsAlerts.dispatch.mock.calls[0];
+      expect(alert).toEqual(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          occurrenceId: 'account-erasure:2026-09-24',
+          vars: expect.objectContaining({ count: '1', loginsPending: '1' }),
+        }),
+      );
+      // Counts only. No login id, no user id, nothing that points at a person.
+      const payload = JSON.stringify(alert);
+      expect(payload).not.toContain('uid-');
+      expect(payload).not.toContain(stuck._id.toHexString());
+      expect(payload).not.toContain(waiting._id.toHexString());
+    });
+
+    it('given the final write fails for one account > then the next account is still erased and ops is told', async () => {
+      // Production enforces unique email and phone; before #2781 a blank
+      // collided on the second erasure and the throw ended the whole night,
+      // alert included. One bad row must cost one account, not everyone.
+      const first = { _id: new Types.ObjectId(), id_firebase: 'uid-first' };
+      const second = { _id: new Types.ObjectId(), id_firebase: 'uid-second' };
+      find.mockReturnValue({
+        exec: jest.fn().mockResolvedValue([first, second]),
+      });
+      updateOne
+        .mockRejectedValueOnce(
+          Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+        )
+        .mockResolvedValue({ modifiedCount: 1 });
+
+      const purged = await service.purgeDueAccountDeletions(night);
+
+      expect(updateOne).toHaveBeenCalledWith(
+        { _id: second._id },
+        expect.anything(),
+        { strict: false },
+      );
+      expect(purged).toBe(1);
+      expect(opsAlerts.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'ops.account.erasure_incomplete',
+          vars: expect.objectContaining({ count: '1' }),
+        }),
+      );
+    });
+
+    it('given every erasure finished > then no alert is sent', async () => {
+      const dueUser = { _id: new Types.ObjectId(), id_firebase: 'uid-fine' };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+
+      await service.purgeDueAccountDeletions(night);
+
+      expect(opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
   });
 
   it('purgeDueAccountDeletionsCron > given CRON_ENABLED=false > then never starts the purge', async () => {
@@ -574,6 +815,10 @@ describe('UserService account deletion', () => {
       disabled: 'set by the purge; the account must stay disabled',
       deletion_requested_at: 'deletion audit trail',
       deletion_scheduled_for: 'deletion audit trail',
+      // #2781 — present only while the Firebase login removal is still being
+      // retried; the retry clears it the moment the login is gone.
+      firebase_uid_pending_delete:
+        'held only until the login removal succeeds, then cleared',
 
       // Contract evidence. Pseudonymous, and the basis for defending a claim
       // about what the person agreed to. Same rationale the code already

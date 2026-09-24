@@ -64,6 +64,14 @@ describe('audienceForOpsAlert', () => {
     }
   });
 
+  it('sends an incomplete account erasure to super admins only (#2781)', () => {
+    // A privacy obligation, not an operational queue: the people who can
+    // escalate it, not everyone who handles withdrawals.
+    expect(audienceForOpsAlert('ops.account.erasure_incomplete')).toEqual([
+      'superadmin',
+    ]);
+  });
+
   /**
    * Every declared alert must have an audience. A missing entry would silently
    * reach the shared mailbox only — which looks like working software and is
