@@ -51,9 +51,11 @@ function authRequiredResponse(toolName: string) {
   };
 }
 
+// Compact on purpose: every tool result lands in the agent's context window,
+// and pretty-print indentation is roughly a quarter of a list payload.
 function jsonToolResponse(data: unknown) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
+    content: [{ type: 'text' as const, text: JSON.stringify(data) }],
   };
 }
 
