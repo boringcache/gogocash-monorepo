@@ -18,7 +18,14 @@ import Divider from "@mui/material/Divider";
 import { formatPhoneDisplay, pathImage } from "@/utils/helper";
 import ModalWithdraw from "./ModalWithdraw";
 import { Modal } from "@/components/ui/modal";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
 import DatePicker from "@/components/form/date-picker";
@@ -236,6 +243,7 @@ const WithdrawDetail = () => {
   const [editingUser, setEditingUser] = useState(false);
   const [showWalletEdit, setShowWalletEdit] = useState(false);
   const [showMcbDetail, setShowMcbDetail] = useState(false);
+  const mcbDetailTitleId = useId();
   const [resolvingId, setResolvingId] = useState<number | null>(null);
   const [savingUser, setSavingUser] = useState(false);
   const [userSaveError, setUserSaveError] = useState<string | null>(null);
@@ -274,6 +282,8 @@ const WithdrawDetail = () => {
     refetch: fetchMCBDetail,
     isPending: MCBDetailPending,
     isError: MCBDetailError,
+    isFetching: MCBDetailFetching,
+    errorUpdateCount: MCBDetailErrorCount,
   } = useQuery<ResMCBDetail>({
     queryKey: ["MCBDetail", id],
     queryFn: () => fetcherPost(`/withdraw/check-my-cashback-admin/${id}`),
@@ -306,6 +316,37 @@ const WithdrawDetail = () => {
     isPending: MCBDetailPending,
     isError: MCBDetailError,
   });
+
+  // Which body the MyCashback Wallet modal shows. A failed read is checked
+  // before the unlinked flags, the same order as `mcbWalletDisplay`, so a
+  // refetch that fails while stale data is kept cannot make the modal say "not
+  // linked" under a tile reading "Unavailable". A retry after a failed first
+  // read drops the query back to "pending" (there is no data to keep): that is
+  // still the unreadable body with its Retry control, not the first-load one.
+  const mcbRetrying = MCBDetailPending && MCBDetailErrorCount > 0;
+  const mcbModalBody =
+    MCBDetailError || mcbRetrying
+      ? "unreadable"
+      : MCBDetail?.myCashbackAccountUnlinked
+        ? "accountUnlinked"
+        : MCBDetail?.myCashbackUserUnlinked
+          ? "userUnlinked"
+          : MCBDetailPending
+            ? "loading"
+            : mcbWallet.hasAmount
+              ? "figures"
+              : "unreadable";
+
+  // Set by Retry. When the answer replaces the Retry control, focus moves to
+  // the modal heading instead of falling to <body> with the control.
+  const mcbHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mcbFocusHeadingOnAnswer = useRef(false);
+  useEffect(() => {
+    if (mcbFocusHeadingOnAnswer.current && mcbModalBody !== "unreadable") {
+      mcbFocusHeadingOnAnswer.current = false;
+      mcbHeadingRef.current?.focus();
+    }
+  }, [mcbModalBody]);
 
   const routeUserId = typeof id === "string" ? id : "";
 
@@ -1746,7 +1787,7 @@ const WithdrawDetail = () => {
                 <button
                   type="button"
                   onClick={() => setShowMcbDetail(true)}
-                  title="View MCB detail"
+                  title="View MyCashback Wallet"
                   className="border-brand-200 bg-brand-50 hover:bg-brand-100 dark:border-brand-500/25 dark:bg-brand-500/10 dark:hover:bg-brand-500/15 w-full cursor-pointer rounded-lg border p-3 text-left transition"
                 >
                   <div className="text-brand-700 dark:text-brand-400 flex items-center gap-1.5 text-xs font-medium">
@@ -2182,10 +2223,20 @@ const WithdrawDetail = () => {
       <Modal
         isOpen={showMcbDetail}
         onClose={() => setShowMcbDetail(false)}
+        labelledBy={mcbDetailTitleId}
         className="max-w-sm p-6"
       >
-        <h2 className="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
-          MCB Detail
+        {/*
+          Named like the tile that opens it. pr-12 keeps the heading clear of
+          the absolutely positioned close button.
+        */}
+        <h2
+          ref={mcbHeadingRef}
+          id={mcbDetailTitleId}
+          tabIndex={-1}
+          className="text-head-md pr-12 font-semibold text-gray-900 focus:outline-none dark:text-white"
+        >
+          MyCashback Wallet
         </h2>
         {/*
           #810 — an account no user is linked to has no withdrawable balance,
@@ -2193,52 +2244,102 @@ const WithdrawDetail = () => {
           than print the account's own balance: this figure is what an operator
           reads before adjudicating contested ownership and releasing a payout.
         */}
-        {MCBDetail?.myCashbackAccountUnlinked ? (
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            This MyCashback account is not linked to any GoGoCash user, so it
-            has no withdrawable balance. Link it to a user before releasing a
-            payout.
-          </p>
-        ) : MCBDetail?.myCashbackUserUnlinked ? (
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            This member has no linked MyCashback account, so there is no
-            MyCashback balance to withdraw. This is not the same as a zero
-            balance — nobody is authorised to draw against MyCashback for this
-            member.
-          </p>
-        ) : !mcbWallet.hasAmount ? (
-          /*
-            Routed through the same resolver as the tile so the two can never
-            contradict each other. These branches used to end in
-            `?? "0"`, so a tile reading "Unavailable" opened a modal
-            asserting a zero balance one click later — the more dangerous of
-            the two, because the modal is the surface an operator opens to
-            confirm what the tile said.
-          */
-          <p className="text-sm text-gray-700 dark:text-gray-300">
-            This member&apos;s MyCashback balance could not be read, so there is
-            no figure to show. Retry before acting on it — an empty wallet and a
-            failed read are not the same thing.
-          </p>
-        ) : (
-          /*
-            One list, so "Available" reads as the last line of the same
-            breakdown the tile shows rather than as a separate claim.
-          */
-          <>
-            {[
-              ...mcbWallet.breakdown,
-              { label: "Available", value: mcbWallet.headline },
-            ].map((line) => (
-              <p
-                key={line.label}
-                className="text-sm text-gray-700 dark:text-gray-300"
-              >
-                {line.label} {line.value}
+        {/*
+          One live region, mounted with the dialog, so a screen reader hears
+          the figures (or the failure) replace the loading line.
+        */}
+        <div aria-live="polite">
+          {mcbModalBody === "accountUnlinked" ? (
+            <p className="text-head-md-desc mt-3 text-gray-600 dark:text-gray-400">
+              This MyCashback account is not linked to any GoGoCash user, so it
+              has no withdrawable balance. Link it to a user before releasing a
+              payout.
+            </p>
+          ) : mcbModalBody === "userUnlinked" ? (
+            <p className="text-head-md-desc mt-3 text-gray-600 dark:text-gray-400">
+              This member has no linked MyCashback account, so there is no
+              MyCashback balance to withdraw. This is not the same as a zero
+              balance — nobody is authorised to draw against MyCashback for this
+              member.
+            </p>
+          ) : mcbModalBody === "loading" ? (
+            /*
+              Not folded into the unreadable body: a read still in flight is
+              not a failed one, and telling an operator to retry a request that
+              has not answered yet sends them clicking for nothing.
+            */
+            <p className="text-head-md-desc mt-3 text-gray-600 dark:text-gray-400">
+              Loading the MyCashback balance…
+            </p>
+          ) : mcbModalBody === "unreadable" ? (
+            /*
+              Routed through the same resolver as the tile so the two can never
+              contradict each other. These branches used to end in
+              `?? "0"`, so a tile reading "Unavailable" opened a modal
+              asserting a zero balance one click later — the more dangerous of
+              the two, because the modal is the surface an operator opens to
+              confirm what the tile said.
+
+              aria-disabled rather than disabled while the retry is in flight:
+              a disabled button drops keyboard focus.
+            */
+            <div className="mt-3 space-y-4">
+              <p className="text-head-md-desc text-gray-600 dark:text-gray-400">
+                This member&apos;s MyCashback balance could not be read, so
+                there is no figure to show. Retry before acting on it — an empty
+                wallet and a failed read are not the same thing.
               </p>
-            ))}
-          </>
-        )}
+              <ControlButton
+                size="S"
+                role="secondary"
+                aria-disabled={MCBDetailFetching}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                onClick={() => {
+                  if (MCBDetailFetching) return;
+                  mcbFocusHeadingOnAnswer.current = true;
+                  void fetchMCBDetail();
+                }}
+              >
+                {MCBDetailFetching ? "Retrying…" : "Retry"}
+              </ControlButton>
+            </div>
+          ) : (
+            /*
+              One list, so "Available" reads as the last line of the same
+              breakdown the tile shows rather than as a separate claim. Figures
+              are right-aligned in tabular digits so the column reads down like
+              a statement.
+            */
+            <dl className="mt-4">
+              {mcbWallet.breakdown.map((line) => (
+                <div
+                  key={line.label}
+                  className="flex items-baseline justify-between gap-4 border-b border-gray-100 py-2 dark:border-gray-800"
+                >
+                  <dt className="text-head-md-desc text-gray-600 dark:text-gray-400">
+                    {line.label}
+                  </dt>
+                  <dd className="text-head-md-desc font-medium text-gray-900 tabular-nums dark:text-white">
+                    {line.value}
+                  </dd>
+                </div>
+              ))}
+              <div className="flex items-baseline justify-between gap-4 pt-3">
+                <dt className="text-head-sm font-semibold text-gray-900 dark:text-white">
+                  Available
+                </dt>
+                <dd className="text-right">
+                  <span className="text-head-md block font-semibold text-gray-900 tabular-nums dark:text-white">
+                    {mcbWallet.headline}
+                  </span>
+                  <span className="text-head-sm-desc text-gray-600 dark:text-gray-400">
+                    {mcbWallet.caption}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+          )}
+        </div>
       </Modal>
     </>
   );

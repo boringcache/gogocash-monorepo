@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -22,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   // What POST /withdraw/check-my-cashback-admin/:id answers with. Per-test so
   // the unclaimed-account case can be exercised (#810).
   mcbDetail: {} as Record<string, unknown>,
+  // Hold that request open, to see what the modal says before it answers.
+  mcbPending: false,
+  // Make that request fail the way a 5xx or network error does.
+  mcbFails: false,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -53,6 +64,8 @@ vi.mock("@/lib/axios/client", () => ({
       return { user: GOGOCASH_USER, allConversions: [] };
     }
     if (String(url).includes("check-my-cashback-admin")) {
+      if (mocks.mcbPending) return new Promise(() => {});
+      if (mocks.mcbFails) throw new Error("Request failed with status 503");
       return mocks.mcbDetail;
     }
     return {};
@@ -88,6 +101,7 @@ vi.mock("@/components/wallet/CashbackApprovalNotice", () => ({
   default: () => null,
 }));
 
+import { fetcherPost } from "@/lib/axios/client";
 import WithdrawDetail from "./WithdrawDetail";
 
 function renderDetail() {
@@ -104,6 +118,8 @@ function renderDetail() {
 afterEach(() => {
   cleanup();
   mocks.mcbDetail = {};
+  mocks.mcbPending = false;
+  mocks.mcbFails = false;
   mocks.searchParams = new URLSearchParams("from=mycashback");
 });
 
@@ -159,9 +175,9 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     });
     // Not a currency figure either: "0.00 THB" would read as "already withdrawn"
     // rather than "nobody is authorised to withdraw this".
-    expect(screen.getByTitle("View MCB detail").textContent).not.toContain(
-      "THB",
-    );
+    expect(
+      screen.getByTitle("View MyCashback Wallet").textContent,
+    ).not.toContain("THB");
   });
 
   /*
@@ -186,9 +202,9 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     await waitFor(() => {
       expect(screen.getByText("Not linked")).toBeInTheDocument();
     });
-    expect(screen.getByTitle("View MCB detail").textContent).not.toContain(
-      "THB",
-    );
+    expect(
+      screen.getByTitle("View MyCashback Wallet").textContent,
+    ).not.toContain("THB");
   });
 
   it("still shows a LINKED member with an empty balance as a figure", async () => {
@@ -206,7 +222,9 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     renderDetail();
 
     await waitFor(() => {
-      expect(screen.getByTitle("View MCB detail").textContent).toContain("THB");
+      expect(screen.getByTitle("View MyCashback Wallet").textContent).toContain(
+        "THB",
+      );
     });
     expect(screen.queryByText("Not linked")).not.toBeInTheDocument();
   });
@@ -251,7 +269,9 @@ describe("WithdrawDetail — MyCashback account summary", () => {
 
     renderDetail();
 
-    const tile = await waitFor(() => screen.getByTitle("View MCB detail"));
+    const tile = await waitFor(() =>
+      screen.getByTitle("View MyCashback Wallet"),
+    );
     await waitFor(() => expect(tile.textContent).toContain("565.09 THB"));
 
     // Read off the tile, not out of a modal: nothing was clicked.
@@ -272,8 +292,162 @@ describe("WithdrawDetail — MyCashback account summary", () => {
 
     renderDetail();
 
-    const tile = await waitFor(() => screen.getByTitle("View MCB detail"));
+    const tile = await waitFor(() =>
+      screen.getByTitle("View MyCashback Wallet"),
+    );
     await waitFor(() => expect(tile.textContent).toContain("Unavailable"));
     expect(tile.textContent).not.toContain("THB");
+  });
+});
+
+/*
+ * The modal behind the tile is the surface an operator opens to confirm the
+ * tile before releasing a payout. It printed each figure as run-on prose
+ * ("Total 565.09 THB") with no column to read down, said "could not be read"
+ * while the first read was still in flight, and told the operator to retry
+ * without offering a way to.
+ */
+describe("WithdrawDetail — MyCashback Wallet modal", () => {
+  const mcbReads = () =>
+    vi
+      .mocked(fetcherPost)
+      .mock.calls.filter(([args]) =>
+        String(Array.isArray(args) ? args[0] : args).includes(
+          "check-my-cashback-admin",
+        ),
+      ).length;
+
+  const openModal = async () => {
+    fireEvent.click(
+      await waitFor(() => screen.getByTitle("View MyCashback Wallet")),
+    );
+    return screen.findByRole("dialog", { name: "MyCashback Wallet" });
+  };
+
+  it("given a linked balance > then each figure sits against its label, Available last with its caption", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 565.09,
+      totalMyCashbackUSD: 16.15,
+      availableUSD: 4.72,
+      availableTHB: 165.09,
+      withdrawnTHB: 0,
+      pendingTHB: 400,
+      conversionIdMyCashback: ["mcb-1"],
+    };
+
+    renderDetail();
+    await waitFor(() =>
+      expect(screen.getByTitle("View MyCashback Wallet").textContent).toContain(
+        "565.09 THB",
+      ),
+    );
+    const dialog = await openModal();
+
+    const rows = within(dialog)
+      .getAllByRole("term")
+      .map((term) => [term.textContent, term.nextElementSibling?.textContent]);
+    expect(rows.slice(0, 3)).toEqual([
+      ["Total", "565.09 THB"],
+      ["Withdrawn (paid)", "0.00 THB"],
+      ["On hold (pending)", "400.00 THB"],
+    ]);
+    const [label, value] = rows[3];
+    expect(label).toBe("Available");
+    expect(value).toContain("165.09 THB");
+    expect(value).toContain("left to withdraw");
+    expect(rows).toHaveLength(4);
+  });
+
+  it("given the first read is still in flight > then the modal says it is loading, not unreadable", async () => {
+    openConversionsTab();
+    mocks.mcbPending = true;
+
+    renderDetail();
+    const dialog = await openModal();
+
+    // Inside a live region that is already mounted when the figures replace
+    // it, so a screen reader hears them arrive.
+    expect(
+      within(dialog)
+        .getByText(/Loading/)
+        .closest("[aria-live]"),
+    ).not.toBeNull();
+    expect(within(dialog).queryByText(/could not be read/)).toBeNull();
+    expect(dialog.textContent).not.toContain("THB");
+  });
+
+  it("given an unreadable balance > then the modal offers Retry, and Retry reads it again", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {};
+
+    renderDetail();
+    await waitFor(() =>
+      expect(screen.getByTitle("View MyCashback Wallet").textContent).toContain(
+        "Unavailable",
+      ),
+    );
+    const dialog = await openModal();
+    // Never a figure: a failed read is not an empty wallet.
+    expect(dialog.textContent).not.toContain("THB");
+
+    const before = mcbReads();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(mcbReads()).toBe(before + 1));
+  });
+
+  it("given a failed read > then Retry stays on screen and focused while the retry is in flight", async () => {
+    openConversionsTab();
+    mocks.mcbFails = true;
+
+    renderDetail();
+    const dialog = await openModal();
+    const retry = await within(dialog).findByRole("button", { name: "Retry" });
+    expect(dialog.textContent).not.toContain("THB");
+
+    // With no data to keep, a refetch drops the query back to "pending". That
+    // must not swap the Retry control for the first-load message: the button
+    // the operator just pressed would vanish and take keyboard focus with it.
+    mocks.mcbFails = false;
+    mocks.mcbPending = true;
+    retry.focus();
+    fireEvent.click(retry);
+
+    const retrying = await within(dialog).findByRole("button", {
+      name: "Retrying…",
+    });
+    expect(retrying).toBe(retry);
+    expect(document.activeElement).toBe(retry);
+    // Announced as unavailable without `disabled`: a real browser blurs a
+    // button the moment it becomes disabled (happy-dom does not, so the focus
+    // assertion above cannot see that on its own).
+    expect(retrying).toHaveAttribute("aria-disabled", "true");
+    expect(retrying).not.toBeDisabled();
+    expect(within(dialog).queryByText(/Loading/)).toBeNull();
+  });
+
+  it("given a retry that succeeds > then focus moves to the dialog heading, not <body>", async () => {
+    openConversionsTab();
+    mocks.mcbFails = true;
+
+    renderDetail();
+    const dialog = await openModal();
+    const retry = await within(dialog).findByRole("button", { name: "Retry" });
+
+    mocks.mcbFails = false;
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 565.09,
+      availableTHB: 165.09,
+      withdrawnTHB: 0,
+      pendingTHB: 400,
+    };
+    retry.focus();
+    fireEvent.click(retry);
+
+    await within(dialog).findByText("165.09 THB");
+    const heading = within(dialog).getByRole("heading", {
+      name: "MyCashback Wallet",
+    });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
   });
 });

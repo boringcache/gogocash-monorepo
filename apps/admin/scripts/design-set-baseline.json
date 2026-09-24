@@ -7648,7 +7648,7 @@
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "color",
       "token": "text-gray-700",
-      "count": 6
+      "count": 2
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
@@ -7714,13 +7714,13 @@
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "size",
       "token": "text-lg",
-      "count": 7
+      "count": 6
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
       "rule": "size",
       "token": "text-sm",
-      "count": 47
+      "count": 43
     },
     {
       "file": "src/components/withdraw/WithdrawDetail.tsx",
