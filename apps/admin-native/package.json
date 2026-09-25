@@ -22,7 +22,7 @@
     "@gogocash/brand-shell": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@tanstack/react-query": "5.103.1",
-    "expo": "58.0.0-preview.2",
+    "expo": "58.0.0-preview.3",
     "expo-constants": "~58.0.3",
     "expo-crypto": "~58.0.1",
     "expo-image-picker": "~58.0.3",
