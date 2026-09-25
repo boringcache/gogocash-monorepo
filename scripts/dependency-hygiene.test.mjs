@@ -682,13 +682,6 @@ const OVERRIDE_EXPLAINED = [
     reason:
       "@nestjs/swagger 12.0.1 pins js-yaml to exactly 5.4.1. The root override keeps the 5.x line on ^5.2.2 so a regeneration cannot drop below the Dependabot #68 floor (5.2.1 flow-collection exponential parse). Deleting the override lets swagger's exact pin drive the tree.",
   },
-  {
-    requiredBy: "node_modules/@nestjs/platform-express",
-    dependency: "multer",
-    wants: "2.2.0",
-    reason:
-      "@nestjs/platform-express 12.0.1 pins multer to exactly 2.2.0. FileInterceptor imports multer from that package, so a nested apps/api 2.3.0 never loads. The root override forces 2.3.0 for CVE-2026-77078 and CVE-2026-82333.",
-  },
 ];
 
 test("lockfile > exact dependency pins agree with the tree, or are explained (#1568)", () => {

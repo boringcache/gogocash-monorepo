@@ -153,6 +153,16 @@ updates:
           - "version-update:semver-major"
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+      # react-native-screens is held on the Expo SDK 58 matrix line (~4.27.0,
+      # root override 4.27.0) until a device-verified native build moves it;
+      # expo-go-compatibility.test.ts records the pin. #2794's weekly group
+      # moved it to 4.28.0 and failed that test. All update types: a patch
+      # would rewrite the "~4.27.0" spec and fail the same assertion.
+      - dependency-name: "react-native-screens"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
       # Reanimated 4.5.3 peers worklets `0.10.x - 0.11.x`. The 0.12.0 MINOR in
       # the npm-minor-patch group failed EAS production iOS INSTALL_PODS
       # (`527f6c1f`, 0.9.0 (25)): "Worklets (0.12.0) is not compatible with
