@@ -1,7 +1,12 @@
 import { activationDetailProperties } from "@gogocash/analytics-schema";
 
 import { presentGoGoTrackPostActivationSurvey } from "@mobile/analytics/presentGoGoTrackPostActivationSurvey";
+import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { trackClientEvent } from "@mobile/analytics/bus";
+import {
+  consumeDueSurvey,
+  writePending,
+} from "@mobile/analytics/goGoTrackSurveyPending";
 import { trackSystemPermissionOutcome } from "@mobile/consent/systemPermissionTelemetry";
 
 /**
@@ -69,6 +74,25 @@ export function trackGoGoTrackPermissionDenied(input: {
 }
 
 /**
+ * Drop-off signal: the user opened Usage Access settings, came back, and the
+ * grant is still missing. The PostHog drop-off survey arms on this event.
+ * Never throws into the permission flow.
+ */
+export function trackGoGoTrackSettingsReturnedWithoutGrant(input: {
+  permissionType: "usage_access";
+  attempts: number;
+}): void {
+  try {
+    trackClientEvent("gototrack_settings_returned_without_grant", {
+      permission_type: input.permissionType,
+      attempts: input.attempts,
+    });
+  } catch {
+    // Telemetry must never throw into the permission flow.
+  }
+}
+
+/**
  * Usage Access hand-off opens the system settings list (not Linking.openSettings).
  * Emit the shared open_settings outcome so dashboards can align with push/spend.
  */
@@ -129,9 +153,10 @@ export function trackGoGoTrackActivationStarted(input: {
 }
 
 /**
- * Client capture of the survey trigger. The API also emits this event
- * (source: both) as the mint receipt; PostHog Surveys only arms on the
- * in-process SDK capture, so the client hop is load-bearing.
+ * Client capture of the activation. The API also emits this event
+ * (source: both) as the mint receipt. The survey no longer arms on it: we
+ * persist a pending record and `armGoGoTrackPostActivationSurveyIfDue` emits
+ * `gototrack_post_activation_survey_ready` on a session starting 12h+ later.
  */
 export function trackGoGoTrackActivationCompleted(input: {
   merchantId: string;
@@ -154,7 +179,43 @@ export function trackGoGoTrackActivationCompleted(input: {
       inventoryKind: "gototrack",
     }),
   });
+  try {
+    void Promise.resolve(
+      writePending({
+        merchantId: input.merchantId,
+        activationEventId: input.activationEventId,
+        completedAt: Date.now(),
+      }),
+    ).catch(() => undefined);
+  } catch {
+    // Telemetry must never throw into the activation flow.
+  }
   presentGoGoTrackPostActivationSurvey();
+}
+
+/**
+ * Called on session start (after analytics consent is granted). When a pending
+ * activation is 12h+ old, emits the event the PostHog survey arms on — once,
+ * since the pending record is cleared before the capture. Without a registered
+ * PostHog adapter nothing is consumed.
+ */
+export async function armGoGoTrackPostActivationSurveyIfDue(
+  now: number = Date.now(),
+): Promise<void> {
+  try {
+    // `trackClientEvent` silently no-ops without a PostHog adapter, so consuming
+    // the pending record first would lose the survey. Keep it for a later session.
+    if (!getRegisteredAnalyticsAdapter("PH")) return;
+    const ready = await consumeDueSurvey(now);
+    if (!ready) return;
+    trackClientEvent("gototrack_post_activation_survey_ready", {
+      merchant_id: ready.merchantId,
+      activation_event_id: ready.activationEventId,
+      delay_hours: ready.delayHours,
+    });
+  } catch {
+    // Fire-and-forget: a storage failure must never reach the user.
+  }
 }
 
 /**

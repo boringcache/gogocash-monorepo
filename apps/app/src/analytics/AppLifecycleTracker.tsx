@@ -11,6 +11,10 @@ import {
   type AppLifecycleStatus,
 } from "@mobile/analytics/appLifecycleCore";
 import {
+  armDeferredSurveys,
+  armDeferredSurveysOnTransition,
+} from "@mobile/analytics/armDeferredSurveys";
+import {
   trackAppBackgrounded,
   trackAppForegrounded,
   trackAppInstalled,
@@ -71,6 +75,7 @@ export function AppLifecycleTracker(): null {
         trackAppInstalled({ isReinstall: false });
       }
       trackAppOpened({ openSource: "cold", timeSinceLastOpenH });
+      armDeferredSurveys();
 
       sessionStartRef.current = now;
       await writeLifecycleState(nextLifecycleState(persisted, now));
@@ -98,6 +103,7 @@ export function AppLifecycleTracker(): null {
         sessionStartRef.current = Date.now();
         trackAppForegrounded({});
       }
+      armDeferredSurveysOnTransition(transition);
 
       appStateRef.current = nextStatus as AppLifecycleStatus;
     });

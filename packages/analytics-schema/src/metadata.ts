@@ -63,6 +63,8 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "involve_xtra_sync",
   "gototrack_merchant_detected",
   "gototrack_activation_completed",
+  "gototrack_post_activation_survey_ready",
+  "gototrack_settings_returned_without_grant",
   "gototrack_agent_merchant_matched",
   "missing_conversion_reported",
   "spend_import_started",
@@ -879,6 +881,22 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     owner: "gototrack",
     description:
       "GoGoTrack activation complete — server mint is authoritative; the client also captures so PostHog Surveys can trigger on-device",
+  },
+  gototrack_post_activation_survey_ready: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gototrack",
+    description:
+      "Arms the GoGoTrack post-activation survey on the first session at least 12h after activation completed",
+  },
+  gototrack_settings_returned_without_grant: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gototrack",
+    description:
+      "User returned from Android Usage Access settings without granting it; arms the GoGoTrack setup drop-off survey",
   },
   gototrack_agent_merchant_matched: {
     source: "server",
