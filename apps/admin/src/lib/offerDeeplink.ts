@@ -120,7 +120,8 @@ export function resolveTopBrandCashbackLabel(
 
 /**
  * Partner-style suggested app tracking-link URL (aligned with mock `/admin/commission-management/brands` `appDeeplink` fallback).
- * `adminCommissionStore` is the value from the edit form when present so preview updates as admins edit Commission (%).
+ * `adminCommissionStore` is accepted for call-site lockstep with older callers;
+ * it is not embedded in the URL — the app reads cashback from `commission_store`.
  */
 export function buildSuggestedAppDeeplink(
   offer: Pick<
@@ -128,28 +129,21 @@ export function buildSuggestedAppDeeplink(
     "_id" | "lookup_value" | "currency" | "commissions" | "commission_store"
   >,
   affiliateNetworkId: string,
-  adminCommissionStore: number | null | undefined,
+  _adminCommissionStore: number | null | undefined,
   /** Advertiser / market (`global` omits `store` query param). */
   storeId: string,
 ): string {
-  const fromPartner = bestPercentFromPartnerRates(offer.commissions ?? []);
-  const adminRate = adminCommissionStore ?? offer.commission_store;
-  const rate =
-    fromPartner > 0
-      ? fromPartner
-      : adminRate != null && !Number.isNaN(Number(adminRate))
-        ? Number(adminRate)
-        : 0;
   // Kept in lockstep with apps/api/.../commission-partner.util.ts (#517/#518).
   // `app.gogocash.co/shop/:offerId` is the host+route pair the app actually
   // claims and serves; the previous `gogocash.app/open/offer/:lookup` matched
   // neither, so every link this surface generated was dead. Keyed on `_id`
   // because `lookup_value` is operator-supplied and production holds offers
   // carrying the tracking model (`cps`), collapsing every CPS offer onto one URL.
+  //
+  // No `bestRate=` — unused by the customer app (display uses commission_store).
   const safeOfferId = encodeURIComponent(offer._id);
   const net = affiliateNetworkId.trim() || "involve_asia";
   const q = new URLSearchParams();
-  q.set("bestRate", String(rate));
   q.set("currency", offer.currency || "THB");
   q.set("affNetwork", net);
   const sid = storeId.trim();

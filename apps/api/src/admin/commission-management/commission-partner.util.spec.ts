@@ -39,7 +39,7 @@ describe('commission-partner.util', () => {
   // Keying on `_id` rather than `lookup_value` also drops a live collision:
   // `lookup_value` is operator-supplied, and production has offers carrying the
   // tracking model (`cps`) in it, so every CPS offer resolved to the same URL.
-  it('buildSuggestedAppDeeplink > given offer context > builds an app.gogocash.co shop URL with rate', () => {
+  it('buildSuggestedAppDeeplink > given offer context > builds an app.gogocash.co shop URL without bestRate', () => {
     const url = buildSuggestedAppDeeplink({
       offerId: 'abc123',
       lookupValue: 'shopee-th',
@@ -47,13 +47,13 @@ describe('commission-partner.util', () => {
       commissions: [{ Commission: '7%' }],
       commissionStore: 5,
       affiliateNetworkId: 'involve_asia',
-      bestRatePercent: 7,
     });
     expect(url).toContain('https://app.gogocash.co/shop/abc123');
     expect(url).not.toContain('gogocash.app');
     expect(url).not.toContain('/open/offer/');
-    expect(url).toContain('bestRate=7');
+    expect(url).not.toContain('bestRate=');
     expect(url).toContain('affNetwork=involve_asia');
+    expect(url).toContain('currency=THB');
   });
 
   it('buildSuggestedAppDeeplink > given offers sharing a lookup_value > still builds distinct URLs', () => {
@@ -62,7 +62,6 @@ describe('commission-partner.util', () => {
       currency: 'USD',
       commissions: [],
       affiliateNetworkId: 'involve_asia',
-      bestRatePercent: 5,
     };
     const first = buildSuggestedAppDeeplink({ ...base, offerId: 'offer_one' });
     const second = buildSuggestedAppDeeplink({ ...base, offerId: 'offer_two' });
@@ -87,10 +86,10 @@ describe('commission-partner.util', () => {
       commissions: [{ Commission: '7%' }],
       commissionStore: 5,
       affiliateNetworkId: 'involve_asia',
-      bestRatePercent: 7,
       deeplinkStoreId: 'shopee_cps_new',
     });
     expect(url).toContain('store=shopee_cps_new');
+    expect(url).not.toContain('bestRate=');
   });
 
   it('buildSuggestedAppDeeplink > given the global sentinel > omits store=', () => {
@@ -100,7 +99,6 @@ describe('commission-partner.util', () => {
       currency: 'THB',
       commissions: [],
       affiliateNetworkId: 'involve_asia',
-      bestRatePercent: 7,
       deeplinkStoreId: 'global',
     });
     expect(url).not.toContain('store=');
@@ -113,7 +111,6 @@ describe('commission-partner.util', () => {
       currency: 'THB',
       commissions: [],
       affiliateNetworkId: 'involve_asia',
-      bestRatePercent: 7,
     });
     expect(url).not.toContain('store=');
   });

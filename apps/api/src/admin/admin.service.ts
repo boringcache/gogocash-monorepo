@@ -185,10 +185,7 @@ import {
 } from 'src/offer/safe-tracking-link';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import type { CompetitorRate } from 'src/offer/competitor-rates';
-import {
-  bestPercentFromPartnerRates,
-  buildSuggestedAppDeeplink,
-} from './commission-management/commission-partner.util';
+import { buildSuggestedAppDeeplink } from './commission-management/commission-partner.util';
 
 type AdminOfferUpdateData = {
   logo_desktop?: Express.Multer.File;
@@ -2217,7 +2214,8 @@ export class AdminService {
   /**
    * #1203 — when Info from partner touches tracking_link / network / store,
    * rewrite `app_deeplink` with the shared generator so the read-only GoGoCash
-   * app link cannot stay stuck on a stale saved URL.
+   * app link cannot stay stuck on a stale saved URL. Cashback-only saves do
+   * not regenerate — hand-set links must not be overwritten.
    */
   private partnerInfoAppDeeplinkPatch(
     offer: {
@@ -2250,11 +2248,6 @@ export class AdminService {
     const commissions = (
       Array.isArray(offer.commissions) ? offer.commissions : []
     ) as Array<Record<string, unknown> | string | number | null>;
-    const fromPartner = bestPercentFromPartnerRates(commissions);
-    const bestRatePercent =
-      fromPartner > 0
-        ? Math.round(fromPartner * 100) / 100
-        : Number(commissionStore) || 0;
     const lookupValue =
       typeof updateData.lookup_value === 'string'
         ? updateData.lookup_value.trim() || offer.lookup_value
@@ -2268,7 +2261,6 @@ export class AdminService {
         commissions,
         commissionStore: Number(commissionStore) || 0,
         affiliateNetworkId,
-        bestRatePercent,
         deeplinkStoreId,
       }),
     };

@@ -65,10 +65,9 @@ export function buildSuggestedAppDeeplink(input: {
   offerId: string;
   lookupValue: string;
   currency: string;
-  commissions: CommissionRow[];
+  commissions?: CommissionRow[];
   commissionStore?: number | null;
   affiliateNetworkId: string;
-  bestRatePercent: number;
   /**
    * Selected advertiser line (e.g. `shopee_cps_new`), emitted as `store=`.
    * `global` is the sentinel for "no specific line" and is omitted, matching
@@ -87,9 +86,12 @@ export function buildSuggestedAppDeeplink(input: {
   // Keyed on `_id`, not `lookup_value`: the latter is operator-supplied and
   // production holds offers whose value is the tracking model (`cps`), which
   // collapsed every CPS offer onto one URL.
+  //
+  // No `bestRate=` — the customer app never reads it from the URL; cashback
+  // display uses `commission_store`. Existing stored links that still carry
+  // bestRate are left alone (harmless).
   const safeOfferId = encodeURIComponent(input.offerId);
   const params = new URLSearchParams();
-  params.set('bestRate', String(input.bestRatePercent));
   params.set('currency', input.currency || 'THB');
   params.set('affNetwork', input.affiliateNetworkId.trim() || 'involve_asia');
   const storeId = (input.deeplinkStoreId ?? '').trim();

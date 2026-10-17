@@ -23,14 +23,31 @@ describe("buildSuggestedAppDeeplink", () => {
     commission_store: 5,
   } as Parameters<typeof buildSuggestedAppDeeplink>[0];
 
-  it("given an offer > builds an app.gogocash.co shop URL the app actually serves", () => {
+  it("given an offer > builds an app.gogocash.co shop URL without bestRate", () => {
     const url = buildSuggestedAppDeeplink(offer, "involve_asia", 5, "global");
 
     expect(url).toBe(
-      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?bestRate=5&currency=USD&affNetwork=involve_asia",
+      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?currency=USD&affNetwork=involve_asia",
     );
     expect(url).not.toContain("gogocash.app");
     expect(url).not.toContain("/open/offer/");
+    expect(url).not.toContain("bestRate=");
+  });
+
+  it("given feed commissions and store > still omits bestRate", () => {
+    const url = buildSuggestedAppDeeplink(
+      {
+        ...offer,
+        commissions: [{ Commission: "7%" }, { Commission: "14%" }],
+        commission_store: 21,
+      },
+      "impact",
+      21,
+      "global",
+    );
+    expect(url).not.toContain("bestRate=");
+    expect(url).toContain("affNetwork=impact");
+    expect(url).toContain("currency=USD");
   });
 
   // Production holds offers whose operator-supplied `lookup_value` is the
