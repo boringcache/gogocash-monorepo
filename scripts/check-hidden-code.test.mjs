@@ -356,6 +356,47 @@ test("check-hidden-code > --each-ref > given one infected branch among clean one
   }
 });
 
+test("check-hidden-code > --each-ref refs/tags/ > given an annotated tag on an infected commit > then the hourly branch sweep names that tag", () => {
+  // .depot/workflows/branch-hidden-code-scan.yml sweeps tags as well as
+  // branches. An annotated tag points at a tag object, not a commit; the scan
+  // must peel it to the tree rather than error out and miss a poisoned tag.
+  const root = repo();
+  try {
+    write(root, "postcss.config.js", CLEAN_POSTCSS);
+    track(root, "postcss.config.js");
+    commit(root, "clean");
+    execFileSync("git", ["-C", root, "tag", "v-clean"]);
+    write(root, "postcss.config.js", CONCEALED_PAYLOAD);
+    track(root, "postcss.config.js");
+    commit(root, "infected");
+    // An annotated tag records a tagger, so it needs the same fixture identity
+    // as commit(); CI runners have no global git user.
+    execFileSync("git", [
+      "-C",
+      root,
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "-c",
+      "tag.gpgsign=false",
+      "tag",
+      "-a",
+      "v-infected",
+      "-m",
+      "release",
+    ]);
+
+    const result = runChecker(root, "--each-ref", "refs/tags/");
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /2 ref\(s\) under refs\/tags\/, 1 infected/);
+    assert.match(result.stdout, /^refs\/tags\/v-infected$/m);
+    assert.doesNotMatch(result.stdout, /^refs\/tags\/v-clean$/m);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("check-hidden-code > --dir > given a directory with no git (a Docker build context) > then it scans source and skips node_modules", () => {
   const root = mkdtempSync(join(tmpdir(), "hidden-code-dir-"));
   try {
