@@ -6,6 +6,7 @@ import {
   IsArray,
   IsBoolean,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -16,11 +17,14 @@ import {
 
 /**
  * One row from the Impact brand-link matching CSV
- * (`brand_name,campaign_id,tracking_link,match_confidence[,slug]`).
+ * (`brand_name,campaign_id,tracking_link,match_confidence[,slug]
+ * [,commission_type,default_rate,currency,max_rate]`).
  *
  * `tracking_link` + `campaign_id` attach a hidden Impact offer.
  * Optional `slug` sets/fixes `shop_slug` (kebab-normalized). Visible shops
  * refuse slug overwrite unless `confirm_visible_slug_overwrite` is true.
+ * Optional commission columns update Offer.commissions / commission_store
+ * (also on already-attached Impact links — no duplicate integrations).
  */
 export class BulkAttachTrackingRowDto {
   @ApiProperty({ example: 'TikTok for Business' })
@@ -54,6 +58,45 @@ export class BulkAttachTrackingRowDto {
   @IsString()
   @MaxLength(120)
   slug?: string;
+
+  /**
+   * `percent` applies fee → commission_store; `flat` stores raw only.
+   * Enum / range checks are per-row in the service so one bad CSV cell cannot
+   * 400 the whole batch (see classifyBulkImpactRows).
+   */
+  @ApiPropertyOptional({ enum: ['percent', 'flat'], example: 'percent' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  commission_type?: 'percent' | 'flat';
+
+  /**
+   * Partner default rate. Blank / 0 → no commission change.
+   * Bounds (percent 0–100, non-negative flat) are enforced per-row in the
+   * service — do not put @Min/@Max here or one bad row rejects the batch.
+   */
+  @ApiPropertyOptional({ example: 10 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  default_rate?: number;
+
+  /** Optional ISO currency for flat commission labels (e.g. USD). */
+  @ApiPropertyOptional({ example: 'USD' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(8)
+  currency?: string;
+
+  /**
+   * Optional percent upper bound kept as preview metadata / note — not written
+   * into Offer.commissions (so "load partner rate" still picks default_rate).
+   */
+  @ApiPropertyOptional({ example: 15 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  max_rate?: number;
 }
 
 export class BulkAttachTrackingDto {
