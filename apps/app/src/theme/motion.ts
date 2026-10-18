@@ -113,6 +113,10 @@ export const motion = {
      */
     toast: 2500,
     toastLong: 6000,
+    /** Design mix (v2 kit): a skeleton's fade-out once content lands. */
+    skeletonReveal: 180,
+    /* v2 (Gojek-pattern) shell: `statusPulse` is the current-step ring. */
+    statusPulse: 1600,
   },
   easing: {
     in: cubicBezier(0.4, 0, 1, 1),
@@ -171,6 +175,15 @@ export const motion = {
     scroll: "none",
     navigate: "none",
     listPage: "none",
+    /** Design mix (v2 kit): a code copied, a heart or switch flipped. */
+    valueCopied: "selection",
+    toggle: "selection",
+    /** Design mix (v2 kit): real money or a reward the server confirmed — never on tap. */
+    rewardLanded: "success",
+    /** Design mix (All services edit): a held row lifts to be dragged. */
+    dragLift: "impact",
+    /** Design mix (All services edit): the dragged row takes a new slot. */
+    dragStep: "selection",
   },
   scale: {
     hover: 1.01,
@@ -178,6 +191,15 @@ export const motion = {
     imageHover: 1.03,
     press: 0.97,
     subtlePress: 0.98,
+    /** Design mix (v2 kit): 0.97 of a 48dp tile moves ~1.5dp — invisible. Tiles dip further. */
+    tilePress: 0.94,
+    tabIconPress: 0.9,
+  },
+  /** Travel distances (dp) for entrances and rises; transform only. */
+  distance: {
+    enterY: 12,
+    toastY: 16,
+    cardRiseY: 24,
   },
   bottomNavSelection: {
     inactiveIconOffsetY: 1,
@@ -185,6 +207,8 @@ export const motion = {
     inactiveDotScale: 0.5,
   },
   staggerStep: 50,
+  /** A stagger never runs past this many items (~300ms in total). */
+  staggerMaxItems: 6,
 } as const;
 
 type InteractionTransformOptions = {

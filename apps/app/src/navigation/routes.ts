@@ -30,6 +30,8 @@ export type MobileRouteId =
   | "profileOffers"
   | "wallet"
   | "walletCoupons"
+  | "walletUpdates"
+  | "walletSupport"
   | "activity"
   | "withdraw"
   | "withdrawMycashback"
@@ -54,6 +56,7 @@ export type MobileRouteId =
   | "gototrack"
   | "gototrackOnboarding"
   | "onboarding"
+  | "welcome"
   | "gototrackPermissions"
   | "gototrackSettings"
   | "gototrackMerchant";
@@ -333,6 +336,27 @@ export const mobileParityRoutes: MobileRoute[] = [
     featureGroup: "wallet",
     requiresAuth: true,
   },
+  // "GoGoCash updates" feed in the Activity tab's Messages segment (in-app
+  // support chat plan §10.3). Each item is delivered to this member only, and
+  // the route self-guards like `/wallet`.
+  {
+    id: "walletUpdates",
+    webPath: "/wallet/updates",
+    nativePath: "/wallet/updates",
+    title: "GoGoCash updates",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
+  // The member's own support thread (plan §10.4, S12): one per member, keyed
+  // server-side on the signed-in subject; self-guards like `/wallet`.
+  {
+    id: "walletSupport",
+    webPath: "/wallet/support",
+    nativePath: "/wallet/support",
+    title: "GoGoCash Support",
+    featureGroup: "wallet",
+    requiresAuth: true,
+  },
   {
     id: "activity",
     webPath: "/activity",
@@ -528,6 +552,17 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/onboarding",
     nativePath: "/onboarding",
     title: "Welcome",
+    featureGroup: "auth",
+    requiresAuth: false,
+  },
+  {
+    // The new-member page after sign-up (design mix `guideNewMember`). Public
+    // in the catalog on purpose: the route self-guards and sends a signed-out
+    // visitor to Home, never to /login?callbackUrl=/welcome.
+    id: "welcome",
+    webPath: "/welcome",
+    nativePath: "/welcome",
+    title: "Set up your profile",
     featureGroup: "auth",
     requiresAuth: false,
   },

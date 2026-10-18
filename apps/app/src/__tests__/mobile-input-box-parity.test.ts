@@ -110,6 +110,21 @@ const ADOPTED: ReadonlyArray<{ file: string; styles: readonly string[] }> = [
     file: "src/components/MissingInviterClaimCard.tsx",
     styles: ["input"],
   },
+  {
+    // Born adopted (2026-09-29): "Did a friend invite you?" after sign-up and
+    // on the Referral page replaced the sign-in invite field (and its
+    // NOT_YET_ADOPTED entries). New, so there was never an older shape.
+    file: "src/referral/NameInviterCard.tsx",
+    styles: ["input"],
+  },
+  {
+    // Born adopted (2026-09-27): the v2 support-thread composer (in-app
+    // support chat plan §10.5) is new, so there was never an older shape. It
+    // is the second v2 text box, beside SearchPillV2; it grows to five lines
+    // inside the default box. Browser check rides the main-thread chat e2e.
+    file: "src/components/v2/chat/ChatComposerV2.tsx",
+    styles: ["inputBox"],
+  },
 ];
 
 /**
@@ -198,6 +213,10 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
     why: "Guide email sign-in (design mix only): 52 email and password fields, radius 12 at 1px, as drawn.",
   },
   {
+    file: "src/screens/guide/newMember/NewMemberGuide.tsx",
+    why: "Guide new-member page (design mix only): 52 username field, radius 12 at 1px, as drawn.",
+  },
+  {
     file: "src/screens/guide/method/MethodFields.tsx",
     why: "Guide add-payout page (design mix only): 52 account fields, radius 12 at 1px, as drawn.",
   },
@@ -216,6 +235,14 @@ const NOT_YET_ADOPTED: ReadonlyArray<{ file: string; why: string }> = [
   {
     file: "src/screens/guide/settings/DeleteAccountGuide.tsx",
     why: "Guide delete-account page (design mix only): 56 DELETE box, radius 12 at 1px, 1.5 green edge once typed, as drawn.",
+  },
+  {
+    file: "src/screens/guide/withdraw/WithdrawGuide.tsx",
+    why: "Guide withdraw page (design mix only): 44 borderless amount box and a 42 coupon field, radius 12 at 1px, as drawn.",
+  },
+  {
+    file: "src/screens/guide/invite/InviteInfoSheets.tsx",
+    why: "Guide invite page (design mix only): the invite-code sheet's 48 Surface box, radius 12 at 1px, matching the pop-up's copy fields.",
   },
 ];
 
@@ -246,6 +273,12 @@ const SEARCH_CONTROLS: readonly string[] = [
   "src/screens/discovery/CustomerProductDiscoveryScreen.tsx",
   "src/components/DesktopHeaderSearch.tsx",
   "src/components/RegionPickerList.tsx",
+  // v2 shop pages (Gojek GoFood pattern, 2026-09-27): the shared 44-tall search
+  // pill in the pinned header. The one v2 shop-kit file that mounts a text box;
+  // /shops, /category, /search and /favorite all reuse it. (The design mix
+  // brings it for its header circle button, used by the support thread and the
+  // updates feed.)
+  "src/components/v2/shops/SearchPillV2.tsx",
   // Style-guide kit (2026-10-08): GuideSearch, the 44-tall round search pill the
   // guide Wallet page uses (owner: "Search box on Wallet - keep"). Design mix only.
   "src/design/guide/GuideBlocks.tsx",
