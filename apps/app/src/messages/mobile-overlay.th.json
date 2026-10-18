@@ -2068,5 +2068,9 @@
   "notificationPromosConfirmationOn": "เปิดรับโปรโมชันแล้ว",
   "notificationPromosConfirmationOff": "ปิดรับโปรโมชันแล้ว",
   "guideSettingsAllow": "อนุญาต",
-  "homeV2DailyRewardsUnavailable": "ตอนนี้ยังเช็กอินไม่ได้"
+  "homeV2DailyRewardsUnavailable": "ตอนนี้ยังเช็กอินไม่ได้",
+  "guideSettingsAllow": "อนุญาต",
+  "guideBrandRatesTerms": "อัตราเงินคืนและเงื่อนไข",
+  "guideBrandBarStarts": "เริ่มนับเมื่อช้อปผ่านหน้านี้",
+  "guideBrandBarNoRate": "รับเงินคืนเมื่อช้อปร้านนี้"
 }
