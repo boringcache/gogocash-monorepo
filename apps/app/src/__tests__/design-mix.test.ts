@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DESIGN_MIX_PIECES, isDesignMixOn, parseDesignMix } from "@mobile/design/designMix";
 
 describe("parseDesignMix", () => {
-  it("parseDesignMix > given 'all' > then every piece is on", () => {
+  it("parseDesignMix > given 'all' > then every piece is on, night mode included", () => {
     expect([...parseDesignMix("all")].sort()).toEqual([...DESIGN_MIX_PIECES].sort());
+    expect(parseDesignMix("all").has("guideDark")).toBe(true);
   });
 
   it("parseDesignMix > given a list > then only the listed known pieces are on", () => {

@@ -17,7 +17,19 @@ export const GUIDE = {
   line: "#E4E4E4",
   lineStrong: "#D5DAD8",
   surface: "#F4F6F5",
+  /** Pure white, in both modes: words and icons on the green band, buttons and dark cards. */
   white: "#FFFFFF",
+  /** The page ground under everything (white by day). */
+  page: "#FFFFFF",
+  /** Cards, sheets, rows and pills that sit on the page (white by day). */
+  card: "#FFFFFF",
+  /** A pill raised above a Surface track, the picked tab (white by day, a step above the cards at night). */
+  raised: "#FFFFFF",
+  /** A label laid over a photo: the card colour, nearly opaque. */
+  veil: "rgba(255, 255, 255, 0.92)",
+  /** The dark pill with white words ("Copied", a picked chip): Ink by day, a lifted dark grey at night. */
+  solid: "#1F2421",
+  solidPressed: "#56605C",
   /** Icons, the active nav tab, bars, switches on (owner icon shade 3, 2026-10-15). */
   green: "#00AA80",
   /** Green words on white or mint (the main green is too light to read as words). */
@@ -27,6 +39,8 @@ export const GUIDE = {
   greenPressed: "#00AA80",
   /** Icon discs and soft fills: a very pale mint (owner icon shade 3, 2026-10-15). */
   tint: "#E6FAF5",
+  /** The edge round a Tint box: brand mint by day. */
+  tintEdge: "#B8F2E5",
   amber: "#B35C00",
   amberBg: "#FFF4E0",
   red: "#C2410C",
@@ -60,6 +74,47 @@ export const GUIDE = {
 } as const;
 
 export type GuideColor = keyof typeof GUIDE;
+export type GuidePalette = { readonly [K in GuideColor]: string };
+
+/**
+ * What sits on the green band. The band is the same by day and night, so the
+ * white pills and buttons on it, and their deep-green words, keep the day
+ * colours in both modes.
+ */
+export const GUIDE_ON_BAND: GuidePalette = Object.freeze({ ...GUIDE });
+
+/**
+ * Night mode for the design guide (owner, 2026-10-18: "fix the dark mode";
+ * plan default: the app's shipped dark colours, so guide pages match the
+ * older dark pages). Same keys as GUIDE, each mapped from `darkColors` in
+ * theme/colorPalettes.ts. What stays: the band and its on-band whites, the
+ * main button green (its white words keep their edge), gold, the saved
+ * heart, the badge and the brand colours.
+ */
+export const GUIDE_DARK: GuidePalette = {
+  ...GUIDE,
+  ink: "#E8ECEA",
+  ink2: "#AEB7B4",
+  ink3: "#9AA3A0",
+  line: "#2A302E",
+  lineStrong: "#3A4541",
+  surface: "#161B19",
+  page: "#0F1110",
+  card: "#1A1F1D",
+  raised: "#2A302E",
+  veil: "rgba(26, 31, 29, 0.92)",
+  solid: "#3A4541",
+  solidPressed: "#4A5652",
+  green: "#33D9AD",
+  greenText: "#33D9AD",
+  tint: "#0D3D32",
+  tintEdge: "#1E5A4A",
+  amber: "#E0A95C",
+  amberBg: "#3D3520",
+  red: "#F87171",
+  redBg: "#3A1E1C",
+  dim: "rgba(0, 0, 0, 0.6)",
+};
 
 /**
  * White words on the main green (owner pick 1, 2026-10-15): white alone reads at
@@ -126,6 +181,11 @@ export const GUIDE_DARK_CARD_STOPS: readonly GuideStop[] = [
 export const GUIDE_SOFT_CARD_STOPS: readonly GuideStop[] = [
   [0, "#B8F2E5"],
   [1, "#B8F2E5"],
+];
+/** The same card at night: the dark mint the older dark pages use for soft fills. */
+export const GUIDE_DARK_SOFT_CARD_STOPS: readonly GuideStop[] = [
+  [0, "#0D3D32"],
+  [1, "#0D3D32"],
 ];
 
 /** Shadows (guide 3 of 7): cards have none. */

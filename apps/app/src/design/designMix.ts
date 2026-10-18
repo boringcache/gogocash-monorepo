@@ -100,6 +100,9 @@ export const DESIGN_MIX_PIECES = [
   // Share option A (owner, 2026-10-18): the branded LINE-first share sheet on the
   // Invite page, the shop page and GoGoSpend (canvas "GoGoCash share upgrade options").
   "guideShare",
+  // Night mode for the guide pages (owner, 2026-10-18: "fix the dark mode as well"): GUIDE_DARK
+  // from the app's shipped dark colours; every guide page reads its colours from useGuide().
+  "guideDark",
 ] as const;
 
 /**
