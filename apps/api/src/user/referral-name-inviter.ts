@@ -24,6 +24,11 @@
  * its update filter that every other path does.
  */
 
+import {
+  REFERRAL_CHAIN_WALK_LIMIT,
+  inviterChainReaches,
+} from './referral-chain';
+
 /**
  * Thirty days from the account being created.
  *
@@ -36,8 +41,24 @@ export const REFERRAL_NAME_INVITER_WINDOW_DAYS = 30;
 
 const MS_DAY = 86_400_000;
 
+/**
+ * How far up the named inviter's own chain the loop guard looks: the shared
+ * walk's limit (`referral-chain.ts`), so every door that writes `referred_by`
+ * refuses the same loops.
+ */
+export const REFERRAL_NAME_INVITER_CHAIN_WALK_LIMIT = REFERRAL_CHAIN_WALK_LIMIT;
+
+/**
+ * `referral_cycle`: the member named somebody they themselves invited,
+ * directly or further down ("That person joined through your invite, so they
+ * can't be your inviter."). Recording it would make each the other's inviter.
+ */
 export type ReferralNameInviterRefusal =
-  'not_found' | 'self_referral' | 'already_referred' | 'window_closed';
+  | 'not_found'
+  | 'self_referral'
+  | 'already_referred'
+  | 'window_closed'
+  | 'referral_cycle';
 
 export type ReferralNameInviterDecision =
   { ok: true } | { ok: false; reason: ReferralNameInviterRefusal };
@@ -51,6 +72,11 @@ export interface ReferralNameInviterInput {
   accountCreatedAt?: unknown;
   now: Date;
   windowDays?: number;
+  /**
+   * Whether the named inviter's own chain (`referred_by` upwards) reaches the
+   * friend — see `inviterChainReaches`. Omitted means not known to.
+   */
+  inviterChainReachesFriend?: boolean;
 }
 
 export function decideNameInviter(
@@ -87,8 +113,26 @@ export function decideNameInviter(
     return { ok: false, reason: 'window_closed' };
   }
 
+  /*
+   * Last, on purpose. It is the only refusal that needs reads beyond the
+   * friend's own row, so callers walk the chain only once every cheaper answer
+   * has said yes; and every earlier refusal is one the friend should hear
+   * first — a loop is only worth mentioning to somebody who could otherwise
+   * have been credited.
+   */
+  if (input.inviterChainReachesFriend === true) {
+    return { ok: false, reason: 'referral_cycle' };
+  }
+
   return { ok: true };
 }
+
+/**
+ * The loop guard itself lives in `referral-chain.ts`, shared with every other
+ * door that writes `referred_by`. Re-exported so this module still reads as
+ * the whole of the friend's rule.
+ */
+export { inviterChainReaches };
 
 function dateOrNull(value: unknown): Date | null {
   if (value instanceof Date) {
