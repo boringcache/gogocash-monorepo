@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Headers,
   Param,
@@ -38,10 +39,16 @@ import {
 } from './dto/affiliate-product-import.dto';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { AdminScopeService } from '../admin/scope/admin-scope.service';
+import { roleHasAccess } from '../admin/user-admin/schemas/user-admin.schema';
 
 type AdminRequest = Request & {
-  user?: { sub?: string; email?: string; username?: string };
+  user?: { sub?: string; email?: string; username?: string; role?: string };
 };
+
+/** `?force=true` only; any other spelling is not a forced delete. */
+function isForcedDelete(force: unknown): boolean {
+  return typeof force === 'string' && force.trim().toLowerCase() === 'true';
+}
 
 function mutationActor(req: AdminRequest): BrandMutationActor {
   return {
@@ -337,17 +344,46 @@ export class BrandController {
     );
   }
 
+  /**
+   * #2875 — what deleting this brand would cost without blocking it (an
+   * applied grouping that moved links out of it can no longer put them
+   * back). Same access as the delete; the admin shows it before confirming.
+   */
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('support')
+  @RequirePermission('brands:manage')
+  @Get(':id/delete-warnings')
+  deleteWarnings(@Param('id') id: string, @Req() req: AdminRequest) {
+    return this.adminScope
+      .resolveFromRequest(req)
+      .then((access) => this.brandService.deleteWarnings(id, access));
+  }
+
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Roles('support')
   @RequirePermission('brands:manage')
   @Delete(':id')
-  remove(@Param('id') id: string, @Req() req: AdminRequest) {
-    return this.adminScope
-      .resolveFromRequest(req)
-      .then((access) =>
-        this.brandService.softDelete(id, access, mutationActor(req)),
+  remove(
+    @Param('id') id: string,
+    @Req() req: AdminRequest,
+    @Query('force') forceParam?: string,
+  ) {
+    // #2875 — a brand with links or an active grouping is refused with a 409
+    // unless a superadmin forces it; the forced delete is audited.
+    const force = isForcedDelete(forceParam);
+    if (force && !roleHasAccess(req.user?.role, 'superadmin')) {
+      throw new ForbiddenException(
+        'Only a superadmin can force-delete a brand that still has links or an active grouping.',
       );
+    }
+    return this.adminScope.resolveFromRequest(req).then((access) =>
+      this.brandService.softDelete(id, access, mutationActor(req), {
+        force,
+      }),
+    );
   }
 }

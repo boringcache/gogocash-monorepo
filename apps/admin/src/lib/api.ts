@@ -5,6 +5,12 @@ import type {
   BrandPageView,
 } from "@/types/brandPages";
 import type {
+  BrandGroupingApplyResult,
+  BrandGroupingInput,
+  BrandGroupingPreview,
+  BrandGroupingRecord,
+} from "@/types/brandGrouping";
+import type {
   AdminNotificationInboxResponse,
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
@@ -2082,6 +2088,81 @@ class ApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ offer_id: offerId }),
       },
+    );
+  }
+
+  // Group links into a brand (#2875): preview, apply, undo. Superadmin only.
+  async previewBrandGrouping(
+    input: BrandGroupingInput,
+  ): Promise<BrandGroupingPreview> {
+    return this.request<BrandGroupingPreview>(`/admin/brand-grouping/preview`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  /** `requestId` makes a retried Apply return the first result. */
+  async applyBrandGrouping(
+    input: BrandGroupingInput,
+    requestId: string,
+    planHash?: string,
+  ): Promise<BrandGroupingApplyResult> {
+    return this.request<BrandGroupingApplyResult>(`/admin/brand-grouping`, {
+      method: "POST",
+      body: JSON.stringify({
+        ...input,
+        request_id: requestId,
+        ...(planHash ? { plan_hash: planHash } : {}),
+      }),
+    });
+  }
+
+  async undoBrandGrouping(
+    groupingId: string,
+  ): Promise<{ grouping: BrandGroupingRecord }> {
+    return this.request<{ grouping: BrandGroupingRecord }>(
+      `/admin/brand-grouping/${encodeURIComponent(groupingId)}/undo`,
+      { method: "POST" },
+    );
+  }
+
+  /**
+   * Delete (switch off) a brand. The API refuses with a 409
+   * `BRAND_DELETE_BLOCKED` while the brand still has links or an active
+   * grouping; `force` (superadmin only) deletes anyway and is audited (#2875).
+   */
+  async deleteBrand(
+    brandId: string,
+    options: { force?: boolean } = {},
+  ): Promise<{ id: string; disabled: true; forced?: true }> {
+    const query = options.force ? "?force=true" : "";
+    return this.request<{ id: string; disabled: true; forced?: true }>(
+      `/brand/${encodeURIComponent(brandId)}${query}`,
+      { method: "DELETE" },
+    );
+  }
+
+  /**
+   * What deleting this brand would cost without blocking it (#2875): e.g.
+   * an applied grouping that moved links out of it can no longer put them
+   * back. Shown before the delete is confirmed.
+   */
+  async getBrandDeleteWarnings(
+    brandId: string,
+  ): Promise<{ warnings: string[] }> {
+    return this.request<{ warnings: string[] }>(
+      `/brand/${encodeURIComponent(brandId)}/delete-warnings`,
+      { method: "GET" },
+    );
+  }
+
+  async listBrandGroupings(
+    country: string,
+  ): Promise<{ data: BrandGroupingRecord[] }> {
+    const params = new URLSearchParams({ country, limit: "20" });
+    return this.request<{ data: BrandGroupingRecord[] }>(
+      `/admin/brand-grouping?${params.toString()}`,
+      { method: "GET" },
     );
   }
 

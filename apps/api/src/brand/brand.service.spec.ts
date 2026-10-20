@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import { Types } from 'mongoose';
@@ -55,7 +56,9 @@ describe('BrandService', () => {
     findByIdAndUpdate: jest.Mock;
     findOneAndUpdate: jest.Mock;
     updateMany: jest.Mock;
+    countDocuments: jest.Mock;
   };
+  let brandGroupingModel: { find: jest.Mock };
   let brandRouteModel: { find: jest.Mock; findOneAndUpdate: jest.Mock };
   let productImportModel: Record<string, jest.Mock>;
   let catalogProductModel: Record<string, jest.Mock>;
@@ -90,7 +93,10 @@ describe('BrandService', () => {
       findByIdAndUpdate: jest.fn(),
       findOneAndUpdate: jest.fn(),
       updateMany: jest.fn(),
+      // #2875 — no linked offers by default, so a delete is not blocked.
+      countDocuments: jest.fn().mockResolvedValue(0),
     };
+    brandGroupingModel = { find: jest.fn().mockReturnValue(makeLeanQuery([])) };
     brandRouteModel = {
       find: jest.fn().mockReturnValue(makeLeanQuery([])),
       findOneAndUpdate: jest.fn(),
@@ -129,6 +135,7 @@ describe('BrandService', () => {
       policyMediaWrite as never,
       adminActivity as never,
       affiliateProviders as never,
+      brandGroupingModel as never,
     );
   });
 
@@ -169,6 +176,114 @@ describe('BrandService', () => {
           summary: 'Changed the brand cover',
         }),
       );
+    });
+
+    describe('country admin on a worldwide brand (#2876)', () => {
+      const thAccess = {
+        scope: { kind: 'country' as const, countryCodes: ['TH'] },
+        countrySet: ['TH'],
+      };
+      const brandId = new Types.ObjectId();
+      const actor = { id: 'admin-th', label: 'th@gogocash.co' };
+
+      beforeEach(() => {
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Agoda',
+            is_global: true,
+            default_country: 'Thailand',
+          }),
+        );
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'INTERNATIONAL', countries_iso: [] }]),
+        );
+        policyMediaWrite.execute.mockResolvedValue({
+          _id: brandId,
+          brand_name: 'Agoda',
+          is_global: true,
+          default_country: 'Thailand',
+        });
+      });
+
+      it('given a TH admin saves only a logo > then the brand-wide logo is saved and logged', async () => {
+        await service.updateMedia(
+          String(brandId),
+          { logo: [{ originalname: 'logo.webp' } as never] },
+          undefined,
+          thAccess,
+          actor,
+        );
+
+        expect(policyMediaWrite.execute).toHaveBeenCalledTimes(1);
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'brand.media.updated',
+            actor_id: 'admin-th',
+            summary: 'Changed the brand logo',
+          }),
+        );
+      });
+
+      it('given a TH admin also sends a cover > then nothing is saved and the reason is given', async () => {
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            {
+              logo: [{ originalname: 'logo.webp' } as never],
+              banner: [{ originalname: 'cover.webp' } as never],
+            },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow(
+          'Country teams can change the logo of a worldwide brand, not its cover.',
+        );
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
+
+      it('given the worldwide brand is not sold in their country > then even the logo is refused', async () => {
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'Singapore', countries_iso: ['SG'] }]),
+        );
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Agoda',
+            is_global: true,
+            default_country: 'Singapore',
+          }),
+        );
+
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            { logo: [{ originalname: 'logo.webp' } as never] },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow('This record is outside your assigned markets.');
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
+
+      it('given the worldwide brand only defaults to TH and its links are MY-only > then even the logo is refused (#3112)', async () => {
+        offerModel.find.mockReturnValue(
+          makeLeanQuery([{ countries: 'Malaysia', countries_iso: ['MY'] }]),
+        );
+
+        await expect(
+          service.updateMedia(
+            String(brandId),
+            { logo: [{ originalname: 'logo.webp' } as never] },
+            undefined,
+            thAccess,
+            actor,
+          ),
+        ).rejects.toThrow('This record is outside your assigned markets.');
+        expect(policyMediaWrite.execute).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -548,6 +663,214 @@ describe('BrandService', () => {
         { $set: { disabled: true } },
         { session },
       );
+    });
+
+    describe('#2875 delete guard', () => {
+      const actor = { id: 'admin-1', label: 'root@gogocash.co' };
+
+      it('softDelete > given linked offers > then it refuses with a 409 that says to unlink first, and writes nothing', async () => {
+        const brandId = new Types.ObjectId();
+        offerModel.countDocuments
+          .mockResolvedValueOnce(3) // every linked offer
+          .mockResolvedValueOnce(2); // the live ones
+
+        const error = await service
+          .softDelete(String(brandId), undefined, actor)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        const body = (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+        expect(body).toMatchObject({
+          code: 'BRAND_DELETE_BLOCKED',
+          linked_offer_count: 3,
+          live_linked_offer_count: 2,
+          active_grouping_ids: [],
+        });
+        expect(body.message).toContain('3 links (2 live)');
+        expect(body.message).toContain('Unlink them from this brand first');
+        expect(offerModel.countDocuments).toHaveBeenCalledWith(
+          { brand_id: brandId },
+          { session: { id: 'session' } },
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given an active grouping > then it refuses and says to undo the grouping first', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([{ _id: groupingId, country: 'TH' }]),
+        );
+
+        const error = await service
+          .softDelete(String(brandId), undefined, actor)
+          .catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        const body = (error as ConflictException).getResponse() as Record<
+          string,
+          unknown
+        >;
+        expect(body.active_grouping_ids).toEqual([String(groupingId)]);
+        expect(body.message).toContain('1 active grouping in TH');
+        expect(body.message).toContain('Undo the grouping');
+        // Only groupings that were not undone count.
+        expect(brandGroupingModel.find).toHaveBeenCalledWith(
+          { brand_id: brandId, status: 'applied' },
+          '_id country',
+          { session: { id: 'session' } },
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > before activation > still refuses a brand with links', async () => {
+        categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+          legacy(),
+        );
+        offerModel.countDocuments.mockResolvedValue(1);
+
+        await expect(
+          service.softDelete(String(new Types.ObjectId()), undefined, actor),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(brandModel.findById).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given force > then it deletes anyway and records the forced delete before any write', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        const order: string[] = [];
+        offerModel.countDocuments
+          .mockResolvedValueOnce(4)
+          .mockResolvedValueOnce(4);
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([{ _id: groupingId, country: 'TH' }]),
+        );
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({
+            _id: brandId,
+            brand_name: 'Shopee',
+            default_country: 'TH',
+          }),
+        );
+        adminActivity.appendRequired.mockImplementation(async () => {
+          order.push('audit');
+        });
+        brandModel.findByIdAndUpdate.mockImplementation(async () => {
+          order.push('brand');
+          return { _id: brandId };
+        });
+        offerModel.updateMany.mockImplementation(async () => {
+          order.push('offers');
+          return { modifiedCount: 4 };
+        });
+
+        await expect(
+          service.softDelete(String(brandId), undefined, actor, {
+            force: true,
+          }),
+        ).resolves.toEqual({
+          id: String(brandId),
+          disabled: true,
+          forced: true,
+        });
+
+        expect(order).toEqual(['audit', 'brand', 'offers']);
+        expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+          expect.objectContaining({
+            action: 'brand.disabled.forced',
+            actor_id: 'admin-1',
+            entity_id: String(brandId),
+            metadata: expect.objectContaining({
+              brand_name: 'Shopee',
+              linked_offer_count: 4,
+              live_linked_offer_count: 4,
+              active_grouping_ids: [String(groupingId)],
+            }),
+          }),
+          { id: 'session' },
+        );
+      });
+
+      it('softDelete > given force without a recorded actor > then it is refused', async () => {
+        await expect(
+          service.softDelete(
+            String(new Types.ObjectId()),
+            undefined,
+            undefined,
+            {
+              force: true,
+            },
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('softDelete > given force on a brand nothing blocks > then it is an ordinary delete', async () => {
+        const brandId = new Types.ObjectId();
+        brandModel.findByIdAndUpdate.mockResolvedValue({ _id: brandId });
+        brandModel.findById.mockReturnValue(makeLeanQuery({ _id: brandId }));
+        offerModel.updateMany.mockResolvedValue({ modifiedCount: 0 });
+
+        await expect(
+          service.softDelete(String(brandId), undefined, actor, {
+            force: true,
+          }),
+        ).resolves.toEqual({ id: String(brandId), disabled: true });
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('deleteWarnings (#2875 slice B)', () => {
+      it('given an applied grouping moved links out of the brand > then it warns, without blocking, that undoing it can no longer restore the brand exactly', async () => {
+        const brandId = new Types.ObjectId();
+        const groupingId = new Types.ObjectId();
+        brandGroupingModel.find.mockReturnValue(
+          makeLeanQuery([
+            {
+              _id: groupingId,
+              country: 'TH',
+              brand_after: { brand_name: 'Shopee' },
+              links: [
+                { offer_id: new Types.ObjectId(), before_brand_id: brandId },
+                { offer_id: new Types.ObjectId(), before_brand_id: brandId },
+                { offer_id: new Types.ObjectId(), before_brand_id: null },
+              ],
+            },
+          ]),
+        );
+
+        await expect(service.deleteWarnings(String(brandId))).resolves.toEqual({
+          warnings: [
+            'Grouping into Shopee (TH) moved 2 links out of this brand. If you delete this brand, undoing that grouping leaves those links in Shopee, so this brand cannot be put back exactly.',
+          ],
+        });
+        // Only groupings that were not undone, and only links that left
+        // this brand.
+        expect(brandGroupingModel.find).toHaveBeenCalledWith(
+          { status: 'applied', 'links.before_brand_id': brandId },
+          '_id country brand_after links',
+        );
+        expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        expect(offerModel.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('given no applied grouping moved links out of the brand > then there is nothing to warn about', async () => {
+        await expect(
+          service.deleteWarnings(String(new Types.ObjectId())),
+        ).resolves.toEqual({ warnings: [] });
+      });
+
+      it('given an invalid brand id > then it is refused', async () => {
+        await expect(service.deleteWarnings('nope')).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+      });
     });
 
     it('softDelete > applying marker > blocks before any brand or offer write', async () => {

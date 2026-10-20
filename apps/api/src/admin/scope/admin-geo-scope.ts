@@ -337,6 +337,38 @@ export function brandIsMutable(input: {
   );
 }
 
+export const ADMIN_GEO_WORLDWIDE_COVER_REFUSED =
+  'Country teams can change the logo of a worldwide brand, not its cover.';
+
+/**
+ * What an admin may replace in a brand's brand-wide media (#2876).
+ *
+ * Owner decision (27 Sep 2026): a country team may edit the brand-wide logo of
+ * a worldwide brand, as long as the brand is sold in one of its countries
+ * (a worldwide link counts everywhere). The cover and every other brand-wide
+ * setting of a worldwide brand stay with HQ and region leads. A brand the
+ * admin may fully change keeps both.
+ *
+ * "Sold in one of its countries" means one of the brand's links works there.
+ * `default_country` is only a routing fallback for customers with no
+ * dedicated link, so it never grants logo rights on its own (#3112).
+ */
+export function brandMediaEditRights(input: {
+  isGlobal?: boolean;
+  defaultCountry?: string;
+  variantTokens: readonly string[];
+  access: AdminGeoAccess;
+}): { logo: boolean; cover: boolean } {
+  if (brandIsMutable(input)) return { logo: true, cover: true };
+  const countrySet = input.access.countrySet;
+  const soldInTheirCountry =
+    input.isGlobal === true &&
+    !isHqCountrySet(countrySet) &&
+    countrySet.length > 0 &&
+    tokensIntersectCountrySet(input.variantTokens, countrySet);
+  return { logo: soldInTheirCountry, cover: false };
+}
+
 export function offerIsReadable(
   tokens: readonly string[] | null | undefined,
   countrySet: AdminCountrySet,

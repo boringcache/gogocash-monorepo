@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   updateBrandPageInfo: vi.fn(),
   setBrandMainLink: vi.fn(),
   uploadBrandMedia: vi.fn(),
+  getBrandDeleteWarnings: vi.fn(),
   fetcher: vi.fn(),
   replace: vi.fn(),
   canManageBrands: true,
@@ -29,6 +30,7 @@ vi.mock("@/lib/api", () => ({
     updateBrandPageInfo: mocks.updateBrandPageInfo,
     setBrandMainLink: mocks.setBrandMainLink,
     uploadBrandMedia: mocks.uploadBrandMedia,
+    getBrandDeleteWarnings: mocks.getBrandDeleteWarnings,
   },
 }));
 
@@ -215,6 +217,9 @@ describe("BrandCountryPageClient", () => {
     mocks.updateBrandPageInfo.mockReset().mockResolvedValue(SHOPEE);
     mocks.setBrandMainLink.mockReset();
     mocks.uploadBrandMedia.mockReset().mockResolvedValue(undefined);
+    mocks.getBrandDeleteWarnings.mockReset().mockResolvedValue({
+      warnings: [],
+    });
     mocks.canManageBrands = true;
     mocks.replace.mockReset();
     mocks.fetcher.mockReset().mockResolvedValue([
@@ -512,6 +517,35 @@ describe("BrandCountryPageClient", () => {
     ).toBeInTheDocument();
   });
 
+  // #2876: a country admin may change the brand-wide logo of a worldwide
+  // brand, not its cover. The API says what this admin may change.
+  it("given a country admin on a worldwide brand > then the header Edit opens only the Logo box", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      media_edit: { logo: true, cover: false },
+    });
+    renderPage();
+    const header = await headerCard();
+    await userEvent.click(header.getByRole("button", { name: "Edit logo" }));
+
+    expect(header.getByLabelText("Logo")).toHaveAttribute("type", "file");
+    expect(header.queryByLabelText("Cover")).toBeNull();
+    expect(
+      header.getByText(/Only HQ or a region lead can change the cover/),
+    ).toBeInTheDocument();
+  });
+
+  it("given the API says this admin may change no brand media > then there is no Edit on the header", async () => {
+    mocks.getBrandPage.mockResolvedValue({
+      ...SHOPEE,
+      media_edit: { logo: false, cover: false },
+    });
+    renderPage();
+    const header = await headerCard();
+
+    expect(header.queryByRole("button", { name: /^Edit logo/ })).toBeNull();
+  });
+
   it("given an admin who cannot manage brands > then there is no Edit on the header", async () => {
     mocks.canManageBrands = false;
     renderPage();
@@ -543,5 +577,19 @@ describe("BrandCountryPageClient", () => {
     expect(
       screen.getByText("Comes with the shop-links work"),
     ).toBeInTheDocument();
+  });
+
+  it("given Delete brand… > then it asks the API what deleting this brand would cost and shows it before the delete (#2875)", async () => {
+    const warning =
+      "Grouping into Shopee Mall (TH) moved 1 link out of this brand. If you delete this brand, undoing that grouping leaves that link in Shopee Mall, so this brand cannot be put back exactly.";
+    mocks.getBrandDeleteWarnings.mockResolvedValue({ warnings: [warning] });
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Delete brand…" }),
+    );
+
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    expect(mocks.getBrandDeleteWarnings).toHaveBeenCalledWith("b-shopee");
   });
 });
