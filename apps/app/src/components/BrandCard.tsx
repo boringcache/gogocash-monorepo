@@ -23,6 +23,7 @@ import {
   PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { resolveListRate } from "@mobile/components/v2/shops/shopListV2Model";
 import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
@@ -163,11 +164,20 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   };
   const compactLogoSource =
     props.size === "S" ? resolveCompactLogoSource(props) : null;
+  // #3129 — a rate string with no real figure ('' from the API when the shop has
+  // no member rate, or the catalog's "0%" sentinel) says "Earn cashback" with no
+  // number: never a bare "Cashback up to" or "Cashback up to 0%". `null` still
+  // leaves the row out (Flash Sale and the More feed pass it on purpose).
+  const cashbackFigure = cashback === null ? null : resolveListRate(cashback);
   const cashbackCaption =
-    // #1090 — one wording everywhere ("Cashback up to", per the reference design).
-    // Search already passed this string explicitly while every other surface said
-    // "Cashback upto", so the same grid showed two spellings depending on route.
-    props.size === "S" ? props.cashbackCaption ?? "Cashback up to" : "Cashback up to";
+    cashbackFigure === null
+      ? "Earn cashback"
+      : // #1090 — one wording everywhere ("Cashback up to", per the reference design).
+        // Search already passed this string explicitly while every other surface said
+        // "Cashback upto", so the same grid showed two spellings depending on route.
+        props.size === "S"
+        ? props.cashbackCaption ?? "Cashback up to"
+        : "Cashback up to";
 
   const scaleOptions = props.scaleWithWidth ? PHONE_CARD_SCALE : undefined;
   const largeMetrics =
@@ -319,35 +329,37 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
             >
               {tc(cashbackCaption)}
             </Text>
-            <Text
-              style={
-                props.size === "L"
-                  ? [
-                      styles.brandCashback,
-                      {
-                        fontSize: largeMetrics!.cashbackValueFontSize,
-                        lineHeight: largeMetrics!.cashbackValueLineHeight,
-                      },
-                      // brandCashbackLarge is a static 18px FLOOR for wide cards,
-                      // written when scale could not exceed 1 so 18 was also the
-                      // ceiling. Once a phone card grows past canonical the scaled
-                      // value is already >= 18, and this override would drag the
-                      // cashback figure — the one number on the card — back down.
-                      wide && !props.scaleWithWidth
-                        ? styles.brandCashbackLarge
-                        : null,
-                    ]
-                  : [
-                      styles.compactCashbackValue,
-                      {
-                        fontSize: compactMetrics!.cashbackValueFontSize,
-                        lineHeight: compactMetrics!.cashbackValueLineHeight,
-                      },
-                    ]
-              }
-            >
-              {cashback}
-            </Text>
+            {cashbackFigure === null ? null : (
+              <Text
+                style={
+                  props.size === "L"
+                    ? [
+                        styles.brandCashback,
+                        {
+                          fontSize: largeMetrics!.cashbackValueFontSize,
+                          lineHeight: largeMetrics!.cashbackValueLineHeight,
+                        },
+                        // brandCashbackLarge is a static 18px FLOOR for wide cards,
+                        // written when scale could not exceed 1 so 18 was also the
+                        // ceiling. Once a phone card grows past canonical the scaled
+                        // value is already >= 18, and this override would drag the
+                        // cashback figure — the one number on the card — back down.
+                        wide && !props.scaleWithWidth
+                          ? styles.brandCashbackLarge
+                          : null,
+                      ]
+                    : [
+                        styles.compactCashbackValue,
+                        {
+                          fontSize: compactMetrics!.cashbackValueFontSize,
+                          lineHeight: compactMetrics!.cashbackValueLineHeight,
+                        },
+                      ]
+                }
+              >
+                {cashbackFigure}
+              </Text>
+            )}
           </View>
         )}
       </MotionPressable>
