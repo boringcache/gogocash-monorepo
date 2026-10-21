@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import { sumMoneyLines } from 'src/withdraw/cut-money';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { bankTransferPayoutAmount } from 'src/withdraw/withdraw-dual-payout';
 import { OpsAlertService } from './ops-alert.service';
 import {
   THAI_BANK_WITHDRAW_SLA_WORKING_DAYS,
@@ -14,10 +16,6 @@ import {
 
 const MAX_BATCH = 50;
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
 function toDate(value: unknown): Date | null {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
   if (typeof value === 'string' || typeof value === 'number') {
@@ -27,11 +25,14 @@ function toDate(value: unknown): Date | null {
   return null;
 }
 
+/**
+ * The amount operators paste into the bank app (#3106, founder approval
+ * 2026-10-21): the API's one wire-amount formula, so each leg is cut to 2
+ * decimals (never rounded) and the fee keeps its 2dp arithmetic, exactly like
+ * the admin amount cell. `mcb` is already a sum of cut companion legs.
+ */
 function transferAmount(ggc: unknown, mcb: unknown, fee: unknown): number {
-  const gross = Number(ggc) || 0;
-  const companion = Number(mcb) || 0;
-  const charged = Number.isFinite(Number(fee)) ? Number(fee) : 0;
-  return Math.max(0, round2(gross + companion - charged));
+  return bankTransferPayoutAmount(ggc, mcb, fee);
 }
 
 interface PendingBankRow {
@@ -118,10 +119,10 @@ export class WithdrawSlaReminderService {
       if (!parent) continue;
       mcbByParent.set(
         parent,
-        round2(
-          (mcbByParent.get(parent) ?? 0) +
-            (Number(companion.amount_total) || 0),
-        ),
+        sumMoneyLines([
+          mcbByParent.get(parent) ?? 0,
+          Number(companion.amount_total) || 0,
+        ]),
       );
     }
 

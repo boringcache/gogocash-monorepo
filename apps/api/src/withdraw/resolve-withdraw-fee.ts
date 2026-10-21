@@ -1,6 +1,7 @@
 import {
   type CountryRecord,
   type WithdrawFeeRateLike,
+  cutMoneyToMinor,
   resolveWithdrawFeeRule,
 } from '@gogocash/contracts';
 
@@ -136,6 +137,28 @@ function toWithdrawMinorUnits(value: number, currency: string): number {
   return Math.round(value * withdrawCurrencyScale(currency));
 }
 
+/**
+ * The available balance in whole minor units (#3106, founder approval
+ * 2026-10-21). Every screen shows a THB balance cut, so the gate cuts it too:
+ * 10.555 THB allows at most 10.55, never 10.56 (the shared `cutMoneyToMinor`).
+ * Six-decimal token lanes keep their exact six-decimal comparison: the
+ * approval covers whole satang, and the shared cut's float guard is too fine
+ * for micro-units at large balances. The app mirror (`withdrawFeePreview.ts`)
+ * must stay identical.
+ *
+ * Only the balance is cut. The requested amount is already refused or
+ * normalised at the currency's precision by every caller, and the fee keeps
+ * `normalizeWithdrawAmount`.
+ */
+function cutWithdrawBalanceToMinorUnits(
+  value: number,
+  currency: string,
+): number {
+  return currency.toUpperCase() === 'THB'
+    ? cutMoneyToMinor(value)
+    : toWithdrawMinorUnits(value, currency);
+}
+
 export function normalizeWithdrawAmount(
   value: number,
   currency: string,
@@ -171,7 +194,7 @@ export function isWithdrawAmountAboveAvailableBalance(input: {
   }
   return (
     toWithdrawMinorUnits(input.amount, input.currency) >
-    toWithdrawMinorUnits(input.availableBalance, input.currency)
+    cutWithdrawBalanceToMinorUnits(input.availableBalance, input.currency)
   );
 }
 
@@ -278,10 +301,10 @@ export function resolveWithdrawFeePreview(input: {
     input.countries,
   );
   const canonicalAmount = normalizeWithdrawAmount(amount, base.currency);
-  const canonicalAvailableBalance = normalizeWithdrawAmount(
-    availableBalance,
-    base.currency,
-  );
+  // #3106: the balance the gate allows, cut (the gate below cuts it the same way).
+  const canonicalAvailableBalance =
+    cutWithdrawBalanceToMinorUnits(availableBalance, base.currency) /
+    withdrawCurrencyScale(base.currency);
 
   let minWithdraw = base.minWithdraw;
   if (
