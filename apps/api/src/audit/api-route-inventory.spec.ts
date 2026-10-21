@@ -652,6 +652,10 @@ describe('API route inventory', () => {
     //   +1 role_gated). `viewer` plus conversion:view, users:view,
     //   withdraw:view and brands:view, rate limited, country-scoped and
     //   access-logged as universal_search.viewed. Read only.
+    // 2026-10-21 (#3112 S4): GET /admin/offer/{id}/member-rate-check (+1
+    //   path, +1 total, +1 role_gated) at `viewer` + brands:view, country
+    //   scoped. Read only: the member-rate rule (partner x 70%, cut) for the
+    //   brand page warning.
     // 2026-10-21 (#2587, ports archive a5b70712d): POST /golink/preview
     //   goes behind GoLinkPreviewSignInGuard, which runs FirebaseAuthGuard +
     //   TermsAcceptanceGuard only while GOLINK_PREVIEW_REQUIRE_SIGNIN is the
@@ -699,12 +703,14 @@ describe('API route inventory', () => {
       // (#3131): RejectionReasonsAdminController, described above.
       // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-21
       // (#3132): UniversalSearchController, described above.
-      total: 632,
+      // +1 path / +1 total / +1 role_gated 2026-10-21 (#3112 S4): GET
+      // /admin/offer/{id}/member-rate-check, described above.
+      total: 633,
       controllers: 102,
-      paths: 546,
+      paths: 547,
       public: 100,
       authenticated: 145,
-      role_gated: 380,
+      role_gated: 381,
       partner_scoped: 1,
       internal: 6,
     });

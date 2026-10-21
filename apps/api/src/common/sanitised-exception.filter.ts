@@ -20,6 +20,7 @@ import {
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
   CASHBACK_ALLOWED_UNANSWERED,
 } from '../offer/cashback-allowed';
+import { MEMBER_RATE_MISSING } from '../offer/member-rate-rule';
 import { ADD_CONVERSION_FROZEN } from '../admin/add-conversion-frozen';
 import { sanitiseLogUrl } from './sanitise-log-url';
 import {
@@ -146,6 +147,10 @@ const ALLOWED_ERROR_CODES = new Set<string>([
   // the stored one (changing it is a brand page edit).
   CASHBACK_ALLOWED_UNANSWERED,
   CASHBACK_ALLOWED_ALREADY_ANSWERED,
+  // No member rate (#3112 S4): the same go-live writes answer 409 with this
+  // code until the programme has a member rate (Cashback). Only the code
+  // passes.
+  MEMBER_RATE_MISSING,
   // Returned bank transfer (#3113): the app words "fix the bank details
   // first" and the ambiguous-correction way out from these codes. Only the
   // code passes; no account details ride with it.
