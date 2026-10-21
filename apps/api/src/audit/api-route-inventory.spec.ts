@@ -615,6 +615,13 @@ describe('API route inventory', () => {
     //   `viewer`. The public GET /offer/get-category/list now returns only
     //   { _id, name, icon_key?, image? }; the admin console reads the full
     //   record (revision, lifecycle, banner) from this admin route instead.
+    // 2026-10-20 (#2885, ports #2886): FeatureStatusController (+1
+    //   controller) with GET /admin/feature-status (+1 path, +1 total,
+    //   +1 role_gated): `viewer`; booleans and fixed copy only, never a
+    //   variable's value.
+    // 2026-10-20 (#2885, ports #2907): POST /involve/import-offer (+1 path,
+    //   +1 total, +1 role_gated): `superadmin` audited write that imports
+    //   one Involve-approved brand as a hidden review draft.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -642,12 +649,16 @@ describe('API route inventory', () => {
       // change-email routes, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-20 (#2842 port): GET
       // /offer/admin/category/list, described above.
-      total: 619,
-      controllers: 98,
-      paths: 533,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-20 (#2885):
+      // FeatureStatusController, described above.
+      // +1 path / +1 total / +1 role_gated 2026-10-20 (#2885): POST
+      // /involve/import-offer, described above.
+      total: 621,
+      controllers: 99,
+      paths: 535,
       public: 100,
       authenticated: 145,
-      role_gated: 367,
+      role_gated: 369,
       partner_scoped: 1,
       internal: 6,
     });

@@ -43,6 +43,25 @@ vi.mock("@/lib/api", () => ({
     getAffiliateIntegrationCandidates: mocks.getAffiliateIntegrationCandidates,
   },
 }));
+// #2886: the form reads the server switches. Report linking on so the
+// campaign flow under test is offered, without a network call.
+vi.mock("@/lib/api/featureStatusApi", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/api/featureStatusApi")>();
+  return {
+    ...actual,
+    useFeatureStatus: () => ({
+      data: [
+        {
+          key: "brand_affiliate_linking",
+          label: "Link a brand to Involve or a tracking URL",
+          enabled: true,
+          whenOff: "",
+        },
+      ],
+    }),
+  };
+});
 
 import BrandFirstCreateForm from "./BrandFirstCreateForm";
 

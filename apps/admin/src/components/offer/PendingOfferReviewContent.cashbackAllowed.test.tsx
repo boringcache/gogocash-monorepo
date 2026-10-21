@@ -49,7 +49,8 @@ function Review({
 const REASON = "Answer “Partner allows cashback” before approving.";
 
 // #3112: "Partner allows cashback" has no default. Nothing is pre-selected,
-// and Approve stays off, with the reason, until the reviewer answers.
+// and Approve stays off, with the reason, until the reviewer answers. The
+// button reads "Approve only" since #2885 (approval does not publish).
 describe("PendingOfferReviewPage partner allows cashback", () => {
   afterEach(() => cleanup());
 
@@ -68,7 +69,7 @@ describe("PendingOfferReviewPage partner allows cashback", () => {
       expect(group).toBeInTheDocument();
       expect(screen.getByRole("radio", { name: "Yes" })).not.toBeChecked();
       expect(screen.getByRole("radio", { name: "No" })).not.toBeChecked();
-      const approve = screen.getByRole("button", { name: "Approve" });
+      const approve = screen.getByRole("button", { name: "Approve only" });
       expect(approve).toBeDisabled();
       expect(screen.getByText(REASON)).toBeInTheDocument();
       fireEvent.click(approve);
@@ -89,7 +90,7 @@ describe("PendingOfferReviewPage partner allows cashback", () => {
 
       expect(screen.getByRole("radio", { name: label })).toBeChecked();
       expect(screen.queryByText(REASON)).toBeNull();
-      const approve = screen.getByRole("button", { name: "Approve" });
+      const approve = screen.getByRole("button", { name: "Approve only" });
       expect(approve).toBeEnabled();
       fireEvent.click(approve);
       expect(onApprove).toHaveBeenCalledTimes(1);
@@ -101,7 +102,7 @@ describe("PendingOfferReviewPage partner allows cashback", () => {
 
     expect(screen.getByRole("radio", { name: "No" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Yes" })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Approve only" })).toBeEnabled();
   });
 
   // #3112 review M1: approve cannot change a stored answer (the API answers
@@ -123,7 +124,7 @@ describe("PendingOfferReviewPage partner allows cashback", () => {
           "Already answered. Change “Partner allows cashback” on the brand page.",
         ),
       ).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      fireEvent.click(screen.getByRole("button", { name: "Approve only" }));
       expect(onApprove).toHaveBeenCalledTimes(1);
     },
   );

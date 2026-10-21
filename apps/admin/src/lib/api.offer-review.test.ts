@@ -48,3 +48,18 @@ it("sends no body when the answer is already stored on the offer", async () => {
   });
   expect(call.data).toBeUndefined();
 });
+
+it("posts the required rejection reason to the real backend route", async () => {
+  const { apiClient } = await import("./api");
+  axiosMock.request.mockResolvedValue({ data: { status: "rejected" } });
+
+  await apiClient.rejectOffer("draft-1", "  Not suitable for this market  ");
+
+  expect(axiosMock.request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      url: "/api/backend/admin/offer/draft-1/reject",
+      method: "POST",
+      data: { reason: "Not suitable for this market" },
+    }),
+  );
+});

@@ -114,6 +114,17 @@ export type {
   CustomerInboxSendResult,
 } from "@/lib/customerInboxTypes";
 
+/** #2885 — `POST /involve/import-offer` result. Ids and names only. */
+export type InvolveOfferImportResult = {
+  outcome: "imported" | "already_in_admin";
+  offer: {
+    _id: string;
+    offer_id: number;
+    status: string | null;
+    name: string | null;
+  };
+};
+
 /** One market's recorded row, with the provenance the panel displays. */
 export type MarketAvailabilityRecord = {
   market: string;
@@ -2472,10 +2483,10 @@ class ApiClient {
   }
 
   /** Reject an offer awaiting review. `POST /admin/offer/:id/reject`. */
-  async rejectOffer(id: string, reason?: string): Promise<unknown> {
+  async rejectOffer(id: string, reason: string): Promise<unknown> {
     return this.request<unknown>(
       `/admin/offer/${encodeURIComponent(id)}/reject`,
-      { method: "POST", body: JSON.stringify(reason ? { reason } : {}) },
+      { method: "POST", body: JSON.stringify({ reason: reason.trim() }) },
     );
   }
 
@@ -2681,6 +2692,18 @@ class ApiClient {
     return this.request<Offer[]>(`/involve`, {
       method: "GET",
       headers,
+    });
+  }
+
+  /**
+   * #2885 — bring ONE Involve-approved brand into admin as a review draft.
+   * `POST /involve/import-offer`, superadmin. Insert-only: a brand admin
+   * already has comes back as `already_in_admin`, untouched.
+   */
+  async importInvolveOffer(offerId: number): Promise<InvolveOfferImportResult> {
+    return this.request<InvolveOfferImportResult>(`/involve/import-offer`, {
+      method: "POST",
+      body: JSON.stringify({ offer_id: offerId }),
     });
   }
 
