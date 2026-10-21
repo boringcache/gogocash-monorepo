@@ -44,12 +44,17 @@ export function planReferralBonusSweep(input: {
 }): ReferralSweepPlan {
   const attempts = Math.max(0, Math.floor(input.attempts));
   /*
-   * 'disabled' is not a failure and not a settlement — it is the kill switch or
-   * the admin pause saying "not now". Spending an attempt on it would let an
-   * operator who switches payouts off for a week come back to find real money
-   * marked permanently unpayable. A pause costs time, never budget.
+   * 'disabled' is not a failure and not a settlement — it is the emergency
+   * hold saying "not now". Spending an attempt on it would let an operator who
+   * holds payouts for a week come back to find real money marked permanently
+   * unpayable. A hold costs time, never budget.
+   *
+   * 'awaiting_stamp' (#3101) is the same answer for one friend: their account
+   * carries no sign-up stamp yet, so whether they qualify is unknown. It waits
+   * for the backfill on the same terms. ('ineligible', a friend stamped
+   * `false`, is a settlement and falls through below.)
    */
-  if (input.outcome === 'disabled') {
+  if (input.outcome === 'disabled' || input.outcome === 'awaiting_stamp') {
     return {
       $set: {
         referral_bonus_dispatch_status: 'pending',

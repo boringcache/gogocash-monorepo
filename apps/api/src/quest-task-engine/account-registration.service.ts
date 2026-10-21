@@ -5,6 +5,7 @@ import {
   Optional,
   BadRequestException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
@@ -66,6 +67,22 @@ export const REFERRAL_WINDOW_DAYS_PROVIDER = Symbol(
 );
 
 export type ReferralWindowDaysProvider = () => Promise<number>;
+
+/**
+ * Supplies the admin Referral bonus switch to save on a new account (#3101).
+ *
+ * Composed at the Nest call site, like the window provider above, so this
+ * service keeps no dependency on the point module. Optional: when it is absent
+ * or its read fails, the account gets NO stamp. An unstamped account is
+ * unknown, and its purchases wait for the backfill instead of settling, while
+ * a stamped `false` would settle them for good. A registration is never
+ * blocked on a programme lookup.
+ */
+export const REFERRAL_BONUS_SWITCH_PROVIDER = Symbol(
+  'REFERRAL_BONUS_SWITCH_PROVIDER',
+);
+
+export type ReferralBonusSwitchProvider = () => Promise<boolean>;
 
 export type ReferralSignupAttachedAnalyticsHook = (input: {
   referrerId: string;
@@ -228,7 +245,40 @@ export class AccountRegistrationService {
     @Optional()
     @Inject(REFERRAL_WINDOW_DAYS_PROVIDER)
     private readonly referralWindowDays?: ReferralWindowDaysProvider,
+    @Optional()
+    @Inject(REFERRAL_BONUS_SWITCH_PROVIDER)
+    private readonly referralBonusSwitch?: ReferralBonusSwitchProvider,
   ) {}
+
+  private readonly logger = new Logger(AccountRegistrationService.name);
+
+  /**
+   * The Referral bonus switch to save on a new account (#3101), or `null`
+   * when there is no value to save.
+   *
+   * Only a boolean actually read from the provider is saved. An absent
+   * provider, a failed read or any other answer saves NOTHING: the account is
+   * left unknown, so its purchases wait for the backfill instead of being
+   * settled. Never invent eligibility in either direction, and never block a
+   * registration on a programme lookup.
+   *
+   * A failed read is logged with the new account's id, so the account can be
+   * found and stamped by hand.
+   */
+  private async referralBonusEligibleStamp(
+    accountId: Types.ObjectId,
+  ): Promise<boolean | null> {
+    try {
+      const value = await this.referralBonusSwitch?.();
+      return typeof value === 'boolean' ? value : null;
+    } catch (error) {
+      this.logger.warn(
+        `Referral bonus switch unreadable at registration; account ${accountId.toHexString()} ` +
+          `saved with no bonus stamp (${error instanceof Error ? error.name : 'UnknownError'}).`,
+      );
+      return null;
+    }
+  }
 
   /**
    * The referral fields to write on a newly created account.
@@ -242,11 +292,18 @@ export class AccountRegistrationService {
    * the shipped 90. That is the same window every account referred before this
    * existed already has, so the quiet path is the correct one rather than a
    * degraded one.
+   *
+   * The Referral bonus switch is saved on EVERY new account, invited or not
+   * (#3101): a friend linked to an inviter after sign-up, by the nightly
+   * repair or an inviter's claim, is judged by the value saved here.
    */
   private async referralFieldsFor(
     referrerId: Types.ObjectId | null,
+    accountId: Types.ObjectId,
   ): Promise<Record<string, unknown>> {
-    if (!referrerId) return {};
+    const stamp = await this.referralBonusEligibleStamp(accountId);
+    const bonusStamp = stamp === null ? {} : { referral_bonus_eligible: stamp };
+    if (!referrerId) return bonusStamp;
     let windowDays: number | undefined;
     try {
       const days = await this.referralWindowDays?.();
@@ -258,6 +315,7 @@ export class AccountRegistrationService {
     }
     return {
       referred_by: referrerId.toHexString(),
+      ...bonusStamp,
       ...(windowDays === undefined ? {} : { referral_window_days: windowDays }),
     };
   }
@@ -343,9 +401,10 @@ export class AccountRegistrationService {
         const userDocument = {
           ...input.user,
           _id: userId,
-          ...(referrerId
-            ? await this.referralFieldsFor(referrerId)
-            : { referred_by: undefined }),
+          // The bonus stamp on every account (#3101); `referred_by` only when
+          // somebody invited them.
+          ...(await this.referralFieldsFor(referrerId, userId)),
+          ...(referrerId ? {} : { referred_by: undefined }),
         };
         const [user] = await this.userModel.create([userDocument], { session });
         await this.recordRegistrationTermsAcceptance(
@@ -554,7 +613,7 @@ export class AccountRegistrationService {
           {
             ...input.user,
             _id: requestedId,
-            ...(await this.referralFieldsFor(referrerId)),
+            ...(await this.referralFieldsFor(referrerId, requestedId)),
           },
           { upsert: true, returnDocument: 'after', session },
         );
@@ -624,7 +683,7 @@ export class AccountRegistrationService {
     const userDocument = {
       ...input.user,
       _id: requestedId,
-      ...(await this.referralFieldsFor(referrerId)),
+      ...(await this.referralFieldsFor(referrerId, requestedId)),
     };
 
     let user: UserDocument | Record<string, unknown>;

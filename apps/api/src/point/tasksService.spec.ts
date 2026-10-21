@@ -54,8 +54,9 @@ describe('Point TasksService legacy purchase writer', () => {
         .mockResolvedValue({ matchedCount: 1, modifiedCount: 1 }),
       updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }),
     };
-    // Referral bonus is OFF by default (REFERRAL_BONUS_ENABLED unset), so the
-    // hook short-circuits before touching these models — bare stubs suffice.
+    // The friend record these return is empty — nobody invited them — so the
+    // referral hook settles no_referrer before any payout model is touched,
+    // and bare stubs suffice.
     const pointModel = {
       findOne: jest.fn().mockReturnValue({ lean: jest.fn() }),
     };
@@ -87,17 +88,27 @@ describe('Point TasksService legacy purchase writer', () => {
     );
   });
 
-  it('given a purchase still owes its inviter and payouts are off > then the nightly pass waits without spending an attempt', async () => {
+  it('given a purchase still owes its inviter and payouts are on hold > then the nightly pass waits without spending an attempt', async () => {
     /*
      * End to end through the real cron entry point, because the risk here is
      * wiring rather than arithmetic: a sweep composed into a module the worker
      * never boots would pass every unit test and retry nothing forever.
      *
-     * Payouts are off in this harness (REFERRAL_BONUS_ENABLED unset), which is
-     * the case that matters most. An operator who switches payouts off for a
-     * week must not come back to find a week of real money marked permanently
-     * unpayable, so a pause has to cost time and never one of the eight tries.
+     * Payouts are on the emergency hold here, which is the case that matters
+     * most. An operator who holds payouts for a week must not come back to
+     * find a week of real money marked permanently unpayable, so a hold has to
+     * cost time and never one of the eight tries.
      */
+    Object.assign(service as object, {
+      referralProgramme: {
+        ensureStartLine: jest.fn().mockResolvedValue(null),
+        ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+        rewardSettings: jest.fn().mockResolvedValue({
+          ...REFERRAL_REWARD_DEFAULTS,
+          referral_bonus_paused: true,
+        }),
+      },
+    });
     const owed = {
       ...conversion,
       _id: 'owed-conversion-id',
@@ -267,7 +278,7 @@ describe('Point TasksService legacy purchase writer', () => {
     ]);
   });
 
-  describe('referral bonus wiring (REFERRAL_BONUS_ENABLED)', () => {
+  describe('referral bonus wiring (friend stamped eligible at sign-up, #3101)', () => {
     const original = process.env.REFERRAL_BONUS_ENABLED;
     afterEach(() => {
       if (original === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
@@ -275,13 +286,17 @@ describe('Point TasksService legacy purchase writer', () => {
     });
 
     it('pays the inviter cash — 10% of the brand raw cashback — after the friend is credited', async () => {
-      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      // Retired by #3101; held at 'false' to prove payouts no longer read it.
+      process.env.REFERRAL_BONUS_ENABLED = 'false';
       const referrerId = '507f1f77bcf86cd7994390ff';
       const pointModel = { findOne: jest.fn() };
       // referrerLookup: the friend's User record carries referred_by.
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId }),
+          lean: jest.fn().mockResolvedValue({
+            referred_by: referrerId,
+            referral_bonus_eligible: true,
+          }),
         }),
       };
       const feeRateModel = {
@@ -342,12 +357,16 @@ describe('Point TasksService legacy purchase writer', () => {
     });
 
     it('given the friend’s eleventh conversion > the friend is credited as normal and the inviter gets nothing', async () => {
-      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      // Retired by #3101; held at 'false' to prove payouts no longer read it.
+      process.env.REFERRAL_BONUS_ENABLED = 'false';
       const referrerId = '507f1f77bcf86cd7994390ff';
       const pointModel = { findOne: jest.fn() };
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: referrerId }),
+          lean: jest.fn().mockResolvedValue({
+            referred_by: referrerId,
+            referral_bonus_eligible: true,
+          }),
         }),
       };
       const feeRateModel = {
@@ -390,6 +409,216 @@ describe('Point TasksService legacy purchase writer', () => {
       );
       expect(bonusWrite).toBeUndefined();
       expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given a friend who signed up while the bonus was off > the friend is credited, the inviter gets nothing, and the purchase settles ineligible', async () => {
+      const referrerId = '507f1f77bcf86cd7994390ff';
+      const userModel = {
+        findById: jest.fn().mockReturnValue({
+          // Invited, but stamped off at sign-up (case 2 of #3101).
+          lean: jest.fn().mockResolvedValue({
+            referred_by: referrerId,
+            referral_bonus_eligible: false,
+          }),
+        }),
+      };
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn() } as never,
+        userModel as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 10 }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          // The live switch is ON tonight. It must not reach back to a friend
+          // who signed up while it was off.
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            referral_bonus_enabled: true,
+          }),
+        } as never,
+        noCappedShops() as never,
+      );
+      conversionModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([conversion]),
+      });
+
+      await svc.handleCron();
+
+      expect(pointService.addPointsToUser).toHaveBeenCalled();
+      const bonusWrite = conversionModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[0] as Record<string, unknown>)?.referral_bonus_payout_key !==
+          undefined,
+      );
+      expect(bonusWrite).toBeUndefined();
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+      const settled = conversionModel.updateOne.mock.calls.find(
+        (call: unknown[]) =>
+          (call[1] as { $set?: Record<string, unknown> })?.$set
+            ?.referral_bonus_dispatch_outcome === 'ineligible',
+      );
+      expect(settled).toBeDefined();
+      expect(
+        (settled![1] as { $set: Record<string, unknown> }).$set
+          .referral_bonus_dispatch_status,
+      ).toBe('settled');
+    });
+  });
+
+  /*
+   * #3101, coordinator decision: an account with NO stamp is unknown, so a
+   * deploy can never be the moment its owed bonus is written off. Its
+   * purchases wait — exactly like held ones — until the backfill stamps the
+   * account, and the first pass after that pays them once.
+   */
+  describe('a friend with no sign-up stamp waits for the backfill', () => {
+    const inviterId = '507f1f77bcf86cd7994390ff';
+
+    const owed = {
+      ...conversion,
+      _id: 'unstamped-owed-id',
+      add_point: true,
+      legacy_point_reconciliation_status: 'completed',
+      referral_bonus_dispatch_status: 'pending',
+      referral_bonus_dispatch_attempts: 2,
+      referral_bonus_dispatch_percent: 15,
+      lifecycle_occurred_at: new Date('2026-09-25T00:00:00.000Z'),
+    };
+
+    function nightlyPass(friend: Record<string, unknown>) {
+      conversionModel.find.mockImplementation(
+        (filter: Record<string, unknown> | undefined) => ({
+          lean: jest
+            .fn()
+            .mockResolvedValue(
+              filter?.referral_bonus_dispatch_status ? [owed] : [],
+            ),
+        }),
+      );
+      const referralPayoutModel = {
+        updateOne: jest.fn().mockResolvedValue({ upsertedCount: 1 }),
+        countDocuments: jest.fn().mockResolvedValue(0),
+      };
+      const svc = new TasksService(
+        pointService as never,
+        conversionModel as never,
+        { findOne: jest.fn() } as never,
+        {
+          findById: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue(friend),
+          }),
+        } as never,
+        {
+          findOne: jest.fn().mockReturnValue({
+            lean: jest.fn().mockResolvedValue({ referral_bonus_percent: 15 }),
+          }),
+        } as never,
+        referralPayoutModel as never,
+        notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
+        undefined,
+        {
+          ensureStartLine: jest.fn().mockResolvedValue(null),
+          ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+          rewardSettings: jest.fn().mockResolvedValue({
+            ...REFERRAL_REWARD_DEFAULTS,
+            // A start line before the purchase's approval, as in production.
+            inviter_bonus_started_at: new Date('2026-09-22T14:27:00.000Z'),
+          }),
+        } as never,
+        noCappedShops() as never,
+      );
+      return { svc, referralPayoutModel };
+    }
+
+    const planFor = () => {
+      const call = conversionModel.updateOne.mock.calls.find(
+        (args: unknown[]) =>
+          (args[0] as { _id?: unknown })?._id === 'unstamped-owed-id',
+      );
+      return call?.[1] as
+        | { $set: Record<string, unknown>; $inc?: Record<string, number> }
+        | undefined;
+    };
+    const bonusCredits = () =>
+      conversionModel.updateOne.mock.calls.filter(
+        (args: unknown[]) =>
+          (args[0] as { referral_bonus_payout_key?: unknown })
+            ?.referral_bonus_payout_key !== undefined,
+      );
+
+    it('given the stamp is missing > the sweep keeps the purchase owed: not settled, no attempt spent, nothing paid', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        referred_by: inviterId,
+      });
+
+      await svc.handleCron();
+
+      const plan = planFor();
+      expect(plan).toBeDefined();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('pending');
+      expect(plan?.$set).not.toHaveProperty('referral_bonus_dispatch_outcome');
+      expect(plan?.$inc).toBeUndefined();
+      expect(bonusCredits()).toHaveLength(0);
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the stamp is explicitly false > the sweep settles it ineligible and pays nobody', async () => {
+      const { svc, referralPayoutModel } = nightlyPass({
+        referred_by: inviterId,
+        referral_bonus_eligible: false,
+      });
+
+      await svc.handleCron();
+
+      const plan = planFor();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('ineligible');
+      expect(bonusCredits()).toHaveLength(0);
+      expect(referralPayoutModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('given the backfill then stamps the friend true > the next pass pays the waiting purchase once', async () => {
+      const friend: Record<string, unknown> = { referred_by: inviterId };
+      const first = nightlyPass(friend);
+      await first.svc.handleCron();
+      expect(planFor()?.$set.referral_bonus_dispatch_status).toBe('pending');
+      expect(bonusCredits()).toHaveLength(0);
+
+      // The backfill stamps the account, then the next night runs.
+      friend.referral_bonus_eligible = true;
+      conversionModel.updateOne.mockClear();
+      const second = nightlyPass(friend);
+      await second.svc.handleCron();
+
+      const plan = planFor();
+      expect(plan?.$set.referral_bonus_dispatch_status).toBe('settled');
+      expect(plan?.$set.referral_bonus_dispatch_outcome).toBe('paid');
+      const credits = bonusCredits();
+      expect(credits).toHaveLength(1);
+      const [, credit] = credits[0] as [
+        unknown,
+        { $setOnInsert: Record<string, unknown> },
+      ];
+      // 15% of the brand's raw 100, credited once, insert-only.
+      expect(Object.keys(credit)).toEqual(['$setOnInsert']);
+      expect(credit.$setOnInsert.payout).toBe(15);
+      expect(String(credit.$setOnInsert.user_id)).toBe(inviterId);
+      expect(second.referralPayoutModel.updateOne).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -434,7 +663,8 @@ describe('Point TasksService legacy purchase writer', () => {
     });
 
     function sweepHarness(owed: Record<string, unknown>) {
-      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      // Retired by #3101; held at 'false' to prove payouts no longer read it.
+      process.env.REFERRAL_BONUS_ENABLED = 'false';
       /*
        * Only the sweep's own query hands back the owed row. The award scan runs
        * first and adds everything it touches to `triedThisPass`, so a row
@@ -451,7 +681,10 @@ describe('Point TasksService legacy purchase writer', () => {
       );
       const userModel = {
         findById: jest.fn().mockReturnValue({
-          lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+          lean: jest.fn().mockResolvedValue({
+            referred_by: inviterId,
+            referral_bonus_eligible: true,
+          }),
         }),
       };
       const feeRateModel = {
@@ -614,7 +847,8 @@ describe('Point TasksService legacy purchase writer', () => {
       rows: { award?: unknown[]; owed?: unknown[] },
       referralProgramme?: unknown,
     ) {
-      process.env.REFERRAL_BONUS_ENABLED = 'true';
+      // Retired by #3101; held at 'false' to prove payouts no longer read it.
+      process.env.REFERRAL_BONUS_ENABLED = 'false';
       conversionModel.find.mockImplementation(
         (filter: Record<string, unknown> | undefined) => ({
           lean: jest
@@ -641,7 +875,10 @@ describe('Point TasksService legacy purchase writer', () => {
         { findOne: jest.fn().mockReturnValue({ lean: jest.fn() }) } as never,
         {
           findById: jest.fn().mockReturnValue({
-            lean: jest.fn().mockResolvedValue({ referred_by: inviterId }),
+            lean: jest.fn().mockResolvedValue({
+              referred_by: inviterId,
+              referral_bonus_eligible: true,
+            }),
           }),
         } as never,
         {
@@ -882,29 +1119,23 @@ describe('Point TasksService legacy purchase writer', () => {
             }),
           );
 
-      it.each([
-        ['switched off', { enabled: '', paused: false }],
-        ['paused by an operator', { enabled: 'true', paused: true }],
-      ])(
+      it.each([['paused by an operator', { paused: true }]])(
         'given payouts are %s > then every partner purchase answers disabled and spends no retry attempt',
         async (_label, gate) => {
-          const referralProgramme = gate.paused
-            ? {
-                ensureStartLine: jest.fn().mockResolvedValue(null),
-                // #2586: the referral v2 start line runs in the same pass.
-                ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
-                rewardSettings: jest.fn().mockResolvedValue({
-                  ...REFERRAL_REWARD_DEFAULTS,
-                  referral_bonus_paused: true,
-                }),
-              }
-            : undefined;
+          const referralProgramme = {
+            ensureStartLine: jest.fn().mockResolvedValue(null),
+            // #2586: the referral v2 start line runs in the same pass.
+            ensureReferralV2StartLine: jest.fn().mockResolvedValue(null),
+            rewardSettings: jest.fn().mockResolvedValue({
+              ...REFERRAL_REWARD_DEFAULTS,
+              referral_bonus_paused: gate.paused,
+            }),
+          };
           const { svc, offerModel, referralPayoutModel } = harness(
             [],
             rows(),
             referralProgramme,
           );
-          process.env.REFERRAL_BONUS_ENABLED = gate.enabled;
           offersReadFails(offerModel);
 
           await svc.handleCron();
