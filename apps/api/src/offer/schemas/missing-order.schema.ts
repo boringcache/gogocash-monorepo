@@ -200,6 +200,27 @@ export class MissionOrder {
   /** `partner_record` when the partner's own record decided this claim. */
   @Prop({ type: String, required: false, default: null })
   resolved_by?: string | null;
+
+  // #3109 — the member's tap on this programme that the claim copied at
+  // submit (tap-snapshot.ts), so the chain survives the tap record's expiry.
+  // Absent when no tap was recorded. Ids, time, partner, flow and app build.
+  @Prop({ type: Types.ObjectId, required: false })
+  tap_id?: Types.ObjectId;
+
+  @Prop({ type: Date, required: false })
+  tap_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  tap_partner?: string;
+
+  @Prop({ type: String, required: false })
+  tap_flow?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_platform?: string;
+
+  @Prop({ type: String, required: false })
+  tap_client_version?: string;
 }
 
 export const MissionOrderSchema = SchemaFactory.createForClass(MissionOrder);

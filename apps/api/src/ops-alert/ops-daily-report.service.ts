@@ -126,6 +126,11 @@ export interface OpsDailyReportInput {
   readonly claimsDue?: ClaimsDueSection | null;
   readonly refresh: RefreshSection | null;
   readonly failedTaps: FailedTapsReport | null;
+  /**
+   * #3109 — taps not recorded yesterday because the tap writer was saturated.
+   * `null` when it could not be read; absent when not asked.
+   */
+  readonly droppedTaps?: number | null;
 }
 
 interface ClaimGroupRow {
@@ -337,6 +342,13 @@ export function buildOpsDailyReport(input: OpsDailyReportInput): {
     }
   }
 
+  // 4. #3109 — taps the writer dropped yesterday (a count, never a member).
+  if (input.droppedTaps === null) {
+    vars.droppedTaps = COULD_NOT_READ;
+  } else if (typeof input.droppedTaps === 'number') {
+    vars.droppedTaps = String(input.droppedTaps);
+  }
+
   if (table.length > MAX_TABLE_ROWS) {
     vars.overflowCount = String(table.length - MAX_TABLE_ROWS);
   }
@@ -368,27 +380,32 @@ export class OpsDailyReportService {
     now: Date = new Date(),
   ): Promise<{ status: 'sent' | 'skipped' | 'failed' }> {
     const window = bangkokDayWindow(now);
-    const [claims, claimsDue, refresh, failedTaps] = await Promise.all([
-      this.section('unsent claims', () => this.readUnsentClaims()),
-      this.section('claims near the partner deadline', () =>
-        this.readClaimsDue(now),
-      ),
-      this.section('multi-partner refresh', () =>
-        this.readRefresh(window.todayStart),
-      ),
-      this.section('failed taps', () =>
-        this.taps.failedTaps({
-          from: window.yesterdayStart,
-          to: window.todayStart,
-        }),
-      ),
-    ]);
+    const [claims, claimsDue, refresh, failedTaps, droppedTaps] =
+      await Promise.all([
+        this.section('unsent claims', () => this.readUnsentClaims()),
+        this.section('claims near the partner deadline', () =>
+          this.readClaimsDue(now),
+        ),
+        this.section('multi-partner refresh', () =>
+          this.readRefresh(window.todayStart),
+        ),
+        this.section('failed taps', () =>
+          this.taps.failedTaps({
+            from: window.yesterdayStart,
+            to: window.todayStart,
+          }),
+        ),
+        this.section('dropped taps', () =>
+          this.taps.droppedTaps(window.yesterdayStart),
+        ),
+      ]);
 
     const { vars, table } = buildOpsDailyReport({
       claims,
       claimsDue,
       refresh,
       failedTaps,
+      droppedTaps,
     });
     // Sent every day, including a quiet one: the report arriving is how the
     // team knows the worker and the 05:00 refresh are alive.
