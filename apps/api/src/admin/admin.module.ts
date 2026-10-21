@@ -109,6 +109,14 @@ import {
   InvolveShopSchema,
 } from 'src/involve-xtra/schemas/involve-shop.schema';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
+import { AdminMoneyOperationsController } from './money-operations/admin-money-operations.controller';
+import { AdminMoneyOperationsService } from './money-operations/admin-money-operations.service';
+import {
+  AdminMoneyOperation,
+  AdminMoneyOperationPreview,
+  AdminMoneyOperationPreviewSchema,
+  AdminMoneyOperationSchema,
+} from './money-operations/schemas/admin-money-operation.schema';
 import { InvolveQuotaAdminController } from './involve-quota/involve-quota-admin.controller';
 import { AffiliateCatalogAdminController } from './affiliate-catalog/affiliate-catalog-admin.controller';
 import { AffiliateCatalogAdminService } from './affiliate-catalog/affiliate-catalog-admin.service';
@@ -392,6 +400,12 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
         name: GoGoPassBenefitRedemption.name,
         schema: GoGoPassBenefitRedemptionSchema,
       },
+      // #2889: previewed, idempotent admin money operations.
+      { name: AdminMoneyOperation.name, schema: AdminMoneyOperationSchema },
+      {
+        name: AdminMoneyOperationPreview.name,
+        schema: AdminMoneyOperationPreviewSchema,
+      },
     ]),
     JwtModule.register({
       secret: process.env.JWT_ADMIN_SECRET,
@@ -422,6 +436,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementController,
     WithdrawFeeCouponsController,
     StuckReservationAdminController,
+    AdminMoneyOperationsController,
     InvolveQuotaAdminController,
     AffiliateCatalogAdminController,
     TrackingLivenessController,
@@ -457,6 +472,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementService,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
+    AdminMoneyOperationsService,
     StuckReservationAutoClearCron,
     JwtService,
     JobService,
