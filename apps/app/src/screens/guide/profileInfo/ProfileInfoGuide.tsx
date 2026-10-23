@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { motion } from "@mobile/theme/motion";
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
 import { ProfileSocialBrandIcon, type ProfileSocialBrand } from "@mobile/components/ProfileSocialBrandIcons";
 import type { ThaiPostcodeLookup } from "@mobile/data/thaiPostalLookupLoader";
@@ -82,7 +85,9 @@ function SignInList({ onToggle, rows }: { onToggle(provider: SocialLinkProvider)
       {rows.map((row, index) => (
         <View key={row.provider}>
           {index > 0 ? <ListDivider /> : null}
-          <Pressable
+          <MotionPressable
+            hoverLift={false}
+            pressScale={motion.scale.subtlePress}
             accessibilityLabel={row.name}
             accessibilityRole="switch"
             accessibilityState={{ busy: row.busy, checked: row.linked, disabled: row.locked || row.busy }}
@@ -100,7 +105,7 @@ function SignInList({ onToggle, rows }: { onToggle(provider: SocialLinkProvider)
               </GText>
             </View>
             <GuideSwitch on={row.linked} />
-          </Pressable>
+          </MotionPressable>
         </View>
       ))}
     </View>
@@ -230,7 +235,7 @@ export function ProfileInfoGuide(props: ProfileInfoGuideProps) {
           </View>
         </View>
       </View>
-      {passwordOpen && props.password ? <ProfileInfoPasswordSheet actions={props.password} onClose={() => setPasswordOpen(false)} /> : null}
+      <GuideSheetPresence>{passwordOpen && props.password ? <ProfileInfoPasswordSheet actions={props.password} onClose={() => setPasswordOpen(false)} /> : null}</GuideSheetPresence>
     </View>
   );
 }

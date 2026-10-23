@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { ScrollView, Text, View, type ViewStyle } from "react-native";
 
 /*
@@ -15,13 +16,49 @@ export function makeMutable<T>(initial: T): SharedValue<T> {
   return { value: initial };
 }
 
+type AnimationCallback = (finished?: boolean) => void;
+
+let heldCallbacks: AnimationCallback[] | null = null;
+
+/** An animation's "finished" callback: at once, or queued while a test holds them. */
+function finish(callback?: AnimationCallback) {
+  if (!callback) return;
+  if (heldCallbacks) heldCallbacks.push(callback);
+  else callback(true);
+}
+
+/**
+ * Test-only: keep animations "running" by queueing their finished callbacks
+ * until the returned flush runs, so a test can see the steps in between (a
+ * sheet still on screen while it slides out). The flush runs them in order.
+ */
+export function holdAnimationCallbacks(): () => void {
+  heldCallbacks = [];
+  return () => {
+    const queued = heldCallbacks ?? [];
+    heldCallbacks = null;
+    for (const callback of queued) callback(true);
+  };
+}
+
+/**
+ * Test-only: forget a hold that a test never flushed (it failed first), so
+ * the next test's animations finish at once again. The render setup runs this
+ * after every test.
+ */
+export function resetAnimationCallbacksForTests(): void {
+  heldCallbacks = null;
+}
+
 /** Animation collapses to its end value: tests assert states, not tweens. */
-export function withTiming<T>(toValue: T, _config?: unknown): T {
+export function withTiming<T>(toValue: T, _config?: unknown, callback?: AnimationCallback): T {
+  finish(callback);
   return toValue;
 }
 
 /** Springs settle instantly here, for the same reason `withTiming` does. */
-export function withSpring<T>(toValue: T, _config?: unknown): T {
+export function withSpring<T>(toValue: T, _config?: unknown, callback?: AnimationCallback): T {
+  finish(callback);
   return toValue;
 }
 
@@ -31,11 +68,15 @@ export function withDelay<T>(_delay: number, animation: T): T {
 }
 
 /**
- * `useSharedValue` is a plain box, matching `makeMutable`. Kept as its own
- * export because components import the hook, not the factory.
+ * `useSharedValue` is a plain box, matching `makeMutable`, and the same box on
+ * every render, as in Reanimated. A fresh box per render (as this stub once
+ * did) reset every shared value on re-render, so a test could never see an
+ * animated style move: a pressed control read as unpressed (review, 2026-10-23).
  */
 export function useSharedValue<T>(initial: T): SharedValue<T> {
-  return { value: initial };
+  const box = useRef<SharedValue<T> | null>(null);
+  if (box.current === null) box.current = { value: initial };
+  return box.current;
 }
 
 export const Easing = {

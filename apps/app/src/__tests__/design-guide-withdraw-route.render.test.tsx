@@ -220,6 +220,44 @@ describe("Withdraw · design B on the real page", () => {
     expect(screen.getByRole("alert").textContent).toContain("Insufficient available balance.");
   });
 
+  // Founder option B (2026-10-23): a quick amount counts up. Device review
+  // (Android, 2026-10-23): a second figure laid over the box drew its digits
+  // apart from the box's own, a typing caret stayed in the counting figure, and
+  // the box and "THB" jumped to the final width first. The box now counts in
+  // place and lets go of the keyboard.
+  it("amount > given a quick amount chip > the box counts up to it in place, with no second figure over it", async () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    expect(screen.queryByTestId("withdraw-guide-amount-count")).toBeNull();
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).not.toBe("500.00");
+    await waitFor(() => expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("500.00"), { timeout: 2000 });
+  });
+
+  it("amount > given Next straight after a chip > the check uses the final amount, not the counting figure", () => {
+    renderWithdraw();
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(within(screen.getByTestId("withdraw-guide-check")).getByText("480.00")).toBeTruthy();
+  });
+
+  it("amount > given a chip while typing > the box lets go of the keyboard, so no caret sits in the counting figure", () => {
+    renderWithdraw();
+    const input = screen.getByLabelText("Amount") as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: "5000" } });
+    expect(document.activeElement).toBe(input);
+    fireEvent.click(screen.getByRole("button", { name: "฿500" }));
+    expect(document.activeElement).not.toBe(input);
+  });
+
+  it("amount > given typing > nothing counts: the box shows each keystroke as typed", () => {
+    renderWithdraw();
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "250" } });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("250");
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "2500" } });
+    expect((screen.getByLabelText("Amount") as HTMLInputElement).value).toBe("2500");
+  });
+
   it("confirm > given a good amount > sends today's bank transfer and shows the request with its reference", async () => {
     renderWithdraw();
     fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "500" } });

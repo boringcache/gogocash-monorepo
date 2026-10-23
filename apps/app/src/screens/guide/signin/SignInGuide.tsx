@@ -3,18 +3,19 @@ import {
   ActivityIndicator,
   Image,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { GuideSegmented } from "@mobile/design/guide/GuideBlocks";
 import { GuideButton } from "@mobile/design/guide/GuideControls";
+import { GuideSheetPresence } from "@mobile/design/guide/GuideSheet";
 import { GText } from "@mobile/design/guide/GuideText";
 import { GUIDE_EDGE, GUIDE_ROUND, type GuidePalette } from "@mobile/design/guide/guideTokens";
 import { webAuthPage } from "@mobile/design/webDesignParity";
@@ -237,7 +238,8 @@ export function SignInGuide({
                 {tc("Next, we'll ask you to tick 2 terms to accept")}
               </GText>
             )}
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityRole="link"
               disabled={byEmail ? email.disabled : phone.disabled}
               onPress={() =>
@@ -253,7 +255,7 @@ export function SignInGuide({
               >
                 {tc(byEmail ? "Use phone number instead" : "Use email instead")}
               </GText>
-            </Pressable>
+            </MotionPressable>
             {providers ? (
               <OtherWays
                 gap={byEmail ? 16 : 24}
@@ -275,17 +277,20 @@ export function SignInGuide({
         selectedCode={phone.country.code}
         visible={phone.countryMenuOpen}
       />
-      {/* Mounted only while a sign-in is held, so closing it leaves nothing behind. */}
-      {agreeSheet.held ? (
-        <SignInAgreeSheet
-          consent={consent}
-          onAccept={agreeSheet.accept}
-          onClose={agreeSheet.close}
-          onDismissed={agreeSheet.onDismissed}
-          signUp={signUp}
-          visible={agreeSheet.open}
-        />
-      ) : null}
+      {/* Mounted only while a sign-in is held, so closing it leaves nothing behind;
+          the presence lets it slide out when Close drops the held sign-in at once. */}
+      <GuideSheetPresence>
+        {agreeSheet.held ? (
+          <SignInAgreeSheet
+            consent={consent}
+            onAccept={agreeSheet.accept}
+            onClose={agreeSheet.close}
+            onDismissed={agreeSheet.onDismissed}
+            signUp={signUp}
+            visible={agreeSheet.open}
+          />
+        ) : null}
+      </GuideSheetPresence>
       {recaptchaModal}
     </View>
   );
@@ -308,7 +313,8 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
           { borderColor: lit ? g.greenText : g.line },
         ]}
       >
-        <Pressable
+        <MotionPressable
+          hoverLift={false}
           accessibilityLabel={`${tc("Change country")} · ${tc(phone.country.label)} ${phone.country.dialCode}`}
           accessibilityRole="button"
           disabled={phone.disabled}
@@ -318,7 +324,7 @@ function PhoneField({ phone }: { phone: SignInGuideProps["phone"] }) {
           <Text style={styles.flag}>{phone.country.flag}</Text>
           <GText size={16}>{phone.country.dialCode}</GText>
           <ChevronDown color={g.ink2} size={16} />
-        </Pressable>
+        </MotionPressable>
         <View style={styles.fieldRule} />
         <TextInput
           accessibilityLabel={tc("Phone Number")}
@@ -377,7 +383,8 @@ function OtherWays({
         {providers.list.map((provider) => {
           const busy = providers.busyProviderId === provider.id;
           return (
-            <Pressable
+            <MotionPressable
+              hoverLift={false}
               accessibilityLabel={tc("Continue with {provider}", {
                 provider: provider.label,
               })}
@@ -386,7 +393,8 @@ function OtherWays({
               disabled={providers.disabled}
               key={provider.id}
               onPress={() => onPress(provider)}
-              style={({ pressed }) => [styles.way, pressed ? styles.wayPressed : null, providers.disabled ? styles.dimmed : null]}
+              pressedTint={g.surface}
+              style={[styles.way, providers.disabled ? styles.dimmed : null]}
               testID={`guide-signin-way-${provider.id}`}
             >
               <View style={styles.wayIcon}>
@@ -401,7 +409,7 @@ function OtherWays({
                 {tc("Continue with {provider}", { provider: provider.label })}
               </GText>
               <View style={styles.wayIcon} />
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>
@@ -471,7 +479,6 @@ const createStyles = (g: GuidePalette) =>
     },
     /** A fixed box on both sides keeps the words centred whatever the icon's width. */
     wayIcon: { alignItems: "center", height: 24, justifyContent: "center", width: 24 },
-    wayPressed: { backgroundColor: g.surface },
     wayWords: { flex: 1, textAlign: "center" },
     ways: { gap: 12 },
   });
