@@ -683,6 +683,10 @@ describe('API route inventory', () => {
     //   .../{id}/assign are deleted (-2 paths, -2 total, -2 role_gated).
     //   Owner decision 15 Oct 2026: Submit is one-way and recorded in admin
     //   activity, and nobody is assigned a claim.
+    // 2026-10-24 (#3477): MemberActivityController (+1 controller) with GET
+    //   /admin/members/{userId}/activity (+1 path, +1 total, +1 role_gated).
+    //   `viewer`, country-scoped like list-check-admin, access-logged as
+    //   member.activity_viewed. Read only; stores nothing new.
     expect(inventory.counts).toEqual({
       // main after #2466+#2302: 537/81/463/86/120. #2467 adds POST
       // /v1/partner/events (+1 controller, +1 path, +1 total, +1 public).
@@ -740,12 +744,14 @@ describe('API route inventory', () => {
       // +1 path / +1 total / +1 role_gated 2026-10-24 (#3479): GET
       // /admin/wallets/{userId}/freeze-log, `viewer`, country scoped like the
       // other wallet reads. Read only: one member's freeze and unfreeze rows.
-      total: 640,
-      controllers: 105,
-      paths: 553,
+      // +1 controller / +1 path / +1 total / +1 role_gated 2026-10-24
+      // (#3477): MemberActivityController, described above.
+      total: 641,
+      controllers: 106,
+      paths: 554,
       public: 100,
       authenticated: 145,
-      role_gated: 388,
+      role_gated: 389,
       partner_scoped: 1,
       internal: 6,
     });
@@ -860,6 +866,18 @@ describe('API route inventory', () => {
     ).toMatchObject({
       classification: 'role-gated',
       guards: ['AuthAdminGuard', 'RolesGuard', 'RateLimitGuard'],
+      roles: ['viewer'],
+    });
+  });
+
+  // #3477: one member's activity timeline. Read only, the `viewer` floor of
+  // the other member reads.
+  it('classifies the admin member activity route', () => {
+    expect(
+      findRoute(inventory, 'GET', '/admin/members/{userId}/activity'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
     });
   });
