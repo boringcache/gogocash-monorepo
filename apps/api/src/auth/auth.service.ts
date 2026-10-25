@@ -734,6 +734,23 @@ export class AuthService {
         await this.registrationTermsAcceptance(payload);
       }
 
+      // SEC-7, as for the Mini App below: a payload signed before the account
+      // signed out everywhere must not mint a session in its freshness window.
+      // Checked before the burn, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
+      }
+
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
       // redeemable; this is what stops it being redeemed TWICE inside that
       // window. Burned after verification (so an unverified payload can never
@@ -823,6 +840,26 @@ export class AuthService {
       if (!existingTelegramUser) {
         assertAgeAttestedForRegistration(ageAttested);
         await this.registrationTermsAcceptance(termsEvidence);
+      }
+
+      // SEC-7, as for Firebase logins: initData signed before the account
+      // signed out everywhere must not mint a session. It stays acceptable
+      // for maxAgeSeconds, and the app skips the exchange while a session is
+      // stored, so a launch's initData can outlive the revocation unredeemed.
+      // auth_date is whole epoch seconds, like Firebase's auth_time. Checked
+      // before the burn and every write, so a refusal leaves no trace.
+      if (
+        existingTelegramUser &&
+        firebaseLoginPredatesRevocation(
+          result.authDate,
+          (existingTelegramUser as { sessions_revoked_at?: unknown })
+            .sessions_revoked_at,
+        )
+      ) {
+        throw new UnauthorizedException({
+          code: 'SESSION_REVOKED',
+          message: 'Your session has ended. Please sign in again.',
+        });
       }
 
       // Same single-use burn as the Widget path, under its own scope so the two
