@@ -301,7 +301,7 @@ function QuestWatchAdsCard({ onDouble }: { onDouble: (binding: QuestDoubleBindin
 
 function QuestWatchAdsHost({ client, onDouble }: { client: RewardedAdPlatformClient; onDouble: (binding: QuestDoubleBinding | null) => void }) {
   // Hidden until the status arrives, so a failed load has nothing to report.
-  const ad = useRewardedAdPlay(client, { toastStatusErrors: false });
+  const ad = useRewardedAdPlay(client, { sourceSection: "quest_tasks", toastStatusErrors: false });
   const doubleFlag = useUiFlag(REWARDED_AD_DOUBLE_UI_FLAG, false, [false, true]);
   // One status read serves both this card and the task rows' double offers.
   const doubleOn = doubleFlag && ad.playable && !ad.unavailable && ad.remainingToday !== null && ad.remainingToday > 0;
