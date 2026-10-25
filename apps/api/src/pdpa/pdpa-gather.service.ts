@@ -19,7 +19,7 @@ import {
 } from 'src/user/mycashback-link';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
-import { toMemberWithdraw } from 'src/withdraw/member-withdraw';
+import { toPdpaWithdraw } from 'src/withdraw/member-withdraw';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
 import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
@@ -306,11 +306,12 @@ export class PdpaGatherService {
       profile,
       myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
       withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
-      // The same allowlist the member withdraw routes answer with: staff notes,
-      // admin ids and signing and command internals stay out, like commerce
-      // `admin_note` below.
+      // The PDPA export's superset (founder decision 2026-10-25, revised the same
+      // day): the member's own payout facts and former bank details. Staff ids,
+      // staff notes, the operator's rejection and return reasons, fraud flags and
+      // signing internals never reach it, like commerce `admin_note` below.
       withdrawals: withdrawals.map(
-        (row) => toMemberWithdraw(row) as Record<string, unknown>,
+        (row) => toPdpaWithdraw(row) as Record<string, unknown>,
       ),
       favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
       missionOrders: missionOrders.map((row) =>
