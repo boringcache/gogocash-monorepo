@@ -1,5 +1,6 @@
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { hashAnalyticsId } from 'src/analytics/actor-key';
 
 import { QuestConversionLifecycleService } from './conversion-lifecycle.service';
 import { merchantOrderClaim } from './merchant-order-claim';
@@ -580,6 +581,169 @@ describe('QuestConversionLifecycleService', () => {
     ).resolves.toEqual({ outcome: 'legacy_applied' });
   });
 
+  it('emits exactly one conversion_recorded for a first legacy write (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(mocks.service.ingest(conversion())).resolves.toEqual({
+      outcome: 'legacy_applied',
+    });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        status: 'pending',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+  });
+
+  it('keeps occurred_at on a legacy pull row whose datetime_conversion is a string (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(
+        conversion({ datetime_conversion: '2026-07-31 12:00:00' }),
+      ),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    // The helper parses this space-separated string as local time, so the
+    // expectation uses the same local-time constructor. A pinned ISO literal
+    // would pass in one time zone only (05:00Z in Bangkok, 12:00Z in UTC).
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        occurred_at: new Date(2026, 6, 31, 12, 0, 0).toISOString(),
+      }),
+    );
+  });
+
+  it('emits no conversion analytics for an identical legacy retry (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'approved',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'duplicate' });
+
+    expect(mocks.analytics.capture).not.toHaveBeenCalled();
+  });
+
+  it('emits exactly one conversion_status_changed and no conversion_recorded for a legacy status change (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await expect(
+      mocks.service.ingest(conversion({ conversion_status: 'approved' })),
+    ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+    expect(mocks.analytics.capture).toHaveBeenCalledTimes(1);
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        from_status: 'pending',
+        to_status: 'approved',
+        ingest_mode: 'live',
+        occurred_at: '2026-07-17T01:00:00.000Z',
+        conversion_id_hash: expect.any(String),
+        insertId: expect.any(String),
+      }),
+    );
+    expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('keys the legacy insertId on the provider identity and status so a replayed transition dedupes (#3923)', async () => {
+    const mocks = makeService(
+      current({
+        conversion_status: 'pending',
+        lifecycle_transition_version: undefined,
+      }),
+    );
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    await mocks.service.ingest(conversion({ conversion_status: 'approved' }));
+
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.anything(),
+      expect.objectContaining({
+        insertId: hashAnalyticsId(
+          'conversion',
+          'legacy:involve:publisher-th:9001:approved',
+        ),
+      }),
+    );
+  });
+
+  it('gives id-less legacy conversions distinct insertIds so PostHog does not dedupe them', async () => {
+    const first = makeService();
+    first.transactions.durableJournalRequired.mockResolvedValue(false);
+    const second = makeService();
+    second.transactions.durableJournalRequired.mockResolvedValue(false);
+
+    // A row without a conversion_id, and rows from different networks that
+    // share a numeric id, must not share one key. The key comes from the
+    // provider identity, not from String(undefined).
+    await first.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-1',
+      }),
+    );
+    await second.service.ingest(
+      conversion({
+        conversion_id: undefined,
+        source: 'optimise',
+        provider_account: 'default',
+        provider_conversion_id: 'OPT-2',
+      }),
+    );
+
+    const recorded = (calls: unknown[][]) =>
+      calls.filter(([event]) => event === 'conversion_recorded');
+    const firstRecorded = recorded(first.analytics.capture.mock.calls);
+    const secondRecorded = recorded(second.analytics.capture.mock.calls);
+    expect(firstRecorded).toHaveLength(1);
+    expect(secondRecorded).toHaveLength(1);
+
+    const insertIdOf = (call: unknown[]) =>
+      (call[2] as { insertId?: string }).insertId;
+    const firstInsertId = insertIdOf(firstRecorded[0]);
+    const secondInsertId = insertIdOf(secondRecorded[0]);
+    const undefinedKeyInsertId = hashAnalyticsId(
+      'conversion',
+      'legacy:undefined:pending',
+    );
+
+    expect(firstInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(undefinedKeyInsertId);
+    expect(secondInsertId).not.toBe(firstInsertId);
+  });
+
   it('atomically backfills first manual attribution on a legacy conversion', async () => {
     const mocks = makeService(current());
     mocks.transactions.durableJournalRequired.mockResolvedValue(false);
@@ -673,6 +837,38 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).toHaveBeenCalled();
   });
 
+  it('keeps the legacy write and its audit when the analytics emit throws (#3923)', async () => {
+    const mocks = makeService();
+    mocks.transactions.durableJournalRequired.mockResolvedValue(false);
+    mocks.analytics.capture.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const logError = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const audit = jest.fn().mockResolvedValue(undefined);
+
+    try {
+      await expect(
+        mocks.service.ingest(conversion(), {
+          afterApplyInTransaction: audit,
+          allowNonTransactionalAudit: true,
+        }),
+      ).resolves.toEqual({ outcome: 'legacy_applied' });
+
+      // Logged by error name only, never by its message.
+      expect(logError).toHaveBeenCalledWith(
+        'Analytics emit failed on the legacy lifecycle path: Error',
+      );
+    } finally {
+      logError.mockRestore();
+    }
+    expect(audit).toHaveBeenCalledTimes(1);
+    expect(audit).toHaveBeenCalledWith(undefined, {
+      outcome: 'legacy_applied',
+    });
+  });
+
   it('propagates a failed non-transactional audit instead of reporting a clean release', async () => {
     // Without a transaction the status change cannot be rolled back, so the
     // operator MUST hear that the audit row is missing. The conversion itself
@@ -687,6 +883,15 @@ describe('QuestConversionLifecycleService', () => {
         allowNonTransactionalAudit: true,
       }),
     ).rejects.toThrow('audit insert failed');
+    // The emit ran before the failing callback, so the event is not lost.
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_recorded',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.anything(),
+    );
+    expect(mocks.analytics.capture.mock.invocationCallOrder[0]).toBeLessThan(
+      audit.mock.invocationCallOrder[0],
+    );
   });
 
   it('does not reach the legacy audit fallback once the durable journal is ready', async () => {
