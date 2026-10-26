@@ -2958,8 +2958,10 @@ describe('OfferService', () => {
           tracking_link: 'https://track.example/orbit',
           preview_url: 'https://track.example/orbit',
           directory_page: 'https://track.example/orbit',
-          disabled: false,
-          extra_store: true,
+          // #3830: created off even though the form said `disabled: false`.
+          disabled: true,
+          // #3830: a new programme is not on Top Brands until it is switched on.
+          extra_store: false,
           commission_store: 7.5,
           max_cap: 500,
           status: 'approved',
@@ -2981,6 +2983,67 @@ describe('OfferService', () => {
       );
       expect(result).toEqual({ _id: 'created-offer' });
     });
+
+    // #3830: a new manual programme has no programme-rules record and no member
+    // rate yet, so it is created off on both create paths, whatever the form
+    // says. Switching it on goes through the gated editor.
+    it('createAdminOffer > given body.disabled false on the legacy path > then creates the programme off (#3830)', async () => {
+      categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
+        legacy(),
+      );
+      offerModel.create.mockResolvedValue({ _id: 'legacy-offer' });
+
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    it('createAdminOffer > given body.disabled false on the category-integrity path > then creates the programme off (#3830)', async () => {
+      await service.createAdminOffer({
+        brand_name: 'Off By Default Brand',
+        affiliate_tracking_link: 'https://track.example/off-by-default',
+        disabled: false,
+      });
+
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({ disabled: true, status: 'approved' }),
+      );
+    });
+
+    // #3830: a new programme is created off, and Top Brands lists only live
+    // programmes. So the create never stores `extra_store` from the body and
+    // never adds the programme to the curated list, on either create path.
+    it.each([
+      ['legacy', 'legacy'],
+      ['category-integrity', 'enforced'],
+    ])(
+      'createAdminOffer > given extra_store true on the %s path > then stores extra_store false and never touches the Top Brands config (#3830)',
+      async (_label, path) => {
+        categoryIntegrity.withNormalWrite.mockImplementation(
+          ({ legacy, enforced }) => (path === 'legacy' ? legacy() : enforced()),
+        );
+
+        await service.createAdminOffer({
+          brand_name: 'Top Brand Request',
+          affiliate_tracking_link: 'https://track.example/top-brand-request',
+          extra_store: true,
+        });
+
+        const written = offerModel.create.mock.calls[0][0];
+        const doc = path === 'legacy' ? written : written[0];
+        expect(doc).toEqual(
+          expect.objectContaining({ disabled: true, extra_store: false }),
+        );
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
 
     // #2837 slice 1: a negative Max cap is refused before anything is written.
     it.each([['-5'], [' -0.5 '], [-5]])(

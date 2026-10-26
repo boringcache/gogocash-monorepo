@@ -222,6 +222,7 @@ import {
   cashbackAllowedAlreadyAnsweredConflict,
   cashbackAllowedAnswerToSave,
 } from 'src/offer/cashback-allowed';
+import { isActiveOffer } from 'src/offer/active-offer-filter';
 import {
   assertMemberRateForGoLive,
   memberRateCheck,
@@ -401,10 +402,17 @@ function upsizePersistPatch(
 /**
  * When an operator edits a partner offer in the Brands edit modal (`updateOffer`)
  * and keeps it active (`disabled: false`) or marks it as a Top Brand
- * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`,
- * restore `partner_availability` from `'unavailable'` to `'available'`, and
- * backfill `offer_name` / `description` from partner fields so `ACTIVE_OFFER_FILTER`
- * and customer surfaces (`/offer`, `/offer/top-brands`) include the brand.
+ * (`extra_store: true`), promote `status` from `'pending_review'` to `'approved'`
+ * and backfill `offer_name` / `description` from partner fields so
+ * `ACTIVE_OFFER_FILTER` and customer surfaces (`/offer`, `/offer/top-brands`)
+ * include the brand.
+ *
+ * #3825 (26 Oct 2026): a save un-hides a row, restoring `partner_availability`
+ * from `'unavailable'` to `'available'`, only when it switches the row on (it
+ * was switched off and this save leaves it on) or approves it. Any other edit
+ * leaves a hidden row hidden, so keeping an approved row on or putting it in
+ * Top Brands does not un-hide it. Unhide (with its probe and checks) is the
+ * way back.
  */
 function resolveAdminOfferLifecyclePatch(
   offer: {
@@ -425,19 +433,19 @@ function resolveAdminOfferLifecyclePatch(
   const nextExtraStore = Boolean(updateData.extra_store ?? offer.extra_store);
   const currentStatus =
     typeof offer.status === 'string' ? offer.status.trim().toLowerCase() : '';
-  if (currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore)) {
+  const approves =
+    currentStatus === 'pending_review' && (!nextDisabled || nextExtraStore);
+  if (approves) {
     patch.status = 'approved';
     patch.reviewed_at = new Date();
     patch.rejection_reason = undefined;
   }
+  const switchesOn = offer.disabled === true && !nextDisabled;
   const currentAvailability =
     typeof offer.partner_availability === 'string'
       ? offer.partner_availability.trim().toLowerCase()
       : '';
-  if (
-    currentAvailability === 'unavailable' &&
-    (!nextDisabled || nextExtraStore)
-  ) {
+  if (currentAvailability === 'unavailable' && (switchesOn || approves)) {
     patch.partner_availability = 'available';
   }
   const existingOfferName =
@@ -514,12 +522,7 @@ function assertAdminSaveGoLiveAnswered(
  * rate can still be edited or switched off.
  */
 function assertAdminSaveGoLiveMemberRate(
-  offer: {
-    status?: unknown;
-    disabled?: unknown;
-    commission_store?: unknown;
-    product_type?: unknown;
-  },
+  offer: AdminSaveGoLiveRow,
   updateData: AdminOfferUpdateData,
 ): void {
   if (!adminSaveGoesLive(offer, updateData)) return;
@@ -532,22 +535,37 @@ function assertAdminSaveGoLiveMemberRate(
   });
 }
 
+type LifecycleOfferRow = Parameters<typeof resolveAdminOfferLifecyclePatch>[0];
+
+/** The stored row, or the projection a go-live check reads. */
+type AdminSaveGoLiveRow = LifecycleOfferRow & {
+  cashback_allowed?: unknown;
+  commission_store?: unknown;
+  product_type?: unknown;
+};
+
 /**
- * #3112 S4 / #3130 slice D: an editor save puts the row live when it is on
- * after the save and was not live before (switched off, or waiting for review
- * and approved by this save while kept on). The member-rate rule and the
- * programme-rules gate both go by it.
+ * #3112 S4 / #3130 slice D / #3825: an editor save puts the row live when the
+ * row is live after the save and was not live before. "Live" is the catalogue
+ * rule (`isActiveOffer`, the in-memory twin of `ACTIVE_OFFER_FILTER`) read on
+ * the four fields this save can move: the admin switch, the review status, the
+ * partner's availability (which `resolveAdminOfferLifecyclePatch` restores) and
+ * the cashback answer. The member-rate rule and the programme-rules gate both
+ * go by it, so no save puts a row live without them.
  */
 function adminSaveGoesLive(
-  offer: { status?: unknown; disabled?: unknown },
+  offer: AdminSaveGoLiveRow,
   updateData: AdminOfferUpdateData,
 ): boolean {
-  const nextDisabled = Boolean(updateData.disabled ?? offer.disabled);
-  if (nextDisabled) return false;
-  const waitingForReview =
-    typeof offer.status === 'string' &&
-    offer.status.trim().toLowerCase() === 'pending_review';
-  return offer.disabled === true || waitingForReview;
+  const lifecycle = resolveAdminOfferLifecyclePatch(offer, updateData);
+  const after = {
+    disabled: updateData.disabled ?? offer.disabled,
+    status: lifecycle.status ?? offer.status,
+    partner_availability:
+      lifecycle.partner_availability ?? offer.partner_availability,
+    cashback_allowed: updateData.cashback_allowed ?? offer.cashback_allowed,
+  };
+  return isActiveOffer(after) && !isActiveOffer(offer);
 }
 
 /** #3112 S4: the saved row the member-rate flag reads. */
@@ -2802,7 +2820,7 @@ export class AdminService {
    */
   private async assertSaveGoLiveProgrammeRules(
     id: string,
-    offer: { status?: unknown; disabled?: unknown },
+    offer: AdminSaveGoLiveRow,
     updateData: AdminOfferUpdateData,
   ): Promise<void> {
     if (!adminSaveGoesLive(offer, updateData)) return;
@@ -2831,7 +2849,7 @@ export class AdminService {
     const offer = await this.offerModel
       .findById(requireObjectId(id))
       .select(
-        'status disabled extra_store cashback_allowed countries countries_iso commission_store product_type',
+        'status disabled extra_store partner_availability cashback_allowed countries countries_iso commission_store product_type',
       )
       .lean()
       .exec();
