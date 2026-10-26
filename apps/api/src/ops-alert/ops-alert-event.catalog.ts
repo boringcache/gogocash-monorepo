@@ -156,6 +156,15 @@ export interface OpsAlertVars {
   readonly involveNoticesDropped?: string;
   readonly involveNoticesSaveFailed?: string;
   /**
+   * #3100: approved member purchases still without their GGQ points, approved
+   * more than 2 days ago. A count, never a member.
+   */
+  readonly pointsOwed?: string;
+  /** #3100: of those, the ones outside the nightly points job's 90-day reach. */
+  readonly pointsOwedTooOld?: string;
+  /** #3100: the nightly points job, in words: paying, reporting only, or off. */
+  readonly pointsJob?: string;
+  /**
    * #3133 — a closed-vocabulary cause code, e.g. `ingest_exception`. A code,
    * never an error message or free text from a partner.
    */
@@ -200,6 +209,16 @@ export interface OpsAlertVars {
 export const DAILY_REPORT_COULD_NOT_READ = 'Could not be read';
 /** #2878: printed while tap recording (#2873) has no data for the day. */
 export const DAILY_REPORT_NOT_AVAILABLE = 'Not available yet';
+/**
+ * #3100: the nightly points job in words. Only `apply` stamps rows for payment.
+ * `dry` and `off` stamp nothing, but the award loop still pays any row already
+ * stamped `ready`, so neither label may say the job does not pay.
+ */
+export const DAILY_REPORT_POINTS_JOB = {
+  apply: 'Paying',
+  dry: 'Reporting only: stamps nothing, pays rows already stamped ready',
+  off: 'Off: stamps nothing, pays rows already stamped ready',
+} as const;
 
 /** One labelled fact, rendered as a row in the email's detail box. */
 export interface OpsAlertRow {
@@ -370,6 +389,15 @@ function countOf(value?: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+/**
+ * #3100: owed purchases the nightly job can still reach, past the grace period.
+ * The count before it includes purchases outside the job's reach, which the job
+ * cannot fail, so the subject and the closing line count only this difference.
+ */
+function owedPointsInReach(vars: OpsAlertVars): number {
+  return Math.max(0, countOf(vars.pointsOwed) - countOf(vars.pointsOwedTooOld));
+}
+
 /** True when the daily report was handed any section at all. */
 function hasDailyReportData(vars: OpsAlertVars): boolean {
   return [
@@ -378,6 +406,7 @@ function hasDailyReportData(vars: OpsAlertVars): boolean {
     vars.refreshLinks,
     vars.failedTaps,
     vars.involveNotices,
+    vars.pointsOwed,
   ].some((v) => (v?.trim() ?? '') !== '');
 }
 
@@ -389,6 +418,7 @@ function dailyReportUnreadable(vars: OpsAlertVars): boolean {
     vars.failedTaps,
     vars.droppedTaps,
     vars.involveNotices,
+    vars.pointsOwed,
   ].some((v) => v?.trim() === DAILY_REPORT_COULD_NOT_READ);
 }
 
@@ -422,7 +452,9 @@ function staleLinks(vars: OpsAlertVars): number {
  *     which failed and why;
  *  3. yesterday's failed taps per shop and partner (#2873), and how many taps
  *     were not recorded because the tap writer was saturated (#3109);
- *  4. (#3133 C1) yesterday's Involve order notices by outcome.
+ *  4. (#3133 C1) yesterday's Involve order notices by outcome;
+ *  5. (#3100) approved member purchases still without their GGQ points, counted
+ *     and whether the nightly points job is paying.
  *
  * REPORT ONLY: it changes nothing. Sent every morning, a quiet one included,
  * so a missing report is itself the signal that the worker is down. Counts
@@ -449,6 +481,9 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     if (saveFailed > 0) {
       parts.push(`${saveFailed} Involve notice(s) not saved`);
     }
+    const owedPoints = owedPointsInReach(vars);
+    if (owedPoints > 0)
+      parts.push(`up to ${owedPoints} purchase(s) still without points`);
     if (parts.length > 0) return `Daily ops report — ${parts.join(', ')}`;
     if (dailyReportUnreadable(vars)) {
       return 'Daily ops report — some numbers could not be read';
@@ -496,6 +531,17 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ...optionalRow('Held', vars.involveNoticesHeld, 4),
     ...optionalRow('Dropped', vars.involveNoticesDropped, 4),
     ...optionalRow('Not saved', vars.involveNoticesSaveFailed, 4),
+    ...optionalRow(
+      'Approved purchases still without points (upper bound)',
+      vars.pointsOwed,
+      5,
+    ),
+    ...optionalRow(
+      "Of those, outside the nightly points job's reach",
+      vars.pointsOwedTooOld,
+      5,
+    ),
+    ...optionalRow('Nightly points job', vars.pointsJob, 5),
   ],
   // One table for all three sections: the first column says which.
   tableHeader: ['Section', 'Shop', 'Partner', 'Country', 'Result'],
@@ -553,6 +599,18 @@ const dailyOpsReport: OpsAlertEventDefinition = {
     ) {
       out.push(
         'No Involve order notice arrived yesterday. Gaps of up to about 17 hours are normal; a full day with none is not. Check that the Involve postback URL is still set up.',
+      );
+    }
+    if (owedPointsInReach(vars) > 0) {
+      out.push(
+        vars.pointsJob?.trim() === DAILY_REPORT_POINTS_JOB.apply
+          ? 'Purchases still without points (an upper bound: some may already have been paid by the retired job): the nightly points job is paying, so these could not be paid as stored or the job failed. Send this email to a developer.'
+          : 'Purchases still without points (an upper bound: some may already have been paid by the retired job): these approved purchases may be owed GGQ points, and the nightly points job is not stamping them for payment. Send this email to a developer.',
+      );
+    }
+    if (countOf(vars.pointsOwedTooOld) > 0) {
+      out.push(
+        "Of those, the ones outside the nightly job's reach need a one-time catch-up.",
       );
     }
     if (dailyReportUnreadable(vars)) {
