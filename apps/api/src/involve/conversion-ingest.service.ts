@@ -924,9 +924,12 @@ export class ConversionIngestService {
    *
    * A row an operator already released is not judged again. Its receipt
    * (`hold_release`, #3108) is what counts, never `raw`, which a postback can
-   * write. The release record in `raw` is still carried onto this write as the
-   * forensic copy: the writer replaces `raw` wholesale, and a dropped copy would
-   * lose the record of the release.
+   * write. After the #3108 1b skip, a non-rejection never reaches this step for
+   * such a row, so the receipt exemption in the predates-mint check serves only
+   * rejections of released orders: a rejection pays nobody and must not be held
+   * for a backdated date. The release record in `raw` is still carried onto this
+   * write as the forensic copy: the writer replaces `raw` wholesale, and a
+   * dropped copy would lose the record of the release.
    */
   private async applyPostbackTrust(
     payload: Record<string, unknown>,
@@ -1207,22 +1210,39 @@ export class ConversionIngestService {
     if (claimAttachment) {
       matched = true;
     }
-    // #3108: a reviewed release is a receipt too, as the claim-attach is: a
-    // held order the operator released stays attributed on later re-reads, so
-    // the partner's status lands under the forward-only rules and a re-read
-    // never holds it again. Only the authoritative pull counts it. A postback
-    // can name the member and the offer, so a postback that counted the receipt
-    // could rewrite a released order's amounts and date. Only the stored row's
-    // own receipt counts.
-    const stored = matched
-      ? null
-      : await this.findPostbackPredecessor(providerConversion, source);
+    // #3108: a reviewed release is a receipt the authoritative pull counts, as
+    // the claim-attach is: a held order the operator released stays attributed
+    // on the pull's re-reads, so the partner's status lands under the
+    // forward-only rules. A postback never counts it, and never changes a
+    // released order except to reject it (the skip below): a postback can name
+    // the member and the offer, so counting the receipt there could rewrite a
+    // released order's amounts and date. The stored row is read for that skip
+    // even when the notice matched. The pull reads it only when nothing matched.
+    const stored =
+      matched && lifecycleOptions.adapter === 'authoritative_pull'
+        ? null
+        : await this.findPostbackPredecessor(providerConversion, source);
     const releaseReceipt =
       lifecycleOptions.adapter === 'authoritative_pull'
         ? releaseReceiptFor(stored, claimedUserId)
         : null;
     if (releaseReceipt) {
       matched = true;
+    }
+    // #3108 (1b): a postback never changes a released order, except a
+    // rejection, which lands below. Approvals, amounts and dates for a released
+    // order come from the authoritative pull only (D36). Counting the receipt
+    // here would let a postback rewrite them; holding the row again would leave
+    // no operator path, since Release and Keep both read the receipt.
+    if (
+      lifecycleOptions.adapter !== 'authoritative_pull' &&
+      holdReleaseOf(stored) !== null &&
+      !isRejectedConversionStatus(linked.conversion_status)
+    ) {
+      this.logger.log(
+        `released_row_postback_skipped source=${source} conversion_id=${String(providerConversion.conversion_id)} status=${String(linked.conversion_status)}`,
+      );
+      return null;
     }
     // #3108: a rejection that lands on a released order is not held for
     // attribution, since a rejection pays nobody. A row still held is not moved:
@@ -1241,7 +1261,23 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
-    const integrityGuarded = applyPostbackIntegrityQuarantine(attributed);
+    // #3108 (1b): when the pull's receipt lifts a quarantined row held for a
+    // releasable reason, clear the hold's flag, as the release and the SEC-9
+    // confirm do. A hold for any other reason (an out-of-range amount, a forged
+    // quest-reward name) keeps its flag after the pull, since the release refuses
+    // those reasons too. The flag matters to flag-aware readers (quest provisional
+    // scoring, missing-order settlement). Balances match conversion_status, so the
+    // pull's status still applies there. The integrity guard below may still flag
+    // the payload for its own reasons.
+    const liftedRelease =
+      releaseReceipt !== null &&
+      String(stored?.conversion_status ?? '')
+        .trim()
+        .toLowerCase() === QUARANTINE_STATUS &&
+      isReleasableQuarantineReason(stored?.flag_reason)
+        ? { ...attributed, flagged: false }
+        : attributed;
+    const integrityGuarded = applyPostbackIntegrityQuarantine(liftedRelease);
     // SEC-9 — postbacks only; the authoritative pull is the network's own API.
     const pullTrust =
       lifecycleOptions.adapter === 'authoritative_pull'
@@ -1431,13 +1467,28 @@ export class ConversionIngestService {
     if (claimAttachment) {
       matched = true;
     }
-    // #3108: the stored row is read for the rejection rule below. A release
-    // receipt does not make a postback attributed (see the pull path): a postback
-    // could rewrite a released order's amounts and date, so only the authoritative
-    // pull applies a released order's status.
-    const stored = matched
-      ? null
-      : await this.findPostbackPredecessor(payload, 'involve');
+    // #3108: the stored row is read for the released-order skip and the
+    // rejection rule below, even when this notice matched, so a matched postback
+    // cannot reach the lifecycle and rewrite a released order. A release receipt
+    // does not make a postback attributed (see the pull path).
+    const stored = await this.findPostbackPredecessor(payload, 'involve');
+    // #3108 (1b): as in the pull lane, a postback never changes a released
+    // order except to reject it. The notice is still logged, as dropped.
+    if (
+      holdReleaseOf(stored) !== null &&
+      !isRejectedConversionStatus(attributionCandidate.conversion_status)
+    ) {
+      this.logger.log(
+        `released_row_postback_skipped source=involve conversion_id=${String(payload.conversion_id)} status=${String(attributionCandidate.conversion_status)}`,
+      );
+      this.noteInvolveNotice({
+        outcome: 'dropped',
+        reason: 'released_row_postback',
+        conversion_id: payload.conversion_id,
+        offer_id: payload.offer_id,
+      });
+      return 'skipped';
+    }
     // #3108: a rejection that lands on a released order is not held for
     // attribution (see the pull path). A row still held is not moved.
     const rejectionAfterRelease =

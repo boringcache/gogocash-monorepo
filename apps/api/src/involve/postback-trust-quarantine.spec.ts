@@ -296,7 +296,7 @@ describe('postback trust quarantine (SEC-9)', () => {
       expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
     });
 
-    it('given a row an operator already reviewed and released > then a replay does not hold it again', async () => {
+    it('given a row an operator already reviewed and released > then a replay is skipped and writes nothing', async () => {
       firstMintAt = new Date(Date.now() - 10 * DAY_MS);
       existingRow = {
         conversion_status: 'pending',
@@ -309,12 +309,17 @@ describe('postback trust quarantine (SEC-9)', () => {
         raw: { released_at: '2026-10-17T00:00:00.000Z' },
       };
 
-      await involvePostback({
-        status: 'approved',
-        datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
-      });
+      await expect(
+        involvePostback({
+          status: 'approved',
+          datetime_conversion: involveStamp(
+            new Date(Date.now() - 200 * DAY_MS),
+          ),
+        }),
+      ).resolves.toBe('skipped');
 
-      expect(persisted().conversion_status).toBe('approved');
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('given a row released before the receipt existed, which carries only a raw copy > then a backdated approval is held again (#3108)', async () => {
@@ -336,7 +341,32 @@ describe('postback trust quarantine (SEC-9)', () => {
       expect(persisted().flag_reason).toBe(PREDATES_MINT_REASON);
     });
 
-    it('given a row whose hold the receipt released > then a backdated approval is not held again (#3108)', async () => {
+    it('given a row whose hold the receipt released > then a backdated approval is skipped and writes nothing (#3108)', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'authoritative_pull',
+          reason: PREDATES_MINT_REASON,
+        },
+      };
+
+      await expect(
+        involvePostback({
+          status: 'approved',
+          datetime_conversion: involveStamp(
+            new Date(Date.now() - 200 * DAY_MS),
+          ),
+        }),
+      ).resolves.toBe('skipped');
+
+      expect(lifecycle.ingest).not.toHaveBeenCalled();
+      expect(conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a row whose hold the receipt released > then a backdated Involve rejection lands, not held as predates_mint (#3108)', async () => {
       firstMintAt = new Date(Date.now() - 10 * DAY_MS);
       existingRow = {
         conversion_status: 'pending',
@@ -349,11 +379,33 @@ describe('postback trust quarantine (SEC-9)', () => {
       };
 
       await involvePostback({
-        status: 'approved',
+        status: 'rejected',
         datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
       });
 
-      expect(persisted().conversion_status).toBe('approved');
+      expect(persisted()).toMatchObject({ conversion_status: 'rejected' });
+      expect(persisted().flag_reason).not.toBe(PREDATES_MINT_REASON);
+    });
+
+    it('given a row whose hold the receipt released > then a backdated accesstrade rejection lands, not held as predates_mint (#3108)', async () => {
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        hold_release: {
+          at: new Date('2026-10-17T00:00:00.000Z'),
+          by: 'authoritative_pull',
+          reason: PREDATES_MINT_REASON,
+        },
+      };
+
+      await networkPostback('accesstrade', {
+        conversion_status: 'rejected',
+        datetime_conversion: new Date(Date.now() - 200 * DAY_MS),
+      });
+
+      expect(persisted()).toMatchObject({ conversion_status: 'rejected' });
+      expect(persisted().flag_reason).not.toBe(PREDATES_MINT_REASON);
     });
   });
 
@@ -380,10 +432,10 @@ describe('postback trust quarantine (SEC-9)', () => {
       ).toBe('amount_out_of_range');
     });
 
-    it('given a row an operator released > then the release record is carried onto the next write, so it still counts afterwards', async () => {
-      // The writer replaces `raw` wholesale. Dropping the stamp meant the
-      // second postback after a release re-judged the date and held the
-      // member's approved money again.
+    it('given a row an operator released > then the release record is carried onto the next write, the pull, so it still counts afterwards', async () => {
+      // The writer replaces `raw` wholesale, so a write that drops the stamp
+      // forgets the release. A postback no longer writes a released row (it is
+      // skipped), so the next write that must keep the stamp is the pull's.
       firstMintAt = new Date(Date.now() - 10 * DAY_MS);
       existingRow = {
         conversion_status: 'approved',
@@ -401,12 +453,54 @@ describe('postback trust quarantine (SEC-9)', () => {
         },
       };
 
+      await service().upsertFromAuthoritativePull(
+        {
+          conversion_id: 9101,
+          offer_id: 10,
+          merchant_id: 77,
+          offer_name: 'Shop',
+          conversion_status: 'approved',
+          datetime_conversion: new Date(Date.now() - 200 * DAY_MS),
+          currency: 'THB',
+          sale_amount: 100,
+          payout: 5,
+          aff_sub1: `user_id:${HEX24}`,
+        },
+        'involve',
+      );
+
+      expect(persisted().conversion_status).toBe('approved');
+      expect(persisted().raw).toEqual(
+        expect.objectContaining({
+          released_at: '2026-10-17T00:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          released_from_status: 'quarantined',
+          release_note: 'checked with Involve',
+        }),
+      );
+    });
+
+    it('given a row released before the receipt existed > then a postback write carries the release record forward', async () => {
+      // Every release in production so far has only the raw copy, no receipt.
+      // A postback is not skipped for such a row, and its write replaces `raw`
+      // wholesale, so the release record must be carried onto that write.
+      firstMintAt = new Date(Date.now() - 10 * DAY_MS);
+      existingRow = {
+        conversion_status: 'pending',
+        flag_reason: PREDATES_MINT_REASON,
+        raw: {
+          released_at: '2026-10-17T00:00:00.000Z',
+          released_by: 'ops@gogocash.co',
+          released_from_status: 'quarantined',
+          release_note: 'checked with Involve',
+        },
+      };
+
       await involvePostback({
         status: 'approved',
         datetime_conversion: involveStamp(new Date(Date.now() - 200 * DAY_MS)),
       });
 
-      expect(persisted().conversion_status).toBe('approved');
       expect(persisted().raw).toEqual(
         expect.objectContaining({
           released_at: '2026-10-17T00:00:00.000Z',
