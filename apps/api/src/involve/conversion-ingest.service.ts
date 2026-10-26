@@ -47,8 +47,10 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  applyCompensatedOrderHold,
   applyPostbackIntegrityQuarantine,
   applyPostbackTrustQuarantine,
+  ORDER_COMPENSATED_REASON,
   POSTBACK_TRUST_QUARANTINE_REASONS,
   PREDATES_MINT_REASON,
   QUARANTINE_STATUS,
@@ -71,6 +73,7 @@ import { TrackingTapService } from 'src/tracking-tap/tracking-tap.service';
 import { tapOrderStateForStatus } from 'src/tracking-tap/tap-retention';
 import { TAP_SNAPSHOT_FIELDS } from 'src/tracking-tap/tap-snapshot';
 import {
+  canonicalConversionStatus,
   isReleasableOriginalConversionStatus,
   isReleasableQuarantineReason,
   isRejectedConversionStatus,
@@ -97,6 +100,12 @@ import {
 } from 'src/ops-alert/partner-order-notice.service';
 import { INVOLVE_NOTICE_PARTNER } from 'src/ops-alert/partner-order-notice';
 import { RejectionReasonService } from './rejection-reason.service';
+import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
+import {
+  ORDER_NUMBER_KEY_FIELDS,
+  orderCompensationKeysFilter,
+  orderNumberKeysOf,
+} from 'src/admin/rewards/compensation-order';
 
 /**
  * SEC-9 — how far before the member's first tracking link a postback may be
@@ -143,7 +152,58 @@ type StoredTrustState = {
   aff_sub1?: unknown;
   hold_release?: unknown;
   raw?: unknown;
+  // #3114: the order fields orderNumberKeysOf reads (ORDER_NUMBER_KEY_FIELDS).
+  conversion_id?: unknown;
+  provider_conversion_id?: unknown;
+  merchant_id?: unknown;
+  offer_name?: unknown;
+  adv_sub1?: unknown;
+  adv_sub2?: unknown;
+  adv_sub3?: unknown;
+  adv_sub4?: unknown;
+  adv_sub5?: unknown;
+  quest_synthetic_reward?: unknown;
+  reward_idempotency_key?: unknown;
+  quest_payout_key?: unknown;
 };
+
+/**
+ * #3114: the hold a stored row carries, read back so a later write keeps it, or
+ * null when the stored row is not held. A row is held when it is quarantined and
+ * either flagged `order_compensated` or carries the compensation on `raw`: a row
+ * held for an out-of-range amount keeps its own reason (applyCompensatedOrderHold).
+ * A held row with no recorded adjustment id is still held: a missing field must
+ * never release it.
+ */
+function heldCompensationOf(
+  stored: StoredTrustState | null,
+): { adjustmentId: string | null; compensatedAt: string | null } | null {
+  if (
+    !stored ||
+    canonicalConversionStatus(stored.conversion_status) !== QUARANTINE_STATUS
+  ) {
+    return null;
+  }
+  const raw =
+    stored.raw && typeof stored.raw === 'object'
+      ? (stored.raw as Record<string, unknown>)
+      : {};
+  const adjustmentId =
+    typeof raw.compensation_adjustment_id === 'string'
+      ? raw.compensation_adjustment_id
+      : null;
+  if (
+    adjustmentId === null &&
+    stored.flag_reason !== ORDER_COMPENSATED_REASON
+  ) {
+    return null;
+  }
+  return {
+    adjustmentId,
+    compensatedAt:
+      typeof raw.compensated_at === 'string' ? raw.compensated_at : null,
+  };
+}
 
 /**
  * The forensic copy of a stored row's release, read from `raw`, or null when
@@ -461,7 +521,9 @@ export type ClaimAttachRefusal =
   | 'user_deletion_pending'
   | 'preview_stale'
   | 'lifecycle_quarantined'
-  | 'lifecycle_rejected';
+  | 'lifecycle_rejected'
+  // #3114: the member was compensated for this order, so it is already paid.
+  | 'order_compensated';
 
 /** The part of a conversion a claim-attach changes, before and after. */
 export type ClaimAttachSnapshot = {
@@ -668,6 +730,13 @@ export class ConversionIngestService {
     @Optional()
     @InjectModel(FeeRate.name)
     private readonly feeRateModel?: Model<FeeRate>,
+    // #3114: a member's compensations, read to hold a partner row for an order
+    // already compensated. Missing = no new hold (a row already held keeps its
+    // hold, see heldCompensationOf), so InvolveModule registers the model and
+    // involve.module.spec asserts it is registered.
+    @Optional()
+    @InjectModel(WalletAdjustment.name)
+    private readonly walletAdjustmentModel?: Model<WalletAdjustment>,
   ) {}
 
   /**
@@ -1088,6 +1157,9 @@ export class ConversionIngestService {
    * so an exact-address query collection-scans). Optimise and Accesstrade
    * `conversion_id`s are a 31-bit hash of the network's id, so for them the
    * network's own id must match too. Legacy Involve rows may lack `source`.
+   * The compensation fields are read too (#3114), so a later write keeps a hold.
+   * So are the order fields the key builder reads (ORDER_NUMBER_KEY_FIELDS), so
+   * the hold can look up the stored row's order keys too (#3114 round 3).
    */
   private async findPostbackPredecessor(
     payload: Record<string, unknown>,
@@ -1109,9 +1181,100 @@ export class ConversionIngestService {
         ...providerConversionId,
       } as never)
       .select(
-        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')}`,
+        `conversion_status flag_reason user_id aff_sub1 ${HOLD_RELEASE_FIELD} ${RELEASE_RECORD_FIELDS.map((field) => `raw.${field}`).join(' ')} raw.compensation_adjustment_id raw.compensated_at ${ORDER_NUMBER_KEY_FIELDS.join(' ')}`,
       )
       .lean<StoredTrustState | null>();
+  }
+
+  /**
+   * #3114: the member's compensation for any of the order keys, or null. One
+   * `$in` read on the `user_id` index, scoped to one member. Null without the
+   * model, a member or a key: no keys means no read.
+   */
+  private async findOrderCompensation(
+    orderNumberKeys: readonly string[],
+    userId: string | null,
+  ): Promise<{ adjustmentId: string; compensatedAt: string | null } | null> {
+    if (
+      !this.walletAdjustmentModel ||
+      !userId ||
+      !OBJECT_ID_HEX_24.test(userId) ||
+      orderNumberKeys.length === 0
+    ) {
+      return null;
+    }
+    const found = (await this.walletAdjustmentModel
+      .findOne(
+        orderCompensationKeysFilter(
+          new Types.ObjectId(userId),
+          orderNumberKeys,
+        ) as never,
+      )
+      .sort({ createdAt: 1 })
+      .select('_id createdAt')
+      .lean()) as unknown as { _id?: unknown; createdAt?: unknown } | null;
+    if (!found) return null;
+    const at =
+      found.createdAt instanceof Date
+        ? found.createdAt
+        : found.createdAt
+          ? new Date(String(found.createdAt))
+          : null;
+    return {
+      adjustmentId: String(found._id),
+      compensatedAt:
+        at && Number.isFinite(at.getTime()) ? at.toISOString() : null,
+    };
+  }
+
+  /**
+   * #3114: hold a partner row for an order its member was compensated for, in
+   * every lane (storeConversion is the one write gate). A rejection passes. A row
+   * that already pays is never moved: money is never taken back, and an operator
+   * write skips the lifecycle's forward-only rule, so the stored status is read
+   * here. A held row stays held: a write that does not name the compensated order
+   * keeps the hold the stored row already carries. The keys looked up are the
+   * union of the write's own keys and the stored row's keys (#3114 round 3), so a
+   * rejection that already landed cannot let a later write release the hold,
+   * whichever order-like value that write carries. Logs carry no member id and no
+   * amounts.
+   */
+  private async holdCompensatedOrder(
+    row: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (isRejectedConversionStatus(row.conversion_status)) return row;
+    const source = (
+      typeof row.source === 'string' && row.source ? row.source : 'involve'
+    ) as NetworkSource;
+    const stored = await this.findPostbackPredecessor(row, source);
+    const orderKeys = [
+      ...new Set([
+        ...orderNumberKeysOf(row),
+        ...(stored ? orderNumberKeysOf(stored) : []),
+      ]),
+    ];
+    const compensation = await this.findOrderCompensation(
+      orderKeys,
+      storedUserIdOf(row),
+    );
+    if (!compensation) {
+      const kept = heldCompensationOf(stored);
+      if (!kept) return row;
+      this.logger.log(
+        `compensated_order_hold_kept source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return applyCompensatedOrderHold(row, kept);
+    }
+    if (canonicalConversionStatus(stored?.conversion_status) === 'approved') {
+      this.logger.warn(
+        `compensated_order_already_paid source=${source} conversion_id=${String(row.conversion_id)}`,
+      );
+      return row;
+    }
+    this.logger.log(
+      `compensated_order_held source=${source} conversion_id=${String(row.conversion_id)}`,
+    );
+    return applyCompensatedOrderHold(row, compensation);
   }
 
   /**
@@ -1938,7 +2101,11 @@ export class ConversionIngestService {
       }
       return null;
     }
-    const priced = pricing.priced;
+    // #3114: a partner row for an order the member was compensated for is held
+    // here, before any write, so the lifecycle and the direct write see it.
+    const priced = (await this.holdCompensatedOrder(
+      pricing.priced,
+    )) as typeof pricing.priced;
     // #3131 — type a rejected order from the partner's note before it is
     // stored, so the stored row and the member list agree. Bookkeeping only:
     // it adds `rejection_reason_type` and never touches the status, amounts
@@ -2908,7 +3075,24 @@ export class ConversionIngestService {
       };
     }
     const member = await this.loadClaimAttachMember(memberId);
-    return this.evaluateClaimAttach(conversionId, stored, memberId, member);
+    const evaluation = this.evaluateClaimAttach(
+      conversionId,
+      stored,
+      memberId,
+      member,
+    );
+    // #3114: a member compensated for this order cannot take the held row.
+    if (
+      evaluation.attachable &&
+      (await this.findOrderCompensation(orderNumberKeysOf(stored), memberId))
+    ) {
+      return {
+        attachable: false,
+        conversion_id: conversionId,
+        reason: 'order_compensated',
+      };
+    }
+    return evaluation;
   }
 
   /**
@@ -3015,6 +3199,10 @@ export class ConversionIngestService {
           ? { restored_status: evaluation.restored_status }
           : {}),
       };
+    }
+    // #3114: a member compensated for this order cannot take the held row.
+    if (await this.findOrderCompensation(orderNumberKeysOf(stored), userId)) {
+      return { attached: false, reason: 'order_compensated' };
     }
     if (!attach.verifyStateHash(evaluation.state_hash)) {
       return { attached: false, reason: 'preview_stale' };
