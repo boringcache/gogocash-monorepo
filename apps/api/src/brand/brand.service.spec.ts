@@ -1858,6 +1858,105 @@ describe('BrandService', () => {
       );
     });
 
+    // Stubs the manual attach's writes so an allowed link resolves, so a
+    // refusal is the only thing that can change the outcome.
+    function stubManualAttachWrites(brandId: Types.ObjectId) {
+      const integration = { _id: new Types.ObjectId(), source: 'manual' };
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      offerModel.create.mockResolvedValue([integration]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integration._id,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+          {
+            _id: new Types.ObjectId(),
+            countries: 'Singapore',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      return integration;
+    }
+
+    it.each([
+      ['an AccessTrade redirect host', 'https://atth.me/abc123'],
+      ['an AccessTrade regional host', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'attachIntegration > manual link on %s (#3808) > refuses it as untaggable before any write',
+      async (_label, trackingLink) => {
+        const brandId = new Types.ObjectId();
+        stubManualAttachWrites(brandId);
+
+        await expect(
+          service.attachIntegration(
+            String(brandId),
+            {
+              source: 'manual',
+              sync_mode: 'manual',
+              tracking_link: trackingLink,
+              countries: ['Thailand'],
+            } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.create).not.toHaveBeenCalled();
+        expect(brandRouteModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('attachIntegration > manual Involve link (#3808) > still attaches', async () => {
+      const brandId = new Types.ObjectId();
+      const integration = stubManualAttachWrites(brandId);
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://invl.me/xyz',
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).resolves.toEqual(expect.objectContaining(integration));
+      expect(offerModel.create.mock.calls[0][0][0]).toEqual(
+        expect.objectContaining({
+          source: 'manual',
+          tracking_link: 'https://invl.me/xyz',
+        }),
+      );
+    });
+
     it('attachIntegration > managed candidate > claims ownership and writes Brand-authored catalog identity', async () => {
       const brandId = new Types.ObjectId();
       const integrationId = new Types.ObjectId();
@@ -2046,6 +2145,174 @@ describe('BrandService', () => {
       });
       expect(update.$set).not.toHaveProperty('preview_url');
       expect(update.$set).not.toHaveProperty('directory_page');
+    });
+
+    // #3808: a manual integration cannot take an AccessTrade link (it cannot
+    // carry the member tag), so the edit is refused before any write. The row's
+    // source decides it: an AccessTrade row keeps its link, and a manual row
+    // keeps an Involve link.
+    it('updateIntegration > manual integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(adminActivity.append).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['impact', 'https://atth.me/x'],
+      ['involve', 'https://click.accesstrade.in.th/x'],
+    ])(
+      'updateIntegration > %s integration given an AccessTrade link (#3808) > refuses it with 422 and writes nothing',
+      async (source, trackingLink) => {
+        const brandId = new Types.ObjectId();
+        const integrationId = new Types.ObjectId();
+        brandModel.findById.mockReturnValue(
+          makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+        );
+        offerModel.findOne.mockReturnValue(
+          makeLeanQuery({ _id: integrationId, brand_id: brandId, source }),
+        );
+        offerModel.findOneAndUpdate.mockResolvedValue({
+          _id: integrationId,
+          brand_id: brandId,
+          source,
+          tracking_link: trackingLink,
+        });
+
+        await expect(
+          service.updateIntegration(
+            String(brandId),
+            String(integrationId),
+            { tracking_link: trackingLink } as never,
+            { id: 'admin-1', label: 'Admin' },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(adminActivity.append).not.toHaveBeenCalled();
+      },
+    );
+
+    it('updateIntegration > no integration row > keeps the not-found answer, not the member-tag refusal', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(makeLeanQuery(null));
+      offerModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        service.updateIntegration(
+          String(brandId),
+          String(integrationId),
+          { tracking_link: 'https://atth.me/x' } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('updateIntegration > AccessTrade integration given an AccessTrade link (#3808) > still saves it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'accesstrade',
+        tracking_link: 'https://atth.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://atth.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://atth.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('updateIntegration > manual integration given an Involve link (#3808) > still saves it without reading the row for the AccessTrade check', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'manual',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'manual',
+        tracking_link: 'https://invl.me/x',
+      });
+
+      await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { tracking_link: 'https://invl.me/x' } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(offerModel.findOne).not.toHaveBeenCalled();
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { tracking_link: 'https://invl.me/x' } },
+        { returnDocument: 'after', runValidators: true },
+      );
     });
 
     // #3112: attaching a managed candidate approves it and switches it on, so

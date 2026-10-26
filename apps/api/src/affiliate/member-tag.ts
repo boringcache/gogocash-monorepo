@@ -25,6 +25,19 @@ export function memberTagUnavailable(): UnprocessableEntityException {
 }
 
 /**
+ * #3808: only an AccessTrade programme may hold an AccessTrade link. Any other
+ * programme cannot put the member tag on it (AccessTrade ignores the tag), so an
+ * order made through it could never be credited. Refused before any write.
+ */
+export function accesstradeLinkRefused(): UnprocessableEntityException {
+  return new UnprocessableEntityException({
+    code: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+    message:
+      'Only an AccessTrade programme can use an AccessTrade link. This programme cannot put the member tag on it, so orders through it could never be credited. Attach the AccessTrade programme instead.',
+  });
+}
+
+/**
  * #3111 — whether a stored deeplink row holds an AccessTrade link WITHOUT the
  * member tag. A custom creative (the only AccessTrade link carrying the
  * member's uid) always stores the page it lands on; a row with no landing page

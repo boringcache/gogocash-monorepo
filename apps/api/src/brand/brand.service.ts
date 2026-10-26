@@ -79,6 +79,8 @@ import {
   type ManagedAffiliateSource,
 } from 'src/affiliate/affiliate-commercial-sync';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
+import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import {
   isValidImpactTrackingLink,
   parseImpactClickPath,
@@ -1351,6 +1353,10 @@ export class BrandService {
         );
       }
       const trackingLink = assertSafeTrackingLink(dto.tracking_link);
+      // #3808: an AccessTrade link cannot carry the member tag, so refuse it.
+      if (isAccesstradeTrackingLink(trackingLink)) {
+        throw accesstradeLinkRefused();
+      }
       const ownerId = new Types.ObjectId();
       const manualId = manualIntegrationNumericId(ownerId);
       const created = await this.offerModel.create(
@@ -2385,6 +2391,18 @@ export class BrandService {
       throw new BadRequestException(
         'No editable integration fields were supplied.',
       );
+    }
+    // #3808: only an AccessTrade integration can take an AccessTrade link (any
+    // other cannot carry the member tag). The row is read only for an AccessTrade
+    // link, and before any write. A missing row is left to the not-found answer.
+    if (isAccesstradeTrackingLink(patch.tracking_link)) {
+      const row = await this.offerModel
+        .findOne({ _id: integrationId, brand_id: brandId })
+        .select('source')
+        .lean();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
+      }
     }
     // #3825: the check works out the before and after state itself, so any
     // liveness change goes through it (approve, switch, or any availability).

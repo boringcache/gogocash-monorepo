@@ -1,12 +1,23 @@
 import { getDomain } from 'tldts';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
+/**
+ * The host in the one form both sides of the authority check compare: lower
+ * case, no `www.`, and no trailing dot (`atth.me.` names `atth.me`).
+ */
+function comparableHost(hostname: string): string {
+  return hostname
+    .toLowerCase()
+    .replace(/^www\./, '')
+    .replace(/\.$/, '');
+}
+
 function trustedAuthorityHost(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   const candidate = value.includes('://') ? value.trim() : `https://${value}`;
   const safe = safeTrackingUrlOrNull(candidate);
   if (!safe) return null;
-  const host = new URL(safe).hostname.toLowerCase().replace(/^www\./, '');
+  const host = comparableHost(new URL(safe).hostname);
   return getDomain(host, { allowPrivateDomains: true }) ? host : null;
 }
 
@@ -21,9 +32,7 @@ export function belongsToTrustedTrackingAuthority(
 ): boolean {
   const safe = safeTrackingUrlOrNull(deeplink);
   if (!safe) return false;
-  const candidateHost = new URL(safe).hostname
-    .toLowerCase()
-    .replace(/^www\./, '');
+  const candidateHost = comparableHost(new URL(safe).hostname);
   return authorities.some((value) => {
     const authorityHost = trustedAuthorityHost(value);
     return Boolean(
@@ -73,6 +82,30 @@ export function isTrustedInvolveTrackingLink(
     offerTrackingLink,
     ...INVOLVE_TRUSTED_TRACKING_HOSTS,
     ...configuredTrackingAuthorities(process.env.INVOLVE_TRACKING_HOSTS),
+  ]);
+}
+
+/**
+ * AccessTrade redirect hosts AccessTrade documents: the short `atth.me` and the
+ * regional `accesstrade.in.th`, `accesstrade.co.id` and `asean-accesstrade.net`.
+ * Do not add a host AccessTrade does not document.
+ */
+export const ACCESSTRADE_TRUSTED_TRACKING_HOSTS = [
+  'atth.me',
+  'accesstrade.in.th',
+  'accesstrade.co.id',
+  'asean-accesstrade.net',
+] as const;
+
+/**
+ * Whether a link is an AccessTrade redirect (a documented host, or one listed in
+ * the ops `ACCESSTRADE_TRACKING_HOSTS`). A non-string is never one (#3808).
+ */
+export function isAccesstradeTrackingLink(link: unknown): boolean {
+  if (typeof link !== 'string') return false;
+  return belongsToTrustedTrackingAuthority(link, [
+    ...ACCESSTRADE_TRUSTED_TRACKING_HOSTS,
+    ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
   ]);
 }
 

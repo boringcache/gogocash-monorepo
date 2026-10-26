@@ -216,6 +216,8 @@ import {
   assertSafeTrackingLink,
   safeTrackingUrlOrNull,
 } from 'src/offer/safe-tracking-link';
+import { accesstradeLinkRefused } from 'src/affiliate/member-tag';
+import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   assertCashbackAllowedAnswered,
@@ -2696,6 +2698,23 @@ export class AdminService {
         throw new HttpException('Offer not found', 404);
       }
       assertOfferWritable(tokensFromOffer(existingOffer), access);
+    }
+    // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
+    // before checkCashbackAnswerForSave and the Top Brands sync in
+    // writeOfferUpdate (extra_store), so a refused save leaves the curated list
+    // as it was. A missing row is left to the not-found answer.
+    if (
+      typeof updateData.tracking_link === 'string' &&
+      isAccesstradeTrackingLink(updateData.tracking_link.trim())
+    ) {
+      const row = await this.offerModel
+        .findById(requireObjectId(id))
+        .select('source')
+        .lean()
+        .exec();
+      if (row && row.source !== 'accesstrade') {
+        throw accesstradeLinkRefused();
+      }
     }
     // #3112: switch-on needs "Partner allows cashback" answered, and a
     // changed answer is audited, so a save that changes it needs an actor.
