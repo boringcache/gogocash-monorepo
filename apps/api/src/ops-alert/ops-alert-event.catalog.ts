@@ -27,6 +27,9 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.paid',
   'ops.withdrawal.sla_due',
   'ops.withdrawal.sla_overdue',
+  'ops.withdrawal.payout_details_expired',
+  'ops.withdrawal.payout_details_expiry_blocked',
+  'ops.withdrawal.payout_details_notice_undelivered',
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
@@ -105,6 +108,11 @@ export interface OpsAlertVars {
   /** Pre-truncated, comma-joined names for a batch alert. */
   /** How many records a capped digest could not list. Only when truly trimmed. */
   readonly overflowCount?: string;
+  /**
+   * #3473: how a digest of deadline notices that did not go out splits by reason,
+   * in plain words, e.g. "send failed: 2, no verified email: 1".
+   */
+  readonly outcomes?: string;
   /** Which service reported, e.g. the scheduler owner's name. Never a member. */
   readonly machine?: string;
   /** The shop or partner programme a single record belongs to. Never a member. */
@@ -125,7 +133,10 @@ export interface OpsAlertVars {
    */
   readonly loginsPending?: string;
   readonly occurredAt?: string;
-  /** Pre-formatted Bangkok due date for the 3-working-day bank SLA. */
+  /**
+   * Pre-formatted Bangkok due date: the 3-working-day bank SLA, or the
+   * payout-details deadline (#3473).
+   */
   readonly dueAt?: string;
   /**
    * #3113: Thai bank working days the withdrawal spent waiting for the
@@ -133,6 +144,11 @@ export interface OpsAlertVars {
    * count against the 3-working-day promise.
    */
   readonly pausedDays?: string;
+  /**
+   * #3473: why an automated payout-details expiry stopped on this request, in
+   * plain words. Never a member's name or contact.
+   */
+  readonly blockedReason?: string;
   /**
    * #2878 daily report. Each is a count, or one of `DAILY_REPORT_COULD_NOT_READ`
    * / `DAILY_REPORT_NOT_AVAILABLE` when the section has no number to give.
@@ -402,6 +418,15 @@ const SIGN_OFF = [
 function countOf(value?: string): number {
   const parsed = Number(value?.trim() ?? '');
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** The line that says how many records a capped digest did not list, if any. */
+function digestOverflow(vars: OpsAlertVars): readonly string[] {
+  const overflow = vars.overflowCount?.trim();
+  if (!overflow) return [];
+  return [
+    `${overflow} more ${countOf(overflow) === 1 ? 'is' : 'are'} not listed.`,
+  ];
 }
 
 /**
@@ -722,6 +747,83 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     ],
     closingLines: () => [
       'Transfer today so the member is paid inside the 2–3 working-day promise.',
+    ],
+    cta: (vars) => {
+      const id = vars.reference?.trim();
+      return id
+        ? { label: 'Open withdrawal', href: adminUrl(`/withdraw/${id}`) }
+        : undefined;
+    },
+  },
+  // #3473: the requests that ended at their payout-details deadline on this
+  // Bangkok day, one digest a tick. Their money is back in the balances, so the
+  // team has nothing to transfer.
+  'ops.withdrawal.payout_details_expired': {
+    key: 'ops.withdrawal.payout_details_expired',
+    label: 'Withdrawals ended without payout details (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} withdrawal(s) ended without updated bank details`
+        : 'Withdrawals ended without updated bank details';
+    },
+    lines: () => [
+      "Withdrawals waiting for updated bank details passed their deadline and have ended. The full amounts are back in the members' balances.",
+    ],
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'The members have been sent the expiry notice where a channel is available. No transfer is needed.',
+    ],
+  },
+  // #3473: the requests listed on this Bangkok day, one digest a tick: a deadline
+  // notice that did not go out, or a request held because its member has no
+  // verified email or no account (founder option B).
+  'ops.withdrawal.payout_details_notice_undelivered': {
+    key: 'ops.withdrawal.payout_details_notice_undelivered',
+    label: 'Payout-details deadline notice not delivered (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} payout-details notice(s) not delivered`
+        : 'Payout-details notices not delivered';
+    },
+    lines: () => [
+      'Withdrawals waiting for updated bank details were not sent their deadline notice today.',
+    ],
+    rows: (vars) => optionalRow('Why not sent', vars.outcomes, 1),
+    items: (vars) => bulletItems(vars.items),
+    itemsLabel: 'Withdrawal ids:',
+    closingLines: (vars) => [
+      ...digestOverflow(vars),
+      'A request whose notice did not send stays open, and the notice is tried again at the next daily run.',
+      'A request whose member has no verified email or no account never ends automatically. Its deadline is cleared while it is held, and once the member can be emailed it gets a fresh deadline and notice. Ops contacts the member or rejects the request by hand.',
+    ],
+  },
+  // #3473: the expiry could not run for this request (a release failed, or a
+  // MyCashback half is still reserved elsewhere). It stays reserved and the
+  // expiry is tried again each day, one alert per request per day.
+  'ops.withdrawal.payout_details_expiry_blocked': {
+    key: 'ops.withdrawal.payout_details_expiry_blocked',
+    label: 'Withdrawal expiry blocked (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `Withdrawal expiry blocked: ${money(vars)}`,
+    lines: (vars) => [
+      `A withdrawal waiting for updated bank details could not be ended at its deadline. ${money(vars)} is still reserved.`,
+    ],
+    rows: (vars) => [
+      { label: 'Amount still reserved', value: money(vars), group: 1 },
+      ...optionalRow('Why it stopped', vars.blockedReason, 1),
+      ...optionalRow('Method', vars.method, 1),
+      ...optionalRow('Withdrawal id', vars.reference, 2),
+      ...optionalRow('Member ref', vars.userRef, 2),
+    ],
+    closingLines: () => [
+      'If it is still waiting, the next daily run looks at it again.',
+      'Open the request to see its current state.',
     ],
     cta: (vars) => {
       const id = vars.reference?.trim();

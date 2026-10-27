@@ -2252,3 +2252,105 @@ describe('#3112 catalogue visibility alerts', () => {
     });
   });
 });
+
+/**
+ * #3473: a request ended at its payout-details deadline, and the expiry that
+ * could not run. Both are internal mail, so no member contact data goes in.
+ */
+describe('ops.withdrawal.payout_details_expired (#3473)', () => {
+  it("given the day's endings > then it says how many ended, that the money is back, and lists the withdrawal ids", () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      {
+        count: '2',
+        items: 'aaa111, bbb222',
+      },
+    );
+
+    expect(rendered.subject).toBe(
+      '2 withdrawal(s) ended without updated bank details',
+    );
+    expect(rendered.lines.join(' ')).toContain("back in the members' balances");
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+
+  it('given more ids than the digest lists > then it says how many more are not listed', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expired',
+      {
+        count: '23',
+        items: 'aaa111, bbb222',
+        overflowCount: '3',
+      },
+    );
+
+    expect(rendered.text).toContain('3 more are not listed');
+  });
+});
+
+describe('ops.withdrawal.payout_details_notice_undelivered (#3473)', () => {
+  it('given deadline notices that were not sent > then it says how many, why, lists the ids, and that requests with no channel never end automatically', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_notice_undelivered',
+      {
+        count: '2',
+        outcomes: 'send failed: 1, no verified email: 1',
+        items: 'aaa111, bbb222',
+      },
+    );
+
+    expect(rendered.subject).toBe('2 payout-details notice(s) not delivered');
+    expect(rendered.rows?.find((r) => r.label === 'Why not sent')?.value).toBe(
+      'send failed: 1, no verified email: 1',
+    );
+    expect(rendered.items).toEqual(['aaa111', 'bbb222']);
+    // Option B: a request whose member has no channel never ends by itself, and
+    // ops acts on it by hand. R2-L2: its clock is cleared while it is held, so
+    // the copy says it gets a fresh deadline once the member can be emailed.
+    expect(rendered.text).toContain('never ends automatically');
+    expect(rendered.text).toContain('gets a fresh deadline and notice');
+    expect(rendered.text).toContain('by hand');
+    expect(rendered.lines.join(' ')).toContain(
+      'were not sent their deadline notice today',
+    );
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});
+
+describe('ops.withdrawal.payout_details_expiry_blocked (#3473)', () => {
+  it('given an expiry that could not run > then it says the money is still reserved, why, and what to do', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.withdrawal.payout_details_expiry_blocked',
+      {
+        amount: '900.00',
+        currency: 'THB',
+        method: 'bank_transfer',
+        reference: '6a9cf37806b605463f5437b1',
+        userRef: '1d2c38',
+        blockedReason: 'The coupon inventory could not be restored.',
+      },
+    );
+
+    expect(rendered.subject).toBe('Withdrawal expiry blocked: 900.00 THB');
+    expect(rendered.lines[0]).toContain('still reserved');
+    expect(
+      rendered.rows?.find((r) => r.label === 'Why it stopped')?.value,
+    ).toBe('The coupon inventory could not be restored.');
+    // A manual reject does not release a blocked request (the same release
+    // fails, or a sibling half stays reserved), so the alert must not tell ops to
+    // try one.
+    // R2-L4 and R2-L6: the closing line must stay true for every reason, so it
+    // only says the next run looks again, or that ops should open the request.
+    expect(rendered.text).toContain('the next daily run looks at it again');
+    expect(rendered.text).toContain(
+      'Open the request to see its current state',
+    );
+    expect(rendered.text).not.toContain('reject the request');
+    expect(rendered.cta).toEqual({
+      label: 'Open withdrawal',
+      href: 'https://admin.gogocash.co/withdraw/6a9cf37806b605463f5437b1',
+    });
+    expect(rendered.text).not.toMatch(/[^\s@]+@[^\s@]+\.[^\s@]+/);
+  });
+});

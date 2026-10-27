@@ -47,6 +47,24 @@ const AUDIENCE_BY_EVENT: Record<
   'ops.withdrawal.requested': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.paid': ['superadmin', 'approver', 'accountant'],
   'ops.withdrawal.sla_due': ['superadmin', 'approver', 'accountant'],
+  // #3473: a payout-details request ended at its deadline, and an ending that
+  // could not run. The same people as the other withdrawal alerts.
+  'ops.withdrawal.payout_details_expired': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  'ops.withdrawal.payout_details_expiry_blocked': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
+  // #3473: deadline notices that did not go out. The same people again.
+  'ops.withdrawal.payout_details_notice_undelivered': [
+    'superadmin',
+    'approver',
+    'accountant',
+  ],
   // #3113, owner decision on the issue (2 Oct 2026): no backup approver;
   // overdue alerts go to the accountant and the owner. The shared ops mailbox
   // is copied on every alert as well.

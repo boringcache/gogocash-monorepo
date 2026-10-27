@@ -52,6 +52,23 @@ describe('audienceForOpsAlert', () => {
     }
   });
 
+  // #3473: the payout-details alerts go to the same people as the other
+  // withdrawal alerts: requests ending, an ending that could not run, and
+  // deadline notices that did not go out.
+  it('sends the payout-details alerts to the same tiers as the other withdrawal alerts', () => {
+    for (const key of [
+      'ops.withdrawal.payout_details_expired',
+      'ops.withdrawal.payout_details_expiry_blocked',
+      'ops.withdrawal.payout_details_notice_undelivered',
+    ] as const) {
+      expect(audienceForOpsAlert(key)).toEqual([
+        'superadmin',
+        'approver',
+        'accountant',
+      ]);
+    }
+  });
+
   // #3113, owner decision on the issue (2 Oct 2026): "no backup approver";
   // "overdue alerts go to the accountant and the owner". The shared ops mailbox
   // is copied on every alert as well.
