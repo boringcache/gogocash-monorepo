@@ -117,7 +117,7 @@ const pairKeyOf = (conversionId: number, payoutKey: string) =>
  * joins only the bonus it truly belongs to. Network ids are not unique across
  * networks, which is why the id alone never selects an order.
  */
-async function readFriendOrders(
+export async function readFriendOrders(
   conversionModel: SettleConversionModel,
   bonuses: Record<string, unknown>[],
 ): Promise<Map<string, Record<string, unknown>[]>> {
@@ -158,7 +158,7 @@ async function readFriendOrders(
 }
 
 /** The one friend order a bonus names, or null when none or several match. */
-function friendOrderFor(
+export function friendOrderFor(
   bonus: Record<string, unknown>,
   orders: Map<string, Record<string, unknown>[]>,
 ): Record<string, unknown> | null {
@@ -323,6 +323,12 @@ async function promoteBonus(
     return;
   }
   report.promoted += 1;
+  // #3484 S2b (M1): the payout row carries the day it was paid, so the ledger and
+  // the insights window a paid bonus by it. A stamped row is not matched again.
+  await deps.referralPayoutModel.updateOne(
+    { idempotency_key: String(bonus.referral_bonus_payout_key), paid_at: null },
+    { $set: { paid_at: now } },
+  );
   await announcePromotion(deps, bonus);
 }
 
@@ -352,21 +358,46 @@ async function voidBonus(
   report.voided += 1;
   // A crash before this write leaves one slot counted for one night. The repair
   // at the start of the next apply run frees it.
-  await deps.referralPayoutModel.updateOne(
-    {
-      idempotency_key: String(bonus.referral_bonus_payout_key),
-      voided_at: null,
-    },
+  const key = String(bonus.referral_bonus_payout_key);
+  const payoutWrite = await deps.referralPayoutModel.updateOne(
+    { idempotency_key: key, voided_at: null },
     { $set: { voided_at: now } },
   );
+  // #3484 S2b (L3): the bonus is marked only when its payout row exists and is
+  // voided. A row still open after this write means there was no row to free.
+  const freed =
+    wonCompareAndSet(payoutWrite) || (await payoutRowIsVoided(deps, key));
+  if (!freed) return;
+  // The mark comes after the slot is freed, so the repair reads only a void whose
+  // slot is still counted. A crash before it re-reads the bonus once.
+  await deps.conversionModel.updateOne(
+    { _id: bonus._id },
+    { $set: { referral_bonus_slot_freed_at: now } },
+  );
+}
+
+/** True when a payout row with this key exists and is already voided (#3484 S2b L3). */
+async function payoutRowIsVoided(
+  deps: ReferralBonusSettleDeps,
+  key: string,
+): Promise<boolean> {
+  const rows = (await deps.referralPayoutModel
+    .find({ idempotency_key: key }, { voided_at: 1 })
+    .lean()) as unknown as Record<string, unknown>[];
+  return rows.some((row) => Boolean(row.voided_at));
 }
 
 /**
  * The slots a crash left counted. A void writes the bonus first and its payout
  * row second, so a crash between the two leaves a bonus rejected with a void
  * reason and a payout row that still counts toward the friend's ten. This finds
- * those payout rows, with one `$in` query on their keys, and frees them. It is
- * idempotent: a freed row is not matched again, so its first `voided_at` stays.
+ * those payout rows, with one `$in` query on their keys, and frees them.
+ *
+ * #3484 S2b: the query reads only voided bonuses with no `referral_bonus_slot_freed_at`
+ * mark, so its cost follows the crash leftovers, not every void ever made. Each
+ * bonus it read is marked once its payout row is freed (or was already), so a
+ * later run does not read it again. A crash between the two writes re-reads
+ * that bonus once, and the write is then a no-op.
  */
 async function repairVoidedSlots(
   deps: ReferralBonusSettleDeps,
@@ -381,23 +412,38 @@ async function repairVoidedSlots(
           conversion_status: 'rejected',
           referral_bonus_void_reason: { $type: 'string' },
           referral_bonus_payout_key: { $type: 'string' },
+          referral_bonus_slot_freed_at: null,
         },
-        { referral_bonus_payout_key: 1 },
+        { _id: 1, referral_bonus_payout_key: 1 },
       )
       .lean()) as unknown as Record<string, unknown>[];
     const keys = [
       ...new Set(voided.map((row) => String(row.referral_bonus_payout_key))),
     ];
     if (keys.length === 0) return;
-    const open = (await deps.referralPayoutModel
-      .find({ idempotency_key: { $in: keys }, voided_at: null }, null)
+    // #3484 S2b (L3): every payout row with one of these keys is read, whatever its
+    // voided_at. Only a row still open is freed, and only a bonus whose row exists
+    // is marked.
+    const found = (await deps.referralPayoutModel
+      .find(
+        { idempotency_key: { $in: keys } },
+        { idempotency_key: 1, voided_at: 1 },
+      )
       .lean()) as unknown as Record<string, unknown>[];
-    for (const row of open) {
+    for (const row of found) {
       const write = await deps.referralPayoutModel.updateOne(
         { _id: row._id, voided_at: null },
         { $set: { voided_at: now } },
       );
       if (wonCompareAndSet(write)) report.repaired += 1;
+    }
+    const foundKeys = new Set(found.map((row) => String(row.idempotency_key)));
+    for (const row of voided) {
+      if (!foundKeys.has(String(row.referral_bonus_payout_key))) continue;
+      await deps.conversionModel.updateOne(
+        { _id: row._id },
+        { $set: { referral_bonus_slot_freed_at: now } },
+      );
     }
   } catch (error) {
     report.failed += 1;

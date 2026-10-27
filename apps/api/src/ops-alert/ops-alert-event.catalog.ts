@@ -33,6 +33,7 @@ export const OPS_ALERT_EVENT_KEYS = [
   'ops.offers.pending_review_batch',
   'ops.affiliate.stuck_mint_reservations',
   'ops.conversion.attributed_quarantine',
+  'ops.referral.bonus_pending_overdue',
   'ops.conversion.merchant_order_identity_conflict',
   'ops.conversion.floor_skipped_member_tag',
   'ops.fx.rate_fetch_failed',
@@ -98,6 +99,18 @@ export interface OpsAlertVars {
    */
   readonly partial?: string;
   readonly count?: string;
+  /**
+   * #3484 S2b: the referral bonuses waiting more than 45 days, grouped by the
+   * network of the friend's purchase, e.g. "Involve Asia: 4, No matching friend
+   * order: 1". Counts only, never a member.
+   */
+  readonly networks?: string;
+  /** #3484 S2b (M4): how many waiting bonuses a re-sync can settle, listed below. */
+  readonly resyncCount?: string;
+  /** #3484 S2b (M4): how many waiting bonuses cannot settle under the current rule. */
+  readonly decisionCount?: string;
+  /** #3484 S2b (M4): how many waiting bonuses have no single friend order. */
+  readonly unmatchedCount?: string;
   /**
    * How many distinct BRANDS a batch touches, when that is a different number
    * from `count`. The stuck-shopping alert counts people in `count` and brands
@@ -1108,6 +1121,59 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
     // Records, not facts: one column heading rather than the same five labels
     // repeated on every row.
     tableHeader: ['Partner', 'Shop', 'Conversion ID', 'User ID', 'Date'],
+    cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
+  },
+  /**
+   * #3484 S2b: a referral bonus waits until the partner marks the friend's purchase
+   * paid. This daily digest lists the bonuses that have waited more than 45 days,
+   * so a purchase the partner never confirms is seen rather than left to sit.
+   */
+  'ops.referral.bonus_pending_overdue': {
+    key: 'ops.referral.bonus_pending_overdue',
+    label: 'Referral bonuses waiting too long (ops)',
+    tag: 'Conversions',
+    subject: (vars) =>
+      `${vars.count?.trim() || 'Some'} referral bonus(es) waiting more than 45 days for the partner`,
+    lines: (vars) => [
+      "Each bonus waits for the partner to mark the friend's purchase as paid. Until then the inviter cannot withdraw it.",
+      // The re-sync action, for the bonuses listed below only (M4).
+      ...(vars.resyncCount?.trim() && vars.resyncCount.trim() !== '0'
+        ? [
+            "For each one listed below, open the friend's purchase in Conversion Management and check it with the partner. If the partner has paid it and our record has not caught up, re-sync that conversion, and the next nightly run settles the bonus.",
+          ]
+        : []),
+      // A bonus whose friend's purchase is not Involve can never settle under decision D.
+      ...(vars.decisionCount?.trim()
+        ? [
+            'These cannot settle under the current rule (only Involve paid counts); they stay pending until their order is rejected. A founder decision is needed to settle them.',
+          ]
+        : []),
+      ...(vars.unmatchedCount?.trim()
+        ? [
+            `${vars.unmatchedCount.trim()} have no single matching friend order, so no re-sync can reach them. Look at each one by hand.`,
+          ]
+        : []),
+      // A trimmed list has to say so, as the on-hold digest does.
+      ...(vars.overflowCount?.trim()
+        ? [
+            `Showing the oldest 20 a re-sync can settle. ${vars.overflowCount.trim()} more are not listed.`,
+          ]
+        : []),
+    ],
+    rows: (vars) => [
+      ...(vars.networks?.trim()
+        ? [{ label: 'By friend-order source', value: vars.networks.trim() }]
+        : []),
+      ...(vars.decisionCount?.trim()
+        ? [
+            {
+              label: 'Cannot settle under the current rule',
+              value: vars.decisionCount.trim(),
+            },
+          ]
+        : []),
+    ],
+    tableHeader: ['Payout key'],
     cta: () => ({ label: 'Review now', href: adminUrl('/conversion') }),
   },
   /**
