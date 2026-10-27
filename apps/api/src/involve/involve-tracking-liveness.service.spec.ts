@@ -518,6 +518,61 @@ describe('InvolveTrackingLivenessService', () => {
         expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
       },
     );
+
+    // #3808: a row that is not an AccessTrade programme cannot carry the member
+    // tag, so an AccessTrade link it stores stops an unhide that would put it live,
+    // on both branches, before the availability write.
+    it.each(branches)(
+      'given the %s branch on a row that stores an AccessTrade link, with a member rate and rules that allow cashback > then the unhide is refused with 422 AFFILIATE_MEMBER_TAG_UNAVAILABLE and nothing is written',
+      async (branch) => {
+        const offer = offerDoc({
+          tracking_link: 'https://atth.me/x',
+          commission_store: 2.8,
+        });
+        const { service, offerModel, adminActivity, programmeRules } =
+          arrange(offer);
+
+        await expect(unhide(service, offer, branch)).rejects.toMatchObject({
+          status: 422,
+          response: expect.objectContaining({
+            code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+          }),
+        });
+        expect(availabilityWrites(offerModel)).toEqual([]);
+        expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+        expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      },
+    );
+
+    // #3808: the refusal comes before the outbound probe, so a refused row makes no
+    // request and writes nothing, and the 422 replaces the hop's own refusal.
+    it('given the probe branch on a row that stores an AccessTrade link and a paused hop, with a member rate and rules that allow cashback > then it is refused with 422 before the probe, with no probe and no write', async () => {
+      const offer = offerDoc({
+        tracking_link: 'https://atth.me/x',
+        commission_store: 2.8,
+      });
+      const { service, offerModel, adminActivity, programmeRules } =
+        arrange(offer);
+      probeInvolveTrackingHop.mockResolvedValue({
+        class: 'paused_interstitial',
+        status: 200,
+        host: 'atth.me',
+        error: null,
+        remap_previous_offer_id: null,
+        remap_next_offer_id: null,
+      });
+
+      await expect(unhide(service, offer, 'probe')).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'AFFILIATE_MEMBER_TAG_UNAVAILABLE',
+        }),
+      });
+      expect(probeInvolveTrackingHop).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+      expect(adminActivity.appendRequired).not.toHaveBeenCalled();
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+    });
   });
 
   // #3825: a relink that puts a hidden programme live is a go-live, the same as
@@ -654,6 +709,33 @@ describe('InvolveTrackingLivenessService', () => {
       );
       expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
     });
+
+    // #3808: the Involve link the relink sends is the one the AccessTrade check reads,
+    // so relinking a hidden row that stored an AccessTrade link passes it.
+    it('given a hidden, enabled, approved row that stores an AccessTrade link, with a member rate and rules that allow cashback > then relinking it to an Involve link is not refused by the AccessTrade check', async () => {
+      const offer = offerDoc({
+        ...hiddenEnabledApproved,
+        commission_store: 2.8,
+        tracking_link: 'https://atth.me/x',
+      });
+      const { service, offerModel, programmeRules } = arrange(offer);
+
+      await service.relinkOne(String(offer._id), hq, adminReq);
+
+      expect(programmeRules.assertGoLiveAllowed).toHaveBeenCalledWith(
+        offer._id,
+      );
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: offer._id },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            partner_availability: 'available',
+            provider_offer_id: 5103,
+            tracking_link: 'https://invl.app/new',
+          }),
+        }),
+      );
+    });
   });
 
   // #3825: "Scan unique relinks" uses the same go-live gates as a one-row relink.
@@ -672,6 +754,7 @@ describe('InvolveTrackingLivenessService', () => {
     function arrangeScan(
       row: Record<string, unknown>,
       over: { programmeRules?: Record<string, unknown> } = {},
+      replacementLink = 'https://invl.app/new',
     ) {
       const made = makeService(over);
       made.runModel.findOneAndUpdate.mockResolvedValue(scanRun);
@@ -688,7 +771,7 @@ describe('InvolveTrackingLivenessService', () => {
               merchant_id: 103949,
               offer_name: 'Trip.com',
               preview_url: 'https://www.trip.com/',
-              tracking_link: 'https://invl.app/new',
+              tracking_link: replacementLink,
             },
           ],
         ]),
@@ -784,6 +867,44 @@ describe('InvolveTrackingLivenessService', () => {
           $set: expect.objectContaining({
             status: 'failed',
             error_code: 'rules store unavailable',
+          }),
+        }),
+      );
+    });
+
+    // #3808: a repaired link that is an AccessTrade link cannot carry the member
+    // tag on this non-AccessTrade row, so the scan keeps the row hidden (as a 409
+    // does), still repairs the link, and does not fail. The projection must carry
+    // `source` for the check to see the row.
+    it('given a hidden, enabled, approved row with a member rate and rules that allow cashback, whose replacement link is an AccessTrade link > then the scan repairs the link, keeps the row hidden, counts it and does not fail', async () => {
+      const row = offerDoc({
+        disabled: false,
+        status: 'approved',
+        commission_store: 2.8,
+      });
+      const { service, offerModel, runModel, programmeRules, select } =
+        arrangeScan(row, {}, 'https://atth.me/new');
+
+      await service.drainNextRun();
+
+      const fields = String(select.mock.calls[0]?.[0] ?? '').split(' ');
+      expect(fields).toEqual(
+        expect.arrayContaining(['source', 'tracking_link']),
+      );
+      expect(programmeRules.assertGoLiveAllowed).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).toHaveBeenCalledTimes(1);
+      const set = offerModel.updateOne.mock.calls[0][1].$set;
+      expect(set).toMatchObject({
+        provider_offer_id: 5103,
+        tracking_link: 'https://atth.me/new',
+      });
+      expect(set).not.toHaveProperty('partner_availability');
+      expect(runModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'run-scan-1' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: 'succeeded',
+            counts: { relinked: 1, kept_hidden: 1 },
           }),
         }),
       );

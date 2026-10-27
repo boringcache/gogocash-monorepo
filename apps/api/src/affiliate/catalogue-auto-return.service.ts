@@ -3,6 +3,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+  goLiveLinkCanCarryMemberTag,
+} from 'src/affiliate/member-tag';
 import { appliedByFields } from 'src/involve/involve-tracking-liveness-persist';
 import { isTrackingLivenessProbesEnabled } from 'src/involve/involve-tracking-liveness-gate';
 import {
@@ -67,7 +71,7 @@ export type AutoReturnReport = {
    * `link_not_shop`, `link_check_off`, `changed_meanwhile`, or the go-live
    * gate's own code (`CASHBACK_ALLOWED_UNANSWERED`, `MEMBER_RATE_MISSING`,
    * `PROGRAMME_RULES_MISSING`, `PROGRAMME_RULES_PROHIBIT_CASHBACK`,
-   * `PROGRAMME_RULES_UNREADABLE`).
+   * `PROGRAMME_RULES_UNREADABLE`, `AFFILIATE_MEMBER_TAG_UNAVAILABLE`).
    */
   kept: { offerId: string; why: string }[];
 };
@@ -201,6 +205,15 @@ export class CatalogueAutoReturnService {
       const url = safeTrackingUrlOrNull(row.tracking_link);
       if (!url) {
         report.kept.push({ offerId, why: 'link_unsafe' });
+        return;
+      }
+      // #3808: an AccessTrade link cannot be shown on a non-AccessTrade row, so the
+      // row is kept before any probe, and nothing is written.
+      if (!goLiveLinkCanCarryMemberTag(row)) {
+        report.kept.push({
+          offerId,
+          why: AFFILIATE_MEMBER_TAG_UNAVAILABLE_CODE,
+        });
         return;
       }
       const observation = await probeInvolveTrackingHop(url);
