@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { JobService } from './job.service';
 
 describe('JobService conversion source writes', () => {
@@ -556,6 +557,176 @@ describe('JobService conversion source writes', () => {
         ingested: 3,
         skippedFinal: 2,
       });
+    });
+
+    it('before the floor month, moves stored rows forward but imports no row it never stored (#4157)', async () => {
+      const h = harness({
+        pendingCohorts: ['2025-10', '2026-01'],
+        stored: { 301: 'pending', 303: 'quarantined' },
+        pages: {
+          '2025-10': [
+            {
+              rows: [
+                { conversion_id: 301, conversion_status: 'approved' },
+                { conversion_id: 302, conversion_status: 'pending' },
+                { conversion_id: 303, conversion_status: 'pending' },
+              ],
+            },
+          ],
+          '2026-01': [
+            { rows: [{ conversion_id: 304, conversion_status: 'pending' }] },
+          ],
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      // 302 is legacy history: never stored, in a month before 2026-01.
+      expect(h.ingestedIds()).toEqual([301, 303, 304]);
+      expect(result.cohorts.find((c) => c.cohort === '2025-10')).toMatchObject({
+        ingested: 2,
+        skippedNeverStoredBeforeFloor: 1,
+      });
+      expect(result.cohorts.find((c) => c.cohort === '2026-01')).toMatchObject({
+        ingested: 1,
+        skippedNeverStoredBeforeFloor: 0,
+      });
+    });
+
+    it('floors a never-stored row in a recent-window month before 2026-01 too (#4157)', async () => {
+      const h = harness({
+        stored: { 311: 'pending' },
+        pages: {
+          '2025-11': [
+            {
+              rows: [
+                { conversion_id: 311, conversion_status: 'approved' },
+                { conversion_id: 312, conversion_status: 'approved' },
+              ],
+            },
+          ],
+        },
+      });
+
+      // A 12-month window reaches 2025-11, and those months count as inside it.
+      const result = await h.service.reconcileInvolveHistoricalCohorts(12);
+
+      expect(h.ingestedIds()).toEqual([311]);
+      expect(result.cohorts.find((c) => c.cohort === '2025-11')).toMatchObject({
+        ingested: 1,
+        skippedNeverStoredBeforeFloor: 1,
+      });
+    });
+
+    it('finds a held row whose partner id arrives as text, so the floor never skips it (#4157)', async () => {
+      const h = harness({
+        pendingCohorts: ['2025-10'],
+        stored: { 341: 'pending' },
+        pages: {
+          '2025-10': [
+            {
+              rows: [{ conversion_id: ' 341', conversion_status: 'approved' }],
+            },
+          ],
+        },
+      });
+
+      const result = await h.service.reconcileInvolveHistoricalCohorts({
+        monthsBack: 4,
+        includeAllPending: true,
+      });
+
+      expect(h.ingestedIds()).toEqual([' 341']);
+      expect(result.cohorts.find((c) => c.cohort === '2025-10')).toMatchObject({
+        ingested: 1,
+        skippedNeverStoredBeforeFloor: 0,
+      });
+    });
+
+    it('without the Conversion model, never floors a row it could not look up (#4157)', async () => {
+      const row = { conversion_id: 331, conversion_status: 'pending' };
+      const involveService = {
+        getConversionRange: jest.fn(
+          async (
+            payload: { page: number },
+            range: { start_date: string; end_date: string },
+          ) => ({
+            data: {
+              data:
+                range.start_date.startsWith('2025-11') && payload.page === 1
+                  ? [row]
+                  : [],
+              nextPage: false,
+            },
+          }),
+        ),
+      };
+      const conversionIngestService = {
+        upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new JobService(
+        involveService as never,
+        conversionIngestService as never,
+        {} as never,
+      );
+
+      await service.reconcileInvolveHistoricalCohorts(12);
+
+      expect(
+        conversionIngestService.upsertFromAuthoritativePull,
+      ).toHaveBeenCalledWith(row, 'involve');
+    });
+
+    it('warns when a never-stored row it skips carries a member tag (#4157 tripwire)', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const h = harness({
+          pendingCohorts: ['2025-10'],
+          pages: {
+            '2025-10': [
+              {
+                rows: [
+                  {
+                    conversion_id: 321,
+                    conversion_status: 'pending',
+                    aff_sub1: 'abc.00000000000',
+                  },
+                  {
+                    conversion_id: 322,
+                    conversion_status: 'pending',
+                    aff_sub1: 'user_id:aaaaaaaaaaaaaaaaaaaa4157',
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await h.service.reconcileInvolveHistoricalCohorts({
+          monthsBack: 4,
+          includeAllPending: true,
+        });
+
+        expect(h.ingestedIds()).toEqual([]);
+        expect(
+          warn.mock.calls
+            .map(([message]) => String(message))
+            .filter((message) =>
+              message.startsWith(
+                'involve_reconciliation_floor_skipped_member_tag',
+              ),
+            ),
+        ).toEqual([
+          'involve_reconciliation_floor_skipped_member_tag cohort=2025-10 conversion_id=322',
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('a re-read never moves a final status back to an open one', async () => {
@@ -1149,6 +1320,36 @@ describe('JobService conversion source writes', () => {
         expect(preview.rows.map((entry) => entry.decision)).toEqual([
           'skip_final_outside_lookback',
           'ingest',
+        ]);
+      });
+
+      it('shows a never-stored row before the floor month as skipped, like the re-read (#4157)', async () => {
+        const h = harness({
+          stored: { 401: 'pending' },
+          pages: {
+            '2025-11': [
+              {
+                rows: [
+                  { conversion_id: 401, conversion_status: 'approved' },
+                  { conversion_id: 402, conversion_status: 'approved' },
+                ],
+              },
+            ],
+          },
+        });
+
+        const preview = await h.service.previewInvolveCohortReRead('2025-11', {
+          maxPages: 10,
+        });
+
+        expect(
+          preview.rows.map((entry) => [
+            entry.row.conversion_id,
+            entry.decision,
+          ]),
+        ).toEqual([
+          [401, 'ingest'],
+          [402, 'skip_never_stored_before_floor'],
         ]);
       });
 

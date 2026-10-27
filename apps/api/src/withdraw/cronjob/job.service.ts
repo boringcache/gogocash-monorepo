@@ -10,6 +10,7 @@ import {
   Conversion,
   ConversionDocument,
 } from 'src/withdraw/schemas/conversion.schema';
+import { parseUserIdFromAffSub1 } from 'src/withdraw/conversion-user-id.util';
 import {
   MissionOrder,
   type MissionOrderDocument,
@@ -87,6 +88,8 @@ export type InvolveCohortReconciliation = {
   skippedFinal: number;
   /** Partner rows that would have moved a final row back to open. */
   skippedBackwards: number;
+  /** #4157: rows we have never stored, in a month before the floor. */
+  skippedNeverStoredBeforeFloor: number;
   /** Rows the ingest path threw on; retried by the next run. */
   failedRows: number;
   /** Set when the month stopped early at the page cap or the time budget. */
@@ -172,6 +175,15 @@ const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
 
 /** Our stored row for one Involve `conversion_id`, as the re-read needs it. */
 type StoredInvolveRow = { status: unknown; changedAt: unknown };
+
+/**
+ * The stored-row map key for an Involve `conversion_id`: the same `Number()`
+ * the lookup query uses, so a partner id sent as `" 123"` or `"123.0"` still
+ * finds our row. #4157 skips a row it believes we have never stored.
+ */
+function storedRowKey(conversionId: unknown): string {
+  return String(Number(conversionId));
+}
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -412,7 +424,8 @@ export class JobService {
    * #3110: purchase months (UTC) of missing-order claims still waiting for
    * the partner, oldest first, so a late partner record for an old purchase
    * is read in and the claim can be decided (#3115). A claim filed before
-   * `purchase_date` existed carries only the text `purchaseDate`.
+   * `purchase_date` existed carries only the text `purchaseDate`. A partner
+   * row we have never stored is still imported only from 2026-01 on (#4157).
    */
   private async listOpenClaimCohorts(): Promise<string[]> {
     if (!this.missionOrderModel) return [];
@@ -517,7 +530,9 @@ export class JobService {
    * A number keeps the old meaning: a fixed recent window of that many months.
    * The nightly cron passes `{ monthsBack: 4, includeAllPending: true }`: the
    * 4-month window first, then older months that still have Pending rows,
-   * where only rows still open locally (or never stored) are passed on.
+   * where only rows still open locally (or never stored) are passed on. In
+   * every month, a row we have never stored is passed on only from 2026-01 on
+   * (#4157, `INVOLVE_NEVER_STORED_FLOOR_COHORT`).
    *
    * Every write goes through `ConversionIngestService.upsertFromAuthoritativePull`.
    * A partner row that would move a final row back to an open status is not
@@ -675,7 +690,8 @@ export class JobService {
    * [cohort] })` would pass on for one month (#2889, the admin "Refresh from
    * partner" screen). It uses the same partner read, the same lookback and the
    * same per-row rule ({@link decideInvolveReRead}), so a row the apply would
-   * skip as a backwards move is reported as skipped here too. Nothing is
+   * skip as a backwards move, or as never stored before the floor (#4157), is
+   * reported as skipped here too. Nothing is
    * written. At most `maxPages` pages of 100 rows are read; a preview that
    * stopped there says so.
    */
@@ -714,7 +730,8 @@ export class JobService {
         : [];
       const stored = await this.storedInvolveRows(rows, cohortInLookback);
       for (const row of rows) {
-        const storedStatus = stored.get(String(row.conversion_id))?.status;
+        const storedRow = stored.get(storedRowKey(row.conversion_id));
+        const storedStatus = storedRow?.status;
         preview.rows.push({
           row,
           storedStatus,
@@ -722,6 +739,7 @@ export class JobService {
             storedStatus,
             row.conversion_status,
             cohortInLookback,
+            this.neverStoredCohort(storedRow, cohort),
           ),
         });
       }
@@ -753,6 +771,7 @@ export class JobService {
       ingested: 0,
       skippedFinal: 0,
       skippedBackwards: 0,
+      skippedNeverStoredBeforeFloor: 0,
       failedRows: 0,
     };
     this.logger.log(
@@ -789,7 +808,7 @@ export class JobService {
         limits.cohortInLookback,
       );
       for (const row of rows) {
-        const storedRow = stored.get(String(row.conversion_id));
+        const storedRow = stored.get(storedRowKey(row.conversion_id));
         const statusWindowsAt = limits.statusWindowsAt;
         const decision = decideInvolveReRead(
           storedRow?.status,
@@ -801,7 +820,23 @@ export class JobService {
                 storedRow?.changedAt,
                 statusWindowsAt,
               )),
+          this.neverStoredCohort(storedRow, cohort),
         );
+        if (decision === 'skip_never_stored_before_floor') {
+          result.skippedNeverStoredBeforeFloor += 1;
+          // Tripwire: the legacy rows the floor is for name no member, so a
+          // member-tagged row here would be a member's order. Expected: never.
+          if (
+            parseUserIdFromAffSub1(
+              typeof row.aff_sub1 === 'string' ? row.aff_sub1 : undefined,
+            )
+          ) {
+            this.logger.warn(
+              `involve_reconciliation_floor_skipped_member_tag cohort=${cohort} conversion_id=${String(row.conversion_id)}`,
+            );
+          }
+          continue;
+        }
         if (decision === 'skip_final_outside_lookback') {
           result.skippedFinal += 1;
           continue;
@@ -839,7 +874,7 @@ export class JobService {
       if (!response?.data?.nextPage) break;
     }
     this.logger.log(
-      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} failed_rows=${result.failedRows}`,
+      `Involve cohort ${cohort}: ingested=${result.ingested} skipped_final=${result.skippedFinal} skipped_backwards=${result.skippedBackwards} skipped_never_stored_before_floor=${result.skippedNeverStoredBeforeFloor} failed_rows=${result.failedRows}`,
     );
     return result;
   }
@@ -883,12 +918,24 @@ export class JobService {
       >()
       .exec();
     for (const row of stored) {
-      statuses.set(String(row.conversion_id), {
+      statuses.set(storedRowKey(row.conversion_id), {
         status: row.conversion_status,
         changedAt: row.updatedAt,
       });
     }
     return statuses;
+  }
+
+  /**
+   * #4157: the month to judge against the never-stored floor, or undefined when
+   * we hold the row or could not look it up (no Conversion model), so the floor
+   * only ever skips a row we know we have never stored.
+   */
+  private neverStoredCohort(
+    storedRow: StoredInvolveRow | undefined,
+    cohort: string,
+  ): string | undefined {
+    return storedRow || !this.conversionModel ? undefined : cohort;
   }
 
   async syncConversionByConversionId(conversionId?: string) {
