@@ -20,6 +20,7 @@ import {
   purchasePayoutRepairMode,
   type PurchasePayoutRepairMode,
 } from './purchase-payout-repair';
+import { classifyOwedPurchase } from './purchase-points-owed';
 import { Point } from './schemas/point.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import {
@@ -45,10 +46,7 @@ import {
 import { ReferralProgrammeService } from './referral-programme.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { User } from 'src/user/schemas/user.schema';
-import {
-  buildCashbackConfirmedNotifyHook,
-  buildReferralBonusNotifyHook,
-} from 'src/notification/reward-notify.hooks';
+import { buildReferralBonusNotifyHook } from 'src/notification/reward-notify.hooks';
 
 @Injectable()
 export class TasksService {
@@ -124,7 +122,7 @@ export class TasksService {
   private async repairPurchasePayoutEligibility(
     now: Date,
     mode: Exclude<PurchasePayoutRepairMode, 'off'>,
-  ) {
+  ): Promise<number> {
     const refused: Record<string, number> = {};
     let stamped = 0;
 
@@ -143,30 +141,58 @@ export class TasksService {
         .lean();
 
       for (const candidate of candidates) {
-        const plan = planPurchasePayoutStamp(
-          candidate as unknown as Record<string, unknown>,
-          now,
-        );
-        if (!plan.ok) {
-          const reason = 'reason' in plan ? plan.reason : 'unknown';
-          refused[reason] = (refused[reason] ?? 0) + 1;
-          continue;
-        }
-        stamped += 1;
-        if (mode !== 'apply') continue;
+        const row = candidate as unknown as Record<string, unknown>;
+        try {
+          /*
+           * The writer's own refusals first (no member, guest, unsupported
+           * currency, GoGoCash payout rows, no provider id...), so the repair
+           * never stamps a row the writer would refuse, and one unreadable row
+           * no longer stops the pass.
+           */
+          // `=== false`, not `!`: strictNullChecks is off, so `!` does not narrow.
+          const verdict = classifyOwedPurchase(row);
+          if (verdict.payable === false) {
+            refused[verdict.reason] = (refused[verdict.reason] ?? 0) + 1;
+            continue;
+          }
+          const plan = planPurchasePayoutStamp(row, now);
+          if (plan.ok === false) {
+            refused[plan.reason] = (refused[plan.reason] ?? 0) + 1;
+            continue;
+          }
+          if (
+            await this.pointService.hasOtherPurchaseCredit(
+              verdict.memberUserId,
+              row.conversion_id,
+              plan.payoutKey,
+            )
+          ) {
+            refused.legacy_point_exists =
+              (refused.legacy_point_exists ?? 0) + 1;
+            continue;
+          }
+          stamped += 1;
+          if (mode !== 'apply') continue;
 
-        /*
-         * The refusals ride in the filter rather than only in the read above,
-         * so a row paid or quarantined between the two is not stamped anyway.
-         */
-        await this.conversionModel.updateOne(
-          {
-            _id: (candidate as { _id: unknown })._id,
-            add_point: { $ne: true },
-            legacy_point_reconciliation_status: { $ne: 'quarantined' },
-          },
-          { $set: plan.update },
-        );
+          /*
+           * The refusals ride in the filter rather than only in the read above,
+           * so a row paid or quarantined between the two is not stamped anyway.
+           */
+          await this.conversionModel.updateOne(
+            {
+              _id: (candidate as { _id: unknown })._id,
+              add_point: { $ne: true },
+              legacy_point_reconciliation_status: { $ne: 'quarantined' },
+            },
+            { $set: plan.update },
+          );
+        } catch (error) {
+          refused.error = (refused.error ?? 0) + 1;
+          this.logger.error(
+            `Purchase payout repair could not plan conversion ${String((candidate as { _id?: unknown })._id)}.`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
       }
 
       const detail = Object.entries(refused)
@@ -190,7 +216,12 @@ export class TasksService {
         'Purchase payout repair failed.',
         error instanceof Error ? error.stack : String(error),
       );
+      // A repair that failed as a whole fails the run, like a row that threw.
+      refused.error = (refused.error ?? 0) + 1;
     }
+    // The count the run fails on: candidates whose own planning threw, plus one
+    // if the pass itself failed.
+    return refused.error ?? 0;
   }
 
   // Also invoked manually via GET /point/save-points (superadmin) — keep the
@@ -221,8 +252,12 @@ export class TasksService {
       cronEnabled: isLegacyCronEnabled(),
       repair: process.env.PURCHASE_PAYOUT_REPAIR,
     });
+    let repairErrors = 0;
     if (repairMode !== 'off') {
-      await this.repairPurchasePayoutEligibility(now, repairMode);
+      repairErrors = await this.repairPurchasePayoutEligibility(
+        now,
+        repairMode,
+      );
     }
 
     const identity = [
@@ -288,28 +323,70 @@ export class TasksService {
       notify: buildReferralBonusNotifyHook(this.notifications),
       onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
-    const notify = buildCashbackConfirmedNotifyHook(this.notifications);
     const offerMaxCaps = await this.offerMaxCapsFor(filterApproved);
 
+    /*
+     * No cashback.confirmed notice (#3100 review round 1). The notice calls the
+     * amount withdrawable cashback, but this award pays GGQ points, and a
+     * catch-up would send it months late, many to each member. A correct
+     * purchase notice is a follow-up.
+     */
     const triedThisPass = new Set<string>();
+    const tally = {
+      paid: 0,
+      points: 0,
+      failed: 0,
+      skipped: {} as Record<string, number>,
+    };
     for (const conversion of filterApproved) {
       triedThisPass.add(String((conversion as { _id?: unknown })._id));
-      await awardReconciledPurchaseConversion(conversion, {
-        conversionModel: this.conversionModel as never,
-        pointService: this.pointService,
-        thbPerUsd: rate['THB'],
-        referralBonus,
-        // Pins the rate this purchase was earned at, so a later edit on the
-        // admin screen never changes a bonus somebody already earned.
-        referralBonusPercent: liveReferralBonusPercent(
-          referralRateSources as never,
-        ),
-        offerMaxCaps,
-        notify,
-      });
+      try {
+        const result = await awardReconciledPurchaseConversion(conversion, {
+          conversionModel: this.conversionModel as never,
+          pointService: this.pointService,
+          thbPerUsd: rate['THB'],
+          referralBonus,
+          // Pins the rate this purchase was earned at, so a later edit on the
+          // admin screen never changes a bonus somebody already earned.
+          referralBonusPercent: liveReferralBonusPercent(
+            referralRateSources as never,
+          ),
+          offerMaxCaps,
+        });
+        if ('skipped' in result) {
+          tally.skipped[result.skipped] =
+            (tally.skipped[result.skipped] ?? 0) + 1;
+          this.logger.warn(
+            `Purchase payout skipped conversion ${String((conversion as { _id?: unknown })._id)}: ${result.skipped}`,
+          );
+        } else {
+          tally.paid += 1;
+          tally.points += result.amount;
+        }
+      } catch (error) {
+        // #3100: one purchase that cannot be paid must not stop the others.
+        tally.failed += 1;
+        this.logger.error(
+          `Purchase payout failed for conversion ${String((conversion as { _id?: unknown })._id)}.`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
     }
+    const skippedDetail = Object.entries(tally.skipped)
+      .map(([reason, count]) => `${reason}=${count}`)
+      .join(' ');
+    this.logger.log(
+      `Purchase payout award: paid=${tally.paid} points=${tally.points} skipped=${skippedDetail || 'none'} failed=${tally.failed}`,
+    );
 
     await this.sweepUnsettledReferralBonuses(now, referralBonus, triedThisPass);
+    if (tally.failed > 0 || repairErrors > 0) {
+      // Still loud: the flow health record and GET /point/save-points see a
+      // failure, but only after every other purchase that night was paid.
+      throw new Error(
+        `Purchase payout: ${tally.failed} purchase(s) failed and ${repairErrors} could not be planned; see the log lines above.`,
+      );
+    }
   }
 
   /**
