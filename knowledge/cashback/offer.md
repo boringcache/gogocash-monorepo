@@ -3,7 +3,7 @@ type: Entity
 title: Offer
 description: The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant.
 tags: [audience:public, cashback]
-timestamp: 2026-07-27T00:00:00Z
+timestamp: 2026-10-27T00:00:00Z
 ---
 
 # Offer
@@ -59,6 +59,38 @@ That disclosure date is why ledger Max-cap enforcement is gated — see
 
 Global fallback when offer has no `max_cap`: `FeeRate.max_cap` in
 [fee-structure](../admin/fee-structure.md).
+
+## Shop now page (#3054)
+
+`shop_now_url` is an optional, admin-set page on the offer's reviewed
+`merchant_domains`. It is saved through the admin update-offer API; the admin UI
+field is a later slice. It is checked and stored only. Nothing mints from it yet: a later slice will send it
+to the network for a general mint, behind a flag that stays off until the
+read-only audit of stored pages is clean.
+
+| Rule                                                                                                                                                             | Where                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Any page on a reviewed domain, on any path. The host rule is the mint's own: the domain or a subdomain of it, and the merchant-owned short domains listed for it | `belongsToAuthoritativeHost`, `apps/api/src/affiliate/merchant-authorities.ts`                                           |
+| https only, no credentials, no port other than the default, no `aff_sub` parameters, no IP address as the host, at most 2048 characters once stored, and stored without its fragment              | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused on every row, whatever its source, when the link is a partner tracking link (Involve, AccessTrade, Impact, Optimise)                                     | `isPartnerTrackingLink`, which reads the host lists in `apps/api/src/affiliate/tracking-link-authority.ts`               |
+| Refused when the link is a share or short link (a leading `www.` ignored): Shopee `s.shopee.*` and `shp.ee`, TikTok `vt.tiktok.com` and `vm.tiktok.com`, Lazada `s.lazada.*` and its affiliate click host `c.lazada.*`, and every merchant-owned alias     | `checkShopNowUrl` (reuses `goLinkHostRequiresResolution`)                                                                |
+| Refused when a query key or value, the fragment or the path carries another http(s) link (also when encoded more than once, written with backslashes or one slash, or next to a malformed escape), or when the link carries Shopee `utm_source=an_*`, `af_siteid`, `pid=affiliates`, Impact `irclickid`, or Lazada `laz_trackid`, `exlaz` or `mkttid`      | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused when the path is an Impact click path, `/c/<digits>/<digits>/<digits>`, on any account, not only the GoGoCash account                                    | `checkShopNowUrl`, `apps/api/src/affiliate/shop-now-url.ts`                                                              |
+| Refused on the #2254 device-blocked campaign (Involve 5031, merchant 103877) when the link is a Shopee product page                                              | `isUnverifiedProductDeeplinkRequest`                                                                                     |
+| A refused save returns 400 `SHOP_NOW_PAGE_REFUSED` and writes nothing                                                                                            | `AdminService.updateOffer`                                                                                               |
+| A save that sends `shop_now_url` checks it against the domains that save leaves: its own `merchant_domains`, else the stored ones                                | `AdminService.updateOffer`                                                                                               |
+| A save that does not send `shop_now_url` neither checks nor changes the saved page, including `PATCH /admin/offer/:id/tracking`                                  | `AdminService.updateOffer`                                                                                               |
+| Empty or `null` clears the page; an absent field leaves it alone                                                                                                 | `UpdateOfferAdminDto`, `AdminService.updateOffer`                                                                        |
+| Partner syncs never write it. A provider refresh drops the field, and the managed sync builders pick only the commercial allowlist                               | `AFFILIATE_SYNC_FORBIDDEN_FIELDS` and `fenceAffiliateSyncPatch` in `apps/api/src/affiliate/affiliate-commercial-sync.ts` |
+| Never public: listed in `RAW_PARTNER_LINK_FIELDS` (#3130)                                                                                                        | `apps/api/src/offer/public-offer-fields.ts`                                                                              |
+
+A manual offer cannot hold a Shop now page: its Shop now opens its own tracking
+link.
+
+Pages already stored are not cleared or rewritten by this rule. Stored pages
+that would fail the check are for a read-only audit, not an automatic repair.
+A stored page is re-checked when a link is minted (a later slice), never
+trusted because it was saved.
 
 ## Related
 

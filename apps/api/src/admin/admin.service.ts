@@ -223,6 +223,10 @@ import {
   assertGoLiveLinkCarriesMemberTag,
 } from 'src/affiliate/member-tag';
 import { isAccesstradeTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
+  checkShopNowUrl,
+  SHOP_NOW_PAGE_REFUSED_CODE,
+} from 'src/affiliate/shop-now-url';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   assertCashbackAllowedAnswered,
@@ -265,6 +269,8 @@ type AdminOfferUpdateData = {
   tracking_link?: string;
   /** Reviewed advertiser hosts allowed for product-targeted redirects. */
   merchant_domains?: string[];
+  /** #3054: absent = leave unchanged; null or "" = clear the Shop now page. */
+  shop_now_url?: string | null;
   /** Affiliate network for this brand line; absent key leaves it unchanged. */
   affiliate_network_id?: string;
   /** Advertiser line emitted as `store=` on the generated app deeplink. */
@@ -2771,6 +2777,9 @@ export class AdminService {
         ),
       };
     }
+    if (updateData.shop_now_url !== undefined) {
+      updateData = await this.withCheckedShopNowUrl(id, updateData);
+    }
     const updated = await this.writeOfferUpdate(id, updateData);
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
@@ -2802,6 +2811,43 @@ export class AdminService {
       });
     }
     return updated;
+  }
+
+  /**
+   * #3054: checks a Shop now page sent in this save against the offer as the
+   * save leaves it (the domains it sends, else the stored ones), so a page that
+   * saves is one the mint can use. A save that does not send the field never
+   * reaches here, so it neither checks nor changes the saved page. The saved
+   * page is checked again when a link is minted from it (a later slice).
+   */
+  private async withCheckedShopNowUrl(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const offer = await this.offerModel
+      .findById(requireObjectId(id))
+      .select('source offer_id merchant_id tracking_link merchant_domains')
+      .lean()
+      .exec();
+    if (!offer) throw new NotFoundException('Offer not found');
+    const page = updateData.shop_now_url;
+    if (typeof page !== 'string' || !page.trim()) {
+      return { ...updateData, shop_now_url: null };
+    }
+    const checked = checkShopNowUrl(page, {
+      source: offer.source,
+      offer_id: offer.offer_id,
+      merchant_id: offer.merchant_id,
+      tracking_link: updateData.tracking_link?.trim() || offer.tracking_link,
+      merchant_domains: updateData.merchant_domains ?? offer.merchant_domains,
+    });
+    if (!checked.ok) {
+      throw new BadRequestException({
+        code: SHOP_NOW_PAGE_REFUSED_CODE,
+        message: checked.reason,
+      });
+    }
+    return { ...updateData, shop_now_url: checked.url };
   }
 
   /** The write half of `updateOffer`, after its checks. */
@@ -3229,6 +3275,9 @@ export class AdminService {
           ...(updateData.merchant_domains !== undefined
             ? { merchant_domains: updateData.merchant_domains }
             : {}),
+          ...(updateData.shop_now_url !== undefined
+            ? { shop_now_url: updateData.shop_now_url }
+            : {}),
           // Absent key = leave unchanged, so a partial save (T&C, media, …) can
           // never blank the network or advertiser line (#516/#518).
           ...(updateData.affiliate_network_id !== undefined
@@ -3380,6 +3429,9 @@ export class AdminService {
         ...linkFields,
         ...(updateData.merchant_domains !== undefined
           ? { merchant_domains: updateData.merchant_domains }
+          : {}),
+        ...(updateData.shop_now_url !== undefined
+          ? { shop_now_url: updateData.shop_now_url }
           : {}),
         // Mirrors updateOfferLegacy — this file keeps two patch builders and a
         // field added to only one silently works on the legacy path and not the
