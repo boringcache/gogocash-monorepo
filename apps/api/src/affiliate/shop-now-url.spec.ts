@@ -101,6 +101,67 @@ describe('Shop now page check (#3054)', () => {
     });
   });
 
+  it('accepts a fragment that starts with ! but not /, and drops it', () => {
+    expect(checkShopNowUrl(`${productPage}#!reviews`, tiktok)).toEqual({
+      ok: true,
+      url: productPage,
+    });
+  });
+
+  it.each([
+    [
+      'a hash-routed page',
+      'https://shop.tiktok.com/#/view/product/1729384756102938475',
+    ],
+    [
+      'a bang hash-routed page',
+      'https://shop.tiktok.com/#!/view/product/1729384756102938475',
+    ],
+    [
+      'a hash-routed page whose route is percent-encoded',
+      'https://shop.tiktok.com/#%2Fview%2Fproduct%2F1729384756102938475',
+    ],
+  ])(
+    'refuses %s, because the stored page drops the fragment that holds it',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, tiktok)).toEqual({
+        ok: false,
+        reason:
+          "This page lives after the # in the link, which is not stored. Paste the page's own link.",
+      });
+    },
+  );
+
+  // #3054: a hash route is refused only on the site root, where the
+  // page sits in the fragment. On a page path the page is in the path, so the
+  // fragment (a variant state, a bare `#/`) is dropped and the page is stored.
+  it.each([
+    [
+      'a PrestaShop variant state fragment',
+      'https://shop.tiktok.com/view/product/1729384756102938475#/1-size-s/8-color-white',
+    ],
+    [
+      'a bare hash slash',
+      'https://shop.tiktok.com/view/product/1729384756102938475#/',
+    ],
+    [
+      'a bang route',
+      'https://shop.tiktok.com/view/product/1729384756102938475#!/1-size-s',
+    ],
+    [
+      'an encoded route',
+      'https://shop.tiktok.com/view/product/1729384756102938475#%2F1-size-s%2F8-color-white',
+    ],
+  ])(
+    'accepts %s on a product page, and stores the page without the fragment',
+    (_label, value) => {
+      expect(checkShopNowUrl(value, tiktok)).toEqual({
+        ok: true,
+        url: 'https://shop.tiktok.com/view/product/1729384756102938475',
+      });
+    },
+  );
+
   it.each([
     [
       'as a bare query key',
