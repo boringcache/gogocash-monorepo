@@ -5,6 +5,10 @@ import {
   renderOpsAlertEvent,
   type OpsAlertEventKey,
 } from './ops-alert-event.catalog';
+import {
+  BRAND_MINT_CIRCUIT_COOLDOWN_MS,
+  BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD,
+} from 'src/involve/brand-mint-circuit';
 import { INVOLVE_NEVER_STORED_FLOOR_COHORT } from 'src/withdraw/cronjob/involve-reconciliation-cohorts';
 
 describe('ops alert catalog', () => {
@@ -2016,14 +2020,52 @@ describe('#3112 catalogue visibility alerts', () => {
     expect(rendered.text).toContain('comes back by itself');
   });
 
-  it('lists the brands that came back', () => {
+  // #4108: the mint circuit hides a brand the partner kept refusing to make a
+  // link for. It is still listed, and it comes back through the daily checks.
+  it('says why a brand the mint circuit hid is hidden, and how it comes back (#4108)', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.catalogue_brands_hidden',
+      {
+        count: '1',
+        partner: 'Involve Asia',
+        items: 'Shop A',
+        reason: 'mint_failures',
+      },
+    );
+    // #4108 N2: the mint circuit counts refused, timed-out and off-allowlist
+    // links alike, so the copy says the links failed, not that the partner refused.
+    expect(rendered.subject).toBe(
+      '1 brand(s) hidden: shopping links kept failing for Involve Asia',
+    );
+    expect(rendered.text).toContain('Nothing was switched off or deleted.');
+    expect(rendered.text).not.toContain(
+      "no longer in the partner's brand list",
+    );
+    expect(rendered.text).not.toContain('when the partner lists it again');
+    expect(rendered.text).not.toContain('refused to make');
+    expect(rendered.text).toContain('stays hidden until an admin acts');
+    expect(rendered.text).toContain('prohibit cashback');
+    expect(rendered.text).toContain('no member rate');
+    // The copy states the circuit's numbers as text; changing the circuit
+    // without the copy would email the wrong ones.
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_FAILURE_THRESHOLD} times in a row`,
+    );
+    expect(rendered.text).toContain(
+      `${BRAND_MINT_CIRCUIT_COOLDOWN_MS / 3_600_000}-hour wait`,
+    );
+  });
+
+  it('says the returned brands passed the auto-return checks, not why they were hidden (#4108 N2)', () => {
     const rendered = renderOpsAlertEvent(
       'ops.affiliate.catalogue_brands_returned',
       { count: '1', items: 'Double A' },
     );
     expect(rendered.subject).toBe(
-      '1 brand(s) are back: listed again and the link opens the shop',
+      '1 brand(s) are back: they passed the auto-return checks again',
     );
+    expect(rendered.text).not.toContain('dropped or paused');
+    expect(rendered.text).not.toContain('listed again');
     expect(rendered.items).toEqual(['Double A']);
     expect(rendered.cta?.href).toMatch(/\/brands\/tracking-liveness$/);
   });
