@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { DataWithdrawsList } from "@/types/api";
+
 import { isSettledWithdrawStatus } from "./withdrawStatusFilter";
 import {
+  PAYOUT_DETAILS_EXPIRED_EXPLANATION,
+  withdrawStatusLabel,
   withdrawStatusTextClass,
   withdrawWalletLabel,
 } from "./withdrawRowDisplay";
@@ -109,5 +113,41 @@ describe("withdrawStatusTextClass", () => {
         isSettledWithdrawStatus(status),
       );
     }
+  });
+});
+
+describe("withdrawStatusLabel (#3473)", () => {
+  it("reads a rejection the expiry job wrote as Expired", () => {
+    expect(withdrawStatusLabel("rejected", "payout_details_expired")).toBe(
+      "Expired",
+    );
+    expect(withdrawStatusLabel(" REJECTED ", "payout_details_expired")).toBe(
+      "Expired",
+    );
+  });
+
+  it("keeps every other rejection and status as stored", () => {
+    expect(withdrawStatusLabel("rejected")).toBe("rejected");
+    expect(withdrawStatusLabel("rejected", undefined)).toBe("rejected");
+    expect(
+      withdrawStatusLabel("awaiting_payout_details", "payout_details_expired"),
+    ).toBe("awaiting_payout_details");
+    expect(withdrawStatusLabel("paid")).toBe("paid");
+    expect(withdrawStatusLabel(undefined)).toBe("");
+  });
+
+  it("carries the one-line explanation shown for an ended request", () => {
+    expect(PAYOUT_DETAILS_EXPIRED_EXPLANATION).toBe(
+      "Ended automatically: the member did not update their bank details within 15 days. The full amount is back in their balance.",
+    );
+  });
+});
+
+describe("the rejection code is typed from the contracts (#3473)", () => {
+  it("refuses a code the contracts list does not carry", () => {
+    type Code = DataWithdrawsList["rejection_code"];
+    // @ts-expect-error a code outside the contracts list must not typecheck
+    const notAContractCode: Code = "payout_details_expird";
+    expect(notAContractCode).toBe("payout_details_expird");
   });
 });
