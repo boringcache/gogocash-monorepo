@@ -56,6 +56,29 @@ Inserts are `pending_review` + `disabled: true`. Customer Live still needs
 admin approve + Live toggle. Do not set `IMPACT_ACTIVE_CONTRACT_GATE=1`
 until credentials are on API+worker **and** at least one row is approved.
 
+Rates (#3112): each row stores the partner's percent as the partner's terms
+(`commissions`, for example `[{ "Commission": "35% - 45%" }]`) and a member
+rate (`commission_store`) of the low end of the first percent (or range) the
+payout text states, x (1 - Fee Structure system fee), cut to 2 decimals
+(`memberCeiling` in `apps/api/src/offer/member-rate-rule.ts`). Two kinds of
+payout seed no member rate, because the first percent is not the rate for
+every event:
+
+- a later percent below the first one, so one of its events pays less: six
+  rows today, 12258, 48395, 48402, 48404, 48791 and 55878;
+- a non-zero fixed amount before the first percent: 24422 (Preply, a
+  `$50.00` subscription, then `70%` new trials) and 48219 (myebikes.com,
+  `EUR30.00` before `5%-8%`). 49352 (GoMining) also states amounts first, but
+  its first percent is 0%, so it never had a member rate.
+
+A member rate that cuts to 0, or a payout with no percent (fixed amounts),
+seeds no member rate either. Of the 160 seeded rows, 153 carry a partner rate
+and 139 a member rate. Where no member rate is seeded, an admin sets one from
+the Impact terms before go-live. Rates are written on insert only: a re-run
+never replaces a rate an admin has reviewed. The dry run and `--write-seed`
+read no database and use the 30% default fee; `--apply` reads Fee Structure
+first and logs the fee it used.
+
 ## Not this skeleton
 
 SKU sync, weekly digest, and Event Notification postback — blocked on Phase 2
