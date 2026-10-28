@@ -547,6 +547,13 @@ function providerRejectionException(
   });
 }
 
+/**
+ * #3054: how a mint was asked for. `shopNowPage` marks a mint whose destination is
+ * the offer's Shop now page, which stays out of the brand mint circuit and the
+ * tracking relink.
+ */
+export type InvolveMintOptions = { shopNowPage?: boolean };
+
 @Injectable()
 export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
@@ -1051,7 +1058,11 @@ export class InvolveService implements OnModuleInit {
     return createLink;
   }
 
-  async createAffiliate(createInvolveDto: CreateAffiliateDto, id: string) {
+  async createAffiliate(
+    createInvolveDto: CreateAffiliateDto,
+    id: string,
+    options?: InvolveMintOptions,
+  ) {
     if (!isValidObjectId(id)) {
       throw new BadRequestException(
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
@@ -1061,7 +1072,11 @@ export class InvolveService implements OnModuleInit {
     if (!user) {
       throw new NotFoundException('User not found');
     }
-    return this.createAffiliateForUser(createInvolveDto, user._id.toString());
+    return this.createAffiliateForUser(
+      createInvolveDto,
+      user._id.toString(),
+      options,
+    );
   }
 
   /**
@@ -1100,6 +1115,50 @@ export class InvolveService implements OnModuleInit {
     return this.findExactDestination(
       this.destinationIdentity(createInvolveDto, userId),
     );
+  }
+
+  /**
+   * #3054 (R2-M1): the observe-only read the Shop now page fallback uses. It mirrors
+   * createAffiliateForUser's cache branch and writes nothing: the #3118 check, the
+   * exact row, then (general identity only) the legacy general row, which the mint
+   * reuses too. No reservation, quota check or partner call. The tap time is recorded
+   * only by the returned recordTap, which the mint-path fallback calls (R2-L3).
+   */
+  async readCachedDestinationForUser(
+    createInvolveDto: CreateAffiliateDto,
+    userId: string,
+  ): Promise<{ deeplink: string; recordTap: () => void } | null> {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException(
+        'Invalid user_id: expected a 24-character hexadecimal ObjectId',
+      );
+    }
+    const identity = this.destinationIdentity(createInvolveDto, userId);
+    await assertInvolveProgrammeAllowsCashback(
+      this.offerModel,
+      identity.offer_id,
+    );
+    const exact = await this.findExactDestination(identity);
+    if (exact) {
+      return {
+        deeplink: exact.deeplink,
+        recordTap: () => {
+          void this.recordExactTap(identity);
+        },
+      };
+    }
+    if (!identity.destination_url) {
+      const legacy = await this.findLegacyGeneralDestination(identity);
+      if (legacy) {
+        return {
+          deeplink: legacy.deeplink,
+          recordTap: () => {
+            void this.recordLegacyTap(legacy);
+          },
+        };
+      }
+    }
+    return null;
   }
 
   /**
@@ -1562,6 +1621,24 @@ export class InvolveService implements OnModuleInit {
     } catch (error) {
       this.logger.warn(
         `Legacy tracking link ${String(legacy._id)}: tap time not recorded (${
+          error instanceof Error ? error.message : 'unknown error'
+        })`,
+      );
+    }
+  }
+
+  /**
+   * Best effort, as the reuse paths are: the tap time is appended to the served exact
+   * row. The member's tap must never fail because its time could not be saved.
+   */
+  private async recordExactTap(identity: DestinationIdentity): Promise<void> {
+    try {
+      await this.deeplinkModel.updateOne(this.destinationHashFilter(identity), {
+        $push: { click_date: new Date() },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Tracking link tap time not recorded (${
           error instanceof Error ? error.message : 'unknown error'
         })`,
       );
@@ -2459,6 +2536,7 @@ export class InvolveService implements OnModuleInit {
     identity: DestinationIdentity,
     ownerToken: string,
     attemptToken: string,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const storedOffer = await this.offerModel
       .findOne(
@@ -2547,6 +2625,7 @@ export class InvolveService implements OnModuleInit {
         providerInput,
         token,
         storedOffer,
+        options,
       );
     } catch (error) {
       // #2153 — the provider answered and we refused its tracking host. Not
@@ -2556,7 +2635,10 @@ export class InvolveService implements OnModuleInit {
       // instead of the permanent `provider_started` fence that left SHEIN at
       // 0/31 for 30 days (#2149). The cooldown still bounds retry spend.
       if (error instanceof ProviderTrackingUrlRejected) {
-        await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        // #3054: a Shop now page refusal never counts toward the brand circuit.
+        if (!options?.shopNowPage) {
+          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        }
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2568,7 +2650,9 @@ export class InvolveService implements OnModuleInit {
       }
       if (isDefinitiveProviderRejection(error)) {
         const status = providerHttpStatus(error) ?? 400;
-        await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        if (!options?.shopNowPage) {
+          await this.recordBrandMintCircuitFailure(storedOffer?._id);
+        }
         await this.fenceProviderRejection(
           identity,
           ownerToken,
@@ -2577,9 +2661,11 @@ export class InvolveService implements OnModuleInit {
         );
         throw providerRejectionException(status, error);
       }
-      await this.recordBrandMintCircuitFailure(storedOffer?._id, {
-        hideCatalog: false,
-      });
+      if (!options?.shopNowPage) {
+        await this.recordBrandMintCircuitFailure(storedOffer?._id, {
+          hideCatalog: false,
+        });
+      }
       const statusCode = providerHttpStatus(error);
       this.logAffiliateMintReservationDiagnostic({
         level: 'warn',
@@ -2622,6 +2708,8 @@ export class InvolveService implements OnModuleInit {
       attemptToken,
       trackedDeeplink,
     );
+    // #3054: a Shop now page success counts toward the circuit too. It shows the
+    // programme mints, so it resets the count like any other success.
     await this.recordBrandMintCircuitSuccess(storedOffer?._id);
     return this.finalizePersistedProviderResult(
       createInvolveDto,
@@ -2636,6 +2724,7 @@ export class InvolveService implements OnModuleInit {
     createInvolveDto: CreateAffiliateDto,
     userId: string,
     identity: DestinationIdentity,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const ownerToken = randomUUID();
     const attemptToken = randomUUID();
@@ -2670,6 +2759,7 @@ export class InvolveService implements OnModuleInit {
           identity,
           ownerToken,
           attemptToken,
+          options,
         );
       }
 
@@ -2760,6 +2850,7 @@ export class InvolveService implements OnModuleInit {
   private async createAffiliateForUser(
     createInvolveDto: CreateAffiliateDto,
     userId: string,
+    options?: InvolveMintOptions,
   ): Promise<DeeplinkCacheRow> {
     const identity = this.destinationIdentity(createInvolveDto, userId);
     // #3118: before the cache read. A cached or legacy link was made before the
@@ -2830,6 +2921,7 @@ export class InvolveService implements OnModuleInit {
       createInvolveDto,
       userId,
       identity,
+      options,
     );
     this.inFlightAffiliateMints.set(inFlightKey, mint);
     try {
@@ -3255,10 +3347,14 @@ export class InvolveService implements OnModuleInit {
       provider_offer_id?: number;
       provider_merchant_id?: number;
     } | null,
+    options?: InvolveMintOptions,
   ): Promise<ResponseGenerateDeeplink> {
     try {
       return await this.createDeeplinkInvolveWithToken(providerInput, token);
     } catch (error) {
+      // #3054: a Shop now page refusal is never relinked. The relink rewrites the
+      // offer row to another campaign, which a refused page does not justify.
+      if (options?.shopNowPage) throw error;
       const status = providerHttpStatus(error);
       if (
         !isDefinitiveProviderRejection(error) ||

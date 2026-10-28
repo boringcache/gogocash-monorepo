@@ -4,6 +4,7 @@ import {
   HttpException,
   NotFoundException,
   ServiceUnavailableException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
@@ -1185,6 +1186,388 @@ describe('InvolveService', () => {
       ).rejects.toBeInstanceOf(BadGatewayException);
       expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rationed page destination (#3054)', () => {
+    it('createAffiliate > given a new destination refused by the quota on a cache miss > then nothing is written and no partner call is made', async () => {
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      // The quota refuses the new destination before any reservation or partner
+      // call, so a rationed page attempt spends no quota and leaves nothing behind.
+      const mintQuota = {
+        assertAllows: jest.fn().mockRejectedValue(
+          new UnprocessableEntityException({
+            message:
+              "This month's cashback-link budget for new shops is used up.",
+            code: 'INVOLVE_MINT_QUOTA_RATIONED',
+          }),
+        ),
+      };
+      const guarded = new InvolveService(
+        cache as never,
+        offerModel as never,
+        deeplinkModel as never,
+        userModel as never,
+        categoryModel as never,
+        conversionModel as never,
+        feeRateModel as never,
+        involveShopModel as never,
+        categoryIntegrity as never,
+        undefined,
+        mintQuota as never,
+      );
+
+      await expect(
+        guarded.createAffiliate(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({
+          code: 'INVOLVE_MINT_QUOTA_RATIONED',
+        }),
+      });
+
+      expect(mintQuota.assertAllows).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('shop now page refusals (#3054 review)', () => {
+    // The real shape of the permanent refusal on /deeplink/generate (see the
+    // test above): an HTTP 500 "Something went wrong", which becomes a 502
+    // PROVIDER_REJECTED.
+    const permanentRefusal = () =>
+      Object.assign(new Error('Request failed with status code 500'), {
+        response: {
+          status: 500,
+          data: { status: 'error', message: 'Something went wrong', data: [] },
+        },
+      });
+
+    function arrangeProgrammeMint(overrides: Record<string, unknown> = {}) {
+      const user = { _id: new Types.ObjectId() };
+      const stored = {
+        _id: new Types.ObjectId(),
+        offer_id: 349,
+        merchant_id: 7349,
+        offer_name: 'Shop',
+        consecutive_mint_failures: 0,
+        ...overrides,
+      };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      cache.get.mockResolvedValue('tok');
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(isLiveInvolveMintLookup(filter) ? stored : null),
+      );
+      offerModel.findOneAndUpdate = jest.fn().mockReturnValue(query(null));
+      // An empty offer index: the relink finds no replacement, so it never rewrites the row.
+      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+        at: Date.now(),
+        index: new Map(),
+      };
+      return { user, stored };
+    }
+
+    it('createAffiliate > given a page destination the partner refuses > then the brand circuit and the offer row are left unchanged', async () => {
+      const { user } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given the same refusal for a product link > then the brand circuit still counts it, as before', async () => {
+      const { user, stored } = arrangeProgrammeMint();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: stored._id },
+        expect.objectContaining({
+          $inc: { consecutive_mint_failures: 1 },
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('createAffiliate > given nine product failures and a Shop now page success, then one more product failure leaves the count at 1', async () => {
+      const { user } = arrangeProgrammeMint();
+      // A small model of the offer row: the failure $inc and the success reset are applied to it.
+      const row = { consecutive_mint_failures: 0 };
+      offerModel.findOneAndUpdate = jest.fn(
+        (
+          _filter: unknown,
+          update: { $inc?: { consecutive_mint_failures?: number } },
+        ) => {
+          row.consecutive_mint_failures +=
+            update.$inc?.consecutive_mint_failures ?? 0;
+          return query({ ...row });
+        },
+      );
+      offerModel.updateOne = jest.fn(
+        (_filter: unknown, update: { $set?: Record<string, unknown> }) => {
+          if (typeof update.$set?.consecutive_mint_failures === 'number') {
+            row.consecutive_mint_failures =
+              update.$set.consecutive_mint_failures;
+          }
+          return Promise.resolve({});
+        },
+      );
+      const productDestination = (n: number) =>
+        ({
+          offer_id: 349,
+          merchant_id: 7349,
+          deeplink: `https://merchant.example/product/${n}`,
+        }) as never;
+      for (let n = 1; n <= 9; n += 1) {
+        mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+        await expect(
+          service.createAffiliate(productDestination(n), user._id.toString()),
+        ).rejects.toMatchObject({ status: 502 });
+      }
+      expect(row.consecutive_mint_failures).toBe(9);
+
+      mockedAxios.post.mockResolvedValueOnce({
+        data: { data: { tracking_link: 'https://track.example/page' } },
+      });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-page' });
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).resolves.toEqual({ _id: 'dl-page' });
+
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+      await expect(
+        service.createAffiliate(productDestination(10), user._id.toString()),
+      ).rejects.toMatchObject({ status: 502 });
+      expect(row.consecutive_mint_failures).toBe(1);
+    });
+
+    // A unique replacement campaign on the same preview host, so the relink would
+    // rewrite the offer row if it were allowed to run.
+    function arrangeReplacement() {
+      (service as unknown as { offerIndexCache: unknown }).offerIndexCache = {
+        at: Date.now(),
+        index: new Map([
+          [
+            777,
+            {
+              offer_id: 777,
+              merchant_id: 888,
+              preview_url: 'https://shop.example/',
+              offer_name: 'Shop',
+              tracking_link: 'https://track.example/relinked',
+            },
+          ],
+        ]),
+      };
+    }
+
+    it('createAffiliate > given a page destination refused on a programme with a unique replacement campaign, then the relink is not run and the offer row is not rewritten', async () => {
+      const { user } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      mockedAxios.post.mockRejectedValueOnce(permanentRefusal());
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+          { shopNowPage: true },
+        ),
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_REJECTED' },
+      });
+
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('createAffiliate > given a product destination refused on a programme with a unique replacement campaign, then the relink rewrites the offer row to the replacement', async () => {
+      const { user, stored } = arrangeProgrammeMint({
+        preview_url: 'https://shop.example/',
+        offer_name: 'Shop',
+      });
+      arrangeReplacement();
+      mockedAxios.post
+        .mockRejectedValueOnce(permanentRefusal())
+        .mockResolvedValueOnce({
+          data: { data: { tracking_link: 'https://track.example/relinked' } },
+        });
+      deeplinkModel.create.mockReturnValueOnce({ _id: 'dl-relinked' });
+
+      await expect(
+        service.createAffiliate(
+          {
+            offer_id: 349,
+            merchant_id: 7349,
+            deeplink: 'https://merchant.example/product/1',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toEqual({ _id: 'dl-relinked' });
+
+      expect(offerModel.updateOne).toHaveBeenCalledWith(
+        { _id: stored._id },
+        {
+          $set: expect.objectContaining({
+            provider_offer_id: 777,
+            provider_merchant_id: 888,
+          }),
+        },
+      );
+    });
+  });
+
+  describe('readCachedDestinationForUser (#3054 review round 2)', () => {
+    const POLL = { offer_id: 7, merchant_id: 8, deeplink: '' };
+    const legacyRow = {
+      _id: 'dl-legacy',
+      deeplink: 'https://go.invol.co/legacy-member-link',
+      source: 'involve',
+      offer_id: 7,
+      merchant_id: 8,
+    };
+
+    it('readCachedDestinationForUser > given only a legacy general row > then returns it, writes nothing, and records the tap only when asked', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(legacyRow);
+
+      const served = await service.readCachedDestinationForUser(
+        POLL as never,
+        user._id.toString(),
+      );
+
+      expect(served).toMatchObject({ deeplink: legacyRow.deeplink });
+      expect(deeplinkModel.create).not.toHaveBeenCalled();
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      expect(reservationCollection.insertOne).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+
+      served?.recordTap();
+      expect(deeplinkModel.updateOne).toHaveBeenCalledWith(
+        { _id: 'dl-legacy', destination_hash: { $exists: false } },
+        { $push: { click_date: expect.any(Date) } },
+      );
+    });
+
+    it('readCachedDestinationForUser > given the exact row, then returns it and writes nothing', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValueOnce({
+        _id: 'dl-exact',
+        deeplink: 'https://tracked.example/exact',
+        destination_url: 'https://merchant.example/deal',
+        source: 'involve',
+      });
+
+      await expect(
+        service.readCachedDestinationForUser(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/deal',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toMatchObject({ deeplink: 'https://tracked.example/exact' });
+      expect(deeplinkModel.findOne).toHaveBeenCalledTimes(1);
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('readCachedDestinationForUser > given a Shop now page destination, then it never reads the legacy general row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      deeplinkModel.findOne.mockResolvedValue(null);
+
+      await expect(
+        service.readCachedDestinationForUser(
+          {
+            offer_id: 7,
+            merchant_id: 8,
+            deeplink: 'https://merchant.example/shop/now',
+          } as never,
+          user._id.toString(),
+        ),
+      ).resolves.toBeNull();
+      expect(deeplinkModel.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('readCachedDestinationForUser > given a programme that refuses cashback, then it refuses with the guard 422 and reads no row', async () => {
+      const user = { _id: new Types.ObjectId() };
+      offerModel.exists.mockImplementation(
+        programmeRows([
+          { source: 'involve', offer_id: 7, cashback_allowed: false },
+        ]),
+      );
+
+      await expect(
+        service.readCachedDestinationForUser(
+          POLL as never,
+          user._id.toString(),
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        response: expect.objectContaining({ code: 'CASHBACK_NOT_ALLOWED' }),
+      });
+      expect(deeplinkModel.findOne).not.toHaveBeenCalled();
     });
   });
 

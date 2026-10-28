@@ -67,8 +67,36 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     offerId: number;
     merchantId: number;
     targetUrl?: string;
+    shopNowPage?: boolean;
   }): Promise<{ deeplink: string }> {
-    const doc = await this.involveService.createAffiliate(
+    const input = {
+      offer_id: req.offerId,
+      merchant_id: req.merchantId,
+      deeplink: req.targetUrl ?? '',
+    };
+    // #3054: a page mint is marked, so Involve keeps it out of the brand mint
+    // circuit and the tracking relink. Every other mint is called exactly as before.
+    const doc = req.shopNowPage
+      ? await this.involveService.createAffiliate(input, req.userId, {
+          shopNowPage: true,
+        })
+      : await this.involveService.createAffiliate(input, req.userId);
+    return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+  }
+
+  /**
+   * #3054 (R2-M1): the observe-only read the Shop now page fallback uses. It reads the
+   * exact row and, for the general destination, the legacy general row, so a member
+   * whose only default link is legacy still gets it. readCachedTrackingLink, the poll
+   * contract, is unchanged.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    const cached = await this.involveService.readCachedDestinationForUser(
       {
         offer_id: req.offerId,
         merchant_id: req.merchantId,
@@ -76,7 +104,9 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
       },
       req.userId,
     );
-    return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+    return typeof cached?.deeplink === 'string' && cached.deeplink.trim()
+      ? { deeplink: cached.deeplink, recordTap: cached.recordTap }
+      : null;
   }
 
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {

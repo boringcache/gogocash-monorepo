@@ -8,6 +8,7 @@ describe('InvolveAffiliateProvider', () => {
     findAll: jest.Mock;
     createAffiliate: jest.Mock;
     findOfferByOfferId: jest.Mock;
+    readCachedDestinationForUser: jest.Mock;
   };
   let programmeRules: { recordPartnerTerms: jest.Mock };
   let provider: InvolveAffiliateProvider;
@@ -18,6 +19,7 @@ describe('InvolveAffiliateProvider', () => {
       findAll: jest.fn(),
       createAffiliate: jest.fn(),
       findOfferByOfferId: jest.fn(),
+      readCachedDestinationForUser: jest.fn(),
     };
     programmeRules = {
       recordPartnerTerms: jest.fn().mockResolvedValue({ failed: false }),
@@ -222,6 +224,30 @@ describe('InvolveAffiliateProvider', () => {
       );
     });
 
+    it('mintTrackingLink > given a Shop now page destination > then passes the page marker to createAffiliate', async () => {
+      involveService.createAffiliate.mockResolvedValue({
+        deeplink: 'https://track.example/page',
+      });
+
+      await provider.mintTrackingLink({
+        userId: 'user-3',
+        offerId: 1,
+        merchantId: 2,
+        targetUrl: 'https://shop.example/shop/now',
+        shopNowPage: true,
+      });
+
+      expect(involveService.createAffiliate).toHaveBeenCalledWith(
+        {
+          offer_id: 1,
+          merchant_id: 2,
+          deeplink: 'https://shop.example/shop/now',
+        },
+        'user-3',
+        { shopNowPage: true },
+      );
+    });
+
     it('mintTrackingLink > given a doc without a deeplink field > then normalizes to an empty string', async () => {
       involveService.createAffiliate.mockResolvedValue({});
 
@@ -248,6 +274,48 @@ describe('InvolveAffiliateProvider', () => {
         'https://invol.co/campaign',
       ),
     ).toBe(false);
+  });
+
+  describe('readCachedDestinationLink (#3054 review round 2)', () => {
+    it('readCachedDestinationLink > given a cached row for the destination > then reads it through the observe-only service read and keeps its tap recorder', async () => {
+      const recordTap = jest.fn();
+      involveService.readCachedDestinationForUser.mockResolvedValue({
+        deeplink: 'https://go.invol.co/legacy',
+        recordTap,
+      });
+
+      const result = await provider.readCachedDestinationLink({
+        userId: 'user-4',
+        offerId: 1,
+        merchantId: 2,
+        targetUrl: 'https://shop.example/shop/now',
+      });
+
+      expect(involveService.readCachedDestinationForUser).toHaveBeenCalledWith(
+        {
+          offer_id: 1,
+          merchant_id: 2,
+          deeplink: 'https://shop.example/shop/now',
+        },
+        'user-4',
+      );
+      expect(result).toEqual({
+        deeplink: 'https://go.invol.co/legacy',
+        recordTap,
+      });
+    });
+
+    it('readCachedDestinationLink > given nothing cached > then resolves null', async () => {
+      involveService.readCachedDestinationForUser.mockResolvedValue(null);
+
+      await expect(
+        provider.readCachedDestinationLink({
+          userId: 'user-5',
+          offerId: 1,
+          merchantId: 2,
+        }),
+      ).resolves.toBeNull();
+    });
   });
 
   describe('refreshOffer', () => {

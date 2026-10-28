@@ -480,6 +480,34 @@ export class OptimiseService {
   }
 
   /**
+   * #3054: the observe-only read the Shop now page fallback uses. The identity is
+   * the one createTrackingLink reuses. Nothing is minted and no tap time is written.
+   */
+  async readCachedDestinationLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl: string;
+  }): Promise<{ deeplink: string; recordTap?: () => void } | null> {
+    const existing = await this.deeplinkModel
+      .findOne({
+        source: 'optimise',
+        user_id: new Types.ObjectId(req.userId),
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        destination_hash: this.destinationHash(req.targetUrl),
+      })
+      .lean()
+      .exec();
+    if (!existing?.deeplink) return null;
+    return {
+      deeplink: existing.deeplink,
+      // #3054 (R2-L3): best effort, and only a mint-path fallback calls it.
+      recordTap: () => this.appendTapTime(existing._id),
+    };
+  }
+
+  /**
    * Mint (or reuse) a user-scoped Optimise tracking link. Reuse-first on the
    * shared Deeplink identity to avoid burning the 5rpm budget. The GoGoCash
    * userId is appended as `uid=` so it surfaces in the conversion's
