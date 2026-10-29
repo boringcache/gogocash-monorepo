@@ -233,6 +233,78 @@ describe('programme intake rules (#3884)', () => {
       });
     });
 
+    describe('review 4419: shapes that must not read as a clean Yes', () => {
+      const UNCLEAN_4419: string[] = [
+        'Allowed promotion methods:\n- <s>Cashback</s>\n- Coupons',
+        '<p>Allowed:</p><ul><li><del>Cashback</del></li><li>Coupons</li></ul>',
+        'Allowed: <strike>Cashback</strike>, Coupons',
+        'Allowed:\n- <span style="text-decoration: line-through">Cashback</span>\n- Coupons',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are prohibited for this campaign',
+        'Allowed: Cashback, Coupons\nAll of the above are subject to approval',
+        'Allowed with advertiser consent, allowed methods:\n- Cashback',
+        'Allowed with advertiser consent, allowed methods: Cashback, Coupons',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nProhibited: all of the above',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nNot allowed',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nNot allowed\n\n- Email',
+        'Allowed promotion methods\n- Cashback\n- Coupons\nAll of the above are prohibited for this campaign',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are pro' +
+          String.fromCharCode(0x00ad) +
+          'hibited',
+        'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media\nAll of the above are prohibited',
+        'Allowed promotion methods:\n- Cashback\n- Coupons\nAll of the above are prohibited\nContact your account manager for details',
+        'Allowed: Cashback, Coupons\nProhibited unless approved in writing\nContact us for details',
+        'Allowed:\n- <s class="old">Cashback</s>\n- Coupons',
+        'Allowed:\n- <S>Cashback</S>\n- Coupons',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: all of the above',
+        'Allowed promotion methods: Cashback, Coupons\nNot allowed: any of the above without approval',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: anything not listed above',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited: the methods mentioned',
+        'Allowed promotion methods: Cashback, Coupons\nNot allowed: these methods for brand keywords',
+      ];
+
+      it.each(UNCLEAN_4419)('Involve: %j is not brought in', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: false,
+        });
+      });
+    });
+
+    describe('review 4419: realistic positives born Yes', () => {
+      const CLEAN_4419: string[] = [
+        'Allowed:\n- Cash' + String.fromCharCode(0x2013) + 'back\n- Coupons',
+        'Allowed:\n- Cash' + String.fromCharCode(0x2011) + 'back\n- Coupons',
+        'Allowed:\n- Cash' + String.fromCharCode(0x00ad) + 'back\n- Coupons',
+        'Allowed promotion methods:\n- Sub-network\n- Cashback',
+        'Allowed promotion methods:\n- Incentivised traffic / Loyalty\n- Cashback',
+        'Allowed promotion methods:\n- Extension & Software\n- Cashback',
+        'Allowed promotion methods:\n- Push notifications\n- Search engine marketing\n- Promo codes\n- Cashback',
+        'Allowed promotion methods' +
+          String.fromCharCode(0xff1a) +
+          '\n- Cashback\n- Coupons',
+        'Allowed promotion methods:\n- <span class="x">Cashback</span>\n- <strong>Coupons</strong>',
+        'Allowed Promotion Methods: Cashback, Coupons\nProhibited Promotion Methods: Email',
+        '<p><b>Allowed Promotion Methods</b><br>Cashback<br>Coupons</p><p><b>Prohibited Promotion Methods</b><br>Sub-network</p>',
+        'Allowed Promotion Methods:\n- Cashback\n- Coupons\nNot Allowed\n- Social Media',
+        'Allowed: Cashback\nNot allowed: Email',
+        'Allowed promotion methods:\n- Incentivized subnetwork\n- Cashback',
+        'Allowed promotion methods:\n- Extensions\n- Search engines\n- Promos\n- Push notification\n- Cashback',
+        'Allowed: Cashback, Coupons\n\nCommission is paid only on validated orders',
+        'Allowed promotion methods:\n- Cashback\nProhibited promotion methods:\nAny method that is not listed above',
+        'Allowed promotion methods: Cashback\nAllowed traffic sources: Social media',
+        'Allowed promotion methods:\n- Cashback\nRestricted\n- Email',
+        'Allowed promotion methods: Cashback, Coupons\nProhibited promotion methods: sharing links in chat apps such as LINE groups',
+        '<p>Allowed promotion methods: Cashback, Coupons</p><p>Prohibited promotion methods: sharing links in chat apps such as LINE groups</p>',
+        'Allowed Promotion Methods: Cashback, Coupons\nProhibited Promotion Methods: Brand bidding',
+      ];
+
+      it.each(CLEAN_4419)('Involve: %j is born answered Yes', (description) => {
+        expect(involveProgrammeIntake({ description }, ON)).toEqual({
+          insert: true,
+          cashbackAllowed: true,
+        });
+      });
+    });
+
     it('AccessTrade: an affiliated campaign is brought in unanswered', () => {
       expect(accesstradeProgrammeIntake(true, ON)).toEqual({
         insert: true,
