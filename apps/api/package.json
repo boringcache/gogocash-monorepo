@@ -53,6 +53,7 @@
     "backfill:conversion-userid:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-userid.ts --dry-run",
     "backfill:rejection-reason-types": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-rejection-reason-types.ts",
     "backfill:conversion-order-number-keys": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-conversion-order-number-keys.ts",
+    "backfill:provider-shop": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-provider-shop.ts",
     "backfill:referral-codes": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts",
     "backfill:referral-codes:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-referral-codes.ts --dry-run",
     "sync:payout-records": "node -r ./scripts/register-swc-runtime.cjs scripts/sync-payout-records.ts",
