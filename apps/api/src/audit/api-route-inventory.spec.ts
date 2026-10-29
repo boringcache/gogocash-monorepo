@@ -806,12 +806,16 @@ describe('API route inventory', () => {
       //   POST /auth/reauth/add-sign-in, described above.
       // +1 path / +1 total / +1 role_gated 2026-10-29 (#4069 S1c): GET
       //   /admin/members/{userId}/billing, described above.
-      total: 654,
+      // +1 path / +1 total / +1 role_gated 2026-10-29 (#3108 slice 3):
+      //   GET /admin/money-operations/unclaimed, `viewer`, HQ-only, read only.
+      //   The held untagged Involve orders with no member, and the missing-order
+      //   claims that name their order numbers. Reads at most one page.
+      total: 655,
       controllers: 110,
-      paths: 565,
+      paths: 566,
       public: 97,
       authenticated: 147,
-      role_gated: 397,
+      role_gated: 398,
       partner_scoped: 1,
       internal: 12,
     });
@@ -887,6 +891,8 @@ describe('API route inventory', () => {
     const admin = ['AuthAdminGuard', 'RolesGuard'];
     for (const [method, path, role] of [
       ['GET', '/admin/money-operations/held-conversions', 'viewer'],
+      // #3108 slice 3: the read-only Unclaimed list.
+      ['GET', '/admin/money-operations/unclaimed', 'viewer'],
       ['POST', '/admin/money-operations/held-conversions/preview', 'approver'],
       ['POST', '/admin/money-operations/held-conversions/decide', 'approver'],
       ['GET', '/admin/money-operations/mycashback/stranded', 'approver'],
