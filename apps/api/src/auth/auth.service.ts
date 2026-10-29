@@ -44,6 +44,7 @@ import {
 } from './firebase-secondary-login';
 import { firebaseLoginPredatesRevocation } from './firebase-session-revocation';
 import {
+  currentPasswordLoginOf,
   oldPasswordLoginsOf,
   passwordSignInRetired,
 } from './retired-password-login';
@@ -1074,6 +1075,7 @@ export class AuthService {
           userId: user._id.toString(),
           session_version: readUserSessionVersion(user),
           firebaseId: user.id_firebase,
+          passwordLoginId: currentPasswordLoginOf(user),
         });
         return {
           user,
@@ -1200,6 +1202,7 @@ export class AuthService {
         userId: user._id.toString(),
         session_version: readUserSessionVersion(user),
         firebaseId: user.id_firebase,
+        passwordLoginId: currentPasswordLoginOf(user),
       });
       return {
         user,
@@ -3553,6 +3556,7 @@ export class AuthService {
   async generateToken(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }) {
     const jwtSecret = process.env.JWT_SECRET;
@@ -3572,6 +3576,7 @@ export class AuthService {
   async generateRefreshToken(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }): Promise<string> {
     const jwtSecret = process.env.JWT_SECRET;
@@ -3597,6 +3602,7 @@ export class AuthService {
   async issueSessionTokens(payload: {
     userId: string;
     firebaseId: string;
+    passwordLoginId?: string;
     session_version?: number;
   }): Promise<{ token: string; refresh_token: string }> {
     const session_version =
@@ -3605,6 +3611,12 @@ export class AuthService {
         : readSessionVersionValue(payload.session_version);
     const claims = {
       firebaseId: payload.firebaseId,
+      // #3664: the account's current password login ('' = none), written only by
+      // signInFirebase and refreshSession for the app's change-password row; the
+      // API never reads it back.
+      ...(payload.passwordLoginId === undefined
+        ? {}
+        : { passwordLoginId: payload.passwordLoginId }),
       session_version,
       userId: payload.userId,
     };
@@ -3788,6 +3800,7 @@ export class AuthService {
       userId: user._id.toString(),
       session_version: readUserSessionVersion(user),
       firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
+      passwordLoginId: currentPasswordLoginOf(user),
     });
     // #1496 — the controller links X-PDPA-Consent-ID to this owner and then
     // strips userId from the response, so the wire contract is unchanged.
