@@ -95,11 +95,13 @@ import {
 } from "@/lib/productTypeDraft";
 import { appendCashbackPatchFields } from "@/lib/offerCashbackSave";
 import {
-  isMaxCapDraft,
   MAX_CAP_OFF_COPY,
   MAX_CAP_REQUIRED_MESSAGE,
+  MAX_CAP_USE_DOT_MESSAGE,
   maxCapCurrency,
+  maxCapHasComma,
   parseMaxCapAmount,
+  takeMaxCapTyped,
 } from "@/lib/offerMaxCap";
 import {
   SHOPBACK_CAVEAT_LABELS,
@@ -1816,7 +1818,12 @@ const FormOffer = ({
       if (maxCapOn) {
         const typed = parseMaxCapAmount(maxCapText);
         if (typed == null) {
-          setCashbackSaveError(MAX_CAP_REQUIRED_MESSAGE);
+          // A comma is never a digit or a dot: it gets its own message.
+          setCashbackSaveError(
+            maxCapHasComma(maxCapText)
+              ? MAX_CAP_USE_DOT_MESSAGE
+              : MAX_CAP_REQUIRED_MESSAGE,
+          );
           return;
         }
         maxCapToSave = typed;
@@ -3392,10 +3399,14 @@ const FormOffer = ({
                                     ariaLabel="Max cap amount"
                                     value={maxCapText}
                                     onChange={(e) => {
-                                      const v = e.target.value.trim();
-                                      // Digits and one dot: up to 7 digits and 2 decimals.
-                                      if (!isMaxCapDraft(v)) return;
-                                      setMaxCapText(v);
+                                      // Digits and one dot: up to 7 digits and 2
+                                      // decimals. A comma is shown as typed and
+                                      // refused on Save.
+                                      const next = takeMaxCapTyped(
+                                        maxCapText,
+                                        e.target.value.trim(),
+                                      );
+                                      setMaxCapText(next);
                                     }}
                                     disabled={isLoading}
                                   />
@@ -3407,6 +3418,11 @@ const FormOffer = ({
                                   {capCurrency}
                                 </span>
                               </div>
+                              {maxCapHasComma(maxCapText) ? (
+                                <p className="text-head-sm mt-1.5 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+                                  {MAX_CAP_USE_DOT_MESSAGE}
+                                </p>
+                              ) : null}
                               <p className="text-head-sm-desc mt-1.5 text-gray-600 dark:text-gray-400">
                                 THB when the shop pays in THB, USD for any other
                                 currency.
