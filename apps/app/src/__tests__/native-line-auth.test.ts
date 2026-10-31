@@ -277,7 +277,26 @@ describe("nativeLineAuth", () => {
       ]);
     });
 
-    it("already signed in with LINE (a cleanup pending) > the LINE session is not logged out, before or after", async () => {
+    it("PIN (#3670): the cleanup mark is set before LINE opens", async () => {
+      configureLine();
+      let markWhenLineOpened: string | undefined;
+      login.mockImplementation(async () => {
+        markWhenLineOpened = secureStoreItems.get(
+          NATIVE_LINE_CLEANUP_PENDING_KEY,
+        );
+        return {
+          accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+          userProfile: { userId: "U123" },
+        };
+      });
+      const { requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      await expect(requestNativeLineIdToken()).resolves.toBe(ID_TOKEN);
+      expect(markWhenLineOpened).toBe("1");
+    });
+
+    it("a LINE session an earlier LINE login left (cleanup pending) > revoked before LINE opens, as sign-in does, and marked again for this login", async () => {
       configureLine();
       secureStoreItems.set(NATIVE_LINE_CLEANUP_PENDING_KEY, "1");
       login.mockResolvedValue({
@@ -288,7 +307,26 @@ describe("nativeLineAuth", () => {
         await import("@mobile/auth/nativeLineAuth");
 
       await expect(requestNativeLineIdToken()).resolves.toBe(ID_TOKEN);
-      expect(logout).not.toHaveBeenCalled();
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(logout.mock.invocationCallOrder[0]).toBeLessThan(
+        login.mock.invocationCallOrder[0],
+      );
+      expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
+    });
+
+    it("PIN (#3670): that revoke fails > the proof login still runs, and the mark stays", async () => {
+      configureLine();
+      secureStoreItems.set(NATIVE_LINE_CLEANUP_PENDING_KEY, "1");
+      logout.mockRejectedValueOnce(new Error("LINE logout failed"));
+      login.mockResolvedValue({
+        accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+        userProfile: { userId: "U123" },
+      });
+      const { requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      await expect(requestNativeLineIdToken()).resolves.toBe(ID_TOKEN);
+      expect(login).toHaveBeenCalledTimes(1);
       expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
     });
 
@@ -324,6 +362,8 @@ describe("nativeLineAuth", () => {
           NativeLineSignInCancelledError,
         );
         expect(logout).not.toHaveBeenCalled();
+        // PIN (#3670): the mark set before LINE opened stays after a closed login.
+        expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
       },
     );
 
@@ -337,6 +377,293 @@ describe("nativeLineAuth", () => {
         NativeLineNotConfiguredError,
       );
       expect(lifecycleEvents).not.toContain("line-sdk-root-import");
+      expect(login).not.toHaveBeenCalled();
+      // PIN (#3670): nothing is stored when LINE cannot run.
+      expect(secureStoreItems.size).toBe(0);
+    });
+
+    it("PIN (#3670): Android without line in EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS > not configured: LINE never opens and nothing is stored", async () => {
+      vi.stubEnv("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS", "google");
+      vi.stubEnv("EXPO_PUBLIC_LINE_CHANNEL_ID", "2008237916");
+      const { NativeLineNotConfiguredError, requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      await expect(requestNativeLineIdToken()).rejects.toBeInstanceOf(
+        NativeLineNotConfiguredError,
+      );
+      expect(setup).not.toHaveBeenCalled();
+      expect(login).not.toHaveBeenCalled();
+      expect(secureStoreItems.size).toBe(0);
+    });
+
+    it("PIN (#3670): a GoGoCash logout while the proof login is open waits for it, then revokes LINE (the provider queue)", async () => {
+      configureLine();
+      const events: string[] = [];
+      let finishLogin: () => void = () => {};
+      login.mockImplementation(async () => {
+        events.push("login-start");
+        await new Promise<void>((resolve) => {
+          finishLogin = resolve;
+        });
+        events.push("login-end");
+        return {
+          accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+          userProfile: { userId: "U123" },
+        };
+      });
+      logout.mockImplementation(async () => {
+        events.push("logout");
+      });
+      const { requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+      const { clearLineAuthState } = await import("@mobile/auth/lineLogin");
+
+      const proof = requestNativeLineIdToken();
+      await vi.waitFor(() => expect(events).toEqual(["login-start"]));
+      const signOut = clearLineAuthState();
+      // Long enough for a logout outside the queue to reach LINE's SDK.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(logout).not.toHaveBeenCalled();
+
+      finishLogin();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      await expect(signOut).resolves.toBeUndefined();
+      expect(events).toEqual(["login-start", "login-end", "logout"]);
+    });
+  });
+
+  describe("logoutNativeLineAfterProof: LINE's own session goes once the proof request settled (#3670)", () => {
+    const ID_TOKEN = "line-header.line-payload.line-signature";
+
+    it("no newer LINE login > the release revokes the proof's session, and clears the mark", async () => {
+      configureLine();
+      login.mockResolvedValue({
+        accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+        userProfile: { userId: "U123" },
+      });
+      const { logoutNativeLineAfterProof, requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      await expect(logoutNativeLineAfterProof(proof)).resolves.toBeUndefined();
+      expect(setup).toHaveBeenCalledWith({ channelId: "2008237916" });
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(secureStoreItems.has(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe(false);
+    });
+
+    it("LINE's logout fails > it never rejects, and the mark stays for the next logout", async () => {
+      configureLine();
+      login.mockResolvedValue({
+        accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+        userProfile: { userId: "U123" },
+      });
+      const { logoutNativeLineAfterProof, requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      logout.mockRejectedValueOnce(new Error("LINE logout failed"));
+
+      await expect(logoutNativeLineAfterProof(proof)).resolves.toBeUndefined();
+      expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
+    });
+
+    it("a proof login still open > it waits for it (the provider queue)", async () => {
+      configureLine();
+      const events: string[] = [];
+      let finishLogin: () => void = () => {};
+      login.mockImplementation(async () => {
+        events.push("login-start");
+        await new Promise<void>((resolve) => {
+          finishLogin = resolve;
+        });
+        events.push("login-end");
+        return {
+          accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+          userProfile: { userId: "U123" },
+        };
+      });
+      logout.mockImplementation(async () => {
+        events.push("logout");
+      });
+      const { logoutNativeLineAfterProof, requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await vi.waitFor(() => expect(events).toEqual(["login-start"]));
+      const release = logoutNativeLineAfterProof(proof);
+      // Long enough for a logout outside the queue to reach LINE's SDK.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(logout).not.toHaveBeenCalled();
+
+      finishLogin();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      await expect(release).resolves.toBeUndefined();
+      expect(events).toEqual(["login-start", "login-end", "logout"]);
+      expect(secureStoreItems.has(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe(false);
+    });
+
+    it("F3 (#3670 review): a proof whose request settles after a newer LINE sign-in began does not revoke that sign-in's session", async () => {
+      configureLine();
+      login
+        .mockResolvedValueOnce({
+          accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+          userProfile: { userId: "U123" },
+        })
+        .mockResolvedValueOnce({
+          accessToken: { accessToken: "line-access-token-2" },
+          userProfile: { displayName: "Mina", userId: "U123" },
+        });
+      const {
+        logoutNativeLineAfterProof,
+        requestNativeLineIdToken,
+        signInWithNativeLine,
+      } = await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).resolves.toBe(ID_TOKEN);
+      // A newer LINE sign-in begins while this proof's request is still out.
+      await expect(signInWithNativeLine()).resolves.toMatchObject({
+        accessToken: "line-access-token-2",
+      });
+      logout.mockClear();
+
+      await expect(logoutNativeLineAfterProof(proof)).resolves.toBeUndefined();
+      expect(logout).not.toHaveBeenCalled();
+    });
+
+    it("F3 (#3670 review): a proof whose request settles after another proof began does not revoke that proof's session", async () => {
+      configureLine();
+      login
+        .mockResolvedValueOnce({
+          accessToken: { accessToken: "line-access-token", idToken: ID_TOKEN },
+          userProfile: { userId: "U123" },
+        })
+        .mockResolvedValueOnce({
+          accessToken: {
+            accessToken: "line-access-token-2",
+            idToken: "line-header.line-payload.second-signature",
+          },
+          userProfile: { userId: "U123" },
+        });
+      const { logoutNativeLineAfterProof, requestNativeLineIdToken } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      const first = requestNativeLineIdToken();
+      await expect(first).resolves.toBe(ID_TOKEN);
+      await expect(requestNativeLineIdToken()).resolves.toBe(
+        "line-header.line-payload.second-signature",
+      );
+      logout.mockClear();
+
+      await expect(logoutNativeLineAfterProof(first)).resolves.toBeUndefined();
+      expect(logout).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("F1 (#3670 review): Android's no-token logout answer is no session", () => {
+    const noToken = () =>
+      Object.assign(new Error("access token is null"), {
+        code: "INTERNAL_ERROR",
+      });
+    const cancelled = () =>
+      Object.assign(new Error("Login was cancelled by the user"), {
+        code: "LOGIN_CANCELLED",
+      });
+
+    it("a pending mark and the no-token answer > the mark clears, and the logout does not throw", async () => {
+      configureLine();
+      secureStoreItems.set(NATIVE_LINE_CLEANUP_PENDING_KEY, "1");
+      logout.mockRejectedValueOnce(noToken());
+      const { logoutNativeLineSdk } =
+        await import("@mobile/auth/nativeLineSdkClient");
+
+      await expect(logoutNativeLineSdk()).resolves.toBeUndefined();
+      expect(secureStoreItems.has(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe(false);
+    });
+
+    it("a closed Confirm with LINE, then its release > no cleanup mark is left", async () => {
+      configureLine();
+      login.mockRejectedValueOnce(cancelled());
+      logout.mockRejectedValue(noToken());
+      const {
+        NativeLineSignInCancelledError,
+        logoutNativeLineAfterProof,
+        requestNativeLineIdToken,
+      } = await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).rejects.toBeInstanceOf(
+        NativeLineSignInCancelledError,
+      );
+      await expect(logoutNativeLineAfterProof(proof)).resolves.toBeUndefined();
+      expect(secureStoreItems.has(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe(false);
+    });
+
+    it("the native LINE sign-in after that release > reaches LINE's login", async () => {
+      configureLine();
+      login.mockRejectedValueOnce(cancelled()).mockResolvedValueOnce({
+        accessToken: { accessToken: "line-access-token" },
+        userProfile: { displayName: "Mina", userId: "U123" },
+      });
+      logout.mockRejectedValue(noToken());
+      const {
+        NativeLineSignInCancelledError,
+        logoutNativeLineAfterProof,
+        requestNativeLineIdToken,
+        signInWithNativeLine,
+      } = await import("@mobile/auth/nativeLineAuth");
+
+      const proof = requestNativeLineIdToken();
+      await expect(proof).rejects.toBeInstanceOf(
+        NativeLineSignInCancelledError,
+      );
+      await logoutNativeLineAfterProof(proof);
+      await expect(signInWithNativeLine()).resolves.toMatchObject({
+        accessToken: "line-access-token",
+        profile: { userId: "U123" },
+      });
+      expect(login).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["a network error", new Error("Network request failed")],
+      [
+        "INTERNAL_ERROR with another message",
+        Object.assign(new Error("Something else failed"), {
+          code: "INTERNAL_ERROR",
+        }),
+      ],
+      [
+        "the no-token message under another code",
+        Object.assign(new Error("access token is null"), {
+          code: "NETWORK_ERROR",
+        }),
+      ],
+    ])(
+      "PIN (#3670 review): a LINE logout that fails with %s > it still throws, and the mark stays",
+      async (_name, error) => {
+        configureLine();
+        secureStoreItems.set(NATIVE_LINE_CLEANUP_PENDING_KEY, "1");
+        logout.mockRejectedValueOnce(error);
+        const { logoutNativeLineSdk } =
+          await import("@mobile/auth/nativeLineSdkClient");
+
+        await expect(logoutNativeLineSdk()).rejects.toBe(error);
+        expect(secureStoreItems.get(NATIVE_LINE_CLEANUP_PENDING_KEY)).toBe("1");
+      },
+    );
+
+    it("PIN (#3670 review): sign-in stays fail-closed: its pre-logout throws on a network error, and LINE does not open", async () => {
+      configureLine();
+      secureStoreItems.set(NATIVE_LINE_CLEANUP_PENDING_KEY, "1");
+      const networkError = new Error("Network request failed");
+      logout.mockRejectedValueOnce(networkError);
+      const { signInWithNativeLine } =
+        await import("@mobile/auth/nativeLineAuth");
+
+      await expect(signInWithNativeLine()).rejects.toBe(networkError);
       expect(login).not.toHaveBeenCalled();
     });
   });

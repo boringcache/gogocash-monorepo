@@ -25,6 +25,7 @@ import {
 import { isNativeFacebookSignInEnabled } from "@mobile/auth/nativeFacebookAuth";
 import {
   isNativeLineSignInEnabled,
+  logoutNativeLineAfterProof,
   requestNativeLineIdToken,
 } from "@mobile/auth/nativeLineAuth";
 import {
@@ -76,8 +77,13 @@ function stepUpActionsFor(
   return {
     email,
     phone,
-    start: (sendSms) =>
-      createAddSignInStepUpFlow({
+    start: (sendSms) => {
+      // #3670 review F3: this sheet's release logs out only the LINE login its
+      // own sign-in began, and only while no newer LINE login has begun. The
+      // sheet runs one call at a time (its inFlightRef), so the last sign-in
+      // made by this flow is the one its release belongs to.
+      let proofLogin: Promise<string> | null = null;
+      return createAddSignInStepUpFlow({
         accountDataSource: env.accountDataSource,
         apiUrl: env.apiUrl,
         confirmSms: async (confirmation, code, options) =>
@@ -131,10 +137,18 @@ function stepUpActionsFor(
         // #3670 s3a: MiniPay signs the proof nonce; nothing is kept.
         signWithMiniPay: (nonce) => signMiniPayReauthMessage(nonce),
         // #3670 s3b: a proof-only LINE login; only its ID token comes back.
-        signInWithLine: async () => ({
-          idToken: await requestNativeLineIdToken(),
-        }),
-      }),
+        signInWithLine: async () => {
+          proofLogin = requestNativeLineIdToken();
+          return { idToken: await proofLogin };
+        },
+        // #3670: that login's own LINE session goes once the proof request
+        // has settled; best effort, it never rejects.
+        releaseLine: () =>
+          proofLogin
+            ? logoutNativeLineAfterProof(proofLogin)
+            : Promise.resolve(),
+      });
+    },
   };
 }
 
