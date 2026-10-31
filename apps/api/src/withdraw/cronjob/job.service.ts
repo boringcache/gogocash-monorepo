@@ -37,6 +37,7 @@ import {
   awaitingPartnerPaymentMongoMatch,
   decideInvolveReRead,
   finalStatusWindowOpen,
+  hasOpenTakeBackDate,
   involveCohortRange,
   involveCohortsBetween,
   isAwaitingPartnerPayment,
@@ -87,6 +88,13 @@ export type ReconcileInvolveHistoricalCohortsOptions = {
    * still follow the older-month rules and the time budget.
    */
   cohorts?: string[];
+  /**
+   * #3107: Admin Refresh from partner (and its preview) re-reads an order
+   * with an open take-back at any age. The nightly cron and the CLI do not
+   * set this, so an old take-back still leaves the until-paid pass after 90
+   * days. A plain final row in the same month stays outside the lookback.
+   */
+  reReadOpenTakeBack?: boolean;
   /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxOlderCohortsPerRun}. */
   maxOlderCohorts?: number;
   /** Overrides {@link INVOLVE_RECONCILIATION_BOUNDS.maxPagesPerCohort}. */
@@ -204,8 +212,10 @@ const INVOLVE_SOURCE_MATCH = { $in: ['involve', null] };
 type StoredInvolveRow = {
   status: unknown;
   changedAt: unknown;
-  /** #3107: approved and still waiting for Involve's payment. */
+  /** #3107: approved and still waiting for Involve's payment (false when the run does not re-read waiting rows). */
   awaitingPayment: boolean;
+  /** #3107: `partner_reversal_open_at` is a real Date. A string marker does not count. */
+  openTakeBack: boolean;
 };
 
 /**
@@ -601,7 +611,9 @@ export class JobService {
       : [];
     const awaitingPaymentCohorts = untilPaid
       ? await lookup('awaiting_payment', () =>
-          this.listInvolveCohortsMatching(awaitingPartnerPaymentMongoMatch()),
+          this.listInvolveCohortsMatching(
+            awaitingPartnerPaymentMongoMatch(now),
+          ),
         )
       : [];
     if (untilPaid) {
@@ -774,8 +786,11 @@ export class JobService {
           // is open is re-read too. The recent window re-reads every row.
           statusWindowsAt: byStatus && !cohortInLookback ? now : undefined,
           // #3107: in an older month, an approved row still waiting for
-          // Involve's payment is re-read too.
-          awaitingPaymentRows: untilPaid && !cohortInLookback,
+          // Involve's payment is re-read too, judged at the run's instant.
+          awaitingPaymentAt: untilPaid && !cohortInLookback ? now : undefined,
+          // #3107: Refresh opts in. The nightly cron and the CLI do not, so
+          // an old take-back still leaves the until-paid pass after 90 days.
+          reReadOpenTakeBack: options.reReadOpenTakeBack === true,
         });
         results.push(result);
         totalIngested += result.ingested;
@@ -838,7 +853,9 @@ export class JobService {
    * partner" screen). It uses the same partner read, the same lookback and the
    * same per-row rule ({@link decideInvolveReRead}), so a row the apply would
    * skip as a backwards move, or as never stored before the floor (#4157), is
-   * reported as skipped here too. Nothing is
+   * reported as skipped here too. An order with an open take-back is
+   * classified as the Refresh apply classifies it: re-read at any age, while
+   * a plain final row in an older month stays outside the lookback. Nothing is
    * written. At most `maxPages` pages of 100 rows are read; a preview that
    * stopped there says so.
    */
@@ -885,7 +902,7 @@ export class JobService {
           decision: decideInvolveReRead(
             storedStatus,
             row.conversion_status,
-            cohortInLookback,
+            cohortInLookback || storedRow?.openTakeBack === true,
             this.neverStoredCohort(storedRow, cohort),
           ),
         });
@@ -908,8 +925,10 @@ export class JobService {
       deadline?: number;
       /** #3110: judge each final row's own status window at this instant. */
       statusWindowsAt?: Date;
-      /** #3107: also re-read a final row that is approved and still waiting for Involve's payment. */
-      awaitingPaymentRows?: boolean;
+      /** #3107: also re-read a final row that is approved and still waiting for Involve's payment, judged at this instant. */
+      awaitingPaymentAt?: Date;
+      /** #3107: Refresh re-reads an open take-back at any age. Nightly and CLI leave this unset. */
+      reReadOpenTakeBack?: boolean;
     },
   ): Promise<InvolveCohortReconciliation> {
     const { start_date: start, end_date: end } = involveCohortRange(cohort);
@@ -960,6 +979,7 @@ export class JobService {
         const stored = await this.storedInvolveRows(
           rows,
           limits.cohortInLookback,
+          limits.awaitingPaymentAt,
         );
         for (const row of rows) {
           const storedRow = stored.get(storedRowKey(row.conversion_id));
@@ -974,8 +994,10 @@ export class JobService {
                   storedRow?.changedAt,
                   statusWindowsAt,
                 )) ||
-              (limits.awaitingPaymentRows === true &&
-                storedRow?.awaitingPayment === true),
+              (limits.awaitingPaymentAt !== undefined &&
+                storedRow?.awaitingPayment === true) ||
+              (limits.reReadOpenTakeBack === true &&
+                storedRow?.openTakeBack === true),
             this.neverStoredCohort(storedRow, cohort),
           );
           if (decision === 'skip_never_stored_before_floor') {
@@ -1102,6 +1124,7 @@ export class JobService {
   private async storedInvolveRows(
     rows: ReadonlyArray<Record<string, unknown>>,
     cohortInLookback: boolean,
+    awaitingPaymentAt?: Date,
   ): Promise<Map<string, StoredInvolveRow>> {
     const statuses = new Map<string, StoredInvolveRow>();
     if (!this.conversionModel) {
@@ -1133,6 +1156,8 @@ export class JobService {
           // #3107: payouts GoGoCash minted are never waiting for Involve.
           offer_name: 1,
           quest_synthetic_reward: 1,
+          // #3107 D3-B: an old take-back leaves the until-paid re-read.
+          partner_reversal_open_at: 1,
         },
       )
       .lean<Array<Record<string, unknown>>>()
@@ -1141,7 +1166,10 @@ export class JobService {
       statuses.set(storedRowKey(row.conversion_id), {
         status: row.conversion_status,
         changedAt: row.updatedAt,
-        awaitingPayment: isAwaitingPartnerPayment(row),
+        awaitingPayment:
+          awaitingPaymentAt !== undefined &&
+          isAwaitingPartnerPayment(row, awaitingPaymentAt),
+        openTakeBack: hasOpenTakeBackDate(row.partner_reversal_open_at),
       });
     }
     return statuses;
