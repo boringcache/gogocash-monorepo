@@ -381,6 +381,7 @@ describe('AdminService', () => {
     topBrandConfigModel = {
       updateOne: jest.fn().mockResolvedValue({ acknowledged: true }),
       findOne: jest.fn().mockReturnValue(makeQuery(null)),
+      findOneAndUpdate: jest.fn().mockReturnValue(makeQuery(null)),
     };
     landingRailConfigModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
@@ -8543,7 +8544,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(projectedRead(hiddenByPartner));
         offerModel.findByIdAndUpdate.mockReturnValue(
           makeQuery({ _id: offerId }),
@@ -8849,7 +8850,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(
           projectedRead({
             ...storedAccesstradeLink,
@@ -9118,7 +9119,7 @@ describe('AdminService', () => {
         topBrandConfigModel.findOne.mockReturnValue(
           makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
         );
-        topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
         offerModel.findById.mockReturnValue(
           makeQuery({
             _id: offerId,
@@ -9468,7 +9469,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(
         makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
       );
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.updateOffer(offerId, {
         offer_name_display: 'Makro PRO',
@@ -9504,7 +9505,7 @@ describe('AdminService', () => {
       topBrandConfigModel.findOne.mockReturnValue(
         makeQuery({ brands: [], brandsDesktop: [], brandsMobile: [] }),
       );
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.updateOffer(offerId, {
         offer_name_display: 'Central',
@@ -10908,7 +10909,7 @@ describe('AdminService', () => {
       });
 
       it('records both device lists and the lists they replaced, with names', async () => {
-        topBrandConfigModel.findOne.mockReturnValue(
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
           makeQuery({
             brandsDesktop: [{ offerId: offerA, cashback: '' }],
             brandsMobile: [{ offerId: offerB, cashback: '' }],
@@ -10939,18 +10940,15 @@ describe('AdminService', () => {
             }),
           }),
         );
-        expect(topBrandConfigModel.findOne.mock.calls[0][0]).toBe(
-          topBrandConfigModel.updateOne.mock.calls[0][0],
-        );
-        expect(
-          topBrandConfigModel.findOne.mock.invocationCallOrder[0],
-        ).toBeLessThan(
-          topBrandConfigModel.updateOne.mock.invocationCallOrder[0],
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledWith(
+          {},
+          expect.objectContaining({ $set: expect.any(Object) }),
+          { upsert: true, returnDocument: 'before' },
         );
       });
 
       it('records a plain list for both devices, against the legacy previous list', async () => {
-        topBrandConfigModel.findOne.mockReturnValue(
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
           makeQuery({ brands: [{ offerId: offerB, cashback: '' }] }),
         );
 
@@ -10988,6 +10986,75 @@ describe('AdminService', () => {
         expect(event.metadata.brands_desktop[0]).not.toHaveProperty('brand_id');
       });
 
+      it('records the market on the activity row when a market is saved (#4176 LOW)', async () => {
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            market: 'VN',
+            brandsDesktop: [{ offerId: offerA, cashback: '' }],
+            brandsMobile: [{ offerId: offerA, cashback: '' }],
+          }),
+        );
+
+        await service.saveTopBrands(
+          {
+            brandsDesktop: [{ offerId: offerB, cashback: '' }],
+            brandsMobile: [{ offerId: offerB, cashback: '' }],
+          },
+          'VN',
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledWith(
+          { market: 'VN' },
+          expect.objectContaining({
+            $set: expect.objectContaining({ market: 'VN' }),
+          }),
+          { upsert: true, returnDocument: 'before' },
+        );
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            metadata: expect.objectContaining({
+              // activityGeoMetadata stores a single market as a string.
+              market: 'VN',
+              brands_desktop: [lazada],
+              brands_mobile: [lazada],
+              previous_brands_desktop: [shopee],
+              previous_brands_mobile: [shopee],
+            }),
+          }),
+        );
+      });
+
+      it('takes the previous lists from the atomic write, not a earlier read (#4176 LOW)', async () => {
+        topBrandConfigModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            brandsDesktop: [{ offerId: offerB, cashback: '' }],
+            brandsMobile: [{ offerId: offerB, cashback: '' }],
+          }),
+        );
+
+        await service.saveTopBrands(
+          {
+            brandsDesktop: [{ offerId: offerA, cashback: '' }],
+            brandsMobile: [{ offerId: offerA, cashback: '' }],
+          },
+          undefined,
+          HQ_ACCESS,
+          actor,
+        );
+
+        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
+        expect(adminActivity.append).toHaveBeenCalledWith(
+          expect.objectContaining({
+            metadata: expect.objectContaining({
+              previous_brands_desktop: [lazada],
+              previous_brands_mobile: [lazada],
+            }),
+          }),
+        );
+      });
+
       it('refuses the save when a name lookup fails, before anything is written', async () => {
         brandModel.find.mockImplementation(() => {
           throw new Error('brand lookup down');
@@ -11004,7 +11071,7 @@ describe('AdminService', () => {
             actor,
           ),
         ).rejects.toThrow('brand lookup down');
-        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
       });
 
@@ -11021,21 +11088,21 @@ describe('AdminService', () => {
             actor,
           ),
         ).rejects.toThrow('brand lookup down');
-        expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
       });
 
       it('reads no previous config and no brand names when there is no actor', async () => {
         await service.saveTopBrands([{ offerId: offerA, cashback: '' }]);
 
-        expect(topBrandConfigModel.findOne).not.toHaveBeenCalled();
         expect(brandModel.find).not.toHaveBeenCalled();
         expect(adminActivity.append).not.toHaveBeenCalled();
+        expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalled();
       });
     });
 
     it('saveTopBrands > given curated brand entries > then it upserts identities without editable cashback', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       const brands = [
         { offerId: 'offer-1', cashback: '12.5%' },
         { offerId: 'offer-2', cashback: '10.0%' },
@@ -11043,9 +11110,9 @@ describe('AdminService', () => {
 
       const result = await service.saveTopBrands(brands);
 
-      expect(topBrandConfigModel.updateOne).toHaveBeenCalledTimes(1);
+      expect(topBrandConfigModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       const [filter, update, opts] =
-        topBrandConfigModel.updateOne.mock.calls[0];
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0];
       expect(filter).toEqual({});
       const persistedBrands = [
         { offerId: 'offer-1', cashback: '' },
@@ -11056,7 +11123,7 @@ describe('AdminService', () => {
         brandsDesktop: persistedBrands,
         brandsMobile: persistedBrands,
       });
-      expect(opts).toEqual({ upsert: true });
+      expect(opts).toEqual({ upsert: true, returnDocument: 'before' });
       expect(result).toEqual({
         success: true,
         brands: persistedBrands,
@@ -11066,20 +11133,20 @@ describe('AdminService', () => {
     });
 
     it('saveTopBrands > given a forged cashback label > then discards it', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
 
       await service.saveTopBrands([
         { offerId: 'offer-1', cashback: 'Up to 2.02%' },
       ]);
 
-      const update = topBrandConfigModel.updateOne.mock.calls[0][1];
+      const update = topBrandConfigModel.findOneAndUpdate.mock.calls[0][1];
       expect(update.$set.brands).toEqual([
         { offerId: 'offer-1', cashback: '' },
       ]);
     });
 
     it('saveTopBrands > derives the canonical Brand id instead of trusting a client value', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       offerModel.find
         .mockReturnValueOnce(
           makeQuery([{ _id: 'offer-1', disabled: false, status: 'approved' }]),
@@ -11105,7 +11172,9 @@ describe('AdminService', () => {
           cashback: '',
         },
       ];
-      expect(topBrandConfigModel.updateOne.mock.calls[0][1].$set).toEqual({
+      expect(
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0][1].$set,
+      ).toEqual({
         brands: persisted,
         brandsDesktop: persisted,
         brandsMobile: persisted,
@@ -11122,7 +11191,7 @@ describe('AdminService', () => {
           })),
         ),
       ).rejects.toMatchObject({ status: 400 });
-      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('#479 saveTopBrands > given a disabled offer id > then rejects before persistence', async () => {
@@ -11133,11 +11202,11 @@ describe('AdminService', () => {
       await expect(
         service.saveTopBrands([{ offerId: 'offer-1', cashback: '' }]),
       ).rejects.toMatchObject({ status: 400 });
-      expect(topBrandConfigModel.updateOne).not.toHaveBeenCalled();
+      expect(topBrandConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('#378 saveTopBrands > given independent device lists > then persists both and mirrors desktop into brands', async () => {
-      topBrandConfigModel.updateOne.mockResolvedValue({ acknowledged: true });
+      topBrandConfigModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
       const brandsDesktop = [
         { offerId: 'd1', cashback: 'x' },
         { offerId: 'd2', cashback: 'y' },
@@ -11154,7 +11223,9 @@ describe('AdminService', () => {
         { offerId: 'd2', cashback: '' },
       ];
       const persistedMobile = [{ offerId: 'm1', cashback: '' }];
-      expect(topBrandConfigModel.updateOne.mock.calls[0][1].$set).toEqual({
+      expect(
+        topBrandConfigModel.findOneAndUpdate.mock.calls[0][1].$set,
+      ).toEqual({
         brands: persistedDesktop,
         brandsDesktop: persistedDesktop,
         brandsMobile: persistedMobile,
