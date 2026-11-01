@@ -106,6 +106,7 @@ import { tryMockAdminV2MoneyHomeRequest } from "@/lib/mockAdminV2MoneyHome";
 import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2SettingsInboxStore";
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
+import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -6654,6 +6655,11 @@ function requiredWritePermission(
   // on that module's envelope.
   if (m === "POST" && joined === "admin/member-merges") return null;
 
+  // #4227: mockShopLinks checks Super Admin with the API's words. Skipping the
+  // fail-closed adminUsers:manage check keeps a viewer/editor on that
+  // module's refusal body instead of the wrong permission message.
+  if (p0 === "admin" && p1 === "shop-links") return null;
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -7130,6 +7136,11 @@ export async function handleMockApiRequest(
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=program-rules:<state>).
   const programmeRulesHit = tryMockProgrammeRulesRequest(input);
   if (programmeRulesHit) return programmeRulesHit;
+
+  // #4227: Marketplace shops (`/admin/shop-links*`) — empty / error / refused
+  // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
+  const shopLinksHit = tryMockShopLinksRequest(input);
+  if (shopLinksHit) return shopLinksHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
