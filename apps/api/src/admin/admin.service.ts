@@ -96,6 +96,14 @@ import {
   diffActivityRecord,
   summarizeActivityChanges,
 } from './activity/admin-activity-changes';
+import {
+  brandIdOf,
+  diffOfferProgrammeFields,
+  offerProgrammeActivityMetadata,
+  OFFER_PROGRAMME_AUDIT_FIELDS,
+  programmeDisplayName,
+  summarizeOfferProgrammeChanges,
+} from './activity/offer-programme-activity';
 import { InvolveService } from 'src/involve/involve.service';
 import { assertCanGrantAdminRole } from './admin-role-grant';
 import {
@@ -2870,6 +2878,26 @@ export class AdminService {
     if (updateData.shop_now_url !== undefined) {
       updateData = await this.withCheckedShopNowUrl(id, updateData);
     }
+    // #3982: before snapshot for programme field history (rates, caps, …).
+    const programmeBefore =
+      actor != null
+        ? await this.offerModel
+            .findById(requireObjectId(id))
+            .select(
+              [
+                '_id',
+                'brand_id',
+                'offer_name',
+                'offer_name_display',
+                'currency',
+                'countries',
+                'countries_iso',
+                ...OFFER_PROGRAMME_AUDIT_FIELDS,
+              ].join(' '),
+            )
+            .lean()
+            .exec()
+        : null;
     const updated = await this.writeOfferUpdate(id, updateData, actor);
     if (memberRateFee !== undefined && actor && updated) {
       await this.flagMemberRateAbovePartner(
@@ -2885,6 +2913,7 @@ export class AdminService {
       // #2874 guard, so every change is in the activity log. Appended after
       // the write, as offer.approved is; a failed append is not swallowed.
       const next = updateData.cashback_allowed === true;
+      const brandId = brandIdOf(programmeBefore ?? {});
       await this.adminActivity.append({
         actor_type: 'admin',
         actor_id: actor.id,
@@ -2897,10 +2926,75 @@ export class AdminService {
           ...activityGeoMetadata(cashbackChange.markets, access),
           cashback_allowed_before: cashbackChange.stored,
           cashback_allowed: next,
+          ...(brandId ? { brand_id: brandId, subject_ids: [brandId] } : {}),
         },
       });
     }
+    if (actor && programmeBefore && updated) {
+      await this.recordOfferProgrammeActivity({
+        offerId: id,
+        before: programmeBefore as unknown as Record<string, unknown>,
+        after: updated as unknown as Record<string, unknown>,
+        patch: updateData as unknown as Record<string, unknown>,
+        actor,
+        access,
+      });
+    }
     return updated;
+  }
+
+  /**
+   * #3982 — one activity row for programme field changes on an admin save.
+   * Only fields present on the PATCH are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs.
+   */
+  private async recordOfferProgrammeActivity(input: {
+    offerId: string;
+    before: Record<string, unknown>;
+    after: Record<string, unknown>;
+    patch: Record<string, unknown>;
+    actor: AdminActor;
+    access: AdminGeoAccess;
+  }): Promise<void> {
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
+      Object.prototype.hasOwnProperty.call(input.patch, field),
+    );
+    if (fields.length === 0) return;
+    // Diff the intended patch values against the before snapshot — not the
+    // lean after document, which may omit unchanged keys in tests and in
+    // projected returns.
+    const afterForDiff: Record<string, unknown> = { ...input.before };
+    for (const field of fields) {
+      afterForDiff[field] = input.patch[field];
+    }
+    const changes = diffOfferProgrammeFields(
+      input.before,
+      afterForDiff,
+      fields,
+    );
+    if (changes.length === 0) return;
+    const brandId = brandIdOf(input.before) ?? brandIdOf(input.after);
+    const program = programmeDisplayName(input.after);
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: input.actor.id,
+      actor_label: input.actor.label,
+      action: 'offer.updated',
+      entity_type: 'offer',
+      entity_id: input.offerId,
+      summary: summarizeOfferProgrammeChanges({
+        program,
+        changes,
+        currency: input.after.currency ?? input.before.currency,
+      }),
+      metadata: {
+        ...activityGeoMetadata(
+          tokensFromOffer(input.after) ?? tokensFromOffer(input.before),
+          input.access,
+        ),
+        ...offerProgrammeActivityMetadata({ brandId, changes }),
+      },
+    });
   }
 
   /**
