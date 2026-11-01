@@ -51,6 +51,10 @@ export const ADMIN_READ_ACTIONS = [
   'missing_order.list_viewed',
   'missing_order.detail_viewed',
   'credit_score.summary_viewed',
+  // #4209 BE-10: the GoGoPass members table and one member's GoGoPass panel
+  // (page 28). Each row shows a username; the summary counts are not logged.
+  'gogopass.members_viewed',
+  'gogopass.member_viewed',
 ] as const;
 
 export type AdminReadAction = (typeof ADMIN_READ_ACTIONS)[number];
