@@ -110,6 +110,7 @@ import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
+import { tryMockInviteFunnelRequest } from "@/lib/mockInviteFunnel";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -7190,6 +7191,12 @@ export async function handleMockApiRequest(
   // mockAdminFeatures, which answers the same two routes for the classic page.
   const inviteClaimsHit = tryMockInviteClaimsRequest(input);
   if (inviteClaimsHit) return inviteClaimsHit;
+
+  // #4235: Invite funnel empty, error and refused states for the redesign
+  // page (NEXT_PUBLIC_ADMIN_V2_MOCK=invite-funnel:<state>). Before
+  // mockAdminFeatures, which answers the same route for the classic page.
+  const inviteFunnelHit = tryMockInviteFunnelRequest(input);
+  if (inviteFunnelHit) return inviteFunnelHit;
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
