@@ -971,12 +971,18 @@ describe('API route inventory', () => {
       //   minute, not MCP-allowlisted, country scoped like GET
       //   /admin/conversion-all with no head-office fallback, and
       //   access-logged as conversion.list_exported. Read only.
-      total: 692,
+      // +1 path / +1 total / +1 role_gated 2026-10-31 (#4361 slice 8a): GET
+      //   /admin/membership/users/summary, `superadmin` from the class like GET
+      //   /admin/membership/users. Who left this Bangkok month and who was
+      //   charged this month (null while the GoGoPass billing record is not
+      //   recording), in the list's query and country scope. Read only, no
+      //   read row, not MCP-readable.
+      total: 693,
       controllers: 117,
-      paths: 600,
+      paths: 601,
       public: 97,
       authenticated: 149,
-      role_gated: 433,
+      role_gated: 434,
       partner_scoped: 1,
       internal: 12,
     });
@@ -2948,6 +2954,29 @@ describe('API route inventory', () => {
       controller: 'AdminMarketAvailabilityController',
       guards: ['AuthAdminGuard', 'RolesGuard'],
       roles: ['viewer'],
+    });
+  });
+
+  // #4361 (BE-02 slice 8a): the membership counts carry the membership
+  // list's guards (the class's superadmin); the service applies the list's
+  // country scope, not a guard.
+  it('classifies the membership summary exactly like its list (#4361)', () => {
+    const list = findRoute(inventory, 'GET', '/admin/membership/users');
+    const summary = findRoute(
+      inventory,
+      'GET',
+      '/admin/membership/users/summary',
+    );
+    expect(summary).toEqual({
+      ...list,
+      path: '/admin/membership/users/summary',
+      handler: 'getMembersSummary',
+    });
+    expect(summary).toMatchObject({
+      classification: 'role-gated',
+      controller: 'MembershipController',
+      guards: ['AuthAdminGuard', 'RolesGuard'],
+      roles: ['superadmin'],
     });
   });
 });
