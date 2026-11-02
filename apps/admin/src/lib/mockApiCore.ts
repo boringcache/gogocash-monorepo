@@ -108,6 +108,7 @@ import { tryMockAdminV2SettingsInboxStoreRequest } from "@/lib/mockAdminV2Settin
 import { tryMockAdminV2BrandsMarketingRequest } from "@/lib/mockAdminV2BrandsMarketing";
 import { tryMockProgrammeRulesRequest } from "@/lib/mockProgrammeRules";
 import { tryMockShopLinksRequest } from "@/lib/mockShopLinks";
+import { tryMockBulkAttachTrackingRequest } from "@/lib/mockBulkAttachTracking";
 import { tryMockHeldConversionsRequest } from "@/lib/mockHeldConversions";
 import { tryMockLinkedRecordsRequest } from "@/lib/mockLinkedRecords";
 import { tryMockInviteClaimsRequest } from "@/lib/mockInviteClaims";
@@ -7383,6 +7384,11 @@ export async function handleMockApiRequest(
   // via NEXT_PUBLIC_ADMIN_V2_MOCK=marketplace-shops:<state>.
   const shopLinksHit = tryMockShopLinksRequest(input);
   if (shopLinksHit) return shopLinksHit;
+
+  // #4231: Bulk attach Impact links dry run and apply (Super Admin), with
+  // empty / error / refused via NEXT_PUBLIC_ADMIN_V2_MOCK=bulk-attach:<state>.
+  const bulkAttachHit = tryMockBulkAttachTrackingRequest(input);
+  if (bulkAttachHit) return bulkAttachHit;
 
   // #4202: Held conversions board, empty, error and refused states for the
   // redesign page (NEXT_PUBLIC_ADMIN_V2_MOCK=held-conversions:<state>).
