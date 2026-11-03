@@ -80,4 +80,8 @@ export const FEATURE_ERROR_CODES = [
   // reveal the member (#5342, src/product-access/product-access.service.ts).
   // The admin shows the message as written.
   'USER_NOT_FOUND',
+  // A membership tier delete refused because RevenueCat maps the tier, even
+  // with no member on it (#4367 OD1, src/admin/membership/membership.service.ts):
+  // the Membership page explains it and offers no "Turn tier off".
+  'MEMBERSHIP_TIER_REVENUECAT_MAPPED',
 ] as const;
