@@ -208,6 +208,55 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     );
   });
 
+  // #4969 (BE-26 fee): the program's GoGoCash fee mode rides the Cashback save.
+  it.each(['auto', 'manual'])(
+    'given the GoGoCash fee mode %s > then it passes as sent',
+    async (mode) => {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .field('commission_store', '3')
+        .field('fee_mode', mode);
+
+      expect(response.status).toBe(200);
+      expect(response.body.body.fee_mode).toBe(mode);
+    },
+  );
+
+  it.each(['Manual', 'percent', '', 'auto,manual'])(
+    'given the GoGoCash fee mode %j > then validation rejects it with 400',
+    async (mode) => {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .field('fee_mode', mode);
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain('fee_mode');
+    },
+  );
+
+  // #4969 review round 1, finding 2: a JSON client can send null, which a
+  // stored mode would read as Auto. Only an absent mode leaves it alone.
+  it.each([null, 7, true])(
+    'given a JSON GoGoCash fee mode of %j > then validation rejects it with 400',
+    async (mode) => {
+      const response = await request(app.getHttpServer())
+        .patch('/offer-test/update-offer/offer-1')
+        .send({ commission_store: '3', fee_mode: mode });
+
+      expect(response.status).toBe(400);
+      expect(JSON.stringify(response.body)).toContain('fee_mode');
+    },
+  );
+
+  it('given a JSON save with no GoGoCash fee mode > then it passes with no mode', async () => {
+    const response = await request(app.getHttpServer())
+      .patch('/offer-test/update-offer/offer-1')
+      .send({ commission_store: '3' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.body).not.toHaveProperty('fee_mode');
+  });
+
   it('given an oversized tracking_subtitle > then validation rejects with 400', async () => {
     const response = await request(app.getHttpServer())
       .patch('/offer-test/update-offer/offer-1')

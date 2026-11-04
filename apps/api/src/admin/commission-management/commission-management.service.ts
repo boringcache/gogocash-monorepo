@@ -2,12 +2,20 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { isValidObjectId, Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { fenceAffiliateSyncPatch } from 'src/affiliate/affiliate-commercial-sync';
+import {
+  flagManualMemberRateAfterPartnerSync,
+  manualFeeFlagBefore,
+  manualFeeFlagPercent,
+} from 'src/offer/program-fee-mode';
+import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   affiliateNetworkIdForSource,
   affiliateNetworkName,
@@ -43,11 +51,24 @@ export type CommissionBrandRowDto = {
   affiliateNetworkName: string;
 };
 
+/** #4969: who the Manual fee flag names when no admin identity came with Fetch best. */
+const FETCH_BEST_ACTOR = {
+  type: 'system' as const,
+  id: 'commission-management:fetch-best',
+  label: 'Fetch best',
+};
+
 @Injectable()
 export class CommissionManagementService {
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly registry: AffiliateProviderRegistry,
+    // #4969: the Manual fee flag's activity log and Fee Structure, both in
+    // AdminModule. Optional only for hand-built specs.
+    @Optional() private readonly adminActivity?: AdminActivityService,
+    @Optional()
+    @InjectModel(FeeRate.name)
+    private readonly feeRateModel?: Model<FeeRate>,
   ) {}
 
   getNetworks() {
@@ -101,7 +122,11 @@ export class CommissionManagementService {
     return { data };
   }
 
-  async fetchBest(dto: FetchBestCommissionDto) {
+  async fetchBest(
+    dto: FetchBestCommissionDto,
+    /** #4969: the admin who fetched, named by the Manual fee flag. */
+    actor?: { id: string; label: string },
+  ) {
     const offer = await this.loadOffer(dto.offerId);
     const expectedNw = affiliateNetworkIdForSource(offer.source ?? 'involve');
     const requestedNw = dto.affiliateNetworkId.trim();
@@ -112,7 +137,11 @@ export class CommissionManagementService {
     }
     const affiliateNetworkId = requestedNw || expectedNw;
 
-    const merged = await this.mergePartnerFeed(offer, affiliateNetworkId);
+    const merged = await this.mergePartnerFeed(
+      offer,
+      affiliateNetworkId,
+      actor,
+    );
     const commissions = (merged.commissions ?? []) as Record<string, string>[];
     const partnerRates = formatPartnerRateLabels(commissions);
     const fromPartner = bestPercentFromPartnerRates(commissions);
@@ -212,6 +241,7 @@ export class CommissionManagementService {
   private async mergePartnerFeed(
     offer: Record<string, any>,
     affiliateNetworkId: string,
+    actor?: { id: string; label: string },
   ) {
     // Dispatch through the affiliate seam. The involve patch-building logic now
     // lives in InvolveAffiliateProvider.refreshOffer; behavior for involve is
@@ -234,7 +264,29 @@ export class CommissionManagementService {
       return offer;
     }
 
+    // #4969: the Manual fee flag compares with the program as this write
+    // finds it, read just before the write, not the copy loaded before the
+    // partner call: a scheduled sync or another Fetch best may have saved
+    // the same partner rate meanwhile, or an admin set it to Manual. Both
+    // reads happen only while the switch is on, and neither throws.
+    const manualFeePercent = await manualFeeFlagPercent(this.feeRateModel);
+    const manualBefore = await manualFeeFlagBefore(
+      this.offerModel,
+      { _id: offer._id },
+      manualFeePercent,
+    );
     await this.offerModel.updateOne({ _id: offer._id }, { $set: patch });
+    // #4969: a new partner rate above a Manual program's typed rate is
+    // flagged for ops, as a scheduled resync flags it. It never throws.
+    await flagManualMemberRateAfterPartnerSync(this.adminActivity, {
+      actor: actor
+        ? { type: 'admin', id: actor.id, label: actor.label }
+        : FETCH_BEST_ACTOR,
+      before: manualBefore,
+      afterPatch: patch,
+      feePercent: manualFeePercent,
+      now: new Date(),
+    });
     return { ...offer, ...patch };
   }
 }

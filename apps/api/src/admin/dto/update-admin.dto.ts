@@ -27,6 +27,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -38,8 +39,10 @@ import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
 import { IsNotPartnerTrackingUrl } from 'src/affiliate/partner-tracking-url';
 import { NotNegativeMaxCap } from 'src/offer/negative-max-cap';
 import {
+  ADMIN_V2_PROGRAM_FEE_MODES,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MAX_LENGTH,
   ADMIN_V2_UPSIZE_MAX_CAP_CURRENCY_MESSAGE,
+  type AdminV2ProgramFeeMode,
 } from '@gogocash/contracts';
 import {
   MAX_CUSTOM_TERMS_LENGTH,
@@ -399,6 +402,19 @@ export class UpdateOfferAdminDto {
   @ApiProperty()
   @IsOptional()
   commission_store: number;
+
+  /**
+   * #4969 (BE-26 fee): the program's GoGoCash fee mode, sent with the
+   * Cashback save. `manual` means members get exactly `commission_store` as
+   * typed; `auto` means it was the partner's rate after Fee Structure's fee.
+   * Absent leaves the stored mode alone. Any other value is 400, null too
+   * (review round 1, finding 2): `@IsOptional()` would let a JSON null
+   * through, and a stored null reads as Auto.
+   */
+  @ApiProperty({ required: false, enum: ADMIN_V2_PROGRAM_FEE_MODES })
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsIn([...ADMIN_V2_PROGRAM_FEE_MODES])
+  fee_mode?: AdminV2ProgramFeeMode;
 
   /**
    * Admin GoGoCompare competitor nets (JSON string via multipart FormData).

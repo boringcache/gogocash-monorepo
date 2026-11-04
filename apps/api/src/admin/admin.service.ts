@@ -310,6 +310,7 @@ import {
   type MemberRateRefuseMode,
   refusesAboveLimit,
 } from 'src/offer/member-rate-refusal';
+import { programFeeModePatch } from 'src/offer/program-fee-mode';
 import {
   INVOLVE_SHOP_SOURCE,
   InvolveShop,
@@ -324,6 +325,7 @@ import type {
   AdminV2ConversionListSummary,
   AdminV2MyCashbackUsersCounts,
   AdminV2MyCashbackUsersSummary,
+  AdminV2ProgramFeeMode,
   AdminV2SummaryResponse,
 } from '@gogocash/contracts';
 import {
@@ -348,6 +350,8 @@ type AdminOfferUpdateData = {
    */
   cashback_allowed?: boolean;
   commission_store?: number;
+  /** #4969: the GoGoCash fee mode; absent leaves the stored one. */
+  fee_mode?: AdminV2ProgramFeeMode;
   competitor_rates?: CompetitorRate[];
   max_cap?: number;
   extra_store?: boolean;
@@ -3241,8 +3245,13 @@ export class AdminService {
 
   /**
    * #3982 — one activity row for programme field changes on an admin save.
-   * Only fields present on the PATCH are compared, so media-only saves and
-   * incomplete after-snapshots cannot invent false before→null diffs.
+   * Only fields the PATCH sends are compared, so media-only saves and
+   * incomplete after-snapshots cannot invent false before→null diffs. The
+   * controller passes every field a save did not send as undefined (#4969
+   * review round 1), and the write leaves those alone, so an undefined field
+   * is not sent: a section save of a Manual program wrote "GoGoCash fee:
+   * manual → auto" and "cashback rate: 2.94 → none" while neither changed.
+   * A null is sent: it clears the field.
    */
   private async recordOfferProgrammeActivity(input: {
     offerId: string;
@@ -3252,8 +3261,8 @@ export class AdminService {
     actor: AdminActor;
     access: AdminGeoAccess;
   }): Promise<void> {
-    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter((field) =>
-      Object.prototype.hasOwnProperty.call(input.patch, field),
+    const fields = OFFER_PROGRAMME_AUDIT_FIELDS.filter(
+      (field) => input.patch[field] !== undefined,
     );
     if (fields.length === 0) return;
     // Diff the intended patch values against the before snapshot — not the
@@ -3807,6 +3816,8 @@ export class AdminService {
             : {}),
           commission_store:
             updateData.commission_store ?? offer.commission_store ?? 0,
+          // #4969: the GoGoCash fee mode; absent leaves the stored one.
+          ...programFeeModePatch(updateData),
           ...(updateData.competitor_rates !== undefined
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
@@ -3965,6 +3976,8 @@ export class AdminService {
           : {}),
         commission_store:
           updateData.commission_store ?? offer.commission_store ?? 0,
+        // Mirrors updateOfferLegacy (#4969).
+        ...programFeeModePatch(updateData),
         ...(updateData.competitor_rates !== undefined
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
