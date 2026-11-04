@@ -51,7 +51,7 @@ YAML `description`. Prefer loading **one** matching skill, not the whole set.
 
 | Skill | When |
 | --- | --- |
-| `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; money PRs stay Draft until a fresh review passes; done means verify-gogocash proof attached |
+| `gogocash-ship-pr` | `commit+pr`, `if ci pass merge it`, cleanup; every PR opens as a Draft and is marked ready only right before the merge, on a branch that contains `origin/main`; done means verify-gogocash proof attached |
 | `gogocash-solve-issue` | Solve a ticket end to end, status comment, batch ticket updates; attach verify proof before ready-for-review |
 | `gogocash-card-delivery` | Many Project 17 cards in parallel: live check, claim, Draft PR, fresh review, fix rounds, merge on PASS plus a green gate, close-out, recovery; bundled scripts |
 | `gogocash-prod-ops-handoff` | Production reads and guarded writes that the founder runs |
