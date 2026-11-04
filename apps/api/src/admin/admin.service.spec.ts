@@ -13805,6 +13805,9 @@ describe('AdminService', () => {
 
   describe('updateConversionDataByConversionId', () => {
     // #5211 (founder, 2 Nov 2026): one switch stops every partner re-read.
+    // These run as head office, which reads no stored row first (founder,
+    // 4 Nov 2026); the admin's own markets are pinned in
+    // update-conversion-own-markets.http.spec.ts.
     const SWITCH_BEFORE = process.env.INVOLVE_RECONCILIATION_ENABLED;
     beforeEach(() => {
       delete process.env.INVOLVE_RECONCILIATION_ENABLED;
@@ -13818,7 +13821,10 @@ describe('AdminService', () => {
     it('updateConversionDataByConversionId > given a conversion id > then it delegates to the job service', async () => {
       jobService.syncConversionByConversionId.mockResolvedValue({ ok: true });
 
-      const result = await service.updateConversionDataByConversionId('CV-99');
+      const result = await service.updateConversionDataByConversionId(
+        'CV-99',
+        HQ_ACCESS,
+      );
 
       expect(jobService.syncConversionByConversionId).toHaveBeenCalledWith(
         'CV-99',
@@ -13831,7 +13837,7 @@ describe('AdminService', () => {
       jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
 
       const refusal: unknown = await service
-        .updateConversionDataByConversionId('CV-99')
+        .updateConversionDataByConversionId('CV-99', HQ_ACCESS)
         .then(
           () => 'not refused',
           (error: unknown) => error,
@@ -13854,7 +13860,7 @@ describe('AdminService', () => {
         });
 
         await expect(
-          service.updateConversionDataByConversionId('CV-99'),
+          service.updateConversionDataByConversionId('CV-99', HQ_ACCESS),
         ).resolves.toEqual({ fetched: 1 });
         expect(jobService.syncConversionByConversionId).toHaveBeenCalledWith(
           'CV-99',
@@ -13865,13 +13871,13 @@ describe('AdminService', () => {
     it('updateConversionDataByConversionId > given the switch flips between calls > then each call reads it afresh (#5211)', async () => {
       jobService.syncConversionByConversionId.mockResolvedValue({ fetched: 1 });
 
-      await service.updateConversionDataByConversionId('CV-1');
+      await service.updateConversionDataByConversionId('CV-1', HQ_ACCESS);
       process.env.INVOLVE_RECONCILIATION_ENABLED = 'false';
       await expect(
-        service.updateConversionDataByConversionId('CV-2'),
+        service.updateConversionDataByConversionId('CV-2', HQ_ACCESS),
       ).rejects.toBeInstanceOf(ForbiddenException);
       delete process.env.INVOLVE_RECONCILIATION_ENABLED;
-      await service.updateConversionDataByConversionId('CV-3');
+      await service.updateConversionDataByConversionId('CV-3', HQ_ACCESS);
 
       expect(jobService.syncConversionByConversionId.mock.calls).toEqual([
         ['CV-1'],
