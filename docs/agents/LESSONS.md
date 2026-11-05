@@ -71,6 +71,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-05 — An erased-member refusal is a read check and a write filter
+- Lesson: An admin write on a member calls `assertMemberNotErased` (`src/user/erased-member-refusal.ts`) after its scope check, adds `NOT_ERASED` to the write's own filter, and answers `erasedMemberRefusal()` when that filter misses; a spec fake of the member read must honour its `.select()`.
+- Why: A read check alone lets a purge that commits between the read and the write land the score or the MyCashback link on the erased row, and a fake that ignores the projection passes with `anonymized_at` left out of it.
+- Source: #4786
+
+### 2026-11-05 — An admin write's refusal goes on its operator script too
+- Lesson: When an admin write gains a refusal, give its CLI twin under `apps/api/scripts/` the same check and the same fenced write (share the function), and guard the script's `main()` so a spec can drive its path.
+- Why: Once the admin answers the refusal, the operator falls back to the script's `--apply`, which still wrote the MyCashback link onto the erased member.
+- Source: #4786 (review round 1)
+
 ### 2026-11-05 — A member's country for a server check is `users.market`, not `users.country`
 - Lesson: To judge a signed-in member by country (a product switch, a market rule), read `users.market` and fold only a missing or null market into Thailand, as `marketScopeFilter` does; never read `users.country` or a country the request names.
 - Why: The two differ on real accounts: an email, Telegram or MiniPay sign-up has no dial code, so `country` is the default `TH` while `market` comes from the region picker (say `VN`); a phone sign-up with an unlaunched dial code keeps that `country` but lands in `market: TH`. The app reads the switch for the session's `market`, so reading `country` judges those members by another country's switch.
