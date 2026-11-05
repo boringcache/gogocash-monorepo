@@ -1467,6 +1467,13 @@ export type {
   AdminV2MemberMergeStoredPicture,
 } from "./admin-v2-member-merge.ts";
 export {
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_MESSAGES,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_CODE,
+  ADMIN_V2_COMPENSATION_NOT_FOR_ORDER_OFF_MESSAGE,
+  ADMIN_V2_COMPENSATION_TICKET_MAX_LENGTH,
+  ADMIN_V2_COMPENSATION_TICKET_MIN_LENGTH,
+  adminV2CompensationNotForOrderProblem,
+  adminV2CompensationTicketProblem,
   ADMIN_V2_REWARD_ACTIVITY_ACTIONS,
   ADMIN_V2_REWARD_ACTOR_HEADER,
   ADMIN_V2_REWARD_ACTOR_MESSAGE,
@@ -1522,6 +1529,9 @@ export {
   adminV2RewardRowsMessage,
 } from "./admin-v2-rewards.ts";
 export type {
+  AdminV2CompensationNotForOrderCode,
+  AdminV2CompensationNotForOrderInput,
+  AdminV2CompensationNotForOrderProblem,
   AdminV2RewardAccountState,
   AdminV2RewardCancelRequest,
   AdminV2RewardCurrency,
@@ -1529,6 +1539,7 @@ export type {
   AdminV2RewardErrorCode,
   AdminV2RewardFeatureKey,
   AdminV2RewardGiveCounts,
+  AdminV2RewardGrantRequest,
   AdminV2RewardGiveRequest,
   AdminV2RewardGiveResponse,
   AdminV2RewardGiveRow,
