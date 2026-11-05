@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   rejectOffer: vi.fn(),
   apiRole: "viewer" as string,
   perms: new Set<string>(),
+  rules: null as unknown,
+  rulesRead: "done" as "done" | "pending" | "error",
 }));
 
 vi.mock("@/lib/axios/client", () => ({
@@ -37,10 +39,10 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/lib/api/programmeRulesApi", () => ({
   useProgrammeRules: () => ({
-    data: null,
-    isPending: false,
-    isError: false,
-    error: null,
+    data: mocks.rulesRead === "done" ? mocks.rules : undefined,
+    isPending: mocks.rulesRead === "pending",
+    isError: mocks.rulesRead === "error",
+    error: mocks.rulesRead === "error" ? new Error("Network Error") : null,
   }),
   useRecordProgrammeRules: () => ({
     mutateAsync: vi.fn(),
@@ -143,6 +145,81 @@ function announcedReason(element: HTMLElement): string {
     .join(" ");
 }
 
+/** GET /admin/programme-rules/offer/:id, rules recorded as allowing cashback. */
+function rulesView(
+  over: {
+    status?: Record<string, unknown>;
+    block?: { code: string; message: string } | null;
+    current?: Record<string, unknown> | null;
+  } = {},
+) {
+  return {
+    offer: {
+      id: "66f1c2a9e4b07d3a1c5e8f20",
+      name: "Shopee TH - CPS",
+      source: "involve",
+      programme_id: "5031",
+    },
+    status: {
+      has_rules: true,
+      cashback: "allowed",
+      partner_terms_cashback: null,
+      go_live_block: null,
+      terms_changed_since_check: false,
+      recheck_due: false,
+      prohibits_cashback: false,
+      ...over.status,
+    },
+    block: over.block ?? null,
+    current:
+      over.current === null
+        ? null
+        : {
+            sequence: 1,
+            cashback: "allowed",
+            allowed_methods: [],
+            prohibited_methods: [],
+            source_url: "https://partner.example/terms",
+            checked_on: "2026-10-28",
+            recorded_at: "2026-10-28T05:00:00.000Z",
+            recorded_by_label: "nok.s",
+            note: null,
+            ...over.current,
+          },
+    partner_terms: null,
+    history: [],
+    methods: [],
+    recheck_after_days: 31,
+  };
+}
+
+const RULES_PROHIBIT = rulesView({
+  status: {
+    cashback: "prohibited",
+    go_live_block: "PROGRAMME_RULES_PROHIBIT_CASHBACK",
+    prohibits_cashback: true,
+  },
+  block: {
+    code: "PROGRAMME_RULES_PROHIBIT_CASHBACK",
+    message: "This programme's rules prohibit cashback, so it cannot go live.",
+  },
+  current: { cashback: "prohibited" },
+});
+
+const RULES_MISSING = rulesView({
+  status: {
+    has_rules: false,
+    cashback: "unknown",
+    go_live_block: "PROGRAMME_RULES_MISSING",
+  },
+  block: {
+    code: "PROGRAMME_RULES_MISSING",
+    message:
+      "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
+  },
+  current: null,
+});
+
 function renderPage(client = makeTestQueryClient()) {
   return render(
     createElement(
@@ -159,6 +236,8 @@ describe("ProgramPage", () => {
   beforeEach(() => {
     mocks.apiRole = "viewer";
     mocks.perms = new Set();
+    mocks.rules = null;
+    mocks.rulesRead = "done";
     mocks.fetcher.mockResolvedValue(offer());
     mocks.getBrandPage.mockResolvedValue({
       brand: { _id: "brand-1", name: "Shopee TH" },
@@ -466,5 +545,174 @@ describe("ProgramPage", () => {
     await waitFor(() =>
       expect(client.getQueryState(historyKey)?.isInvalidated).toBe(true),
     );
+  });
+
+  // #5526: a locked Live switch said why only in its title, which a screen
+  // reader does not reliably read and a disabled switch cannot take focus to
+  // show. It now points aria-describedby at the same reason, as Edit does
+  // since #5512, and the reason names the state the program is actually in.
+  describe("the Live switch says why it is locked (#5526)", () => {
+    const ANSWER_FIRST =
+      "Answer \u201cPartner allows cashback\u201d before switching this on.";
+    const ANSWERED_NO =
+      "\u201cPartner allows cashback\u201d is No on this program, so it cannot be switched on. Change it in Program rules.";
+    // Program rules has no Edit until they load, so it is not named then.
+    const ANSWERED_NO_NO_RULES =
+      "\u201cPartner allows cashback\u201d is No on this program, so it cannot be switched on.";
+    const RULES_UNREADABLE = "Program rules block switching this on.";
+
+    beforeEach(() => {
+      mocks.apiRole = "superadmin";
+    });
+
+    it.each([
+      {
+        state: "cashback not answered",
+        cashbackAllowed: null,
+        rules: rulesView(),
+        reason: ANSWER_FIRST,
+      },
+      {
+        state: "cashback not answered, rules not available",
+        cashbackAllowed: undefined,
+        rules: null,
+        reason: ANSWER_FIRST,
+      },
+      {
+        state: "answered No",
+        cashbackAllowed: false,
+        rules: rulesView(),
+        reason: ANSWERED_NO,
+      },
+      {
+        state: "answered No, rules not available",
+        cashbackAllowed: false,
+        rules: null,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "answered No, rules still loading",
+        cashbackAllowed: false,
+        rules: null,
+        rulesRead: "pending" as const,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "answered No, rules read failed",
+        cashbackAllowed: false,
+        rules: null,
+        rulesRead: "error" as const,
+        reason: ANSWERED_NO_NO_RULES,
+      },
+      {
+        state: "cashback not answered, rules read failed",
+        cashbackAllowed: null,
+        rules: null,
+        rulesRead: "error" as const,
+        reason: ANSWER_FIRST,
+      },
+      {
+        state: "the partner's rules prohibit cashback",
+        cashbackAllowed: true,
+        rules: RULES_PROHIBIT,
+        reason:
+          "This programme's rules prohibit cashback, so it cannot go live.",
+      },
+      {
+        state: "no rules recorded",
+        cashbackAllowed: true,
+        rules: RULES_MISSING,
+        reason:
+          "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
+      },
+      {
+        // Recording the rules also stores the answer, so they come first.
+        state: "no rules recorded and cashback not answered",
+        cashbackAllowed: null,
+        rules: RULES_MISSING,
+        reason:
+          "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
+      },
+      {
+        // Recording Prohibited also stores No, so this is the usual pair.
+        state: "rules that prohibit cashback and answered No",
+        cashbackAllowed: false,
+        rules: RULES_PROHIBIT,
+        reason:
+          "This programme's rules prohibit cashback, so it cannot go live.",
+      },
+      {
+        state: "no rules recorded and answered No",
+        cashbackAllowed: false,
+        rules: RULES_MISSING,
+        reason:
+          "Record this programme's rules (allowed and prohibited promotion methods, from the partner's terms) before it can go live.",
+      },
+      {
+        state: "rules that prohibit cashback with no readable reason",
+        cashbackAllowed: true,
+        rules: rulesView({
+          status: { prohibits_cashback: true },
+          block: null,
+        }),
+        reason: RULES_UNREADABLE,
+      },
+      {
+        state: "a rules block with an empty message",
+        cashbackAllowed: true,
+        rules: rulesView({
+          status: { go_live_block: "PROGRAMME_RULES_PROHIBIT_CASHBACK" },
+          block: { code: "PROGRAMME_RULES_PROHIBIT_CASHBACK", message: "" },
+        }),
+        reason: RULES_UNREADABLE,
+      },
+    ])(
+      "given an Off program and $state > then the locked switch announces why",
+      async ({ cashbackAllowed, rules, rulesRead, reason }) => {
+        mocks.rules = rules;
+        mocks.rulesRead = rulesRead ?? "done";
+        mocks.fetcher.mockResolvedValue(
+          offer({ disabled: true, cashback_allowed: cashbackAllowed }),
+        );
+        renderPage();
+
+        const live = await screen.findByRole("switch", { name: "Live" });
+        expect(live).toHaveProperty("disabled", true);
+        expect(announcedReason(live)).toBe(reason);
+        expect(live.getAttribute("title")).toBe(reason);
+        fireEvent.click(live);
+        expect(mocks.patch).not.toHaveBeenCalled();
+      },
+    );
+
+    it("given an Off program that may go live > then the switch has no description", async () => {
+      mocks.rules = rulesView();
+      mocks.fetcher.mockResolvedValue(
+        offer({ disabled: true, cashback_allowed: true }),
+      );
+      renderPage();
+
+      const live = await screen.findByRole("switch", { name: "Live" });
+      expect(live).toHaveProperty("disabled", false);
+      expect(live.hasAttribute("aria-describedby")).toBe(false);
+      expect(live.hasAttribute("title")).toBe(false);
+      // No stray hidden reason for a screen reader to read in browse mode.
+      expect(live.parentElement?.querySelector(".sr-only")).toBeNull();
+    });
+
+    it("given a live program with cashback not answered > then switching it off is not locked and has no description", async () => {
+      mocks.rules = RULES_PROHIBIT;
+      mocks.fetcher.mockResolvedValue(
+        offer({ disabled: false, cashback_allowed: null }),
+      );
+      renderPage();
+
+      const live = await screen.findByRole("switch", { name: "Live" });
+      expect(live).toHaveProperty("disabled", false);
+      expect(live.hasAttribute("aria-describedby")).toBe(false);
+      expect(live.hasAttribute("title")).toBe(false);
+      // No stray hidden reason for a screen reader to read in browse mode.
+      expect(live.parentElement?.querySelector(".sr-only")).toBeNull();
+    });
   });
 });
