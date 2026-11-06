@@ -208,6 +208,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## app
 
+### 2026-11-06 — The iOS tracking status has three values in JS, not four
+- Lesson: Model the ATT answer as `granted`, `denied` or `undetermined`; expo-tracking-transparency reports iOS "restricted" as `denied`, so an analytics enum or a test that expects `restricted` describes a value the app never sees.
+- Why: The plan listed allow, deny, restricted and already decided; a `restricted` bucket would always read zero and hide restricted devices inside `denied` without saying so.
+- Source: #4009
+
+### 2026-11-06 — "JS only" is not "ships by OTA" while main's app version is ahead of the stores
+- Lesson: Before a PR, card or plan says a JS change ships by OTA, compare main's `version` in `apps/app/app.config.js` with what the stores serve (`npm run store:live-version`); `runtimeVersion` follows `appVersion`, so on `OTA reaches nobody` say the change waits for that native release, or offer the founder a cherry-pick onto a release lane at the store's version.
+- Why: #5665 said the ATT answer event would reach 1.0.8+ iPhones by OTA, but main was 1.0.13 (#5161) while both stores served 1.0.12, so the event would have sent nothing in the window #4954 planned to measure.
+- Source: #4009 (#5665 review round 2, M1)
+
 ### 2026-11-06 — Granular web chunks cut only what the root layout does not import
 - Lesson: With `experiments.chunking.mode: "granular"` and the single-page web export, `index.html` links only the runtime and `entry`; every route then fetches its own `__shared-*` chunks. Measure the JavaScript a route downloads before it shows (resource timing up to "ready"), not the `<script>` tags, and look at what the root layout and providers import: that code is still downloaded by every route.
 - Why: The script tags drop from 1,562 KB to 238 KB with Brotli, but home still downloads 1,355 KB before it shows (1,586 KB before), because Sentry, contracts, Firebase, PostHog, Reanimated and the icon set load from the root.
