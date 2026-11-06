@@ -208,6 +208,11 @@ import {
   parseIso2,
   checkAdminV2UpsizeMaxCapCurrency,
 } from '@gogocash/contracts';
+import { capCurrencyGuardMode } from 'src/affiliate/cap-currency-guard';
+import {
+  capCurrencySavePatch,
+  type StoredCaps,
+} from 'src/offer/program-cap-currency-save';
 import {
   CONVERSION_EXPORT_MARKET_MESSAGE,
   CONVERSION_EXPORT_PROJECTION,
@@ -3123,6 +3128,10 @@ export class AdminService {
     // #4365: a sent upsize Max cap currency is checked (a wrong one refused)
     // before any upload, sync or write, and never stored.
     updateData = await this.withCheckedUpsizeMaxCapCurrency(id, updateData);
+    // #5438 slice 2: a program whose caps keep a currency it no longer has.
+    // Refused here only while the guard is 1 (review round 2, N1); off and
+    // dry-run make no extra read (N3), and the write clears the record.
+    updateData = await this.withCheckedCapCurrency(id, updateData);
     // #3808: only an AccessTrade row can take an AccessTrade link. Refused here,
     // before checkCashbackAnswerForSave and the Top Brands sync in
     // writeOfferUpdate (extra_store), so a refused save leaves the curated list
@@ -3247,6 +3256,36 @@ export class AdminService {
       });
     }
     return updated;
+  }
+
+  /**
+   * #5438 slice 2: the early half of the caps' currency rule
+   * (`program-cap-currency-save.ts`). Only while the guard is `1` does a
+   * save that sets a new cap on a program whose caps keep another currency
+   * get refused, and only then is the program read here (review round 2, N1
+   * and N3). The write applies the rest of the rule to the row it loads, so
+   * off and dry-run clear the record in the same write and make no extra
+   * read.
+   */
+  private async withCheckedCapCurrency(
+    id: string,
+    updateData: AdminOfferUpdateData,
+  ): Promise<AdminOfferUpdateData> {
+    const { cap_currency: _client, ...rest } =
+      updateData as AdminOfferUpdateData & { cap_currency?: unknown };
+    if (rest.max_cap === undefined && rest.upsize_max_cap === undefined) {
+      return rest;
+    }
+    if (capCurrencyGuardMode() !== 'on') return rest;
+    const stored = (await this.offerModel
+      .findById(requireObjectId(id))
+      .select('currency cap_currency max_cap upsize_max_cap')
+      .lean()
+      .exec()) as StoredCaps | null;
+    // Throws the 400 before any upload, Top Brands sync or write. The write
+    // decides again on the row it loads (`capCurrencySavePatch`).
+    capCurrencySavePatch(stored, rest, 'on');
+    return rest;
   }
 
   /**
@@ -3934,6 +3973,8 @@ export class AdminService {
             ? { competitor_rates: updateData.competitor_rates }
             : {}),
           max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+          // #5438 slice 2: clears a recorded caps' currency.
+          ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           ...linkFields,
@@ -4095,6 +4136,8 @@ export class AdminService {
           ? { competitor_rates: updateData.competitor_rates }
           : {}),
         max_cap: updateData.max_cap ?? offer.max_cap ?? 0,
+        // Mirrors updateOfferLegacy (#5438 slice 2).
+        ...capCurrencySavePatch(offer, updateData, capCurrencyGuardMode()),
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         ...linkFields,

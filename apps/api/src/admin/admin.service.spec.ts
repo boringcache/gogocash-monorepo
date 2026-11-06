@@ -6994,8 +6994,8 @@ describe('AdminService', () => {
             _id: versionId,
             scope: 'offer',
             effective_from: new Date('2026-10-28T03:15:00.000Z'),
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
             actor_id: 'admin-7',
             actor_label: 'ploy.k',
             actor_role: 'superadmin',
@@ -7024,8 +7024,8 @@ describe('AdminService', () => {
             id: versionId.toHexString(),
             effective_from: '2026-10-28T03:15:00.000Z',
             actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
           },
         ],
       });
@@ -7057,8 +7057,8 @@ describe('AdminService', () => {
         offer_source: 'involve',
         offer_id: 5031,
         effective_from: new Date('2026-10-28T03:15:00.000Z'),
-        before: { max_cap: null, member_rate: 7 },
-        after: { max_cap: 10, member_rate: 7 },
+        before: { max_cap: null, member_rate: 7, cap_currency: null },
+        after: { max_cap: 10, member_rate: 7, cap_currency: null },
         actor_id: 'admin-7',
         actor_label: 'ploy.k',
         actor_role: 'superadmin',
@@ -7096,8 +7096,8 @@ describe('AdminService', () => {
             id: legacyVersion._id.toHexString(),
             effective_from: '2026-10-28T03:15:00.000Z',
             actor: { id: 'admin-7', label: 'ploy.k', role: 'superadmin' },
-            before: { max_cap: null, member_rate: 7 },
-            after: { max_cap: 10, member_rate: 7 },
+            before: { max_cap: null, member_rate: 7, cap_currency: null },
+            after: { max_cap: 10, member_rate: 7, cap_currency: null },
           },
         ],
       });
@@ -8108,8 +8108,8 @@ describe('AdminService', () => {
             offer_ref: offerId,
             offer_source: 'involve',
             offer_id: 42,
-            before: { max_cap: 0, member_rate: 2.94 },
-            after: { max_cap: 10, member_rate: 2.94 },
+            before: { max_cap: 0, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
             actor_id: 'admin-7',
             effective_from: expect.any(Date),
           }),
@@ -8266,8 +8266,8 @@ describe('AdminService', () => {
         [
           expect.objectContaining({
             scope: 'offer',
-            before: { max_cap: 50, member_rate: 2.94 },
-            after: { max_cap: 50, member_rate: 5 },
+            before: { max_cap: 50, member_rate: 2.94, cap_currency: null },
+            after: { max_cap: 50, member_rate: 5, cap_currency: null },
             actor_id: null,
           }),
         ],
@@ -8342,7 +8342,7 @@ describe('AdminService', () => {
         [
           expect.objectContaining({
             actor_id: 'admin-7',
-            after: { max_cap: 10, member_rate: 2.94 },
+            after: { max_cap: 10, member_rate: 2.94, cap_currency: null },
           }),
         ],
         { session },
@@ -11432,6 +11432,340 @@ describe('AdminService', () => {
     // #4365 (BE-26): the upsize Max cap's currency is checked, never stored.
     // The payout counts a THB purchase in THB and converts any other to USD
     // at ingest, so the cap is THB on a THB program and USD on any other.
+    // #5438 slice 2: a program whose caps were typed in another currency
+    // than the one it has now (a partner sync recorded `cap_currency`). The
+    // refusal runs only while the guard is 1; off and dry-run save, log and
+    // clear the record (review round 2, N1 to N3, and the reviewer's probe).
+    describe('caps typed in another currency (#5438 slice 2)', () => {
+      const GUARD = 'PROGRAM_CAP_CURRENCY_GUARD_ENABLED';
+      let previous: string | undefined;
+      const persisted = () =>
+        offerModel.findByIdAndUpdate.mock.calls[0]?.[1]?.$set as
+          Record<string, unknown> | undefined;
+      const moved = (extra: Record<string, unknown> = {}) =>
+        makeQuery({
+          _id: offerId,
+          currency: 'USD',
+          cap_currency: 'THB',
+          max_cap: 500,
+          upsize_max_cap: 300,
+          commission_store: 3,
+          ...extra,
+        });
+      const setGuard = (value: string | undefined) => {
+        if (value === undefined) delete process.env[GUARD];
+        else process.env[GUARD] = value;
+      };
+
+      beforeEach(() => {
+        previous = process.env[GUARD];
+        offerModel.findByIdAndUpdate.mockReturnValue(
+          makeQuery({ _id: offerId }),
+        );
+      });
+
+      afterEach(() => setGuard(previous));
+
+      it.each([
+        ['a new Max cap', { max_cap: 15 }],
+        [
+          'a new upsize Max cap',
+          { upsize_max_cap: 9, upsize_max_cap_currency: 'USD' },
+        ],
+      ])(
+        'updateOffer > with the guard at 1, given %s > then it is refused with nothing written: clear both caps first',
+        async (_label, caps) => {
+          setGuard('1');
+          offerModel.findById.mockReturnValue(moved());
+
+          await expect(
+            service.updateOffer(
+              offerId,
+              { ...caps, product_type: [] } as never,
+              HQ_ACCESS,
+            ),
+          ).rejects.toThrow(
+            'This program is now in USD, but its caps were typed in THB. Clear both caps and save, then type them again in USD.',
+          );
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([undefined, '0', 'dry-run'])(
+        'updateOffer > with the guard %p, given a new Max cap on a program a dry-run moved > then it saves, logs and clears the record in the same write (probe PA1)',
+        async (value) => {
+          setGuard(value);
+          const warn = jest
+            .spyOn(Logger.prototype, 'warn')
+            .mockImplementation(() => undefined);
+          offerModel.findById.mockReturnValue(moved());
+
+          await service.updateOffer(
+            offerId,
+            { max_cap: 15, product_type: [] } as never,
+            HQ_ACCESS,
+          );
+
+          expect(persisted()).toMatchObject({
+            max_cap: 15,
+            cap_currency: null,
+          });
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining('cap_currency_save_would_refuse'),
+          );
+          warn.mockRestore();
+        },
+      );
+
+      it('updateOffer > with the guard off, makes no extra read of the program (review N3)', async () => {
+        offerModel.findById.mockReturnValue(moved());
+        setGuard(undefined);
+        await service.updateOffer(
+          offerId,
+          { max_cap: 15, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+        const offReads = offerModel.findById.mock.calls.length;
+        offerModel.findById.mockClear();
+        offerModel.findByIdAndUpdate.mockClear();
+        setGuard('1');
+        offerModel.findById.mockReturnValue(moved({ cap_currency: 'USD' }));
+        await service.updateOffer(
+          offerId,
+          { max_cap: 15, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(offerModel.findById.mock.calls.length).toBe(offReads + 1);
+      });
+
+      it.each([
+        ['a record that differs from the currency', {}],
+        // Review N2 and probe PA2: a record equal to the currency is cleared too.
+        ['a record equal to the currency', { currency: 'THB' }],
+      ])(
+        'updateOffer > given both caps cleared on %s > then the record is cleared in the same write, whatever the guard',
+        async (_label, extra) => {
+          for (const value of [undefined, 'dry-run', '1']) {
+            setGuard(value);
+            offerModel.findByIdAndUpdate.mockClear();
+            offerModel.findById.mockReturnValue(moved(extra));
+
+            await service.updateOffer(
+              offerId,
+              { max_cap: 0, upsize_max_cap: null, product_type: [] } as never,
+              HQ_ACCESS,
+            );
+
+            expect(persisted()).toMatchObject({
+              max_cap: 0,
+              cap_currency: null,
+            });
+          }
+        },
+      );
+
+      it('updateOffer > with the guard off, given a first cap on a program with no cap and a stale record > then it saves and clears the record (probe PA3)', async () => {
+        setGuard(undefined);
+        offerModel.findById.mockReturnValue(
+          moved({ max_cap: 0, upsize_max_cap: null }),
+        );
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 15, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).toMatchObject({ max_cap: 15, cap_currency: null });
+      });
+
+      it('updateOffer > through the legacy write too, a save that clears both caps clears the record (review N6, V1)', async () => {
+        setGuard(undefined);
+        categoryIntegrity.withNormalWrite.mockImplementationOnce(
+          ({ legacy }: { legacy: () => unknown }) => legacy(),
+        );
+        offerModel.findById.mockReturnValue(moved());
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 0, upsize_max_cap: null, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).toMatchObject({ max_cap: 0, cap_currency: null });
+      });
+
+      describe('through the legacy write (review r3 P1: the category-integrity latch picks the path)', () => {
+        const legacyOnce = () =>
+          categoryIntegrity.withNormalWrite.mockImplementationOnce(
+            ({ legacy }: { legacy: () => unknown }) => legacy(),
+          );
+
+        it.each([undefined, '0', 'dry-run'])(
+          'updateOffer > with the guard %p, given a new Max cap on a program a dry-run moved > then it saves, logs and clears the record, never refuses (probe Q1)',
+          async (value) => {
+            setGuard(value);
+            const warn = jest
+              .spyOn(Logger.prototype, 'warn')
+              .mockImplementation(() => undefined);
+            legacyOnce();
+            offerModel.findById.mockReturnValue(moved());
+
+            await service.updateOffer(
+              offerId,
+              { max_cap: 15, product_type: [] } as never,
+              HQ_ACCESS,
+            );
+
+            expect(persisted()).toMatchObject({
+              max_cap: 15,
+              cap_currency: null,
+            });
+            expect(warn).toHaveBeenCalledWith(
+              expect.stringContaining('cap_currency_save_would_refuse'),
+            );
+            warn.mockRestore();
+          },
+        );
+
+        it.each([undefined, 'dry-run'])(
+          'updateOffer > with the guard %p, given a new upsize Max cap on a program a dry-run moved > then it saves and clears the record',
+          async (value) => {
+            setGuard(value);
+            legacyOnce();
+            offerModel.findById.mockReturnValue(moved());
+
+            await service.updateOffer(
+              offerId,
+              {
+                upsize_max_cap: 9,
+                upsize_max_cap_currency: 'USD',
+                product_type: [],
+              } as never,
+              HQ_ACCESS,
+            );
+
+            expect(persisted()).toMatchObject({
+              upsize_max_cap: 9,
+              cap_currency: null,
+            });
+          },
+        );
+
+        it('updateOffer > with the guard at 1, given a new Max cap on a program a dry-run moved > then it is refused before any write (probe Q2)', async () => {
+          setGuard('1');
+          legacyOnce();
+          offerModel.findById.mockReturnValue(moved());
+
+          await expect(
+            service.updateOffer(
+              offerId,
+              { max_cap: 15, product_type: [] } as never,
+              HQ_ACCESS,
+            ),
+          ).rejects.toThrow('Clear both caps and save');
+          expect(offerModel.findByIdAndUpdate).not.toHaveBeenCalled();
+        });
+
+        it.each([undefined, 'dry-run', '1'])(
+          'updateOffer > with the guard %p, given nothing recorded > then a new cap saves exactly as before, with no cap_currency key (probe Q3)',
+          async (value) => {
+            setGuard(value);
+            legacyOnce();
+            offerModel.findById.mockReturnValue(
+              moved({ cap_currency: undefined }),
+            );
+
+            await service.updateOffer(
+              offerId,
+              {
+                max_cap: 15,
+                upsize_max_cap: 9,
+                upsize_max_cap_currency: 'USD',
+                product_type: [],
+              } as never,
+              HQ_ACCESS,
+            );
+
+            expect(persisted()).toMatchObject({ max_cap: 15 });
+            expect(persisted()).not.toHaveProperty('cap_currency');
+          },
+        );
+
+        it('updateOffer > with the guard at 1, given the stored caps sent back with a rate change > then it saves and keeps the record (probe Q5)', async () => {
+          setGuard('1');
+          legacyOnce();
+          offerModel.findById.mockReturnValue(moved());
+
+          await service.updateOffer(
+            offerId,
+            {
+              max_cap: 500,
+              upsize_max_cap: 300,
+              upsize_max_cap_currency: 'USD',
+              commission_store: 4,
+              product_type: [],
+            } as never,
+            HQ_ACCESS,
+          );
+
+          expect(persisted()).toMatchObject({ commission_store: 4 });
+          expect(persisted()).not.toHaveProperty('cap_currency');
+        });
+      });
+
+      it('updateOffer > given the stored caps sent back with another change > then it saves and keeps the recorded currency', async () => {
+        setGuard('1');
+        offerModel.findById.mockReturnValue(moved());
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 500, commission_store: 4, product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).toMatchObject({
+          max_cap: 500,
+          commission_store: 4,
+        });
+        expect(persisted()).not.toHaveProperty('cap_currency');
+      });
+
+      it.each([
+        ['nothing recorded', { cap_currency: undefined }],
+        ['a record equal to its currency', { cap_currency: 'USD' }],
+      ])(
+        'updateOffer > with the guard at 1, given a program with %s > then a new cap saves as before',
+        async (_label, extra) => {
+          setGuard('1');
+          offerModel.findById.mockReturnValue(moved(extra));
+
+          await service.updateOffer(
+            offerId,
+            { max_cap: 15, product_type: [] } as never,
+            HQ_ACCESS,
+          );
+
+          expect(persisted()).toMatchObject({ max_cap: 15 });
+          expect(persisted()).not.toHaveProperty('cap_currency');
+        },
+      );
+
+      it('updateOffer > given a client that sends cap_currency > then it is never written', async () => {
+        setGuard('1');
+        offerModel.findById.mockReturnValue(moved({ cap_currency: undefined }));
+
+        await service.updateOffer(
+          offerId,
+          { max_cap: 15, cap_currency: 'USD', product_type: [] } as never,
+          HQ_ACCESS,
+        );
+
+        expect(persisted()).not.toHaveProperty('cap_currency');
+      });
+    });
+
     describe('upsize Max cap currency (#4365)', () => {
       const persistedSet = () =>
         offerModel.findByIdAndUpdate.mock.calls[0][1].$set as Record<
