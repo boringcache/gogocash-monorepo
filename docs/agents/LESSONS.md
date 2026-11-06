@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — Destructure a ref a hook hands back before passing it to JSX
+- Lesson: When a hook returns a ref in an object (`useRefusalFocus` in `redesign/ui/RefusalLine.tsx`), destructure it (`const { ref: refusalRef } = useRefusalFocus(refused)`) and pass `ref={refusalRef}`; never `ref={result.ref}`.
+- Why: `lint:react-contract` (`react-hooks/refs`) reads `result.ref` in render as a ref access and fails `lint:ci`, though typecheck and every test pass.
+- Source: #5363
+
 ### 2026-11-06 — A switched-off option locks only ticking it, never unticking it
 - Lesson: When the API has a channel or option switched off, lock only a new tick: a record saved with it ticked must be able to untick it and tick it back, and the hint says so. Never turn a box off as it is pressed, or focus falls to the page body.
 - Why: Page 50's Edit panel locked a ticked In-app box while In-app was off, so an In-app campaign could be neither sent (the API refuses it) nor changed to push only there; the first fix locked the box once unticked, and Chrome dropped focus to `<body>`.
