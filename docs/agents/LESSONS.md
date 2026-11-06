@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A failed re-read with cached data says so; key focus on what is drawn, not on the data object
+- Lesson: When a query has cached data and its re-read fails (`isError` with `data` still set), draw a line that says the numbers could not be refreshed and when the server counted them (`asOf`), with Try again; on a 403 drop the cached data and show the refusal. Give a count query that must match a list read again on a tab switch `staleTime: 0`, not only `refetchOnMount: "always"` (a key change is not a mount). Run "focus after Try again" effects on a boolean of what is drawn (`counts !== undefined && stale === null`), never on `[data.counts]`.
+- Why: The Brands list kept the cached counts with no sign a re-read had failed or been refused, and served cached counts on a TH → SG → TH round trip while the list was read again. The query client shares equal data (`structuralSharing`), so a refetch that returns the same counts keeps the same object and an effect keyed on it never runs: focus fell to `<body>`.
+- Source: #5689 (card #3971, review round 1 M1, L1)
+
 ### 2026-11-06 — A copy scan finds the comparison, not one way of writing the function
 - Lesson: When a test pins that no page keeps its own copy of a shared check, parse the source (`@typescript-eslint/parser`, as `scripts/redesign-guards.mjs` does) and look for the comparison itself in any shape (declaration, arrow, method, inline branch, switch, list), then pin each shape with a source that must be found and one that must not.
 - Why: The first 403 scan matched only `function x(...): boolean {`, so an inline `status === 403 ? ... : ...` in Product access and a mark-paid line in Withdraw stayed copies while the pin was green.
