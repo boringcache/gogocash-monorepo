@@ -280,6 +280,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A refusal answered after the key's finished record was found needs its own code
+- Lesson: When a keyed write finds its key already settled and then refuses to replay it (a scope, role or state check on the stored result), send that refusal with its own allowlisted code, so the client keeps the key and does not say "nothing moved". Keep every refusal that answers before the key lookup uncoded: it says nothing about an earlier send.
+- Why: Clients free a key on an uncoded 4xx. The member merge's replay 403 (an account's market or the admin's scope changed after a merge whose answer was lost) made the page drop the mergeId and read a committed merge as "nothing moved".
+- Source: #4336 (review L1 on #5671)
+
 ### 2026-11-06 — A run with no stored outcome says "unknown", and a refused request ends nothing
 - Lesson: A request id whose run was ended as stale (`abandoned`) answers the outcome its late finish stored (`late_outcome`), or, with none, words that say it may already have been applied; it says "failed" only for a stored failure. In a shared runner, refuse first, then end: a used request id is checked against its operation, target and admin before its own stale run is ended, and a new request id takes a stale lock over only after its preview passes.
 - Why: After #5663, held Release/Keep, MyCashback and claim attach told their own request id "This attempt failed earlier" for a run cut after its write committed, or one whose late finish completed; and a request refused for its preview, or a reused request id, still ended another admin's stale run.
