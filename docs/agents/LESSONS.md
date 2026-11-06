@@ -126,6 +126,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-06 — Read the helper before copying "the same rule as X"
+- Lesson: When a ticket or a founder answer says a write follows another route's rule, read that route's scope calls before copying them, and build what the answer describes; the fee coupon writes call `assertCanMutateGlobal` and `assertInScope(['TH'])`, so they refuse a Thailand team, while "a Thailand-scoped Super Admin manages the THB tiers" needs `assertCanMutateThbList` alone.
+- Why: Copying the coupon calls for the tiers and plans would have refused the very Thailand team the founder's answer allowed, and every spec written from the coupon code would have pinned that refusal.
+- Source: #5287 (founder answer, 6 Nov 2026)
+
 ### 2026-11-06 — An optional read added to each row of a list fails that row's field, not the list
 - Lesson: When a list or preview gains a per-row read only some callers ask for (an `include_review` fact), catch its failure where the row awaits it, send that row's field as null, log the row's id (not the member), and keep every other row and the list's totals. If the field's null already means something else ("the row names no member"), tell the two apart with a field the row already sends, and change the page's words in the same PR. A memoized read that rejects is shared by every row with its key, so each of those rows gets the null and the read is not retried within the call.
 - Why: #5370 added the click-proof shop reads with no catch, so one failed `deeplinks` or `offers` read failed page 17's whole Held list and the preview that Release and Keep need; and a plain null would have printed "No member on the row" beside a member the panel showed.
