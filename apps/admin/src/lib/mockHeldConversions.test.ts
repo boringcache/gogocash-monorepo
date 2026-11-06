@@ -149,7 +149,7 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       summary: {
         conversion_id: string;
         release: { possible: boolean };
-        keep: { possible: boolean; effect: string };
+        keep: { possible: boolean; effect: string; refusal: unknown };
       };
     };
     expect(body.preview_token).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
@@ -162,7 +162,28 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       possible: true,
       effect:
         "Stays held and unpaid. A later reviewed release is still possible.",
+      refusal: null,
+      note_only: false,
+      current_note: null,
     });
+  });
+
+  it("previews a row already kept as the API does since founder option B (#5218 round 3): Keep changes the note only, with the current note; Release as before", () => {
+    const body = post("preview", { conversion_id: "90455" })?.body as {
+      summary: {
+        release: { possible: boolean };
+        keep: Record<string, unknown>;
+      };
+    };
+    expect(body.summary.keep).toEqual({
+      possible: true,
+      effect:
+        "Changes the note only. The hold, its status and the money stay as they are.",
+      refusal: null,
+      note_only: true,
+      current_note: "Asked the partner for the order export",
+    });
+    expect(body.summary.release.possible).toBe(true);
   });
 
   it("refuses a preview with the API's words: blank, unknown field, unknown conversion", () => {
@@ -187,7 +208,7 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
     });
   });
 
-  it("decides by the row: a release it can take, the two it cannot, and a keep", () => {
+  it("decides by the row: a release it can take, the two it cannot, a keep, and a repeat keep", () => {
     expect(post("decide", decideBody("90401", "release"))).toEqual({
       status: 200,
       body: {
@@ -214,12 +235,42 @@ describe("mockHeldConversions preview and decide (#4202 slice 2)", () => {
       reason: "fx_pending",
       operation_status: "refused",
     });
+    expect(post("decide", decideBody("90452", "keep"))).toEqual({
+      status: 200,
+      body: {
+        kept: true,
+        conversion_id: "90452",
+        operation_status: "completed",
+        idempotency_key: KEY,
+        replayed: false,
+      },
+    });
+    // #5218 round 3 (option B): on a kept row a different note is a note
+    // change, and the same note after trimming is refused.
     expect(post("decide", decideBody("90455", "keep"))).toEqual({
       status: 200,
       body: {
         kept: true,
+        note_updated: true,
         conversion_id: "90455",
         operation_status: "completed",
+        idempotency_key: KEY,
+        replayed: false,
+      },
+    });
+    expect(
+      post(
+        "decide",
+        decideBody("90455", "keep", {
+          reason: "  Asked the partner for the order export ",
+        }),
+      ),
+    ).toEqual({
+      status: 200,
+      body: {
+        kept: false,
+        reason: "already_kept",
+        operation_status: "refused",
         idempotency_key: KEY,
         replayed: false,
       },

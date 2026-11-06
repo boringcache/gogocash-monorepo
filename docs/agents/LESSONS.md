@@ -24,6 +24,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A refused pick never falls through to the decision that pays
+- Lesson: When the server turns the admin's chosen card off (a refusal, then a fresh preview), choose nothing and make the admin pick again; never fall through to another card, and start the reason empty whenever the chosen decision changes.
+- Why: Page 17's "else Keep, else Release" moved a refused Keep onto Release with the Keep's reason still typed, so one tick and one press would have released the conversion with that reason in Platform activity.
+- Source: #5218 (follow-up, review round 1 M1)
+
+### 2026-11-06 — A 200 is an answer only when its body says what happened
+- Lesson: For a keyed write the admin may retry (preview, then decide), read the outcome from the status the API always sends (`operation_status`: `completed` or `refused`) and treat any other 200 (no status, an empty body, an unknown word) like a 5xx: keep the request and its key, say it may have been saved, and do not re-read the list.
+- Why: Page 17 read a 200 with no status as "Not done" and dropped the key, so the retry after a proxy's empty 200 went out with a new key on a decision that may already have been saved.
+- Source: #5218 (follow-up, review round 2 Low 1)
+
 ### 2026-11-06 — A write's answer must reach the page showing now, not the mount that sent it
 - Lesson: `useMutation` option callbacks still run after the page unmounts, but they call the props and state setters of the mount that sent the write. When the answer must reach the page, hand it to a store kept per query client that the showing page registers with, and keep its line for the next visit while no page shows (`tellAnswer` and `useAnswers` in `redesign/invite-claims/claimHolds.ts`).
 - Why: Page 47 moved a decision's reaction out of `mutate()` so a closed panel still heard it, yet an answer that landed after the admin left the page, or after it mounted again, went to the old mount's setters and its words were lost.
@@ -195,6 +205,21 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## money
 
+### 2026-11-06 — A writer that reads a row and writes it back leaves out the fields it does not own
+- Lesson: When a field becomes editable (a Keep's note change), grep every writer that reads the row and hands it back whole (`{ ...stored, ... }` into `lifecycleService.ingest`) and `delete` that field from its payload; only its owner writes it. Pin each such writer on real Mongo with the edit landing between its read and its write.
+- Why: The reviewed release from the conversion table and the claim attach take no held lock and wrote back the `hold_keep` they read, so a note change in between was silently undone and the record and Platform activity disagreed. `upsertConversion` was safe only because `storeConversion` strips it.
+- Source: #5218 (round 3 delta, Low 1)
+
+### 2026-11-06 — An edit to an admin decision compares what the admin saw, then sets a version
+- Lesson: When a second admin action may change a stored decision (a Keep's note), refuse it when the stored value differs from the one in the admin's preview, and write it with a compare-and-set on a version field, so of two edits at once one lands and the other is refused; give each edit its own audit entry and leave the first decision's time and actor alone.
+- Why: The run lock alone serialises two edits but lets the second overwrite a note its admin never saw; a content-only check misses an A to B to A change. Pin both on real Mongo with two edits at once.
+- Source: #5218 (round 3, founder option B)
+
+### 2026-11-06 — An admin decision on a partner-written row lives in its own field, never in `raw`
+- Lesson: Store a decision an admin makes on a conversion (a Keep, a release receipt) in a top-level field that `INTERNAL_ATTRIBUTION_FIELDS` strips from every partner payload, and pin on real Mongo that a postback replay keeps it; a copy in `raw` is forensic only.
+- Why: Every Involve postback replaces `raw` and copies its query there, so the Keep's `raw.hold_kept_*` stamp vanished on the next replay (a second Keep opened again) and a query could plant one.
+- Source: #5218 (follow-up, review round 1 L4)
+
 ### 2026-11-06 — Moving a row's owner keeps the form it was stored in
 - Lesson: To re-point a member's rows (a merge, a repair), read and write through the native collection (`model.collection`), match both stored forms of the id (the ObjectId and its 24-hex string, #2867), and write the new owner in the form each row had; never pass both forms through a Mongoose filter on an ObjectId path.
 - Why: Mongoose casts the hex string to an ObjectId, so the string rows are silently left behind; and balance reads match one form only (`checkWithdraw` reads `user_id` as an ObjectId), so changing a row's form makes money start or stop counting for the member.
@@ -303,6 +328,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-06 — `rerender` needs a new element to render the page again
+- Lesson: To make a page read a mocked hook's new value later (a list re-read that lands after the outcome), call `rerender(page())` with a fresh element from a function, never the element object you passed to `render`.
+- Why: React skips an identical element, so the page kept the old list and the focus test failed on the wrong line, not on the behaviour it pins.
+- Source: #5218 (follow-up, focus after a Release)
 
 ### 2026-11-06 — happy-dom focuses any element, so pin `tabindex` on a focus target
 - Lesson: When a test checks that focus moved to a line or heading (not a control), also assert `toHaveAttribute("tabindex", "-1")` on it; `document.activeElement` alone is not proof.

@@ -153,6 +153,13 @@ import {
   type HoldReleaseReceipt,
 } from './hold-release-receipt';
 import { FlaggedProgrammeHoldService } from './flagged-programme-hold.service';
+import {
+  HOLD_KEEP_FIELD,
+  NOT_KEPT_FILTER,
+  type HoldKeepNoteChange,
+  type HoldKeepRecord,
+  type LegacyHoldKeep,
+} from './hold-keep-record';
 import { PROVIDER_SHOP_FIELDS, stampProviderShop } from './involve-shopee-shop';
 import {
   PartnerOrderNoticeService,
@@ -522,6 +529,10 @@ const INTERNAL_ATTRIBUTION_FIELDS = [
   // the authoritative pull's SEC-9 confirmation. A feed that could set it could
   // release its own hold.
   HOLD_RELEASE_FIELD,
+  // #5218: the Keep record is ours, written only by `recordQuarantineKeep`. A
+  // feed that could set it could turn Keep off; one that could clear it could
+  // open a second Keep.
+  HOLD_KEEP_FIELD,
   // #3118 item 5: the flagged-programme hold time is ours, written once by
   // `holdFlaggedProgrammeOrder`. A feed that could clear it could lift its
   // own hold.
@@ -4252,6 +4263,10 @@ export class ConversionIngestService {
       // #3107 D3: dated with the status it restores, in the same write.
       ...reviewedApprovalStamp(stored, originalStatus, now),
     };
+    // #5218 round 3 delta (L1): only the Keep writers own `hold_keep`. This
+    // release takes no held lock, so the copy it read may be older than a note
+    // change that landed since; writing it back would undo that change.
+    delete releasedPayload[HOLD_KEEP_FIELD];
 
     const outcome = await this.lifecycleService.ingest(releasedPayload, {
       adapter: 'admin',
@@ -4325,7 +4340,15 @@ export class ConversionIngestService {
    * reads only an absent receipt (`$exists: false`). A null or malformed
    * `hold_release` passes the preview's open-hold check (`holdReleaseOf`) and
    * matches nothing here, so the Keep is refused as not an open hold. No writer
-   * produces such a value today. Returns whether it matched.
+   * produces such a value today.
+   *
+   * #5218: also conditional on the row not being kept yet (no Keep record
+   * and no stamp in `raw`, `NOT_KEPT_FILTER`), so a second Keep never
+   * overwrites who kept it, when and why. The decide refuses a kept row
+   * before it gets here (`already_kept`); this is the write's own fence. The
+   * record goes in `hold_keep` (hold-keep-record.ts), which no partner write
+   * touches, so a postback replay that replaces `raw` keeps it; the stamp in
+   * `raw` is a forensic copy. Returns whether it matched.
    */
   async recordQuarantineKeep(
     conversionId: string,
@@ -4338,14 +4361,94 @@ export class ConversionIngestService {
         conversion_status: QUARANTINE_STATUS,
         flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
         [HOLD_RELEASE_FIELD]: { $exists: false },
+        ...NOT_KEPT_FILTER,
       } as never,
       {
         $set: {
+          [HOLD_KEEP_FIELD]: {
+            at: keep.now,
+            by: keep.keptBy,
+            note: keep.note,
+          } satisfies HoldKeepRecord,
           'raw.hold_kept_at': keep.now.toISOString(),
           'raw.hold_kept_by': keep.keptBy,
           'raw.hold_kept_note': keep.note,
         },
       } as never,
+      session ? { session } : {},
+    );
+    return result.matchedCount === 1;
+  }
+
+  /**
+   * Change the note of a Keep on a row already kept (#5218 round 3, founder
+   * option B, 6 Nov 2026). Sets only `hold_keep.note_change` (the new note,
+   * who and when) and `hold_keep.version`; the first Keep's `at`, `by` and
+   * `note`, the status, the money and `raw` stay as they are. Conditional on
+   * the row still being an open reviewable hold (no release receipt), so a
+   * note change never lands on a released row, and on the version the caller
+   * read (compare and set), so of two changes at once only one matches. A row
+   * kept before #5218 has no record: its first Keep (`legacy`, from the stamp)
+   * is copied into a new record with the change, on a row that still has no
+   * record. Returns whether it matched.
+   */
+  async recordQuarantineKeepNote(
+    conversionId: string,
+    change: {
+      by: string;
+      note: string;
+      now: Date;
+      /** The `hold_keep.version` read with the row (0 before any change). */
+      version: number;
+      legacy: LegacyHoldKeep | null;
+    },
+    session?: ClientSession,
+  ): Promise<boolean> {
+    const noteChange: HoldKeepNoteChange = {
+      note: change.note,
+      by: change.by,
+      at: change.now,
+    };
+    const openHold = {
+      conversion_id: conversionId,
+      conversion_status: QUARANTINE_STATUS,
+      flag_reason: { $in: [...RELEASABLE_QUARANTINE_REASONS] },
+      [HOLD_RELEASE_FIELD]: { $exists: false },
+    };
+    const write = change.legacy
+      ? {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $exists: false },
+            'raw.hold_kept_at': { $exists: true },
+          },
+          update: {
+            $set: {
+              [HOLD_KEEP_FIELD]: {
+                ...change.legacy,
+                note_change: noteChange,
+                version: 1,
+              },
+            },
+          },
+        }
+      : {
+          filter: {
+            ...openHold,
+            [HOLD_KEEP_FIELD]: { $type: 'object' },
+            [`${HOLD_KEEP_FIELD}.version`]:
+              change.version === 0 ? { $exists: false } : change.version,
+          },
+          update: {
+            $set: {
+              [`${HOLD_KEEP_FIELD}.note_change`]: noteChange,
+              [`${HOLD_KEEP_FIELD}.version`]: change.version + 1,
+            },
+          },
+        };
+    const result = await this.conversionModel.updateOne(
+      write.filter as never,
+      write.update as never,
       session ? { session } : {},
     );
     return result.matchedCount === 1;
@@ -4555,6 +4658,8 @@ export class ConversionIngestService {
       // #3107 D3: dated with the status it restores, in the same write.
       ...reviewedApprovalStamp(stored, evaluation.restored_status, now),
     };
+    // #5218 round 3 delta (L1): never write back the Keep record it read.
+    delete attachedPayload[HOLD_KEEP_FIELD];
     const change: ClaimAttachChange = {
       before: evaluation.before,
       after: evaluation.after,

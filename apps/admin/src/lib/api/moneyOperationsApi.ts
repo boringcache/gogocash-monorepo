@@ -115,7 +115,17 @@ export type HeldConversionRow = {
     refusal: HeldReleaseRefusal | null;
   };
   release_refused_reason: string | null;
-  kept: { at: string; by: string | null; note: string | null } | null;
+  /**
+   * Who kept the row and when, and the note it is kept on now. Since founder
+   * option B (#5218 round 3) a second Keep changes only the note:
+   * `note_updated` says who changed it last and when.
+   */
+  kept: {
+    at: string;
+    by: string | null;
+    note: string | null;
+    note_updated?: { by: string | null; at: string | null } | null;
+  } | null;
 };
 
 export type HeldConversionList = {
@@ -127,8 +137,26 @@ export type HeldConversionList = {
   payout_by_currency: MoneyAmounts;
 };
 
+/**
+ * Why the server turns Keep off (#5218): the row is no longer an open hold.
+ * `already_kept` is what an API before founder option B (#5218 round 3) sent
+ * for a kept row.
+ */
+export type HeldKeepRefusal = "not_an_open_hold" | "already_kept";
+
 export type HeldConversionPreview = HeldConversionRow & {
-  keep: { possible: boolean; effect: string };
+  keep: {
+    possible: boolean;
+    effect: string;
+    /** Sent since #5218; an older API leaves it out. */
+    refusal?: HeldKeepRefusal | null;
+    /**
+     * #5218 round 3 (founder option B): the row is already kept, so a Keep
+     * changes only its note, which must differ from `current_note`.
+     */
+    note_only?: boolean;
+    current_note?: string | null;
+  };
 };
 
 export type StrandedAccount = {

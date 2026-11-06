@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -24,9 +25,16 @@ vi.mock("@/lib/api/moneyOperationsApi", async (importOriginal) => ({
   decideHeldConversion: api.decideHeldConversion,
 }));
 
+import { HELD_KEEP_NOTE_EFFECT } from "@/lib/mockHeldConversions";
+
 import HeldDecision from "./HeldDecision";
 import { BOARD_ROWS, heldPreview, heldRow } from "./heldFixtures";
-import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
+import {
+  DECISION_UNKNOWN,
+  DECISION_UNKNOWN_CLOSED,
+  PICK_A_DECISION,
+  REASON_CLEARED,
+} from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
 const KEY_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -45,6 +53,7 @@ function board(id: string): HeldConversionRow {
 function renderDecision(row: HeldConversionRow) {
   const onDecided = vi.fn();
   const onProblem = vi.fn();
+  const onUnknown = vi.fn();
   const onListChanged = vi.fn();
   const client = makeTestQueryClient();
   render(
@@ -53,11 +62,33 @@ function renderDecision(row: HeldConversionRow) {
         row={row}
         onDecided={onDecided}
         onProblem={onProblem}
+        onUnknown={onUnknown}
         onListChanged={onListChanged}
       />
     </QueryClientProvider>,
   );
-  return { onDecided, onProblem, onListChanged };
+  return { onDecided, onProblem, onUnknown, onListChanged, client };
+}
+
+/** The note on board row 90455, which is kept. */
+const KEPT_NOTE = "Asked the partner for the order export";
+
+/** A kept row's preview since founder option B (#5218 round 3): Keep changes only the note. */
+function keptPreview(row: HeldConversionRow, note = KEPT_NOTE) {
+  const preview = heldPreview(row);
+  return {
+    ...preview,
+    summary: {
+      ...preview.summary,
+      keep: {
+        possible: true,
+        effect: HELD_KEEP_NOTE_EFFECT,
+        refusal: null,
+        note_only: true,
+        current_note: note,
+      },
+    },
+  };
 }
 
 /** The decide request bodies, in order. */
@@ -401,7 +432,7 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
         replayed: true,
       });
     const user = userEvent.setup();
-    const { onDecided, onProblem, onListChanged } = renderDecision(
+    const { onDecided, onProblem, onUnknown, onListChanged } = renderDecision(
       board("90401"),
     );
     await user.type(
@@ -413,7 +444,11 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(DECISION_UNKNOWN);
     expect(alert).not.toHaveTextContent("Nothing was written");
-    expect(onProblem).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true);
+    expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true, {
+      decision: "keep",
+      note: REASON,
+    });
+    expect(onProblem).not.toHaveBeenCalled();
     expect(onListChanged).not.toHaveBeenCalled();
     expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
@@ -425,6 +460,284 @@ describe("Held conversions decision, boards 1B and 1C (#4202 slice 2)", () => {
     const [first, second] = sentBodies();
     expect(second).toEqual(first);
     await waitFor(() => expect(onListChanged).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    ["no decision status", { kept: true, conversion_id: "90401" }],
+    ["an empty body", ""],
+    ["a status the page does not know", { operation_status: "running" }],
+  ] as const)(
+    "a 200 with %s is no answer: it may have been saved, the key is kept, the list is not read again, and the retry repeats the same request (#5218)",
+    async (_label, first) => {
+      api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+      api.decideHeldConversion
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce({
+          kept: true,
+          conversion_id: "90401",
+          operation_status: "completed",
+          idempotency_key: "server-echo-0000011",
+          replayed: true,
+        });
+      const user = userEvent.setup();
+      const { onDecided, onProblem, onUnknown, onListChanged } = renderDecision(
+        board("90401"),
+      );
+      await user.type(
+        await screen.findByRole("textbox", { name: "Reason" }),
+        REASON,
+      );
+      await user.click(screen.getByRole("checkbox", { name: TICK }));
+      await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(DECISION_UNKNOWN);
+      expect(alert).not.toHaveTextContent("Not done");
+      expect(onProblem).not.toHaveBeenCalled();
+      expect(onUnknown).toHaveBeenCalledWith(DECISION_UNKNOWN_CLOSED, true, {
+        decision: "keep",
+        note: REASON,
+      });
+      expect(onListChanged).not.toHaveBeenCalled();
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+      expect(screen.getByRole("textbox", { name: "Reason" })).toBeDisabled();
+      await user.click(screen.getByRole("checkbox", { name: TICK }));
+      await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+      await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+      const [sent, retry] = sentBodies();
+      expect(retry).toEqual(sent);
+    },
+  );
+
+  it("a row already kept: Keep becomes Update note with the current note, and nothing is chosen until the admin picks (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    const user = userEvent.setup();
+    renderDecision(board("90455"));
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).toBeEnabled();
+    expect(update).not.toBeChecked();
+    expect(update).toHaveAccessibleDescription(
+      `${HELD_KEEP_NOTE_EFFECT} Current note: ${KEPT_NOTE}.`,
+    );
+    const release = screen.getByRole("radio", { name: "Release" });
+    expect(release).toBeEnabled();
+    expect(release).not.toBeChecked();
+    expect(screen.queryByRole("radio", { name: "Keep on hold" })).toBeNull();
+    expect(screen.getByText(PICK_A_DECISION)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+    await user.click(release);
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    ).toBeDisabled();
+  });
+
+  it("Update note goes on only for a note that differs from the current one, sends a keep, and says the note was updated (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      note_updated: true,
+      conversion_id: "90455",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000022",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90455"));
+    await user.click(await screen.findByRole("radio", { name: "Update note" }));
+    const note = screen.getByRole("textbox", { name: "Note" });
+    expect(note).toHaveValue("");
+    expect(note).toHaveAccessibleDescription(
+      "At least 10 characters, and different from the current note. Saved in Platform activity.",
+    );
+    await user.type(note, `  ${KEPT_NOTE} `);
+    expect(screen.getByRole("checkbox", { name: TICK })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Update note" })).toBeDisabled();
+    await user.clear(note);
+    const newNote = "Partner called back, the export arrives on Monday";
+    await user.type(note, newNote);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Update note" }));
+    await waitFor(() =>
+      expect(onDecided).toHaveBeenCalledWith(
+        "You updated the note on conversion 90455. It stays on hold, and nothing else changed. Saved in Platform activity.",
+      ),
+    );
+    expect(sentBodies()).toEqual([
+      expect.objectContaining({
+        conversion_id: "90455",
+        decision: "keep",
+        reason: newNote,
+      }),
+    ]);
+  });
+
+  it("a Keep refused because the row was kept meanwhile never turns into a Release or a note change: nothing is chosen and the reason is gone (#5218 r2 M1, round 3)", async () => {
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90452"), "tok-90452-first-0000"),
+      )
+      .mockResolvedValueOnce(keptPreview(board("90452")));
+    api.decideHeldConversion
+      .mockResolvedValueOnce({
+        kept: false,
+        reason: "kept_since_preview",
+        operation_status: "refused",
+        idempotency_key: "server-echo-0000019",
+        replayed: false,
+      })
+      .mockResolvedValueOnce({
+        released: true,
+        conversion_id: "90452",
+        restored_status: "approved",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000020",
+        replayed: false,
+      });
+    const keepReason = "Still waiting for the partner export, keep it held";
+    const user = userEvent.setup();
+    const { onDecided } = renderDecision(board("90452"));
+    // The admin's own pick: Keep, chosen by hand (it starts preselected, so
+    // pick Release first to make the Keep click a real choice).
+    await user.click(await screen.findByRole("radio", { name: "Release" }));
+    await user.click(screen.getByRole("radio", { name: "Keep on hold" }));
+    expect(screen.getByRole("radio", { name: "Keep on hold" })).toBeChecked();
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      keepReason,
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Keep on hold" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Not done: Another admin kept it on hold after you opened it, so your reason was not saved.",
+    );
+    await waitFor(() =>
+      expect(api.previewHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    // Even the admin's own Keep pick is dropped: the card now means a note change.
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).not.toBeChecked();
+    const release = screen.getByRole("radio", { name: "Release" });
+    expect(release).not.toBeChecked();
+    expect(screen.queryByRole("textbox", { name: "Reason" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Note" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Release to/ })).toBeNull();
+    // The emptied box says so (#5218 round 3 delta, Low 2).
+    expect(screen.getByText(REASON_CLEARED)).toBeInTheDocument();
+    // Only an explicit pick and a new reason send a Release.
+    await user.click(release);
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
+    const reason = screen.getByRole("textbox", { name: "Reason" });
+    expect(reason).toHaveValue("");
+    await user.type(reason, REASON);
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(
+      screen.getByRole("button", { name: "Release to Approved" }),
+    );
+    await waitFor(() => expect(onDecided).toHaveBeenCalledTimes(1));
+    const [sent, next] = sentBodies();
+    expect(sent).toMatchObject({ decision: "keep", reason: keepReason });
+    expect(next).toMatchObject({ decision: "release", reason: REASON });
+  });
+
+  it("the cleared line belongs to the read that emptied a typed reason: a later read that empties nothing says only Pick a decision (#5218 round 3 delta, Low 2)", async () => {
+    // Release off on the kept row: only Update note stays open.
+    const releaseOff = keptPreview(
+      heldRow({
+        ...board("90452"),
+        awaiting_fx: true,
+        release: { possible: false, restores_to: null, refusal: "fx_pending" },
+      }),
+    );
+    api.previewHeldConversion
+      .mockResolvedValueOnce(
+        heldPreview(board("90452"), "tok-90452-first-0000"),
+      )
+      .mockResolvedValueOnce(keptPreview(board("90452")))
+      .mockResolvedValue(releaseOff);
+    const user = userEvent.setup();
+    const { client } = renderDecision(board("90452"));
+    // Keep starts chosen on the open row; the admin types a reason for it.
+    await user.type(
+      await screen.findByRole("textbox", { name: "Reason" }),
+      "Still waiting for the partner export",
+    );
+    // A read shows the row kept by another admin: the typed reason goes, and the page says so.
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(REASON_CLEARED)).toBeInTheDocument();
+    // The admin picks Release and types nothing.
+    await user.click(screen.getByRole("radio", { name: "Release" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    // The next read turns Release off. Nothing typed was emptied this time.
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText(PICK_A_DECISION)).toBeInTheDocument();
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+  });
+
+  it("changing the decision clears the reason typed for the other one (#5218 r2, M1)", async () => {
+    api.previewHeldConversion.mockResolvedValue(heldPreview(board("90401")));
+    const user = userEvent.setup();
+    renderDecision(board("90401"));
+    const reason = await screen.findByRole("textbox", { name: "Reason" });
+    await user.type(reason, "Typed while Keep was chosen");
+    await user.click(screen.getByRole("radio", { name: "Release" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    await user.type(
+      screen.getByRole("textbox", { name: "Reason" }),
+      "Typed while Release was chosen",
+    );
+    await user.click(screen.getByRole("radio", { name: "Keep on hold" }));
+    expect(screen.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+    // The admin's own switch empties the box without the cleared note.
+    expect(screen.queryByText(REASON_CLEARED)).toBeNull();
+  });
+
+  it("a row already kept that cannot be released: only Update note is open, and nothing is chosen (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(
+      keptPreview(
+        heldRow({
+          ...board("90455"),
+          awaiting_fx: true,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "fx_pending",
+          },
+        }),
+      ),
+    );
+    renderDecision(board("90455"));
+    const update = await screen.findByRole("radio", { name: "Update note" });
+    expect(update).toBeEnabled();
+    expect(update).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: "Release" })).toBeDisabled();
+    expect(screen.getByText(PICK_A_DECISION)).toBeInTheDocument();
+  });
+
+  it("a note the server finds the same as the saved one says so (#5218 round 3, option B)", async () => {
+    api.previewHeldConversion.mockResolvedValue(keptPreview(board("90455")));
+    api.decideHeldConversion.mockResolvedValue({
+      kept: false,
+      reason: "already_kept",
+      operation_status: "refused",
+      idempotency_key: "server-echo-0000012",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    const { onProblem } = renderDecision(board("90455"));
+    await user.click(await screen.findByRole("radio", { name: "Update note" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Note" }),
+      "A note that differs from the one on file",
+    );
+    await user.click(screen.getByRole("checkbox", { name: TICK }));
+    await user.click(screen.getByRole("button", { name: "Update note" }));
+    const words =
+      "Not done: The note is the same as the one already saved, so nothing changed.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(onProblem).toHaveBeenCalledWith(words, true);
   });
 
   it("a refusal moves focus to the problem line, inside the panel, while the fresh preview loads (#5218)", async () => {

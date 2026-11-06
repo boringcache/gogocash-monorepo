@@ -19,8 +19,10 @@
  * fields, the trimmed reason of 10 to 500 characters, confirm, the token and
  * key shapes, the decision), then the row's answer: a release the row cannot
  * take is a 200 refusal with its code, a keep of a closed hold is
- * `not_an_open_hold`. No state is kept: a decision does not change the list,
- * and any well-formed token is accepted. mockApiCore checks the write
+ * `not_an_open_hold`, and on a row already kept a keep changes only the note
+ * (founder option B, #5218 round 3): the same note as the row's, after
+ * trimming, is `already_kept`, and any other note answers `note_updated`. No state is kept: a decision does not
+ * change the list, and any well-formed token is accepted. mockApiCore checks the write
  * permission first, so only the super admin mock user (admin@gogocash.co)
  * reaches preview and decide.
  *
@@ -313,6 +315,10 @@ export const HELD_EMPTY_SUMMARY = {
 export const HELD_KEEP_EFFECT =
   "Stays held and unpaid. A later reviewed release is still possible.";
 
+/** What a Keep does on a row already kept (#5218 round 3, founder option B). */
+export const HELD_KEEP_NOTE_EFFECT =
+  "Changes the note only. The hold, its status and the money stay as they are.";
+
 function heldListBody(state: "board" | "empty", review: boolean) {
   if (state === "empty") return { ...HELD_EMPTY_SUMMARY, rows: [] };
   return {
@@ -442,6 +448,29 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** The API's Keep refusal (#5218): only a closed hold. */
+export function keepRefusal(row: {
+  open_hold: boolean;
+}): "not_an_open_hold" | null {
+  return row.open_hold ? null : "not_an_open_hold";
+}
+
+/** The preview's Keep part, as the API answers it since founder option B (#5218 round 3). */
+export function keepPreview(row: {
+  open_hold: boolean;
+  kept: { note: string | null } | null;
+}) {
+  const refusal = keepRefusal(row);
+  const noteOnly = refusal === null && row.kept !== null;
+  return {
+    possible: refusal === null,
+    effect: noteOnly ? HELD_KEEP_NOTE_EFFECT : HELD_KEEP_EFFECT,
+    refusal,
+    note_only: noteOnly,
+    current_note: row.kept ? row.kept.note : null,
+  };
+}
+
 function previewAnswer(
   body: Record<string, unknown>,
   now: number,
@@ -468,7 +497,7 @@ function previewAnswer(
       summary: {
         ...row,
         ...(asksForReview(body.include_review) ? HELD_BOARD_REVIEW[id] : {}),
-        keep: { possible: row.open_hold, effect: HELD_KEEP_EFFECT },
+        keep: keepPreview(row),
       },
     },
   };
@@ -556,21 +585,50 @@ function decideAnswer(
           },
     };
   }
-  return {
-    status: 200,
-    body: row.open_hold
-      ? {
-          kept: true,
-          conversion_id: id,
-          operation_status: "completed",
-          ...answer,
-        }
-      : {
+  const refusal = keepRefusal(row);
+  if (refusal !== null) {
+    return {
+      status: 200,
+      body: {
+        kept: false,
+        reason: refusal,
+        operation_status: "refused",
+        ...answer,
+      },
+    };
+  }
+  if (row.kept !== null) {
+    // Founder option B (#5218 round 3): on a kept row, a note change.
+    if (reason === (row.kept.note ?? "").trim()) {
+      return {
+        status: 200,
+        body: {
           kept: false,
-          reason: "not_an_open_hold",
+          reason: "already_kept",
           operation_status: "refused",
           ...answer,
         },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        kept: true,
+        note_updated: true,
+        conversion_id: id,
+        operation_status: "completed",
+        ...answer,
+      },
+    };
+  }
+  return {
+    status: 200,
+    body: {
+      kept: true,
+      conversion_id: id,
+      operation_status: "completed",
+      ...answer,
+    },
   };
 }
 

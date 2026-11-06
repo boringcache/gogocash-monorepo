@@ -28,9 +28,15 @@ import {
   decisionButtonLabel,
   decisionDoneWords,
   decisionOptions,
+  decisionOutcome,
   decisionRefusalWords,
   hasServerAnswer,
+  nothingToDecideWords,
+  PICK_A_DECISION,
+  REASON_CLEARED,
+  sameKeepNote,
   type HeldDecisionKind,
+  type UnknownDecision,
 } from "./heldModel";
 
 /** The API's reason rule (MoneyOperationConfirmDto): 10 to 500 characters, trimmed. */
@@ -71,10 +77,22 @@ type Props = {
   /** The decision went through: the page closes the panel and shows these words. */
   onDecided: (message: string) => void;
   /**
-   * The decision did not go through, or no answer came: the page shows these
-   * words once no open panel shows them; `inPanel` says this panel did (#5218).
+   * The server answered that the decision did not go through: the page shows
+   * these words once no open panel shows them; `inPanel` says this panel did
+   * (#5218).
    */
   onProblem?: (words: string, inPanel: boolean) => void;
+  /**
+   * No clear answer came (#5218): the decision may have been saved. The page
+   * keeps these words for this row until it is settled; `inPanel` says this
+   * panel shows its own line, `sent` which decision it was and its note.
+   */
+  onUnknown?: (words: string, inPanel: boolean, sent: UnknownDecision) => void;
+  /**
+   * A preview of this row loaded (#5218 r2): the page settles a "may have
+   * been saved" line it makes moot (`unknownSettledBy`).
+   */
+  onPreviewed?: (summary: HeldConversionPreview) => void;
   /**
    * The server answered a decide: the page re-reads its list and the classic
    * panel's.
@@ -92,20 +110,24 @@ type Props = {
  * .../held-conversions/decide) sends exactly the DTO's six fields; the API
  * refuses any other.
  *
- * Retries (#5218): after an answer from the API (a 200 refusal, a 4xx, or a
- * reply in its error shape) the next press is a new attempt with a new
+ * Retries (#5218): after an answer from the API (a 200 that says completed
+ * or refused, or a 4xx) the next press is a new attempt with a new
  * idempotency key and a new preview, and the list is read again. After no
- * answer (the network failed, or an empty 500, a 502 or a 504 came back) the
- * decision may have been saved: the cards and the reason lock, and the next
- * press sends the same request, so the server replays rather than acts twice.
- * Closing the panel starts over. The outcome and the re-read run from the
- * mutation's own callbacks, which TanStack runs even when the panel closed
- * mid-flight.
+ * answer (the network failed, any 5xx, an edge 502 or 504, or a 200 that does
+ * not say what happened) the decision may have been saved: the cards and the
+ * reason lock, and the next press sends the same request, so the server
+ * replays rather than acts twice. Closing the panel starts over, and a panel
+ * opened on the row since reads the preview again before it unlocks, since
+ * the one it shows was read while the decision ran. The outcome and the
+ * re-read run from the mutation's own callbacks, which TanStack runs even
+ * when the panel closed mid-flight.
  */
 export default function HeldDecision({
   row,
   onDecided,
   onProblem = () => {},
+  onUnknown = () => {},
+  onPreviewed = () => {},
   onListChanged,
 }: Props) {
   const id = String(row.conversion_id);
@@ -134,14 +156,36 @@ export default function HeldDecision({
     void queryClient.resetQueries({ queryKey: previewKey(id), exact: true });
   };
 
+  /**
+   * No clear answer: keep the request for the retry and say it may have been
+   * saved. A panel closed since has no retry; one opened on this row since
+   * shows a preview read while the decision ran, so it is read again before
+   * that panel unlocks (#5218).
+   */
+  function noAnswer(body: DecideBody) {
+    setUnanswered(body);
+    setProblem(DECISION_UNKNOWN);
+    onUnknown(DECISION_UNKNOWN_CLOSED, mounted.current, {
+      decision: body.decision,
+      note: body.reason,
+    });
+    if (!mounted.current) previewAgain();
+    setRound((count) => count + 1);
+  }
+
   const decide = useMutation({
     mutationKey: DECIDE_KEY,
     mutationFn: decideHeldConversion,
     // On the hook, not on mutate(): TanStack runs these even after the panel
     // closed, so the outcome still reaches the page.
     onSuccess: (result, body) => {
+      const outcome = decisionOutcome(result);
+      if (outcome === "unknown") {
+        noAnswer(body);
+        return;
+      }
       setUnanswered(null);
-      if (result.operation_status === "completed") {
+      if (outcome === "done") {
         onDecided(decisionDoneWords(id, body.decision, result));
         return;
       }
@@ -152,25 +196,27 @@ export default function HeldDecision({
       previewAgain();
     },
     onError: (error, body) => {
-      if (hasServerAnswer(error)) {
-        setUnanswered(null);
-        const words = getApiErrorMessage(
-          error,
-          "The decision was not saved. Nothing was written.",
-        );
-        setProblem(words);
-        onProblem(words, mounted.current);
-        previewAgain();
-      } else {
-        setUnanswered(body);
-        setProblem(DECISION_UNKNOWN);
-        onProblem(DECISION_UNKNOWN_CLOSED, mounted.current);
+      if (!hasServerAnswer(error)) {
+        noAnswer(body);
+        return;
       }
+      setUnanswered(null);
+      const words = getApiErrorMessage(
+        error,
+        "The decision was not saved. Nothing was written.",
+      );
+      setProblem(words);
+      onProblem(words, mounted.current);
+      previewAgain();
       setRound((count) => count + 1);
     },
     // Every answer re-reads the list; no answer keeps it, and the panel too.
     onSettled: (result, error) => {
-      if (result !== undefined || hasServerAnswer(error)) onListChanged();
+      const answered =
+        result !== undefined
+          ? decisionOutcome(result) !== "unknown"
+          : hasServerAnswer(error);
+      if (answered) onListChanged();
     },
   });
 
@@ -195,6 +241,48 @@ export default function HeldDecision({
       },
     );
   }
+
+  const summary = preview.data?.summary;
+  // #5218 round 3: when the Keep card turns into Update note (the row was
+  // kept since), the admin's earlier pick no longer means what they chose.
+  const noteMode = summary?.keep.note_only === true;
+  const [pickedFor, setPickedFor] = useState(noteMode);
+  if (summary && noteMode !== pickedFor) {
+    setPickedFor(noteMode);
+    setPicked(null);
+  }
+  const options = summary ? decisionOptions(summary) : [];
+  const choice = chosenDecision(
+    summary && noteMode !== pickedFor ? null : picked,
+    options,
+  );
+  // The reason is typed for one decision (#5218 r2, M1): when the chosen
+  // decision changes, by the admin's pick or because the server turned the
+  // pick off, the reason starts empty, so a Keep's reason never goes out
+  // with a Release. Adjusted while rendering, so no frame shows the old text.
+  const [reasonFor, setReasonFor] = useState<HeldDecisionKind | null>(null);
+  /**
+   * Whether the last change of decision emptied a reason the admin typed
+   * (#5218 round 3 delta, L2). Set again on every change, so it never outlives
+   * the change that caused it. It is said only while no card is chosen, which
+   * an admin's own pick never causes.
+   */
+  const [cleared, setCleared] = useState(false);
+  if (summary && choice !== reasonFor) {
+    setReasonFor(choice);
+    setCleared(reason.trim() !== "");
+    setReason("");
+  }
+
+  // Each preview that loads tells the page, which may settle a line (#5218
+  // r2): once per answer, through the latest callback.
+  const previewed = useRef(onPreviewed);
+  useEffect(() => {
+    previewed.current = onPreviewed;
+  });
+  useEffect(() => {
+    if (summary) previewed.current(summary);
+  }, [summary]);
 
   const busy = decide.isPending || running;
   let body;
@@ -223,10 +311,12 @@ export default function HeldDecision({
         groupId={groupId}
         summary={preview.data.summary}
         token={preview.data.preview_token ?? null}
-        picked={picked}
+        options={options}
+        choice={choice}
         onPick={setPicked}
         reason={reason}
         onReason={setReason}
+        cleared={cleared}
         busy={busy}
         locked={unanswered !== null}
         resetKey={`${id}:${round}:${preview.data.preview_token ?? "none"}`}
@@ -257,10 +347,12 @@ function DecisionForm({
   groupId,
   summary,
   token,
-  picked,
+  options,
+  choice,
   onPick,
   reason,
   onReason,
+  cleared,
   busy,
   locked,
   resetKey,
@@ -270,18 +362,25 @@ function DecisionForm({
   groupId: string;
   summary: HeldConversionPreview;
   token: string | null;
-  picked: HeldDecisionKind | null;
+  options: ReturnType<typeof decisionOptions>;
+  /** `chosenDecision`: null until the admin picks, when Keep is off. */
+  choice: HeldDecisionKind | null;
   onPick: (choice: HeldDecisionKind) => void;
   reason: string;
   onReason: (reason: string) => void;
+  /** The panel emptied a typed reason by itself (#5218 round 3 delta). */
+  cleared: boolean;
   busy: boolean;
   /** A decide went out with no answer: the cards and the reason stay as sent. */
   locked: boolean;
   resetKey: string;
   onSubmit: (choice: HeldDecisionKind, token: string | null) => void;
 }) {
-  const options = decisionOptions(summary);
-  const choice = chosenDecision(picked, options);
+  const open = options.some((option) => !option.disabled);
+  // #5218 round 3: the chosen card is Update note on a kept row.
+  const noteOnly =
+    choice === "keep" &&
+    options.some((option) => option.key === "keep" && option.noteOnly);
   return (
     <>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -324,8 +423,12 @@ function DecisionForm({
         <>
           <FormField
             as="textarea"
-            label="Reason"
-            help="At least 10 characters. Saved in Platform activity."
+            label={noteOnly ? "Note" : "Reason"}
+            help={
+              noteOnly
+                ? "At least 10 characters, and different from the current note. Saved in Platform activity."
+                : "At least 10 characters. Saved in Platform activity."
+            }
             value={reason}
             maxLength={REASON_MAX}
             disabled={busy || locked}
@@ -339,12 +442,21 @@ function DecisionForm({
             actionLabel={decisionButtonLabel(choice, summary)}
             onAction={() => onSubmit(choice, token)}
             resetKey={`${resetKey}:${choice}`}
-            disabled={busy || !token || reason.trim().length < REASON_MIN}
+            disabled={
+              busy ||
+              !token ||
+              reason.trim().length < REASON_MIN ||
+              sameKeepNote(summary, reason)
+            }
           />
         </>
       ) : (
         <p className="text-ggc-body text-ggc-ink-muted m-0">
-          Nothing to decide: this conversion is no longer an open hold.
+          {open
+            ? cleared
+              ? REASON_CLEARED
+              : PICK_A_DECISION
+            : nothingToDecideWords(summary)}
         </p>
       )}
     </>

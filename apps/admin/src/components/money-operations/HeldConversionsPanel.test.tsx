@@ -52,6 +52,34 @@ const row = {
   kept: null,
 };
 
+const KEPT_NOTE = "Asked the partner for the order export";
+
+/** The list and a preview for one kept row, as the API answers since founder option B (#5218 round 3). */
+function mockKeptRow(kept: Record<string, unknown>) {
+  api.listHeldConversions.mockResolvedValue({
+    rows: [kept],
+    total: 1,
+    truncated: false,
+    evidence: {},
+    by_reason: { unmatched_attribution: 1 },
+    payout_by_currency: { THB: "12.3456" },
+  });
+  api.previewHeldConversion.mockResolvedValue({
+    preview_token: "preview-token-000000000001",
+    summary: {
+      ...kept,
+      keep: {
+        possible: true,
+        effect:
+          "Changes the note only. The hold, its status and the money stay as they are.",
+        refusal: null,
+        note_only: true,
+        current_note: KEPT_NOTE,
+      },
+    },
+  });
+}
+
 /** #2889 — the Held screen: evidence visible, nothing moves without preview + confirm. */
 describe("HeldConversionsPanel", () => {
   afterEach(() => {
@@ -266,6 +294,199 @@ describe("HeldConversionsPanel", () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalledWith(
       expect.stringMatching(/programme_hold/),
+    );
+  });
+
+  it("a row already kept: Keep becomes Update note, nothing is preselected, and Release is only the admin's pick (#5218 r2 L5, round 3 option B)", async () => {
+    const kept = {
+      ...row,
+      kept: {
+        at: "2026-10-30T04:10:00.000Z",
+        by: "ploy.k",
+        note: KEPT_NOTE,
+      },
+    };
+    mockKeptRow(kept);
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const update = await screen.findByLabelText("Update note");
+    expect(update).toBeEnabled();
+    expect(update).not.toBeChecked();
+    expect(screen.queryByLabelText("Keep on hold")).toBeNull();
+    const release = screen.getByLabelText("Release");
+    expect(release).not.toBeChecked();
+    expect(screen.getByText(KEPT_NOTE)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Choose a decision" }),
+    ).toBeDisabled();
+    fireEvent.click(release);
+    expect(release).toBeChecked();
+    expect(
+      screen.getByRole("button", { name: /^Release → Approved/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("Update note goes on only for a different note, and says the note was updated (#5218 round 3, option B)", async () => {
+    const kept = {
+      ...row,
+      kept: {
+        at: "2026-10-30T04:10:00.000Z",
+        by: "ploy.k",
+        note: KEPT_NOTE,
+      },
+    };
+    mockKeptRow(kept);
+    api.decideHeldConversion.mockResolvedValue({
+      operation_status: "completed",
+      replayed: false,
+      kept: true,
+      note_updated: true,
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    fireEvent.click(await screen.findByLabelText("Update note"));
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: `  ${KEPT_NOTE}  ` },
+    });
+    fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+    const button = screen.getByRole("button", { name: "Update note" });
+    expect(button).toBeDisabled();
+    expect(
+      screen.getByText("Type a note that differs from the current one."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Partner called back, the export arrives Monday" },
+    });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Note updated. The hold and the money did not change. The change is in the activity log.",
+      ),
+    );
+    expect(api.decideHeldConversion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversion_id: "4242",
+        decision: "keep",
+        reason: "Partner called back, the export arrives Monday",
+      }),
+    );
+  });
+
+  it("changing the decision starts the confirm again: the note typed for Update note never goes out with a Release (#5218 round 3)", async () => {
+    const kept = {
+      ...row,
+      kept: {
+        at: "2026-10-30T04:10:00.000Z",
+        by: "ploy.k",
+        note: KEPT_NOTE,
+      },
+    };
+    mockKeptRow(kept);
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    fireEvent.click(await screen.findByLabelText("Update note"));
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Partner called back, the export arrives Monday" },
+    });
+    fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+    fireEvent.click(screen.getByLabelText("Release"));
+    expect(screen.getByLabelText(/Reason/)).toHaveValue("");
+    expect(screen.getByLabelText(/I reviewed the preview/)).not.toBeChecked();
+    expect(
+      screen.getByRole("button", { name: /^Release → Approved/ }),
+    ).toBeDisabled();
+  });
+
+  it.each([
+    [
+      "kept_since_preview",
+      "Not applied: Another admin kept it after you opened it. Open it again",
+    ],
+    [
+      "note_changed",
+      "Not applied: The note changed after you opened it. Open it again",
+    ],
+  ])(
+    "a Keep refused as %s says why in words (#5218 round 3 delta, Low 2)",
+    async (code, words) => {
+      api.listHeldConversions.mockResolvedValue({
+        rows: [row],
+        total: 1,
+        truncated: false,
+        evidence: {},
+        by_reason: { unmatched_attribution: 1 },
+        payout_by_currency: { THB: "12.3456" },
+      });
+      api.previewHeldConversion.mockResolvedValue({
+        preview_token: "preview-token-000000000001",
+        summary: {
+          ...row,
+          keep: { possible: true, effect: "Stays held and unpaid." },
+        },
+      });
+      api.decideHeldConversion.mockResolvedValue({
+        operation_status: "refused",
+        replayed: false,
+        kept: false,
+        reason: code,
+      });
+      renderPanel();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+      await screen.findByLabelText("Keep on hold");
+      fireEvent.change(screen.getByLabelText(/Reason/), {
+        target: { value: "Matched the order in the partner export" },
+      });
+      fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+      fireEvent.click(screen.getByRole("button", { name: "Keep on hold" }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(words));
+    },
+  );
+
+  it("says a refused repeat Keep was not applied in words, never the raw code (#5218)", async () => {
+    api.listHeldConversions.mockResolvedValue({
+      rows: [row],
+      total: 1,
+      truncated: false,
+      evidence: {},
+      by_reason: { unmatched_attribution: 1 },
+      payout_by_currency: { THB: "12.3456" },
+    });
+    api.previewHeldConversion.mockResolvedValue({
+      preview_token: "preview-token-000000000001",
+      summary: {
+        ...row,
+        keep: { possible: true, effect: "Stays held and unpaid." },
+      },
+    });
+    // Another admin kept it after this preview.
+    api.decideHeldConversion.mockResolvedValue({
+      operation_status: "refused",
+      replayed: false,
+      kept: false,
+      reason: "already_kept",
+    });
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    await screen.findByLabelText("Keep on hold");
+    fireEvent.change(screen.getByLabelText(/Reason/), {
+      target: { value: "Matched the order in the partner export" },
+    });
+    fireEvent.click(screen.getByLabelText(/I reviewed the preview/));
+    fireEvent.click(screen.getByRole("button", { name: "Keep on hold" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Not applied: The note is the same as the one already saved",
+      ),
+    );
+    expect(toast.error).not.toHaveBeenCalledWith(
+      expect.stringMatching(/already_kept/),
     );
   });
 

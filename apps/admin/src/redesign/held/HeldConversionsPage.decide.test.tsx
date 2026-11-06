@@ -58,6 +58,9 @@ import {
   heldPreview,
   heldRow,
 } from "./heldFixtures";
+import { HELD_KEEP_NOTE_EFFECT } from "@/lib/mockHeldConversions";
+
+import { DECISION_UNKNOWN, DECISION_UNKNOWN_CLOSED } from "./heldModel";
 
 const REASON = "Matched the order in the partner export";
 const TICK = "I read the click proof above";
@@ -96,6 +99,65 @@ function signedInAs(role: string, apiRole: string | undefined) {
   h.perms.role = role;
   h.perms.apiRole = apiRole;
 }
+
+/** The decide request bodies, in order. */
+function sentBodies(): Record<string, unknown>[] {
+  return h.decideHeldConversion.mock.calls.map(
+    ([body]) => body as Record<string, unknown>,
+  );
+}
+
+/** The list hook answers the board without `id`: the re-read after it left. */
+function answerBoardWithout(id: string, refetch: ReturnType<typeof vi.fn>) {
+  h.useHeldConversions.mockReturnValue({
+    data: {
+      ...boardList,
+      rows: BOARD_ROWS.filter((row) => row.conversion_id !== id),
+    },
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch,
+  });
+}
+
+/** Reason, tick and the named button, inside `panel`. */
+async function decideIn(
+  user: ReturnType<typeof userEvent.setup>,
+  panel: HTMLElement,
+  button: string,
+) {
+  await user.type(
+    await within(panel).findByRole("textbox", { name: "Reason" }),
+    REASON,
+  );
+  await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+  await user.click(within(panel).getByRole("button", { name: button }));
+}
+
+/** The preview of a row the server says is already kept (#5218): Keep is off. */
+function keptPreview(row: HeldConversionRow, note: string | null = REASON) {
+  const preview = heldPreview(row);
+  return {
+    ...preview,
+    summary: {
+      ...preview.summary,
+      keep: {
+        possible: true,
+        effect: HELD_KEEP_NOTE_EFFECT,
+        refusal: null,
+        note_only: true,
+        current_note: note,
+      },
+    },
+  };
+}
+
+const AGODA = "Agoda · 141.00 THB";
+const SHOPEE = "Shopee TH · 1,290.00 THB";
+const KEPT_90452 =
+  "You kept conversion 90452 on hold. Saved in Platform activity.";
+const MAYBE_90452 = `Conversion 90452. ${DECISION_UNKNOWN_CLOSED}`;
 
 /** The text of the KeyValueList row whose label is `label`. */
 function factLine(panel: HTMLElement, label: string): string {
@@ -500,5 +562,649 @@ describe("Held conversions, page 17 decisions (#4202 slice 2)", () => {
     expect(factLine(panel, "Their reason")).toContain(
       "Asked the partner for the order export",
     );
+  });
+  it("a Release whose re-read drops its row: focus goes to the outcome line, never to the page body (#5218)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion.mockResolvedValue({
+      released: true,
+      conversion_id: "90401",
+      restored_status: "approved",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000013",
+      replayed: false,
+    });
+    const client = makeTestQueryClient();
+    // A new element each time, so rerender renders the page again.
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", { name: SHOPEE });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Release" }),
+    );
+    await decideIn(user, panel, "Release to Approved");
+    const done = await screen.findByText(
+      "You released conversion 90401. It now shows the partner's status: Approved. Saved in Platform activity.",
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
+    // The re-read answers later, without the released row and its Review.
+    answerBoardWithout("90401", refetch);
+    view.rerender(page());
+    expect(
+      screen.queryByRole("button", { name: "Review held conversion 90401" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(done.closest('[tabindex="-1"]')).toHaveFocus();
+  });
+
+  it("a panel reopened mid-decision stays locked after no answer, reads the preview again, and decides on the fresh one (#5218)", async () => {
+    answerBoard();
+    const row = board("90452");
+    let failed = false;
+    let fresh: (value: unknown) => void = () => {};
+    const freshPreview = new Promise((resolve) => {
+      fresh = resolve;
+    });
+    h.previewHeldConversion.mockImplementation(() =>
+      failed
+        ? freshPreview
+        : Promise.resolve(heldPreview(row, "tok-90452-before-0000")),
+    );
+    let fail: (error: unknown) => void = () => {};
+    h.decideHeldConversion
+      .mockReturnValueOnce(
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+      )
+      .mockResolvedValueOnce({
+        kept: true,
+        conversion_id: "90452",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000014",
+        replayed: false,
+      });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    await decideIn(
+      user,
+      screen.getByRole("dialog", { name: AGODA }),
+      "Keep on hold",
+    );
+    await user.keyboard("{Escape}");
+    await user.click(review);
+    const again = screen.getByRole("dialog", { name: AGODA });
+    expect(
+      await within(again).findByRole("textbox", { name: "Reason" }),
+    ).toBeDisabled();
+    const previews = h.previewHeldConversion.mock.calls.length;
+    failed = true;
+    await act(async () => {
+      fail({ status: 502, data: "<html>502 Bad Gateway</html>" });
+    });
+    // The preview it shows was read while the decision ran: read it again.
+    expect(h.previewHeldConversion).toHaveBeenCalledTimes(previews + 1);
+    expect(
+      within(again).queryByRole("radio", { name: "Keep on hold" }),
+    ).toBeNull();
+    expect(within(again).getByText("Loading the decision")).toBeInTheDocument();
+    // The reopened panel does not carry the line, so the page shows it
+    // (#5218 r2, R4).
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    await act(async () => {
+      fresh(heldPreview(row, "tok-90452-fresh-00000"));
+    });
+    // A fresh preview of a row still open does not settle it.
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    await decideIn(user, again, "Keep on hold");
+    await waitFor(() =>
+      expect(h.decideHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    const [sent, next] = sentBodies();
+    expect(sent.preview_token).toBe("tok-90452-before-0000");
+    expect(next.preview_token).toBe("tok-90452-fresh-00000");
+    expect(next.idempotency_key).not.toBe(sent.idempotency_key);
+  });
+
+  it("after no answer, opening another row keeps the may-have-been-saved line on the page until that row's decision is answered (#5218)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({
+        status: 504,
+        data: "<html>504 Gateway Time-out</html>",
+      })
+      .mockResolvedValueOnce({
+        kept: true,
+        conversion_id: "90452",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000015",
+        replayed: false,
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, first, "Keep on hold");
+    expect(await within(first).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    // The panel says it, so the page does not say it twice.
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    // A fresh panel starts over without the line, so the page keeps it.
+    const again = screen.getByRole("dialog", { name: AGODA });
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    await decideIn(user, again, "Keep on hold");
+    expect(await screen.findByText(KEPT_90452)).toBeInTheDocument();
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
+
+  it("after no answer, closing the panel and opening the same row again keeps the may-have-been-saved line on the page (#5218)", async () => {
+    answerBoard();
+    h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, first, "Keep on hold");
+    expect(await within(first).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+    await user.click(review);
+    // The new panel starts over without its own line: the page keeps it.
+    const again = screen.getByRole("dialog", { name: AGODA });
+    expect(within(again).queryByText(DECISION_UNKNOWN)).toBeNull();
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+  });
+
+  it("after no answer on one row, the next row's panel is its own: an empty reason, cards on, and its own request with a new key (#5218)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({ status: 502, data: "" })
+      .mockResolvedValueOnce({
+        released: true,
+        conversion_id: "90401",
+        restored_status: "approved",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000016",
+        replayed: false,
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, first, "Keep on hold");
+    expect(
+      await within(first).findByRole("textbox", { name: "Reason" }),
+    ).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const other = screen.getByRole("dialog", { name: SHOPEE });
+    const reason = await within(other).findByRole("textbox", {
+      name: "Reason",
+    });
+    expect(reason).toHaveValue("");
+    expect(reason).toBeEnabled();
+    expect(within(other).queryByRole("alert")).toBeNull();
+    const release = within(other).getByRole("radio", { name: "Release" });
+    expect(release).toBeEnabled();
+    await user.click(release);
+    await decideIn(user, other, "Release to Approved");
+    await waitFor(() =>
+      expect(h.decideHeldConversion).toHaveBeenCalledTimes(2),
+    );
+    const [sent, next] = sentBodies();
+    expect(next).toMatchObject({
+      conversion_id: "90401",
+      decision: "release",
+      preview_token: "tok-90401-aaaaaaaa",
+    });
+    expect(next.idempotency_key).not.toBe(sent.idempotency_key);
+  });
+
+  it.each([
+    [
+      "a Keep that went through",
+      {
+        kept: true,
+        conversion_id: "90452",
+        operation_status: "completed",
+        idempotency_key: "server-echo-0000017",
+        replayed: false,
+      },
+      KEPT_90452,
+      "status",
+    ],
+    [
+      "a refusal",
+      {
+        kept: false,
+        reason: "not_an_open_hold",
+        operation_status: "refused",
+        idempotency_key: "server-echo-0000018",
+        replayed: false,
+      },
+      "Conversion 90452. Not done: It is no longer an open hold.",
+      "alert",
+    ],
+  ] as const)(
+    "a late answer for one row never closes another row's panel: %s lands on the page, not in that panel (#5218)",
+    async (_label, result, words, role) => {
+      answerBoard();
+      let answer: (value: unknown) => void = () => {};
+      h.decideHeldConversion.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(
+        screen.getByRole("button", { name: "Review held conversion 90452" }),
+      );
+      await decideIn(
+        user,
+        screen.getByRole("dialog", { name: AGODA }),
+        "Keep on hold",
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Review held conversion 90401" }),
+      );
+      const other = screen.getByRole("dialog", { name: SHOPEE });
+      await act(async () => {
+        answer(result);
+      });
+      expect(await screen.findByText(words)).toHaveAttribute("role", role);
+      expect(screen.getByRole("dialog", { name: SHOPEE })).toBe(other);
+      expect(within(other).queryByRole("alert")).toBeNull();
+      expect(
+        await within(other).findByRole("textbox", { name: "Reason" }),
+      ).toBeEnabled();
+      expect(h.decideHeldConversion).toHaveBeenCalledTimes(1);
+    },
+  );
+  it("a decision whose re-read fails: focus goes to the outcome line, not the page body, when the error block replaces the list (#5218 r2, L1)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion.mockResolvedValue({
+      released: true,
+      conversion_id: "90401",
+      restored_status: "approved",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000021",
+      replayed: false,
+    });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const panel = screen.getByRole("dialog", { name: SHOPEE });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Release" }),
+    );
+    await decideIn(user, panel, "Release to Approved");
+    const done = await screen.findByText(
+      "You released conversion 90401. It now shows the partner's status: Approved. Saved in Platform activity.",
+    );
+    // The re-read fails later: TanStack keeps the old data and sets isError.
+    h.useHeldConversions.mockReturnValue({
+      data: boardList,
+      isPending: false,
+      isError: true,
+      error: { status: 500, data: "" },
+      refetch,
+    });
+    view.rerender(page());
+    expect(
+      screen.queryByRole("button", { name: "Review held conversion 90401" }),
+    ).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(done.closest('[tabindex="-1"]')).toHaveFocus();
+  });
+
+  it("after no answer to a Keep, opening the row again on a preview that shows it kept with the note sent settles the line, and nothing is chosen (#5218 r2 L2, round 3)", async () => {
+    answerBoard();
+    const row = board("90452");
+    let kept = false;
+    h.previewHeldConversion.mockImplementation(() =>
+      Promise.resolve(kept ? keptPreview(row) : heldPreview(row)),
+    );
+    h.decideHeldConversion.mockImplementationOnce(() => {
+      kept = true;
+      return Promise.reject({ status: 502, data: "" });
+    });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90452",
+    });
+    await user.click(review);
+    await decideIn(
+      user,
+      screen.getByRole("dialog", { name: AGODA }),
+      "Keep on hold",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    await user.click(review);
+    const again = screen.getByRole("dialog", { name: AGODA });
+    const keep = await within(again).findByRole("radio", {
+      name: "Update note",
+    });
+    expect(keep).not.toBeChecked();
+    expect(
+      within(again).getByRole("radio", { name: "Release" }),
+    ).not.toBeChecked();
+    await waitFor(() => expect(screen.queryByText(MAYBE_90452)).toBeNull());
+  });
+
+  it.each([
+    [
+      "a Release, on a preview that says the row is kept but Release is still open, keeps the line",
+      "release",
+      true,
+    ],
+    [
+      "a Release, on a preview where nothing is open any more, settles the line",
+      "closed",
+      false,
+    ],
+  ] as const)(
+    "after no answer to %s (#5218 r2, L2)",
+    async (_label, after, stays) => {
+      answerBoard();
+      const row = board("90401");
+      let answered = false;
+      const closed = heldPreview(
+        heldRow({
+          ...row,
+          open_hold: false,
+          release: {
+            possible: false,
+            restores_to: null,
+            refusal: "already_released",
+          },
+        }),
+      );
+      h.previewHeldConversion.mockImplementation(() =>
+        Promise.resolve(
+          !answered
+            ? heldPreview(row)
+            : after === "release"
+              ? keptPreview(row)
+              : closed,
+        ),
+      );
+      h.decideHeldConversion.mockImplementationOnce(() => {
+        answered = true;
+        return Promise.reject({ status: 504, data: "" });
+      });
+      const user = userEvent.setup();
+      renderPage();
+      const review = screen.getByRole("button", {
+        name: "Review held conversion 90401",
+      });
+      await user.click(review);
+      const panel = screen.getByRole("dialog", { name: SHOPEE });
+      await user.click(
+        await within(panel).findByRole("radio", { name: "Release" }),
+      );
+      await decideIn(user, panel, "Release to Approved");
+      await user.keyboard("{Escape}");
+      const line = `Conversion 90401. ${DECISION_UNKNOWN_CLOSED}`;
+      expect(screen.getByText(line)).toBeInTheDocument();
+      await user.click(review);
+      const again = screen.getByRole("dialog", { name: SHOPEE });
+      await within(again).findByRole("radio", { name: "Release" });
+      if (stays) {
+        expect(screen.getByText(line)).toBeInTheDocument();
+      } else {
+        await waitFor(() => expect(screen.queryByText(line)).toBeNull());
+      }
+    },
+  );
+
+  it("after no answer on two rows, a re-read that drops one settles only that row's line; the row still listed keeps its line (#5218 r2 delta, Low 1)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({ status: 502, data: "" })
+      .mockRejectedValueOnce({ status: 504, data: "" });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const first = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, first, "Keep on hold");
+    expect(await within(first).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90401" }),
+    );
+    const other = screen.getByRole("dialog", { name: SHOPEE });
+    await decideIn(user, other, "Keep on hold");
+    expect(await within(other).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    const maybe90401 = `Conversion 90401. ${DECISION_UNKNOWN_CLOSED}`;
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    expect(screen.getByText(maybe90401)).toBeInTheDocument();
+    // A later re-read still lists 90452 and no longer lists 90401.
+    answerBoardWithout("90401", refetch);
+    view.rerender(page());
+    expect(
+      screen.queryByRole("button", { name: "Review held conversion 90401" }),
+    ).toBeNull();
+    expect(screen.queryByText(maybe90401)).toBeNull();
+    expect(screen.getByText(MAYBE_90452)).toHaveAttribute("role", "alert");
+  });
+
+  it("after no answer, a re-read that no longer lists the row settles its line (#5218 r2, L2)", async () => {
+    const refetch = answerBoard();
+    h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
+    const client = makeTestQueryClient();
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <HeldConversionsPage />
+      </QueryClientProvider>
+    );
+    const user = userEvent.setup();
+    const view = render(page());
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    await decideIn(
+      user,
+      screen.getByRole("dialog", { name: AGODA }),
+      "Keep on hold",
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    // Another decision's re-read answers without the row.
+    answerBoardWithout("90452", refetch);
+    view.rerender(page());
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
+
+  it("a refusal and then no answer in one panel: after it closes, only the may-have-been-saved line shows (#5218 r2, R1)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: STALE },
+      })
+      .mockRejectedValueOnce({ status: 502, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, panel, "Keep on hold");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(STALE);
+    await user.click(
+      await within(panel).findByRole("checkbox", { name: TICK }),
+    );
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(MAYBE_90452)).toBeInTheDocument();
+    expect(screen.queryByText(`Conversion 90452. ${STALE}`)).toBeNull();
+  });
+
+  it("no answer and then an answered refusal in one panel: after it closes, only the refusal shows (#5218 r2, R2)", async () => {
+    answerBoard();
+    h.decideHeldConversion
+      .mockRejectedValueOnce({ status: 502, data: "" })
+      .mockRejectedValueOnce({
+        status: 409,
+        data: { statusCode: 409, message: STALE },
+      });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90452" }),
+    );
+    const panel = screen.getByRole("dialog", { name: AGODA });
+    await decideIn(user, panel, "Keep on hold");
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Keep on hold" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(STALE);
+    await user.keyboard("{Escape}");
+    expect(screen.getByText(`Conversion 90452. ${STALE}`)).toBeInTheDocument();
+    expect(screen.queryByText(MAYBE_90452)).toBeNull();
+  });
+  it("after no answer to a note change, a preview that shows another note keeps the line (#5218 round 3)", async () => {
+    answerBoard();
+    const row = board("90455");
+    h.previewHeldConversion.mockImplementation(() =>
+      Promise.resolve(
+        keptPreview(row, "Asked the partner for the order export"),
+      ),
+    );
+    h.decideHeldConversion.mockRejectedValueOnce({ status: 502, data: "" });
+    const user = userEvent.setup();
+    renderPage();
+    const review = screen.getByRole("button", {
+      name: "Review held conversion 90455",
+    });
+    await user.click(review);
+    const panel = screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Update note" }),
+    );
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Note" }),
+      "Partner called back, the export arrives on Monday",
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Update note" }),
+    );
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(
+      DECISION_UNKNOWN,
+    );
+    await user.keyboard("{Escape}");
+    const line = `Conversion 90455. ${DECISION_UNKNOWN_CLOSED}`;
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await user.click(review);
+    await within(
+      screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" }),
+    ).findByRole("radio", { name: "Update note" });
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("a note change on a kept row: the page says the note was updated, never that it was kept again, and the panel closes (#5218 round 3)", async () => {
+    const refetch = answerBoard();
+    h.previewHeldConversion.mockResolvedValue(
+      keptPreview(board("90455"), "Asked the partner for the order export"),
+    );
+    h.decideHeldConversion.mockResolvedValue({
+      kept: true,
+      note_updated: true,
+      conversion_id: "90455",
+      operation_status: "completed",
+      idempotency_key: "server-echo-0000023",
+      replayed: false,
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(
+      screen.getByRole("button", { name: "Review held conversion 90455" }),
+    );
+    const panel = screen.getByRole("dialog", { name: "Lazada TH · 64.00 THB" });
+    await user.click(
+      await within(panel).findByRole("radio", { name: "Update note" }),
+    );
+    await user.type(
+      within(panel).getByRole("textbox", { name: "Note" }),
+      "Partner called back, the export arrives on Monday",
+    );
+    await user.click(within(panel).getByRole("checkbox", { name: TICK }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Update note" }),
+    );
+    expect(
+      await screen.findByText(
+        "You updated the note on conversion 90455. It stays on hold, and nothing else changed. Saved in Platform activity.",
+      ),
+    ).toHaveAttribute("role", "status");
+    expect(screen.queryByText(/You kept conversion 90455/)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });
