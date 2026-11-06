@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-06 — A copy scan finds the comparison, not one way of writing the function
+- Lesson: When a test pins that no page keeps its own copy of a shared check, parse the source (`@typescript-eslint/parser`, as `scripts/redesign-guards.mjs` does) and look for the comparison itself in any shape (declaration, arrow, method, inline branch, switch, list), then pin each shape with a source that must be found and one that must not.
+- Why: The first 403 scan matched only `function x(...): boolean {`, so an inline `status === 403 ? ... : ...` in Product access and a mark-paid line in Withdraw stayed copies while the pin was green.
+- Source: #5363 (L2 on #5655)
+
 ### 2026-11-06 — A status worked out from "now" takes its clock from the read, not the mount
 - Lesson: When a page derives Scheduled, Running or Ended from dates in a read, compare them with that read's `dataUpdatedAt` (TanStack sets it when the answer lands, a save's `setQueryData` included), never a `useState(() => Date.now())` taken when the page mounted.
 - Why: The mount's clock never moves, so a re-read hours later still drew a started bonus period as "Scheduled"; `Date.now()` in render is impure and the lint refuses it.
@@ -137,7 +142,7 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4336 (#5601 privacy review, follow-ups 21, 22 and 35)
 
 ### 2026-11-06 — A refusal the admin must read as "nothing was sent" carries a contract code, 503s included
-- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isRefusal`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
+- Lesson: When an admin page reads an uncoded 5xx as "may have landed" (page 50's `isWriteRefused`), give every definite refusal on that route a contract code that the error filter passes, kill-switch 503s included (`CAMPAIGN_SENDING_DISABLED`, `CAMPAIGN_INDEXES_NOT_READY`), thrown before any write, with words that say nothing happened; keep the uncoded 5xx for the outcomes nobody knows.
 - Why: The campaign send's switch and index 503s wrote nothing but reached page 50 uncoded, so an admin was told the campaign "may have started sending" when nothing was sent.
 - Source: #5265 (follow-up to #5413)
 
