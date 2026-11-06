@@ -18,6 +18,8 @@ vi.mock("react-hot-toast", () => ({
   default: { error: vi.fn(), success: vi.fn() },
 }));
 
+import toast from "react-hot-toast";
+
 import SubscriptionManagement from "./SubscriptionManagement";
 
 /**
@@ -282,5 +284,105 @@ describe("the plan editor's fields (#5286)", () => {
       true,
     );
     expect(api.putSubscriptionPlan).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #5633: the API refuses a country team's plan save or delete (a plan is a
+ * worldwide record), with its reason in the body. The page shows those
+ * words; it neither swallows the refusal nor replaces it with a generic line.
+ * Each failure is the shape the admin client rejects with: its response
+ * interceptor (`lib/axios/client.ts`) rejects with `error.response` itself,
+ * so `{ status, data }`, not an AxiosError.
+ */
+describe("a refused plan save or delete shows the server's reason (#5633)", () => {
+  const REASON = "Country teams cannot change worldwide subscription plans.";
+  const refusal = {
+    status: 403,
+    data: { statusCode: 403, message: REASON, error: "Forbidden" },
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a refused new plan shows the reason", async () => {
+    api.postSubscriptionPlan.mockRejectedValue(refusal);
+    const user = await openPlanEditor();
+
+    await user.type(screen.getByPlaceholderText("Name"), "Yearly");
+    await user.type(screen.getByPlaceholderText("Description"), "Every year");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a refused edit shows the reason", async () => {
+    api.putSubscriptionPlan.mockRejectedValue(refusal);
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.selectOptions(screen.getByLabelText("Plan status"), "active");
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a refused delete shows the reason instead of failing silently", async () => {
+    api.deleteSubscriptionPlan.mockRejectedValue(refusal);
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REASON));
+    expect(api.deleteSubscriptionPlan.mock.calls[0]?.[0]).toBe(PLAN.id);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a failure with no reason still says what failed", async () => {
+    api.deleteSubscriptionPlan.mockRejectedValue({ status: 500, data: {} });
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't delete the plan. Please try again, or contact an administrator if it continues.",
+      ),
+    );
+  });
+
+  /*
+   * What the page shows today for the API's generic 500 body: the server's
+   * words, "Internal server error". `getApiErrorMessage` treats any message
+   * in the body as the reason, so the plain fallback line is not used.
+   */
+  it("a 500 whose body says only 'Internal server error' shows those words", async () => {
+    api.deleteSubscriptionPlan.mockRejectedValue({
+      status: 500,
+      data: { statusCode: 500, message: "Internal server error" },
+    });
+    vi.stubGlobal(
+      "confirm",
+      vi.fn(() => true),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Internal server error"),
+    );
+    expect(toast.error).toHaveBeenCalledTimes(1);
   });
 });
