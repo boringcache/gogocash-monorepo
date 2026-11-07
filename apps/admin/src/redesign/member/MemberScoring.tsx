@@ -457,6 +457,15 @@ export default function MemberScoring({ userId }: { userId: string }) {
             rows={audit}
             rowKey={(row) => row.id}
             minWidth={640}
+            stacked={{
+              // The change and when: two overrides in one minute still read
+              // apart (#5707 S12).
+              title: (row) =>
+                [`Override ${row.change},`, row.date, row.time]
+                  .filter(Boolean)
+                  .join(" "),
+              facts: ["date", "change", "reason", "by"],
+            }}
           />
         )}
       </DrillBlock>
