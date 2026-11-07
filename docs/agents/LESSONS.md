@@ -24,6 +24,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## admin
 
+### 2026-11-07 — An auto-fit grid track wider than a phone card is clamped to 100%
+- Lesson: Write a redesign grid's `repeat(auto-fit,minmax(<n>px,1fr))` as `minmax(min(<n>px,100%),1fr)` whenever n is wider than a bordered card's body on a 360px phone (276px); `apps/admin/src/redesign/ui/autoFitGridTracks.test.ts` fails an unclamped one. Check a phone layout by each card's right edge too, not only by its controls.
+- Why: The invite funnel's 380px track sat in a 340px column at 390, so the frame's `overflow-clip` cut 24px off every card while the page never scrolled, and once the tables became cards their copy buttons sat on the left, inside the viewport.
+- Source: #5707 (PR #5761 review round 1, M2)
+
 ### 2026-11-07 — Tab order in a mock-admin browser check: drop `next dev`'s portal first
 - Lesson: Before asserting the first Tab stop in Playwright against `next dev`, remove `<nextjs-portal>` (the dev tools button) from the page; and give a `sr-only` skip link its `border` only under `focus:`.
 - Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
