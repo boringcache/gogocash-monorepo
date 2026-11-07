@@ -689,6 +689,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## testing
 
+### 2026-11-07 — A "who sends this" source scan must parse, and must prove removing the sender goes red
+- Lesson: Scan the API's source with `apps/api/src/test-support/source-scan.ts` (swc, already a devDependency): `valueStrings` skips types, property names, `case` labels and comparisons, and `emailSendSites` ties each send to its method. Add a test that edits the real source in memory to remove the only sender and expects the scan to come back empty.
+- Why: A text regex counted the `withdrawal.*` type union as a sender and checked files, not sends, so removing the only `withdrawal.approved` sender or the admin password reset send left the catalog specs green while the admin page said "Sent".
+- Source: #5723 (review round 1, M1 and L5)
+
 ### 2026-11-07 — Run a rate-limit guard's spec on an async store too
 - Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
 - Why: `MemoryRateLimitHitStore` answers at once, but production's Mongo store answers with a Promise. So the guard's `isThenable` branch is the one that refuses in production. A mutant that made that branch let every call through passed all 80 WebMCP budget and rate-limit tests. A `RateLimitGuard` mutant that skipped the second bucket (the client ceiling after a member's or login subject's bucket) on the async path passed in the same way.
