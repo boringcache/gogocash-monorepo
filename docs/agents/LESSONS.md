@@ -39,6 +39,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Why: The dev portal takes the first Tab stop (a built admin has none), so a skip-link check reads "nextjs-portal"; a plain `border` beats `sr-only`'s `border-width: 0` and makes the hidden link 2px, which the width harness counts as a visible control.
 - Source: card #5705 (S6 frame accessibility)
 
+### 2026-11-07 — A custom hook returns its ref apart from its state
+- Lesson: Return a hook's ref under its own name next to the state (`{ scrollerRef, measure, sideways }`) and destructure it; never spread the state into the object that also holds `ref`.
+- Why: `react-hooks/refs` (in `lint:ci`) then reads every property of that object as a ref read, so `sideways.cutEnd` in JSX fails with "Cannot access ref value during render" on all seven uses.
+- Source: card #5705 (S9 DataTable scroll region)
+
 ### 2026-11-07 — Test a stacked card's parts by where they sit, not by their text
 - Lesson: In a page test below 768px, read each card part through `stackedCard()` (`redesign/testing/stackedCard.ts`): the whole heading, `status()` in the head, `actions()` in the "Actions for" group and `fact()` on the face; `cardParts()` in the same file also gives the facts in order, More details and the heading level. Never `card.textContent`, `getByText` or `within(card).getByRole("button")` for a part the card names.
 - Why: Under happy-dom a closed `<details>` hides nothing, and the kit draws every column the card does not name there with the same header, so a pill or a button moved under More details still matches text and `fireEvent.click`; 17 of 17 page-config mutants on PR #5758 and 30 of 34 on PR #5762 stayed green that way.
