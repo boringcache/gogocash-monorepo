@@ -271,6 +271,11 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 
 ## api
 
+### 2026-11-07 — An agent's call budget lives in the API's shared rate-limit store, before the route's own limit
+- Lesson: A budget for a browser agent (or any client that can open several tabs) belongs in the API's rate-limit layer, keyed on the admin and the route, in the same store `RateLimitGuard` uses (Mongo across replicas), and runs after the sign-in and role guards but before the route's `RateLimitGuard`. Pin it with concurrent requests from several "tabs" and with two app instances sharing one store.
+- Why: The in-page WebMCP budget lived in one page load of one tab, so three tabs sent 60 calls to `/user` in a minute; and a refusal placed after the route limit would still spend the page's share of it.
+- Source: #5706 (L1 of #5731)
+
 ### 2026-11-07 — Keep a code or link valid when its email may have been delivered
 - Lesson: After a failed send, give up the emailed code or token only when `emailMayHaveBeenDelivered(error)` is false; otherwise keep it, answer `emailUnconfirmedError(...)`, and pin it with `emailServiceWithFakeResend('accepts-then-times-out')` from `src/email/testing/fake-resend.ts`.
 - Why: A send cut off at its time limit (or a 5xx, or a 200 without an id) is often delivered, and deleting the code left the member or admin holding one that no longer worked.
@@ -668,6 +673,16 @@ Areas: `admin` · `api` · `app` · `money` · `CI` · `testing`
 - Source: #4788
 
 ## testing
+
+### 2026-11-07 — Run a rate-limit guard's spec on an async store too
+- Lesson: A guard that calls `rateLimitStoreFor(...).tryConsume` must also be tested with a store that answers a tick later (`laterTickMemoryStore`), and with the production `MongoRateLimitHitStore` over a fake collection (`fakeMongoRateLimitStore`). Both are in `src/test-support/async-rate-limit-stores.ts`.
+- Why: `MemoryRateLimitHitStore` answers at once, but production's Mongo store answers with a Promise. So the guard's `isThenable` branch is the one that refuses in production. A mutant that made that branch let every call through passed all 80 WebMCP budget and rate-limit tests. A `RateLimitGuard` mutant that skipped the second bucket (the client ceiling after a member's or login subject's bucket) on the async path passed in the same way.
+- Source: #5706 (review round 1, M1)
+
+### 2026-11-07 — Test a redaction allowlist with a row copied from the route's real projection
+- Lesson: When a tool or export keeps only allowlisted fields of an API row, build its test fixture from the route's own `$project` or schema field names (`conversion_status`, `datetime_conversion`, `amount_total`), not from the names the redactor expects.
+- Why: The Admin MCP conversion redactor read `status`, `amount` and `createdAt`, and the withdrawal one `amount`, fields those rows never carry, so every conversion reached the agent with no status, amount or date and every withdrawal with no amount, while fixtures written with the same wrong names kept the tests green.
+- Source: #5706 (S16)
 
 ### 2026-11-07 — Jest stalls at 0% CPU when watchman is overloaded; pass `--no-watchman`
 - Lesson: On a busy machine, run targeted API specs as `npm test -- --no-watchman <specs>`; with fake timers, keep `nextTick` and `queueMicrotask` real (`doNotFake`) when a loop steps the clock with `advanceTimersToNextTimerAsync`.
