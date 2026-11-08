@@ -79,6 +79,11 @@ import {
   stubViewportWidth,
 } from "@/redesign/testing/narrowViewport";
 import { stackedCard } from "@/redesign/testing/stackedCards";
+import {
+  chooseShow,
+  pagerNav,
+  pagerRange,
+} from "@/redesign/testing/pagerControls";
 
 function renderPage() {
   const client = makeTestQueryClient();
@@ -370,5 +375,43 @@ describe("StoreOrdersPage below 768px (#5707 S12)", () => {
       await screen.findByRole("table", { name: "Store orders" }),
     ).toBeTruthy();
     expect(screen.queryByRole("list", { name: "Store orders" })).toBeNull();
+  });
+});
+
+describe("StoreOrdersPage: Show on page 1 (#5707)", () => {
+  const many = Array.from({ length: 60 }, (_, i) => ({
+    ...FIXTURE_LIST[i % FIXTURE_LIST.length],
+    _id: `ord${String(i).padStart(4, "0")}`,
+    order_number: `GG-9${String(i).padStart(4, "0")}`,
+  }));
+
+  it("draws the rows the chosen size says, without pressing Next first", async () => {
+    api.getStoreOrders.mockResolvedValue(many);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    await screen.findByText("GG-90000");
+    const bodyRows = () => within(table).getAllByRole("row").length - 1;
+    const nav = pagerNav();
+    expect(bodyRows()).toBe(25);
+    chooseShow(nav, 10);
+    expect(pagerRange(nav)).toBe("Showing 1 to 10 of 60 results");
+    expect(bodyRows()).toBe(10);
+    chooseShow(nav, 50);
+    expect(pagerRange(nav)).toBe("Showing 1 to 50 of 60 results");
+    expect(bodyRows()).toBe(50);
+    expect(screen.getByText("GG-90049")).toBeTruthy();
+  });
+
+  it("Show 50 that leaves one page keeps the pager, so 10 or 25 can be picked again (#5812 review r2, L4)", async () => {
+    api.getStoreOrders.mockResolvedValue(many.slice(0, 30));
+    renderPage();
+    const table = await screen.findByRole("table", { name: "Store orders" });
+    await screen.findByText("GG-90000");
+    chooseShow(pagerNav(), 50);
+    const nav = pagerNav();
+    expect(pagerRange(nav)).toBe("Showing 1 to 30 of 30 results");
+    expect(within(table).getAllByRole("row").length - 1).toBe(30);
+    chooseShow(nav, 10);
+    expect(pagerRange(pagerNav())).toBe("Showing 1 to 10 of 30 results");
   });
 });

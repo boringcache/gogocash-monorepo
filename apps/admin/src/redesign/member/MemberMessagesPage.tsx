@@ -1,6 +1,5 @@
 "use client";
 
-import { ADMIN_V2_MEMBER_MESSAGES_DEFAULT_LIMIT } from "@gogocash/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -11,6 +10,7 @@ import { formatDateTimeLine } from "../format";
 import DataTable, { TextCell, type DataTableColumn } from "../ui/DataTable";
 import DateTimeCell from "../ui/DateTimeCell";
 import FormField from "../ui/FormField";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import PageContainer from "../ui/PageContainer";
 import StatusPill from "../ui/StatusPill";
 
@@ -26,9 +26,6 @@ import type { MemberChip } from "./memberModel";
 
 const NOTE =
   "Every email, push, LINE message and in-app notice GoGoCash sent this member. Only Super Admins see this page, and each look is logged. Addresses and phone numbers are never shown.";
-
-/** The read takes up to 100 a page; 20 is its default. */
-const PAGE_SIZES = [10, 20, 50, 100] as const;
 
 const COLUMNS: readonly DataTableColumn<MessageLine>[] = [
   {
@@ -135,9 +132,8 @@ export default function MemberMessagesPage({
   // starts again at page 1 (reset during render, guarded so it settles).
   const [paging, setPaging] = useState({ channel, page: 1 });
   if (paging.channel !== channel) setPaging({ channel, page: 1 });
-  const [size, setSize] = useState<number>(
-    ADMIN_V2_MEMBER_MESSAGES_DEFAULT_LIMIT,
-  );
+  // The kit's sizes (10, 25, 50), all within the read's limit of 100.
+  const [size, setSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const query = messagesQuery({ channel, page: paging.page, limit: size });
   // Every answered read writes one access-log row on the API, so the page
   // reads once per visit and per page, as the sign-ins page does: never from
@@ -190,7 +186,6 @@ export default function MemberMessagesPage({
           page: paging.page,
           pageSize: size,
           total,
-          pageSizeOptions: PAGE_SIZES,
           onPageChange: (next) => setPaging({ channel, page: next }),
           onPageSizeChange: (next) => {
             setSize(next);

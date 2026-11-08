@@ -32,6 +32,8 @@ import {
   type RequestFilter,
   type RequestLine,
 } from "./memberWithdrawals";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 import PageContainer from "../ui/PageContainer";
 
 const Muted = ({ children }: { children: string }) => (
@@ -230,7 +232,6 @@ function requestColumns(
   ];
 }
 
-const PAGE_SIZES = [5, 10, 15, 20] as const;
 const NO_FILTER: RequestFilter = {
   status: "",
   wallet: "",
@@ -256,7 +257,7 @@ export default function MemberWithdrawalsPage({
   const detailQ = useQuery(memberDetailQuery(userId));
   const [filter, setFilter] = useState<RequestFilter>(NO_FILTER);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [openId, setOpenId] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -377,11 +378,20 @@ export default function MemberWithdrawalsPage({
           {detailQ.isLoading ? (
             <p className="text-ggc-body text-ggc-ink-muted m-0">Loading…</p>
           ) : shown.length === 0 ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              {lines.length === 0
-                ? "No withdrawal requests yet."
-                : "No requests match these filters."}
-            </p>
+            lines.length === 0 ? (
+              <p className="text-ggc-body text-ggc-ink-muted m-0">
+                No withdrawal requests yet.
+              </p>
+            ) : (
+              <StateBlock
+                variant="empty"
+                title="No requests match these filters."
+                onClearFilters={() => {
+                  setFilter(NO_FILTER);
+                  setPage(1);
+                }}
+              />
+            )
           ) : (
             <DataTable
               title="Withdrawal requests"
@@ -403,7 +413,6 @@ export default function MemberWithdrawalsPage({
                 page: current,
                 pageSize,
                 total: shown.length,
-                pageSizeOptions: PAGE_SIZES,
                 onPageChange: setPage,
                 onPageSizeChange: (size) => {
                   setPageSize(size);

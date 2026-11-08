@@ -6,6 +6,7 @@ import { useDocumentTitle } from "../frame/documentTitle";
 import { frameLabel } from "../frame/frameNav";
 import { FrameIcon, type FrameIconName } from "../frame/frameIcons";
 import { TimeZoneNote } from "../PageHeader";
+import Tabs from "../ui/Tabs";
 
 type LeadProps = {
   title: string;
@@ -140,33 +141,16 @@ export function WithdrawSubHeader({
         ) : null}
       </div>
       <TimeZoneNote clock="viewer" />
-      <nav
-        aria-label={`${title} views`}
-        className="border-ggc-line flex flex-wrap gap-6 border-b"
-      >
-        {tabs.map((tab) => (
-          <Link
-            key={tab.href}
-            href={tab.href}
-            aria-current={tab.current ? "page" : undefined}
-            className={`focus-visible:outline-ggc-focus -mb-px border-b-2 pb-2.5 focus-visible:outline-2 focus-visible:outline-offset-2 ${
-              tab.current
-                ? "border-ggc-ink text-ggc-ink font-bold"
-                : "text-ggc-ink-muted border-transparent"
-            }`}
-          >
-            {tab.label}
-            {tab.count !== undefined ? (
-              <>
-                {" "}
-                <span className="rounded-ggc-pill bg-ggc-subtle text-ggc-caption text-ggc-ink-muted ml-1 px-[7px] py-px font-normal tabular-nums">
-                  {tab.count}
-                </span>
-              </>
-            ) : null}
-          </Link>
-        ))}
-      </nav>
+      <Tabs
+        label={`${title} views`}
+        items={tabs.map((tab) => ({
+          key: tab.href,
+          label: tab.label,
+          href: tab.href,
+          current: tab.current,
+          count: tab.count,
+        }))}
+      />
     </>
   );
 }

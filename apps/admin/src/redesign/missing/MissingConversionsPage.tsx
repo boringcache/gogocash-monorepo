@@ -3,7 +3,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 
 import { usePermissions } from "@/hooks/usePermissions";
 import {
@@ -36,6 +36,7 @@ import SummaryFrames, {
   type SummaryTotal,
   type SummaryType,
 } from "../ui/SummaryFrames";
+import { useDebouncedState } from "../member/useDebounced";
 import ClaimPanel, { CLAIM_QUERY_ROOT } from "./ClaimPanel";
 import {
   PARTNER_FILTER_OPTIONS,
@@ -52,6 +53,7 @@ import {
   type PartnerFilter,
   type StageFilter,
 } from "./claimView";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const RANGE_PRESET = {
   "7D": "7d",
@@ -65,15 +67,6 @@ const CLAIM_ID = /^[0-9a-f]{24}$/i;
 
 function claims(count: number) {
   return count === 1 ? "claim" : "claims";
-}
-
-function useDebounced(value: string, ms: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(timer);
-  }, [value, ms]);
-  return debounced;
 }
 
 /** The route's redesigned page; `useSearchParams` needs the boundary. */
@@ -116,12 +109,15 @@ function MissingConversionsPage() {
   const [searchInput, setSearchInput] = useState(
     () => searchParams?.get("search")?.trim() ?? "",
   );
-  const search = useDebounced(searchInput.trim(), SEARCH_DEBOUNCE_MS);
+  const [search, settleSearch] = useDebouncedState(
+    searchInput.trim(),
+    SEARCH_DEBOUNCE_MS,
+  );
   const [stage, setStage] = useState<StageFilter>("");
   const [partner, setPartner] = useState<PartnerFilter>("");
   const [range, setRange] = useState<FiledRange>("All");
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   // A new search starts at page 1.
   const [searched, setSearched] = useState(search);
@@ -261,7 +257,19 @@ function MissingConversionsPage() {
           ]}
         />
 
-        {listQ.isError || listQ.isLoading ? (
+        {!canFetch ? (
+          // The API is never asked for an admin with no country, so the list
+          // is not empty: it was not read (#5812 review r3, L1).
+          <StateBlock
+            variant="empty"
+            title="No country to show"
+            text="Your admin account has no country in its scope. Ask a super admin to add one."
+          />
+        ) : listQ.isError ||
+          listQ.isLoading ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (listQ.isPlaceholderData && rows.length === 0) ? (
           // One block for loading and failed, so the error line stays on the
           // page across both (#5710 review L2).
           <StateBlock
@@ -274,11 +282,25 @@ function MissingConversionsPage() {
             onRetry={() => void listQ.refetch()}
           />
         ) : rows.length === 0 ? (
-          <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
-            {search || stage || partner || ranged
-              ? "No claims match these filters."
-              : "No missing conversion claims yet."}
-          </p>
+          search || stage || partner || ranged ? (
+            <StateBlock
+              variant="empty"
+              title="No claims match these filters."
+              onClearFilters={() => {
+                setSearchInput("");
+                // No read goes out with the old search a typing pause later.
+                settleSearch("");
+                setStage("");
+                setPartner("");
+                setRange("All");
+                setPage(1);
+              }}
+            />
+          ) : (
+            <p className="rounded-ggc-xl border-ggc-line text-ggc-body text-ggc-ink-muted m-0 border px-4 py-5">
+              No missing conversion claims yet.
+            </p>
+          )
         ) : (
           <DataTable
             title="Claims"

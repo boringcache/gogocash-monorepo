@@ -34,6 +34,7 @@ import MemberFilters from "./MemberFilters";
 import type { MemberLinks } from "./memberLinks";
 import type { MemberChip } from "./memberModel";
 import MemberScoring from "./MemberScoring";
+import StateBlock from "../ui/StateBlock";
 import PageContainer from "../ui/PageContainer";
 
 const BILLING_COLUMNS: readonly DataTableColumn<BillingLine>[] = [
@@ -225,9 +226,11 @@ export default function MemberBenefitsPage({
               {BILLING_EMPTY_STATE}
             </p>
           ) : shown.length === 0 ? (
-            <p className="text-ggc-body text-ggc-ink-muted m-0">
-              No rows match these filters.
-            </p>
+            <StateBlock
+              variant="empty"
+              title="No rows match these filters."
+              onClearFilters={() => setFilter(NO_FILTER)}
+            />
           ) : (
             <DataTable
               title="Billing history"

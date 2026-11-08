@@ -30,6 +30,7 @@ import DataTable, {
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import FilterBar from "../ui/FilterBar";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import IdCopy from "../ui/IdCopy";
 import RangeToggle, { FILED_RANGES, type FiledRange } from "../ui/RangeToggle";
 import StateBlock from "../ui/StateBlock";
@@ -180,7 +181,7 @@ export default function TransactionsPage() {
   const [range, setRange] = useState<FiledRange>("All");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   // The row as it was opened, or as the server answered a flag write on it.
   const [opened, setOpened] = useState<AdminV2TransactionRow | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -508,7 +509,12 @@ export default function TransactionsPage() {
         text="Your admin account has no country in its scope. Ask a super admin to add one."
       />
     );
-  } else if (listQ.isPending) {
+  } else if (
+    listQ.isPending ||
+    // The last list's answer stays on screen while this one loads; its
+    // emptiness is not this list's (#5812 review r3, M1).
+    (listQ.isPlaceholderData && rows.length === 0)
+  ) {
     body = (
       <StateBlock
         variant="loading"

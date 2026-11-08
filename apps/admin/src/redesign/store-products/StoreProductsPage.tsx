@@ -32,7 +32,6 @@ import {
 import {
   PRODUCT_CAP_NOTICE,
   PRODUCT_FETCH_LIMIT,
-  PRODUCT_PAGE_SIZE,
   STATUS_FILTER_OPTIONS,
   availableUnits,
   draftFromProduct,
@@ -49,6 +48,7 @@ import {
 } from "./productModel";
 import StoreProductEditor from "./StoreProductEditor";
 import type { AdminV2CatalogProduct } from "./productModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import PageContainer from "../ui/PageContainer";
 
 const PRODUCTS_QUERY_KEY = ["catalog", "products", "v2"] as const;
@@ -70,6 +70,7 @@ export default function StoreProductsPage() {
   const [status, setStatus] = useState<ProductStatusFilter>("");
   const [shop, setShop] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const [draft, setDraft] = useState<ProductDraft>(emptyProductDraft());
   const [baseline, setBaseline] = useState<ProductDraft>(emptyProductDraft());
@@ -98,8 +99,8 @@ export default function StoreProductsPage() {
     [products, search, status],
   );
   const paged = useMemo(
-    () => paginateProducts(filtered, page, PRODUCT_PAGE_SIZE),
-    [filtered, page],
+    () => paginateProducts(filtered, page, pageSize),
+    [filtered, page, pageSize],
   );
   const filtersActive = Boolean(search.trim() || status || shop);
 
@@ -401,9 +402,13 @@ export default function StoreProductsPage() {
             }}
             pager={{
               page: paged.page,
-              pageSize: PRODUCT_PAGE_SIZE,
+              pageSize: pageSize,
               total: paged.total,
               onPageChange: setPage,
+              onPageSizeChange: (size: number) => {
+                setPageSize(size);
+                setPage(1);
+              },
             }}
           />
         )}

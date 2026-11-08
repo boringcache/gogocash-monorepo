@@ -88,11 +88,11 @@ const ROWS: AdminV2MemberMessage[] = [
 
 const PAGE_ONE: AdminV2MemberMessagesResponse = {
   data: ROWS,
-  meta: { total: 45, page: 1, limit: 20, totalPages: 3 },
+  meta: { total: 45, page: 1, limit: 25, totalPages: 3 },
 };
 const EMPTY: AdminV2MemberMessagesResponse = {
   data: [],
-  meta: { total: 0, page: 1, limit: 20, totalPages: 0 },
+  meta: { total: 0, page: 1, limit: 25, totalPages: 0 },
 };
 
 /** The admin client rejects with the response itself (`lib/axios/client.ts`). */
@@ -166,7 +166,7 @@ describe("MemberMessagesPage, the member's Messages tab (#5723 slice 2.4)", () =
     const table = await screen.findByRole("table", { name: "Message log" });
     expect(h.getMemberMessages).toHaveBeenCalledWith("u1", {
       page: 1,
-      limit: 20,
+      limit: 25,
     });
     expect(
       within(table)
@@ -221,20 +221,20 @@ describe("MemberMessagesPage, the member's Messages tab (#5723 slice 2.4)", () =
     renderPage();
     await screen.findByRole("table", { name: "Message log" });
     fireEvent.click(within(pager()).getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(lastQuery()).toEqual({ page: 2, limit: 20 }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: 2, limit: 25 }));
     await screen.findByRole("table", { name: "Message log" });
     fireEvent.change(screen.getByRole("combobox", { name: "Channel" }), {
       target: { value: "email" },
     });
     await waitFor(() =>
-      expect(lastQuery()).toEqual({ channel: "email", page: 1, limit: 20 }),
+      expect(lastQuery()).toEqual({ channel: "email", page: 1, limit: 25 }),
     );
     await screen.findByRole("table", { name: "Message log" });
     expect(currentPage()).toBe("1");
     fireEvent.change(screen.getByRole("combobox", { name: "Channel" }), {
       target: { value: "" },
     });
-    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 20 }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: 1, limit: 25 }));
   });
 
   it("a new page size starts again at page 1", async () => {

@@ -1,6 +1,11 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -69,6 +74,7 @@ import {
 import ChangeRoleDialog, { type RoleCatalogState } from "./ChangeRoleDialog";
 import CountriesPanel, { type CountriesDraft } from "./CountriesPanel";
 import InviteAdminPanel, { type InviteDraft } from "./InviteAdminPanel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const USERS_KEY = ["admin", "admin-users"] as const;
 const ROLES_KEY = ["admin", "roles"] as const;
@@ -243,6 +249,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState("");
   const [searchDebounced, setSearchDebounced] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -345,15 +352,18 @@ export default function AdminUsersPage() {
   // row) and the no-op check are built from these rows, and another admin
   // may have changed a role since this list was cached (checklist item 2).
   const usersQuery = useQuery({
-    queryKey: [...USERS_KEY, searchDebounced, page],
+    queryKey: [...USERS_KEY, searchDebounced, page, pageSize],
     queryFn: () =>
       listAdminUsers({
-        limit: 12,
+        limit: pageSize,
         page,
         search: searchDebounced || undefined,
       }),
     refetchOnMount: "always",
     staleTime: 0,
+    // A new page, size or search keeps the table and its pager drawn while it
+    // loads, so focus stays on Show or Next (#5812 review r2 L2).
+    placeholderData: keepPreviousData,
   });
 
   const roles: RoleDef[] = rolesQuery.data?.data ?? [];
@@ -1064,6 +1074,16 @@ export default function AdminUsersPage() {
         onRetry={() => void usersQuery.refetch()}
       />
     );
+  } else if (rows.length === 0 && usersQuery.isPlaceholderData) {
+    // The last answer had no admins; it is not this read's answer.
+    body = (
+      <StateBlock
+        variant="loading"
+        shape="rows"
+        count={5}
+        label="Loading admin users"
+      />
+    );
   } else if (rows.length === 0) {
     body = (
       <StateBlock
@@ -1116,10 +1136,16 @@ export default function AdminUsersPage() {
         pager={
           pagination
             ? {
-                page: pagination.page,
-                pageSize: pagination.limit,
+                // The admin's own choice, not the last answer's, while the
+                // read for it is out (#5812 review r3, L3).
+                page,
+                pageSize,
                 total: pagination.total,
                 onPageChange: setPage,
+                onPageSizeChange: (size: number) => {
+                  setPageSize(size);
+                  setPage(1);
+                },
               }
             : undefined
         }

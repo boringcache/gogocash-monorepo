@@ -25,6 +25,7 @@ import DataTable, {
 import DateTimeCell from "../ui/DateTimeCell";
 import DetailPanelDock from "../ui/DetailPanelDock";
 import ErrorLine from "../ui/ErrorLine";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 import FilterBar, {
   type FilterBarSelect,
   type FilterBarSelects,
@@ -52,9 +53,13 @@ import {
 } from "./withdrawModel";
 import {
   listQueryFor,
+  PAGE_SIZE_KEY,
   parseWithdrawFilters,
+  parseWithdrawPageSize,
   parseWithdrawView,
+  viewFilters,
   withdrawHref,
+  withdrawPageSizeParam,
   type WithdrawFilters,
   type WithdrawView,
 } from "./withdrawView";
@@ -65,9 +70,6 @@ import {
 } from "./useWithdrawData";
 
 const SEARCH_DEBOUNCE_MS = 300;
-
-/** The board's pager has no size picker: every list shows 10 a page. */
-const PAGE_SIZE = 10;
 
 /**
  * Below 768px a request is a card (#5707 S12): who asked, what is sent, where
@@ -116,14 +118,18 @@ function methodBucket(summary: WithdrawSummary | undefined, key: PayoutKind) {
  * request. Behind NEXT_PUBLIC_ADMIN_DESIGN_MIX=withdraw.
  *
  * The view lives in the address (#5707 S13): the sub-page, the filters, the
- * page and the open request, so a link reproduces it and Back steps through
- * views. Search words stay out of it: they can be a name, an account or a
- * phone.
+ * Show size, the page and the open request, so a link reproduces it and Back
+ * steps through views. Search words stay out of it: they can be a name, an
+ * account or a phone.
  */
 export default function WithdrawPage() {
   const address = useAddressView();
   const view = parseWithdrawView(address.params);
   const filters = parseWithdrawFilters(address.params);
+  // The page size ("Show") is `size` in the address, beside the page it
+  // gives a meaning to (#5812 review round 5, M1): a reload, a copied link or
+  // Back from another page reads the same rows, so `open` still names one.
+  const pageSize = parseWithdrawPageSize(address.params);
   const viewHref = withdrawHref(view, filters);
 
   const { countrySet = "all", apiRole, can } = usePermissions();
@@ -156,13 +162,15 @@ export default function WithdrawPage() {
     }, SEARCH_DEBOUNCE_MS);
   };
 
-  // A new view or filter is a new address with no page, so page 1.
+  // A new view or filter is a new address with no page, so page 1. The
+  // page-size choice ("Show") is kept across views and filters, and a new
+  // size starts at page 1.
   const page = address.page;
   const query = {
     ...listQueryFor(view, filters),
     search: appliedSearch || undefined,
     page,
-    limit: PAGE_SIZE,
+    limit: pageSize,
   };
   const list = useWithdrawList(query, inScope);
   const summary = useWithdrawSummary(filters.market, inScope);
@@ -219,6 +227,15 @@ export default function WithdrawPage() {
     else if (staleId !== null) dropRecord(staleId);
   }, [stalePage, staleId, replace, dropRecord]);
 
+  // A `size` that is not one of Show's reads as 25 and leaves the address,
+  // as a bad page does; so does 25 itself, which is never written.
+  const badSize =
+    address.params.get(PAGE_SIZE_KEY) !== null &&
+    pageSize === DEFAULT_PAGE_SIZE;
+  useEffect(() => {
+    if (badSize) replace({ [PAGE_SIZE_KEY]: null });
+  }, [badSize, replace]);
+
   // Closing hands focus back to the opener; a deep-linked request has none,
   // so focus goes to its row's button, or to the list's title.
   const listRef = useRef<HTMLElement>(null);
@@ -238,10 +255,28 @@ export default function WithdrawPage() {
     (button ?? titleRef.current)?.focus();
   }, [openRowId]);
 
+  // A new view or filter keeps the Show size; the page and the open request go.
   const go = (nextView: WithdrawView, nextFilters: WithdrawFilters = filters) =>
-    address.push(withdrawHref(nextView, nextFilters));
+    address.push(withdrawHref(nextView, nextFilters, pageSize));
   const setFilter = (patch: WithdrawFilters) =>
-    address.replace(withdrawHref(view, { ...filters, ...patch }));
+    address.replace(withdrawHref(view, { ...filters, ...patch }, pageSize));
+
+  // Clear filters: Status, Payout method and Market in the address, and the
+  // search box, so the list is the view's own again. Only the filters this
+  // view uses count (#5812 review L3).
+  const kept = viewFilters(view, filters);
+  const isFiltered = Boolean(
+    appliedSearch || kept.status || kept.method || kept.market,
+  );
+  const clearFilters = () => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    setSearch("");
+    setAppliedSearch("");
+    // The same words typed again are a new search after this.
+    appliedRef.current = "";
+    // The view's own address: no filter, page 1, nothing open, the same size.
+    address.replace(withdrawHref(view, {}, pageSize));
+  };
 
   const data = summary.data;
   const statusSelect: FilterBarSelect = {
@@ -431,11 +466,13 @@ export default function WithdrawPage() {
   const overviewHref = withdrawHref(
     { view: "overview" },
     { market: filters.market },
+    pageSize,
   );
   let header: ReactNode;
   let tableTitle = "All requests";
   let tableNote: string | null = null;
-  let emptyText = "No requests match these filters.";
+  // The words for a list that is empty with nothing filtered (#5812 review L3).
+  let emptyText = "No withdrawal requests yet.";
 
   if (view.view === "overview") {
     const pending = data?.pending;
@@ -541,13 +578,21 @@ export default function WithdrawPage() {
           {
             label: "To review",
             count: reviewCount ?? "—",
-            href: withdrawHref({ view: "pending", tab: "review" }, filters),
+            href: withdrawHref(
+              { view: "pending", tab: "review" },
+              filters,
+              pageSize,
+            ),
             current: view.tab === "review",
           },
           {
             label: "Awaiting member details",
             count: awaitingCount ?? "—",
-            href: withdrawHref({ view: "pending", tab: "awaiting" }, filters),
+            href: withdrawHref(
+              { view: "pending", tab: "awaiting" },
+              filters,
+              pageSize,
+            ),
             current: view.tab === "awaiting",
           },
         ]}
@@ -562,7 +607,7 @@ export default function WithdrawPage() {
     tableTitle =
       view.tab === "all" ? "All transferred" : METHOD_LABELS[view.tab];
     tableNote = "Newest first";
-    emptyText = "No transferred request matches these filters.";
+    emptyText = "No transferred requests yet.";
     const tabs = (["all", "bank", "promptpay", "crypto"] as const).map(
       (tab) => ({
         label: tab === "all" ? "All methods" : METHOD_LABELS[tab],
@@ -570,7 +615,7 @@ export default function WithdrawPage() {
           (tab === "all"
             ? transferred?.count
             : methodBucket(data, tab)?.count) ?? "—",
-        href: withdrawHref({ view: "transferred", tab }, filters),
+        href: withdrawHref({ view: "transferred", tab }, filters, pageSize),
         current: view.tab === tab,
       }),
     );
@@ -652,11 +697,22 @@ export default function WithdrawPage() {
           about="Could not load the withdrawal requests."
           onRetry={() => void list.refetch()}
         />
-        {bothFailed ? (
+        {!inScope ? (
+          // The API is never asked for an admin with no market, so the list
+          // is not empty: it was not read (#5812 review r3, L1).
+          <StateBlock
+            variant="empty"
+            title="No market to show"
+            text="Your admin account has no market in its scope, so no withdrawal requests are read. Ask a super admin to add one."
+          />
+        ) : bothFailed ? (
           <p className="text-ggc-body text-ggc-ink-muted m-0">
             The requests did not load either. Try again above.
           </p>
-        ) : list.isError ? null : inScope && list.isPending ? (
+        ) : list.isError ? null : list.isPending ||
+          // The last list's answer stays on screen while this one loads; its
+          // emptiness is not this list's (#5812 review r3, M1).
+          (list.isPlaceholderData && rows.length === 0) ? (
           <StateBlock
             variant="loading"
             shape="rows"
@@ -664,9 +720,21 @@ export default function WithdrawPage() {
             label="Loading withdrawal requests"
           />
         ) : rows.length === 0 ? (
-          <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
-            {emptyText}
-          </p>
+          isFiltered ? (
+            <StateBlock
+              variant="empty"
+              title={
+                view.view === "transferred"
+                  ? "No transferred request matches these filters."
+                  : "No requests match these filters."
+              }
+              onClearFilters={clearFilters}
+            />
+          ) : (
+            <p className="rounded-ggc-xl border-ggc-line text-ggc-ink-muted m-0 border border-dashed px-4 py-6 text-center">
+              {emptyText}
+            </p>
+          )
         ) : (
           <DataTable
             title={tableTitle}
@@ -680,10 +748,18 @@ export default function WithdrawPage() {
             pagerPlacement="inside"
             pager={{
               page,
-              pageSize: PAGE_SIZE,
+              pageSize,
               total,
               onPageChange: (next) =>
                 address.replace({ page: next, open: null }),
+              // A new size is a new set of pages: page 1, and the open
+              // request closes, as on a page change. In place, as a filter.
+              onPageSizeChange: (size) =>
+                address.replace({
+                  [PAGE_SIZE_KEY]: withdrawPageSizeParam(size),
+                  page: null,
+                  open: null,
+                }),
             }}
           />
         )}

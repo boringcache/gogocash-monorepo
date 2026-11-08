@@ -33,6 +33,7 @@ import {
 import { cancelScheduledReward } from "@/lib/api/adminV2RewardCancelApi";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 
+import { useDebouncedState } from "../member/useDebounced";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import CountBadge from "../ui/CountBadge";
@@ -52,7 +53,6 @@ import {
   GIVEN_REWARDS_DATE_OPTIONS,
   GIVEN_REWARDS_INTRO,
   GIVEN_REWARDS_KIND_OPTIONS,
-  GIVEN_REWARDS_PAGE_SIZE,
   GIVEN_REWARDS_STATUS_OPTIONS,
   SCHEDULED_INTRO,
   cancelConsequence,
@@ -72,6 +72,7 @@ import {
   type RewardStatusTag,
 } from "./givenRewardsModel";
 import { mayGiveReward, moneyText } from "./rewardsModel";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -91,15 +92,6 @@ type Props = {
   /** The reward just given, tinted in the list (its `source_id`). */
   highlightId?: string | null;
 };
-
-function useDebounced(value: string, delayMs: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
 
 /** A later payout's state under its amount (`Rewards.dc.html:1720` draws Scheduled). */
 function statusPill(tag: RewardStatusTag): ReactNode {
@@ -139,7 +131,10 @@ export default function GivenRewards({
   const [status, setStatus] = useState<AdminV2RewardHistoryStatus>("given");
   const [moreOpen, setMoreOpen] = useState(false);
   const [searchInput, setSearchInput] = useState("");
-  const searchDebounced = useDebounced(searchInput, SEARCH_DEBOUNCE_MS);
+  const [searchDebounced, settleSearch] = useDebouncedState(
+    searchInput,
+    SEARCH_DEBOUNCE_MS,
+  );
   const q = normalizeRewardSearch(searchDebounced);
   const [target, setTarget] = useState<RewardHistoryRow | null>(null);
   const [cancelOwner, setCancelOwner] = useState("");
@@ -178,6 +173,7 @@ export default function GivenRewards({
   }
   const page = paging.key === filterKey ? paging.page : 1;
   const setPage = (next: number) => setPaging({ key: filterKey, page: next });
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const giversQ = useQuery({
     queryKey: ["admin", "rewards", "givers"],
@@ -192,6 +188,7 @@ export default function GivenRewards({
       "rewards",
       "history",
       page,
+      pageSize,
       kind,
       givenBy,
       dateFilter,
@@ -205,7 +202,7 @@ export default function GivenRewards({
       const dates = dateFilterBounds(dateFilter);
       return getRewardHistory({
         page,
-        limit: GIVEN_REWARDS_PAGE_SIZE,
+        limit: pageSize,
         ...(kind ? { kind } : {}),
         ...(givenBy ? { given_by: givenBy } : {}),
         ...(dates.from ? { from: dates.from } : {}),
@@ -225,6 +222,16 @@ export default function GivenRewards({
   const filtered = Boolean(
     kind || givenBy || dateFilter || q || status !== "given",
   );
+  const clearFilters = () => {
+    setKind("");
+    setGivenBy("");
+    setDateFilter("");
+    setStatus("given");
+    setSearchInput("");
+    // No read goes out with the old search a typing pause later.
+    settleSearch("");
+    setPage(1);
+  };
 
   // Each cancel outcome takes focus, so it is read out and focus never drops.
   useEffect(() => {
@@ -511,7 +518,10 @@ export default function GivenRewards({
         </p>
       ) : null}
 
-      {historyQ.isLoading && !historyQ.data ? (
+      {(historyQ.isLoading && !historyQ.data) ||
+      // The last list's answer stays on screen while this one loads; its
+      // emptiness is not this list's (#5812 review r3, M1).
+      (historyQ.isPlaceholderData && rows.length === 0) ? (
         <StateBlock
           variant="loading"
           shape="rows"
@@ -539,6 +549,7 @@ export default function GivenRewards({
               ? "Clear a filter, or search with another member, reason or reference."
               : "Rewards given here show up for every admin."
           }
+          onClearFilters={filtered ? clearFilters : undefined}
         />
       ) : (
         <DataTable
@@ -556,9 +567,13 @@ export default function GivenRewards({
           }}
           pager={{
             page,
-            pageSize: GIVEN_REWARDS_PAGE_SIZE,
+            pageSize,
             total,
             onPageChange: setPage,
+            onPageSizeChange: (size: number) => {
+              setPageSize(size);
+              setPage(1);
+            },
           }}
         />
       )}

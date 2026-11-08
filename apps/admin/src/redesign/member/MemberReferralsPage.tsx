@@ -36,12 +36,13 @@ import {
 import MemberReferralReceipt from "./MemberReferralReceipt";
 import MemberRepairInviter from "./MemberRepairInviter";
 import MemberStat from "./MemberStat";
-import { useDebounced } from "./useDebounced";
+import { useDebouncedState } from "./useDebounced";
+import { DEFAULT_PAGE_SIZE } from "../ui/Pager";
+import StateBlock from "../ui/StateBlock";
 import PageContainer from "../ui/PageContainer";
 
 const CARD =
   "border-ggc-line rounded-ggc-xl bg-ggc-surface flex min-w-0 flex-col gap-0.5 border px-4 py-3.5";
-const PAGE_SIZES = [5, 10, 15, 20] as const;
 
 function friendColumns(
   open: (line: FriendLine) => void,
@@ -170,13 +171,13 @@ export default function MemberReferralsPage({
   links: MemberLinks;
 }) {
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [searchInput, setSearchInput] = useState("");
   const [conversions, setConversions] = useState("");
   const [joined, setJoined] = useState("");
   const [openFriend, setOpenFriend] = useState<string | null>(null);
   const friendsTitleRef = useRef<HTMLHeadingElement>(null);
-  const search = useDebounced(searchInput.trim());
+  const [search, settleSearch] = useDebouncedState(searchInput.trim());
   const params = friendsQuery(
     { search, conversions, joined },
     { page, limit: pageSize },
@@ -221,11 +222,22 @@ export default function MemberReferralsPage({
       />
     );
   } else if (friends.length === 0) {
-    friendsBody = (
+    friendsBody = filtered ? (
+      <StateBlock
+        variant="empty"
+        title="No friends match the search or filters."
+        onClearFilters={() => {
+          setSearchInput("");
+          // No read goes out with the old search a typing pause later.
+          settleSearch("");
+          setConversions("");
+          setJoined("");
+          setPage(1);
+        }}
+      />
+    ) : (
       <p className="text-ggc-body text-ggc-ink-muted m-0">
-        {filtered
-          ? "No friends match the search or filters."
-          : "This member has not invited anyone yet."}
+        This member has not invited anyone yet.
       </p>
     );
   } else {
@@ -245,11 +257,16 @@ export default function MemberReferralsPage({
           page,
           pageSize,
           total,
-          pageSizeOptions: PAGE_SIZES,
-          onPageChange: setPage,
+          // A page or size read swaps the table, pager too, for "Loading…",
+          // so focus goes to the block's heading (#5812 review r2 L2).
+          onPageChange: (next) => {
+            setPage(next);
+            friendsTitleRef.current?.focus();
+          },
           onPageSizeChange: (size) => {
             setPageSize(size);
             setPage(1);
+            friendsTitleRef.current?.focus();
           },
         }}
       />

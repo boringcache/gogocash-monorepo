@@ -35,7 +35,10 @@ vi.mock("next/navigation", () => ({
 // `can` answers from the real static role matrix, so a test per role pins
 // the one permission the page gates on (`brands:manage`), not any `:manage`.
 type TestRole = "admin" | "viewer" | "editor" | "accountant";
-const perms = vi.hoisted(() => ({ role: "admin" as TestRole }));
+const perms = vi.hoisted(() => ({
+  role: "admin" as TestRole,
+  countrySet: "all" as "all" | string[],
+}));
 const SESSION_USER: Record<TestRole, { name: string; email: string }> = {
   admin: { name: "admin.ad", email: "admin@gogocash.co" },
   viewer: { name: "analyst", email: "analyst@gogocash.co" },
@@ -54,7 +57,7 @@ vi.mock("@/hooks/usePermissions", async () => {
   const { can } = await import("@/lib/rbac/permissions");
   return {
     usePermissions: () => ({
-      countrySet: "all",
+      countrySet: perms.countrySet,
       can: (permission: Parameters<typeof can>[1]) =>
         can(perms.role, permission),
       isHq: true,
@@ -308,6 +311,7 @@ beforeEach(() => {
   navigation.search = "";
   evidence.enabled = true;
   perms.role = "admin";
+  perms.countrySet = "all";
   api.getMissingOrderStats.mockResolvedValue(STATS);
   api.getMissingOrders.mockResolvedValue(page([NEW, NONE, SENT, REJECTED], 41));
   api.getMissingOrderDetail.mockResolvedValue(NEW);
@@ -391,6 +395,39 @@ describe("Missing conversions (redesign Page 5): list states", () => {
     expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
   });
 
+  it("given an admin with no country in scope > then no read, and the page says why the list is empty, never that no claims exist (#5812 review r3, L1 sibling)", () => {
+    perms.countrySet = [];
+    renderPage();
+    expect(api.getMissingOrders).not.toHaveBeenCalled();
+    expect(screen.getByText("No country to show")).toBeTruthy();
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("Loading claims")).toBeNull();
+  });
+
+  it("given it opened on a search with no match > then Clear filters says it is loading while the unfiltered read is out, never 'No missing conversion claims yet.' (#5812 review r3, M1)", async () => {
+    navigation.search = "search=nobody";
+    let answer: (value: ReturnType<typeof page>) => void = () => {};
+    api.getMissingOrders.mockImplementation((query: { search?: string }) =>
+      query.search
+        ? Promise.resolve(page([]))
+        : new Promise((resolve) => {
+            answer = resolve;
+          }),
+    );
+    renderPage();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Clear filters" }),
+    );
+    await waitFor(() => expect(lastListCall()?.search).toBeUndefined());
+    expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+    expect(screen.queryByText("No claims match these filters.")).toBeNull();
+    expect(screen.getByText("Loading claims")).toBeTruthy();
+    expect(document.querySelectorAll('[data-block="row"]').length).toBe(5);
+    expect(document.activeElement).not.toBe(document.body);
+    await act(async () => answer(page([NEW])));
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+  });
+
   it("given no claims at all > then the empty line, never an empty table", async () => {
     api.getMissingOrders.mockResolvedValue(page([]));
     renderPage();
@@ -467,7 +504,7 @@ describe("Missing conversions: the claims list", () => {
     ).toBeTruthy();
 
     expect(screen.getByText("4 of 41")).toBeTruthy();
-    expect(screen.getByText("Showing 1 to 10 of 41 results")).toBeTruthy();
+    expect(screen.getByText("Showing 1 to 25 of 41 results")).toBeTruthy();
     // No assignment anywhere (owner, 15 Oct 2026).
     expect(screen.queryByText(/Assign/)).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "Assigned" })).toBeNull();
@@ -795,6 +832,133 @@ describe("Missing conversions: the claims list", () => {
       await screen.findByText("No claims match these filters."),
     ).toBeTruthy();
     expect(screen.queryByText("No missing conversion claims yet.")).toBeNull();
+  });
+
+  // One filter at a time: each one makes the list filtered, so the no-match
+  // line and Clear filters show, never "no claims yet" (#5812 review r2, M1).
+  it.each([
+    [
+      "only a Status picked",
+      () =>
+        fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+          target: { value: "rejected" },
+        }),
+    ],
+    [
+      "only a Filed range picked",
+      () => fireEvent.click(screen.getByRole("radio", { name: "30D" })),
+    ],
+  ])(
+    "given %s and no claims for it > then the no-match line and Clear filters",
+    async (_label, pick) => {
+      renderPage();
+      await screen.findByRole("table", { name: "Claims" });
+      api.getMissingOrders.mockResolvedValue(page([]));
+      pick();
+      expect(
+        await screen.findByText("No claims match these filters."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText("No missing conversion claims yet."),
+      ).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Clear filters" }),
+      ).toBeTruthy();
+    },
+  );
+
+  it("given every filter set and no match > then Clear filters puts the search, Status, Partner and Filed range back, and the read after it carries none of them (#5812 review r2, M1)", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), {
+      target: { value: "submitted" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    fireEvent.click(screen.getByRole("radio", { name: "30D" }));
+    await waitFor(() =>
+      expect(lastListCall()).toMatchObject({
+        search: "nothing",
+        stage: "submitted",
+        partner: "impact",
+        from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(
+      screen.getByRole("radio", { name: "All" }).getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    expect(api.getMissingOrders.mock.calls.length).toBeGreaterThan(readsBefore);
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect(query).toEqual({ page: 1, limit: 25 });
+    }
+  });
+
+  it("given filters that match nothing > then Clear filters empties the search and the Partner and lists again", async () => {
+    renderPage();
+    await screen.findByRole("table", { name: "Claims" });
+    api.getMissingOrders.mockResolvedValue(page([]));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search claims" }), {
+      target: { value: "nothing" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Partner" }), {
+      target: { value: "impact" },
+    });
+    await waitFor(() =>
+      expect(api.getMissingOrders.mock.calls.at(-1)?.[0]).toMatchObject({
+        search: "nothing",
+      }),
+    );
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    api.getMissingOrders.mockResolvedValue(
+      page([NEW, NONE, SENT, REJECTED], 41),
+    );
+    const readsBefore = api.getMissingOrders.mock.calls.length;
+    fireEvent.click(clear);
+    expect(
+      (
+        screen.getByRole("searchbox", {
+          name: "Search claims",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("");
+    expect(
+      (screen.getByRole("combobox", { name: "Partner" }) as HTMLSelectElement)
+        .value,
+    ).toBe("");
+    expect(await screen.findByRole("table", { name: "Claims" })).toBeTruthy();
+    // No read after the click carries the old search, not even for a typing
+    // pause (#5812 review M3).
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    for (const [query] of api.getMissingOrders.mock.calls.slice(readsBefore)) {
+      expect((query as { search?: string }).search).toBeUndefined();
+    }
   });
 });
 

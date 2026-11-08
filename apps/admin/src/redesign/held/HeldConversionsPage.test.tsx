@@ -41,6 +41,7 @@ vi.mock("@/hooks/usePermissions", () => ({
 import { formatDateTimeLine } from "../format";
 import { stubPhoneWidth, unstubPhoneWidth } from "../testing/narrowViewport";
 import { cardHeadings, cardNamed, cardParts } from "../testing/stackedCards";
+import { chooseShow } from "../testing/pagerControls";
 import HeldConversionsPage from "./HeldConversionsPage";
 import {
   BOARD_ROWS,
@@ -178,7 +179,7 @@ describe("Held conversions, page 17 (#4202)", () => {
     expect(shownIds()).toEqual(["90488", "90480"]);
   });
 
-  it("1A · the pager shows ten rows a page", async () => {
+  it("1A · the pager shows 25 rows a page, and Show 10 on page 1 pages ten at a time (#5707)", async () => {
     answer({
       data: {
         ...boardList,
@@ -195,7 +196,11 @@ describe("Held conversions, page 17 (#4202)", () => {
     const pager = screen.getByRole("navigation", {
       name: "Held conversions pages",
     });
+    expect(pager).toHaveTextContent("Showing 1 to 12 of 12 results");
+    expect(shownIds()).toHaveLength(12);
+    chooseShow(pager, 10);
     expect(pager).toHaveTextContent("Showing 1 to 10 of 12 results");
+    expect(shownIds()).toHaveLength(10);
     await user.click(within(pager).getByRole("button", { name: "Next" }));
     expect(pager).toHaveTextContent("Showing 11 to 12 of 12 results");
     expect(shownIds()).toEqual(["90491", "90480"]);

@@ -15,6 +15,7 @@ import ConfirmDialog from "../../ui/ConfirmDialog";
 import DataTable, { TextCell, type DataTableColumn } from "../../ui/DataTable";
 import FilterBar from "../../ui/FilterBar";
 import FormField from "../../ui/FormField";
+import { focusFilterRow } from "../../ui/focusFilterRow";
 import Notice from "../../ui/Notice";
 import StatusPill from "../../ui/StatusPill";
 import { countLabel } from "../brandsDisplay";
@@ -487,6 +488,22 @@ export default function ProgramsSection({
             filtered
               ? "No programs match these filters"
               : `No programs in ${countryLabel(page.view)}`
+          }
+          action={
+            filtered ? (
+              <Button
+                variant="secondary"
+                onClick={(event) => {
+                  setSearch("");
+                  setStatus("");
+                  setPartner("");
+                  // The button goes with the empty box (#5812 review L2).
+                  focusFilterRow(event.currentTarget);
+                }}
+              >
+                Clear filters
+              </Button>
+            ) : undefined
           }
         >
           {filtered ? "Change the words or filters." : undefined}
