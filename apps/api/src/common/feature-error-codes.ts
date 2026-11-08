@@ -189,4 +189,9 @@ export const FEATURE_ERROR_CODES = [
   'EMAIL_TEMPLATE_NOT_FOUND',
   'EMAIL_PREVIEW_LOCALE_INVALID',
   'EMAIL_PREVIEW_FORMAT_INVALID',
+  // A PDPA data export whose email may have been delivered (#5722, founder
+  // decision 7 Nov 2026; src/pdpa/pdpa-export.service.ts): the failed request
+  // (503) and a request within the next 24 hours (429). The app says to check
+  // the inbox, in the member's language (apps/app/src/pdpa/api.ts).
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
 ] as const;

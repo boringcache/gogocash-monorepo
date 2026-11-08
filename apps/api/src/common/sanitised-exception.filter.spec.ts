@@ -216,6 +216,7 @@ const PINNED_FEATURE_ERROR_CODES = [
   'EMAIL_TEMPLATE_NOT_FOUND',
   'EMAIL_PREVIEW_LOCALE_INVALID',
   'EMAIL_PREVIEW_FORMAT_INVALID',
+  'PDPA_EXPORT_EMAIL_UNCONFIRMED',
 ] as const;
 
 /** Non-spec TypeScript files under apps/api/src, found recursively. */
