@@ -67,17 +67,6 @@ export const FALLBACK_FX_BAND_FACTOR = 3;
 /** A rate that moved more than this share from the last good table is refused. */
 export const FALLBACK_FX_MAX_JUMP = 0.2;
 
-/**
- * Bases whose table gets the jump guard but not yet the band. THB: a
- * founder-locked withdraw spec (`withdraw/withdraw.service.spec.ts`, the
- * wallet-history brand-logo test) answers every base with
- * `{ THB: 36.5, USD: 1 }`, so its THB table says 1 THB = 1 USD; the band
- * refuses that and the spec's summary answers 503. Banding the THB table needs
- * that fixture corrected in the same change, which only the founder-locked PR
- * may edit (#5862). Rates TO THB (USD to THB, VND to THB, ...) are banded.
- */
-export const BAND_DEFERRED_BASES: ReadonlySet<string> = new Set(['THB']);
-
 type UsdBand = { readonly min: number; readonly max: number };
 
 /** USD per one unit of each banded currency: reference / 3 to reference x 3, USD exactly 1. */
@@ -133,9 +122,10 @@ export type ScreenedFallbackFxRates = {
   readonly rates: Record<string, number>;
   readonly refused: readonly FallbackFxRefusal[];
   /**
-   * The kept table keys a check covered: the band applied, or the jump guard
-   * had the code's last good rate to measure from. A kept rate nothing
-   * checked (no band, the THB table without a reference) is not here.
+   * The kept table keys a check covered: every kept key with a band, since
+   * the band applies to every base, the THB table included (#5862). A kept
+   * rate nothing checked (no band: the base itself, or a currency without
+   * one) is not here.
    */
   readonly checked: readonly string[];
 };
@@ -151,7 +141,6 @@ export function screenFallbackFxRates(
   lastGood: Readonly<Record<string, number>> | null,
 ): ScreenedFallbackFxRates {
   const baseCode = normalizeCode(base);
-  const bandApplies = !BAND_DEFERRED_BASES.has(baseCode);
   const kept: Record<string, number> = {};
   const refused: FallbackFxRefusal[] = [];
   const checked: string[] = [];
@@ -161,7 +150,7 @@ export function screenFallbackFxRates(
       kept[code] = rate;
       continue;
     }
-    if (bandApplies && !(rate >= band.min && rate <= band.max)) {
+    if (!(rate >= band.min && rate <= band.max)) {
       refused.push({
         code,
         rate,
@@ -186,7 +175,9 @@ export function screenFallbackFxRates(
       continue;
     }
     kept[code] = rate;
-    if (bandApplies || hasReference) checked.push(code);
+    // The band applies to every base, the THB table included (#5862), so a
+    // kept rate that got here passed it.
+    checked.push(code);
   }
   return { rates: kept, refused, checked };
 }

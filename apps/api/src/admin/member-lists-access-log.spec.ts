@@ -184,6 +184,12 @@ async function readWallets({ page = WALLET_PAGE, fail }: ReadOptions = {}) {
   const service = { findAll: replyWith(page, fail) };
   const controller = await controllerWith(WalletsController, [
     { provide: WalletsService, useValue: service },
+    // #5862 R-L7: without the scope service the list is refused; this admin
+    // is head office.
+    {
+      provide: AdminScopeService,
+      useValue: { resolveFromRequest: jest.fn(async () => HQ_ACCESS) },
+    },
   ]);
   const result = await controller.findAll(
     { search: 'ann' } as never,

@@ -416,7 +416,7 @@ describe('UserService account deletion', () => {
       errors.mockRestore();
     });
 
-    it('cancelAccountDeletion > never runs the payout, so a filed payout is left alone', async () => {
+    it('cancelAccountDeletion > never files a payout', async () => {
       findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
       const payout = jest.fn();
       service.setAccountClosurePayout(payout);
@@ -424,6 +424,107 @@ describe('UserService account deletion', () => {
       await service.cancelAccountDeletion(userId);
 
       expect(payout).not.toHaveBeenCalled();
+    });
+
+    // #5862 R-L6: asking to delete and then cancelling used to leave the
+    // fee-free closure payout filed. The cancel now hands the member to the
+    // closure payout's cancel (it rejects a still-unsent payout), after the
+    // deletion is cleared.
+    it('#5862: cancelAccountDeletion > runs the closure payout cancel once for this member, after the deletion is cleared', async () => {
+      findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
+      const cancel = jest.fn().mockResolvedValue({ kind: 'rejected' });
+      service.setAccountClosurePayoutCancel(cancel);
+
+      await expect(service.cancelAccountDeletion(userId)).resolves.toEqual({
+        cancelled: true,
+      });
+
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(cancel).toHaveBeenCalledWith(userId);
+      expect(findOneAndUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+        cancel.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('#5862: cancelAccountDeletion > given an erased account (nothing to restore) > then the closure payout is not touched', async () => {
+      findOneAndUpdate.mockResolvedValue(null);
+      const cancel = jest.fn();
+      service.setAccountClosurePayoutCancel(cancel);
+
+      await expect(service.cancelAccountDeletion(userId)).resolves.toEqual({
+        cancelled: true,
+      });
+
+      expect(cancel).not.toHaveBeenCalled();
+    });
+
+    it('#5862: cancelAccountDeletion > given the closure payout cancel throws > then the deletion is still cancelled and the log carries userRef only', async () => {
+      findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
+      service.setAccountClosurePayoutCancel(
+        jest.fn().mockRejectedValue(new TypeError(`boom for ${userId}`)),
+      );
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      await expect(service.cancelAccountDeletion(userId)).resolves.toEqual({
+        cancelled: true,
+      });
+
+      expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+        `Account closure payout cancel failed: TypeError userRef=${userId.slice(-6)}`,
+      );
+      expect(JSON.stringify(errors.mock.calls)).not.toContain(userId);
+      errors.mockRestore();
+    });
+
+    // #5862 review round 1, L-6: a cancel whose reject threw left the
+    // closure payout filed with only an error log. The daily deletion run now
+    // hands the night to the closure payout's sweep, which takes back every
+    // still-unsent closure payout whose deletion was cancelled.
+    it('#5862 L-6: given the closure payout cancel throws > then the next daily deletion run runs the closure payout sweep once', async () => {
+      findOneAndUpdate.mockResolvedValue({ deletion_requested_at: null });
+      service.setAccountClosurePayoutCancel(
+        jest.fn().mockRejectedValue(new TypeError('boom')),
+      );
+      const sweep = jest.fn().mockResolvedValue({ found: 1, rejected: 1 });
+      service.setAccountClosurePayoutSweep(sweep);
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      await service.cancelAccountDeletion(userId);
+      expect(sweep).not.toHaveBeenCalled();
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([]) });
+
+      await service.purgeDueAccountDeletions(new Date('2026-11-09T03:00:00Z'));
+
+      expect(sweep).toHaveBeenCalledTimes(1);
+      errors.mockRestore();
+    });
+
+    it('#5862 L-6: given the closure payout sweep throws > then the daily deletion run still erases the due accounts, and the log carries the error class only', async () => {
+      service.setAccountClosurePayoutSweep(
+        jest.fn().mockRejectedValue(new TypeError(`boom for ${userId}`)),
+      );
+      const dueUser = {
+        _id: new Types.ObjectId(),
+        id_firebase: 'firebase-uid-1',
+      };
+      find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+      const errors = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+
+      const purged = await service.purgeDueAccountDeletions(
+        new Date('2026-08-11T00:00:00Z'),
+      );
+
+      expect(purged).toBe(1);
+      expect(errors.mock.calls.map((call) => String(call[0]))).toContain(
+        'Account closure payout sweep failed: TypeError',
+      );
+      expect(JSON.stringify(errors.mock.calls)).not.toContain(userId);
+      errors.mockRestore();
     });
   });
 
