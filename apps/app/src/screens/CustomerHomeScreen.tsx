@@ -357,8 +357,12 @@ export function CustomerHomeScreen() {
   const homeRefreshControl = (
     <RefreshControl
       onRefresh={onPullToRefresh}
+      // On a phone or tablet the header's green runs up into the overscroll, so the spinner is
+      // drawn white over it, below the status bar. The desktop layout scrolls under its own header.
+      progressViewOffset={homeLayout.isDesktop ? 0 : insets.top}
       refreshing={refreshing}
-      tintColor={colors.primaryDark}
+      style={{ zIndex: 1 }}
+      tintColor={homeLayout.isDesktop ? colors.primaryDark : colors.onPrimary}
     />
   );
   const promoSections = filterHomePromoSectionsForSurface(
