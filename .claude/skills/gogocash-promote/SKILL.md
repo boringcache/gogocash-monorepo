@@ -53,11 +53,46 @@ Squash-merging a **lane-reconcile** PR that must restore orphan commits is
 the exception — that needs a true merge commit. See deploy-lanes
 "Squash merges and promote ancestry".
 
-## Preview (usually automatic)
+## Preview (automatic, hourly)
 
-Every push to `main` runs `Promote / Auto-promote main to preview`. It
-fast-forwards `preview` to that SHA once release-readiness evidence exists.
-Do **not** locally `git push origin main:preview` in parallel — it races CI.
+`Promote / Auto-promote main to preview` runs on a schedule, **not** on main
+pushes (batched hourly since 11 Nov 2026 to cut Depot cost): cron
+`17 * * * *` in `.depot/workflows/promote.yml`, which is UTC, so 17 minutes
+past every hour in ICT too. Each run walks main's first-parent line (newest
+30) and fast-forwards `preview` to the newest commit that passes
+`node scripts/release-readiness.mjs --strict`. A commit whose CI is still
+running is passed over until the next run. So preview can lag main by up to
+about an hour, and the production job below accepts only a SHA that is
+already on preview.
+
+When the founder wants it sooner (his word: it is a promote), run the job's
+check for main's tip by hand, away from :17. Unlike the job, this tries only
+the tip: if the tip is not release-ready, stop and let the hourly run pick
+the newest ready commit. Push from a worktree whose HEAD is that main commit,
+so `.githooks/pre-push` finds nothing changed against main and skips; never
+`--no-verify`. Keep the braces in `"${SHA}:refs/..."`: in zsh `$SHA:r` is a
+history modifier and eats the `r`.
+
+Run it as one bash script so the first failed step stops it (`set -e`): a
+failed readiness or ancestor check must never reach the push.
+
+```bash
+set -euo pipefail
+git fetch origin main preview
+SHA=$(git rev-parse origin/main)
+node scripts/release-readiness.mjs --strict --commit "$SHA"   # RELEASE READY, or stop
+git merge-base --is-ancestor origin/preview "$SHA"            # fast-forward only, or stop
+git worktree add --detach "/tmp/promote-${SHA}" "$SHA"
+git -C "/tmp/promote-${SHA}" push origin "${SHA}:refs/heads/preview"
+git ls-remote origin refs/heads/preview                        # proof: equals SHA
+git worktree remove "/tmp/promote-${SHA}"
+```
+
+Then wait for `Pre-deploy verify / Verify deploy is healthy` to succeed on
+that SHA. It runs on every push to preview (no path filter), and the
+production job refuses a SHA without a successful run. A later preview push
+cancels a run in progress. Do **not** push while the scheduled run is working
+(around :17): both are fast-forwards, but the race wastes a lane chain.
 
 Local fallback (prints push; does **not** push):
 
