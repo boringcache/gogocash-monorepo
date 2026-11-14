@@ -83,9 +83,9 @@ SHA=$(git rev-parse origin/main)
 node scripts/release-readiness.mjs --strict --commit "$SHA"   # RELEASE READY, or stop
 git merge-base --is-ancestor origin/preview "$SHA"            # fast-forward only, or stop
 git worktree add --detach "/tmp/promote-${SHA}" "$SHA"
+trap 'git worktree remove "/tmp/promote-${SHA}"' EXIT            # also on a failed push
 git -C "/tmp/promote-${SHA}" push origin "${SHA}:refs/heads/preview"
 git ls-remote origin refs/heads/preview                        # proof: equals SHA
-git worktree remove "/tmp/promote-${SHA}"
 ```
 
 Then wait for `Pre-deploy verify / Verify deploy is healthy` to succeed on
@@ -114,8 +114,9 @@ depot ci dispatch --org rf185j2sr5 \
 ```
 
 The job re-checks: preview still at that SHA, production is an ancestor,
-`--strict` release-readiness, green Pre-deploy verify, then
-`git push origin preview:production` (ff-only, no force).
+`--strict` release-readiness, a successful Pre-deploy verify run on that SHA,
+then pushes `refs/remotes/origin/preview` to `refs/heads/production`: a
+fast-forward, never forced.
 
 Before dispatching, list what production gains
 (`gh api repos/mygogocash/gogocash-monorepo/compare/<production>...<preview>`)
@@ -160,8 +161,12 @@ npm run railway:lane-check:all
 ```
 
 - **SLEEPING** on a preview service is Railway idle, not a failed deploy.
-- Path-filtered Images/Pre-deploy **absent** on a SHA that did not touch those
-  paths is legitimate. Required on every tip: `CI gate` and
+- `images.yml` is path-filtered: read its `on.push.paths` (the apps,
+  `packages`, the root `package.json` and lockfile, the bake and deployment
+  files, among others) before calling an absent Images run legitimate; a
+  lockfile-only SHA does get one. `pre-deploy-verify.yml` is **not** filtered: it
+  runs on every push to preview and production, and the production promote
+  refuses a SHA without a successful run. Required on every tip: `CI gate` and
   `Release readiness · DevSecOps`.
 - API/admin staying on an older Railway commit after an **app-only** SHA is
   expected (no source change for those services).
@@ -171,6 +176,20 @@ force-overwrite a money-path branch.
 
 ## Rollback
 
-```bash
-git push origin <previous-production-sha>:production
-```
+Nothing in the promote chain rewinds a lane, and a rollback is a production
+change: the founder's word first.
+
+1. **Roll forward (default).** Revert the bad commit on `main` through a PR
+   (review, `CI / CI gate`), then promote it through preview to production as
+   above. Both lanes keep moving by fast-forward.
+2. **Contain fast.** Restore the recorded previous app-web image digest, or
+   redeploy the previous known-good deployment of the affected Railway service
+   ([depot-railway-image-cutover](../../../docs/depot-railway-image-cutover.md),
+   "Rollback (production)"). The `production` branch does not move, so step 1
+   still follows.
+
+Do **not** rewind the `production` branch. It is a force push, which
+`deploy-lanes.md` and the rule above ("never force-overwrite a money-path
+branch") forbid, and it fixes nothing: the bad commit is still on `main` and
+`preview`, so the next promote ships it again. Containment is step 2; the fix
+is step 1.
