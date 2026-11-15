@@ -9,7 +9,7 @@
     "populate calls": "Calls counted by the scan of #6362 as `populate`."
   },
   "counts": {
-    "model calls": 2692,
+    "model calls": 2693,
     "model calls that pass a session": 464,
     "injected models": 768,
     "files that inject models": 247,
@@ -20,7 +20,7 @@
   "byMethod": [
     {
       "method": "findOne",
-      "calls": 570,
+      "calls": 571,
       "inTransaction": 116
     },
     {
@@ -146,14 +146,14 @@
       "inTransaction": 7
     },
     {
+      "module": "quest-task-engine",
+      "calls": 107,
+      "inTransaction": 66
+    },
+    {
       "module": "offer",
       "calls": 106,
       "inTransaction": 12
-    },
-    {
-      "module": "quest-task-engine",
-      "calls": 106,
-      "inTransaction": 66
     },
     {
       "module": "support-inbox",
