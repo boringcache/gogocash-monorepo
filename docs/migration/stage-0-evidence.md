@@ -666,3 +666,18 @@ Not verified:
 - The API's own pool, timeouts and error mapping across a restart. The writer is one `pg` client with its own retry.
 - Restarts Neon starts on its own (scale to zero, compute updates, maintenance, failures). Only the restart API was tested.
 - Load: one writer at about 7 transactions per second.
+
+## S0.21 follow-up: six one-off scripts retired (#6461)
+
+On 15 Nov 2026 the six scripts the founder chose to retire were deleted: `migrate-missing-orders.ts`, `seed-app-review-demo.ts`, `seed-missing-orders.ts` and the three `seed-staging-feerate` copies (`.cjs`, `.mjs`, `.ts`), all in `apps/api/scripts`. They are in git history. None had a package script or any other caller. `migrate-missing-orders-unsent-to-new.ts` is a different script with package scripts, and it is kept.
+
+The list was regenerated with `npm run audit:script-inventory -w gogocash-api`:
+
+| What                    | Before | After |
+| ----------------------- | ------ | ----- |
+| Files that name MongoDB | 180    | 174   |
+| Keep and port           | 171    | 174   |
+| Retire (proposed)       | 6      | 0     |
+| Ask                     | 3      | 0     |
+
+The three ask rows are kept by rule, because a runbook now names each one. `census-legacy-quarantine.ts` is named in `docs/involve-conversion-reconciliation-runbook.md` and ends when #4157 closes. `mongo-compare.mjs` and its test are named in `docs/railway-mongo-replica-set.md` and are kept until #3037 closes. Both lines say when the script ends.
