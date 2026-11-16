@@ -29,15 +29,15 @@ De-mixing the sample rate (derived). The sample rate is a mean over 18 sites of 
 
 | Group | Calls | Passing a session | Parts at 75.8 | Parts at 61.7 | Parts at 133.1 |
 | --- | --- | --- | --- | --- | --- |
-| All model calls | 2695 | 467 | - | - | - |
-| Moved, in adapter files | 180 | 9 | - | - | - |
+| All model calls | 2702 | 467 | - | - | - |
+| Moved, in adapter files | 187 | 9 | - | - | - |
 | Remaining | 2515 | 458 | 423.2 | 436.2 | 940.9 |
 | Remaining, in locked files | 718 | 152 | 123.0 | 126.8 | 273.4 |
 | Remaining, not in locked files | 1797 | 306 | 300.2 | 309.4 | 667.5 |
 | Remaining, in folders on the lint list | 42 | 1 | 6.4 | 6.6 | 14.2 |
 | Remaining, in folders not on the lint list | 2473 | 457 | 416.8 | 429.6 | 926.7 |
 
-Totals: 2695 model calls in 101 folders, 180 moved (in adapter files), 2515 remaining, 458 of them passing a session, 718 remaining in locked files, 42 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 423.2, 436.2, 940.9.
+Totals: 2702 model calls in 101 folders, 187 moved (in adapter files), 2515 remaining, 458 of them passing a session, 718 remaining in locked files, 42 remaining in folders on the lint list; Parts of 400 lines on the remaining calls at the three rates: 423.2, 436.2, 940.9.
 
 Also: 212 distinct model names in 303 files.
 
@@ -121,6 +121,7 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | admin/wallets | 24 | 0 | 24 | 14 | 4 | 2 | yes | no | 5.0 | 5.2 | 11.2 |  |
 | admin/brand-pages | 23 | 0 | 23 | 1 | 4 | 3 | no | no | 3.5 | 3.7 | 7.9 |  |
 | admin/money-operations | 23 | 0 | 23 | 0 | 6 | 1 | no | no | 3.4 | 3.5 | 7.7 |  |
+| analytics | 23 | 22 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | auth | 23 | 0 | 23 | 1 | 6 | 4 | no | no | 3.5 | 3.7 | 7.9 |  |
 | partner | 22 | 0 | 22 | 0 | 4 | 5 | no | no | 3.3 | 3.4 | 7.3 |  |
 | affiliate | 21 | 0 | 21 | 0 | 4 | 6 | partly (2) | no | 3.1 | 3.2 | 7.0 |  |
@@ -131,7 +132,6 @@ Calls per model, the ten folders with the most remaining calls (remaining calls 
 | gototrack | 19 | 0 | 19 | 0 | 6 | 1 | no | no | 2.8 | 2.9 | 6.3 |  |
 | tasks | 18 | 0 | 18 | 0 | 5 | 3 | no | no | 2.7 | 2.8 | 6.0 |  |
 | admin/payout-details-expiry | 16 | 0 | 16 | 3 | 2 | 1 | yes | no | 2.7 | 2.8 | 6.0 |  |
-| analytics | 16 | 15 | 1 | 0 | 3 | 3 | no | no | 0.1 | 0.2 | 0.3 |  |
 | admin/subscriptions | 15 | 0 | 15 | 5 | 3 | 1 | no | no | 2.8 | 2.8 | 6.1 |  |
 | product-access | 15 | 10 | 5 | 0 | 3 | 3 | no | partly (5 direct calls left) | 0.7 | 0.8 | 1.7 |  |
 | admin/shop-links | 14 | 0 | 14 | 1 | 4 | 2 | no | no | 2.2 | 2.3 | 4.9 |  |
@@ -528,6 +528,9 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | admin/money-operations | User | 2 | 0 |
 | admin/money-operations | MissionOrder | 1 | 0 |
 | admin/money-operations | UserMyCashback | 1 | 0 |
+| analytics | PosthogPersonDeletion | 16 | 0 |
+| analytics | AnalyticsOutbox | 6 | 0 |
+| analytics | Conversion | 1 | 0 |
 | auth | EmailOtpVerification | 9 | 0 |
 | auth | SiweNonce | 5 | 0 |
 | auth | User | 4 | 0 |
@@ -578,9 +581,6 @@ The Ticket column is empty: the Stage 1 ticket that owns each folder is added in
 | tasks | userModel | 1 | 0 |
 | admin/payout-details-expiry | Withdraw | 15 | 3 |
 | admin/payout-details-expiry | User | 1 | 0 |
-| analytics | PosthogPersonDeletion | 9 | 0 |
-| analytics | AnalyticsOutbox | 6 | 0 |
-| analytics | Conversion | 1 | 0 |
 | admin/subscriptions | Subscription | 8 | 0 |
 | admin/subscriptions | SubscriptionPlan | 6 | 5 |
 | admin/subscriptions | User | 1 | 0 |
