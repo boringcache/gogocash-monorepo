@@ -88,7 +88,7 @@
 
 {"module":"affiliate","calls":21,"inTransaction":0}
 
-{"module":"analytics","calls":23,"inTransaction":0}
+{"module":"analytics","calls":27,"inTransaction":0}
 
 {"module":"app-chrome","calls":3,"inTransaction":0}
 
