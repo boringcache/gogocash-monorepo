@@ -140,6 +140,11 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'pdpa',
   // #6399 Part 2
   'play-integrity',
+  // #6397 Part 1
+  'share',
+  'golink',
+  'compare',
+  'shop-links',
 ]);
 
 /**
