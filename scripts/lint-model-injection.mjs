@@ -127,6 +127,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // #6396 Part 1
   'media',
   'fx',
+  // #6396 Part 2. User reads stay on the named exceptions below (#6399).
+  'product-access',
   // #6400 Part 1
   'problem-report',
   // #6399 Part 1
@@ -225,6 +227,18 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6399',
     why: `The data export reads ${model.replace('.name', '')} while it gathers a member's copy. That model belongs to another module. Part 4 of #6399 moves the read; until then this injection stays.`,
   })),
+  {
+    file: 'product-access/product-access.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'find (the grants list and the country member filter), countDocuments (how many listed members are in the admin countries) and exists (the member must be in those countries) stay on User until the user module moves (#6399).',
+  },
+  {
+    file: 'product-access/product-access-summary.service.ts',
+    call: '@InjectModel(User.name)',
+    ticket: '#6399',
+    why: 'The reach summary aggregates User by market until the user module moves (#6399).',
+  },
 ]);
 
 const NAMES = [
