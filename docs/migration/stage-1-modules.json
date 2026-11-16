@@ -8,11 +8,11 @@
     "locked calls": "Calls in a file that matches a `founderLocked` glob of `scripts/risk-tier.config.json`. Decided per file, not per folder."
   },
   "counts": {
-    "model calls": 2699,
+    "model calls": 2697,
     "model calls that pass a session": 466,
     "module folders": 101,
     "distinct models": 211,
-    "files with a model call": 294
+    "files with a model call": 296
   },
   "modules": [
     {
@@ -1376,56 +1376,6 @@
       ]
     },
     {
-      "module": "notification",
-      "calls": 45,
-      "passingSession": 0,
-      "movedCalls": 0,
-      "movedPassingSession": 0,
-      "lockedCalls": 0,
-      "lockedPassingSession": 0,
-      "lockedRemainingCalls": 0,
-      "lockedRemainingPassingSession": 0,
-      "distinctModels": 7,
-      "files": 8,
-      "models": [
-        {
-          "model": "NotificationDelivery",
-          "calls": 11,
-          "passingSession": 0
-        },
-        {
-          "model": "PushDevice",
-          "calls": 11,
-          "passingSession": 0
-        },
-        {
-          "model": "ExpoPushReceipt",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "PushOutbox",
-          "calls": 6,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationPreference",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "User",
-          "calls": 5,
-          "passingSession": 0
-        },
-        {
-          "model": "NotificationSkipCount",
-          "calls": 1,
-          "passingSession": 0
-        }
-      ]
-    },
-    {
       "module": "spend",
       "calls": 45,
       "passingSession": 1,
@@ -1465,6 +1415,56 @@
         },
         {
           "model": "Offer",
+          "calls": 1,
+          "passingSession": 0
+        }
+      ]
+    },
+    {
+      "module": "notification",
+      "calls": 43,
+      "passingSession": 0,
+      "movedCalls": 4,
+      "movedPassingSession": 0,
+      "lockedCalls": 0,
+      "lockedPassingSession": 0,
+      "lockedRemainingCalls": 0,
+      "lockedRemainingPassingSession": 0,
+      "distinctModels": 7,
+      "files": 10,
+      "models": [
+        {
+          "model": "NotificationDelivery",
+          "calls": 11,
+          "passingSession": 0
+        },
+        {
+          "model": "PushDevice",
+          "calls": 9,
+          "passingSession": 0
+        },
+        {
+          "model": "ExpoPushReceipt",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "PushOutbox",
+          "calls": 6,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationPreference",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "User",
+          "calls": 5,
+          "passingSession": 0
+        },
+        {
+          "model": "NotificationSkipCount",
           "calls": 1,
           "passingSession": 0
         }
@@ -4106,27 +4106,27 @@
       {
         "option": "a. All remaining calls",
         "scope": "Every call not yet in an adapter file",
-        "calls": 2625,
+        "calls": 2619,
         "passingSession": 458,
         "lockedCalls": 718,
         "lockedPercent": "27.4",
         "parts": [
-          "439.6",
-          "453.1",
-          "977.5"
+          "438.7",
+          "452.2",
+          "975.5"
         ]
       },
       {
         "option": "b1. Remaining, not in locked files",
         "scope": "Calls in files that no founderLocked glob matches",
-        "calls": 1907,
+        "calls": 1901,
         "passingSession": 306,
         "lockedCalls": 0,
         "lockedPercent": "0.0",
         "parts": [
-          "316.6",
-          "326.4",
-          "704.1"
+          "315.7",
+          "325.5",
+          "702.1"
         ]
       },
       {
@@ -4145,14 +4145,14 @@
       {
         "option": "c1. Remaining, in folders with no session call",
         "scope": "Folders whose calls (moved ones too) pass no session",
-        "calls": 778,
+        "calls": 772,
         "passingSession": 0,
         "lockedCalls": 13,
         "lockedPercent": "1.7",
         "parts": [
-          "116.4",
-          "120.0",
-          "258.9"
+          "115.5",
+          "119.1",
+          "256.9"
         ]
       },
       {
@@ -4172,14 +4172,14 @@
     "units": [
       {
         "unit": "d1. One port per (folder, model) pair still to move, four plain modules",
-        "units": 500,
+        "units": 499,
         "partsWithout": [
-          "178.8",
-          "303.8"
+          "178.4",
+          "303.1"
         ],
         "partsWith": [
-          "418.8",
-          "687.5"
+          "417.9",
+          "686.1"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
@@ -4198,14 +4198,14 @@
       },
       {
         "unit": "d3. One port per (folder, model) pair, money module in the band",
-        "units": 500,
+        "units": 499,
         "partsWithout": [
-          "178.8",
-          "562.5"
+          "178.4",
+          "561.4"
         ],
         "partsWith": [
-          "418.8",
-          "1115.0"
+          "417.9",
+          "1112.8"
         ],
         "evidence": "weak evidence: per-model spread 1.7 on four points and 3.1 on five; one plain folder measured; not a rate"
       },
