@@ -147,6 +147,8 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   'shop-links',
   // #6396 Part 5
   'auth-provider-availability',
+  // #6396 Part 4
+  'common/scheduler-lock',
 ]);
 
 /**
