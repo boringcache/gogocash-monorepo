@@ -352,7 +352,7 @@
 
 {"file":"apps/api/src/offer/specific-page-banner-market-index.reporter.ts","rawDriverCalls":[{"enclosing":"SpecificPageBannerMarketIndexReporter.ensureMarketUniqueIndex","ordinal":1,"via":"collection kept","target":""}]}
 
-{"file":"apps/api/src/offer/top-brand-membership.ts","countedUses":[{"kind":"upsert","enclosing":"syncOfferTopBrandMembership","count":1}]}
+{"file":"apps/api/src/offer/top-brand-membership.mongo.adapter.ts","countedUses":[{"kind":"upsert","enclosing":"MongoTopBrandMembershipAdapter.replaceLists","count":1}]}
 
 {"file":"apps/api/src/ops-alert/ops-alert-delivery.mongo.adapter.ts","aggregations":[{"enclosing":"MongoOpsAlertDeliveryAdapter.outcomeCountsByAlert","ordinal":1,"stages":["$match","$group"],"nestedStages":[],"pipeline":"followed"}],"rawDriverCalls":[{"enclosing":"MongoOpsAlertDeliveryAdapter.countIndexReady","ordinal":1,"via":"collection kept","target":""}]}
 
