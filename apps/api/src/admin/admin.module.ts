@@ -47,8 +47,10 @@ import { DashboardController } from './dashboard/dashboard.controller';
 import { DASHBOARD_MEMBERS_PORT_PROVIDER } from './dashboard/dashboard-members.mongo.adapter';
 import { DashboardService } from './dashboard/dashboard.service';
 import { MemberSummaryController } from './member-summary/member-summary.controller';
+import { MEMBER_SUMMARY_PORT_PROVIDER } from './member-summary/member-summary.mongo.adapter';
 import { MemberSummaryService } from './member-summary/member-summary.service';
 import { WithdrawalDetailController } from './withdrawal-detail/withdrawal-detail.controller';
+import { WITHDRAWAL_DETAIL_PORT_PROVIDER } from './withdrawal-detail/withdrawal-detail.mongo.adapter';
 import { WithdrawalDetailService } from './withdrawal-detail/withdrawal-detail.service';
 
 // Phase 2A: Transactions
@@ -156,6 +158,7 @@ import { MemberMessagesService } from './member-activity/member-messages.service
 import { MemberLookupController } from './member-lookup/member-lookup.controller';
 import { MemberLookupService } from './member-lookup/member-lookup.service';
 import { AdminLookupController } from './lookup/admin-lookup.controller';
+import { ADMIN_LOOKUP_PORT_PROVIDER } from './lookup/admin-lookup.mongo.adapter';
 import { AdminLookupService } from './lookup/admin-lookup.service';
 import { AdminGoGoPassController } from './gogopass/admin-gogopass.controller';
 import { ADMIN_GOGOPASS_PORT_PROVIDER } from './gogopass/admin-gogopass.mongo.adapter';
@@ -638,6 +641,10 @@ import {
     DASHBOARD_MEMBERS_PORT_PROVIDER,
     WithdrawalDetailService,
     MemberSummaryService,
+    // #6402 Part 6: the withdrawal detail's and the member summary's reads'
+    // ports (Withdraw and Conversion models).
+    WITHDRAWAL_DETAIL_PORT_PROVIDER,
+    MEMBER_SUMMARY_PORT_PROVIDER,
     TransactionsService,
     WalletsService,
     RewardsService,
@@ -683,6 +690,9 @@ import {
     MEMBER_MESSAGES_PORT_PROVIDER,
     MemberLookupService,
     AdminLookupService,
+    // #6402 Part 6: the palette lookup's record reads' port (Conversion,
+    // Withdraw and MissionOrder models).
+    ADMIN_LOOKUP_PORT_PROVIDER,
     AdminGoGoPassService,
     // #6402 Part 9b: the GoGoPass reads' port (Membership, waiver and point models).
     ADMIN_GOGOPASS_PORT_PROVIDER,
