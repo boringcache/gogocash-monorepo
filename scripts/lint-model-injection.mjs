@@ -270,6 +270,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // module and injected only inside the adapter (#6402 question 2, option
   // A). The Plan's Part 26 also named `admin/discover`, listed since #6557.
   'admin/category-order',
+  // #6402 Part 23b: the admin credit scores and the member's own rating.
+  // Their reads (Part 23a) and writes are behind CreditScoresPort.
+  // CreditScoreConfig, CreditScoreAudit and Membership are admin's own; User
+  // and Conversion are owned by other modules. All five are injected only
+  // inside the adapter (#6402 question 2, option A).
+  'admin/credit-scores',
 ]);
 
 /**
