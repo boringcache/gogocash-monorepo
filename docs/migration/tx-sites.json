@@ -2944,7 +2944,7 @@
       "kind": "wrapper-caller",
       "file": "policy/policy.controller.ts",
       "enclosing": "PolicyController.upsert > enforced",
-      "via": "withPolicyContentMutation",
+      "via": "withPolicyContentMutationWithTx",
       "ordinal": 1,
       "models": [],
       "collections": [],
