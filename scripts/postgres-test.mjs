@@ -44,6 +44,7 @@ const legacySpecs = [
 // them, because their names do not end in .postgres.spec.ts.
 const dualStoreSpecs = new Set([
   "src/admin/discover/discover.recorded.postgres.spec.ts", // #6417 Part 1a
+  "src/admin/search/search-terms.recorded.postgres.spec.ts", // #6417 Part 4b
   "src/admin/tracking-test-orders/tracking-test-orders.recorded.postgres.spec.ts", // #6417 Part 4a
   "src/app-chrome/app-chrome.recorded.postgres.spec.ts",
   "src/app-open-popup/app-open-popup.recorded.postgres.spec.ts", // #6410 Part 2a

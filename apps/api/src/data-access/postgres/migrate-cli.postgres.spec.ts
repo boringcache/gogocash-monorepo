@@ -65,6 +65,9 @@ const REAL_TABLES = [
   'untagged_order_alert_settings',
   // 0016 (#6417 Part 1a): one discover section per type.
   'discover_sections',
+  // 0017 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
+  'featured_search_terms',
+  'search_blacklists',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
