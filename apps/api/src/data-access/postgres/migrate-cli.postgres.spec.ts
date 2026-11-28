@@ -63,6 +63,8 @@ const REAL_TABLES = [
   'shop_orders_watch_runs',
   // 0015 (#6416 Part 1e): the untagged-order alert singleton.
   'untagged_order_alert_settings',
+  // 0016 (#6417 Part 1a): one discover section per type.
+  'discover_sections',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
