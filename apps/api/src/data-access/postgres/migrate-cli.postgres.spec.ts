@@ -61,6 +61,8 @@ const REAL_TABLES = [
   'scheduled_flow_health',
   // 0014 (#6416 Part 1d): one shop-orders watch run per Bangkok day.
   'shop_orders_watch_runs',
+  // 0015 (#6416 Part 1e): the untagged-order alert singleton.
+  'untagged_order_alert_settings',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',

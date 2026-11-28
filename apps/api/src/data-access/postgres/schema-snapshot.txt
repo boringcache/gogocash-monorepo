@@ -12,6 +12,7 @@ relation partner_order_notices_id_seq kind S
 relation scheduled_flow_health_seq_seq kind S
 relation scheduler_heartbeats_seq_seq kind S
 relation shop_orders_watch_runs_id_seq kind S
+relation untagged_order_alert_settings_row_id_seq kind S
 table app_open_popup_sets
   column id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
   column key text COLLATE "C" NOT NULL
@@ -632,6 +633,27 @@ table tracking_test_orders
   constraint tracking_test_orders_shop_name_not_null NOT NULL shop_name
   constraint tracking_test_orders_tested_at_not_null NOT NULL tested_at
   index tracking_test_orders_pkey CREATE UNIQUE INDEX tracking_test_orders_pkey ON <schema>.tracking_test_orders USING btree (id)
+table untagged_order_alert_settings
+  column row_id bigint NOT NULL GENERATED ALWAYS AS IDENTITY
+  column id text COLLATE "C" NOT NULL
+  column weekly_threshold double precision NOT NULL
+  column alert_enabled boolean NOT NULL
+  column updated_by text COLLATE "C"
+  column created_at timestamp with time zone NOT NULL
+  column updated_at timestamp with time zone NOT NULL
+  column extra jsonb NOT NULL DEFAULT '{}'::jsonb
+  constraint uniq_untagged_order_alert_settings_id UNIQUE (id)
+  constraint untagged_order_alert_settings_alert_enabled_not_null NOT NULL alert_enabled
+  constraint untagged_order_alert_settings_created_at_not_null NOT NULL created_at
+  constraint untagged_order_alert_settings_extra_not_null NOT NULL extra
+  constraint untagged_order_alert_settings_id_not_null NOT NULL id
+  constraint untagged_order_alert_settings_pkey PRIMARY KEY (row_id)
+  constraint untagged_order_alert_settings_row_id_not_null NOT NULL row_id
+  constraint untagged_order_alert_settings_singleton CHECK (id = 'singleton'::text)
+  constraint untagged_order_alert_settings_updated_at_not_null NOT NULL updated_at
+  constraint untagged_order_alert_settings_weekly_threshold_not_null NOT NULL weekly_threshold
+  index uniq_untagged_order_alert_settings_id CREATE UNIQUE INDEX uniq_untagged_order_alert_settings_id ON <schema>.untagged_order_alert_settings USING btree (id)
+  index untagged_order_alert_settings_pkey CREATE UNIQUE INDEX untagged_order_alert_settings_pkey ON <schema>.untagged_order_alert_settings USING btree (row_id)
 table user_mycashback_links
   column user_id text COLLATE "C" NOT NULL
   column array_index integer NOT NULL
