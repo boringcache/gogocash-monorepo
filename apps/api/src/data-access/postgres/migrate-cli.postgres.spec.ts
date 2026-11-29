@@ -100,6 +100,8 @@ const REAL_TABLES = [
   'user_mycashback_balances',
   // 0027 (#6413 Part 5a): one row per minted or legacy deeplink.
   'deeplinks',
+  // 0028 (#6412 Part 6a): one coupon. No unique key besides id.
+  'coupons',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
