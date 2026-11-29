@@ -98,6 +98,8 @@ const REAL_TABLES = [
   // and one row per element of an account's balance.
   'user_mycashbacks',
   'user_mycashback_balances',
+  // 0027 (#6413 Part 5a): one row per minted or legacy deeplink.
+  'deeplinks',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
