@@ -102,6 +102,8 @@ const REAL_TABLES = [
   'deeplinks',
   // 0028 (#6412 Part 6a): one coupon. No unique key besides id.
   'coupons',
+  // 0029 (#6413 Part 5b): one mint reservation per service id.
+  'affiliate_mint_reservations',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
