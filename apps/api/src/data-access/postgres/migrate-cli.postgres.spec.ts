@@ -86,6 +86,9 @@ const REAL_TABLES = [
   'membership_tiers',
   // 0022 (#6413 Part 1a): one tracking tap. No unique key besides id.
   'tracking_taps',
+  // 0023 (#6415 Part 8a): one support thread, and its messages.
+  'support_threads',
+  'support_messages',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
