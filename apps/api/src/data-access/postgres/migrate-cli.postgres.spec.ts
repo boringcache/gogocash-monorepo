@@ -111,6 +111,8 @@ const REAL_TABLES = [
   // 0032 (#6412 Part 4a): one brand, and its country routes.
   'brands',
   'brand_routes',
+  // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
+  'offers',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
