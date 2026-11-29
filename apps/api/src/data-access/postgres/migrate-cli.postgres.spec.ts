@@ -91,6 +91,9 @@ const REAL_TABLES = [
   'support_messages',
   // 0024 (#6411 Part 6a): one row per offer category. DDL only.
   'categories',
+  // 0025 (#6413 Part 2a): Involve Xtra shops and campaigns.
+  'involve_shops',
+  'involve_campaigns',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
