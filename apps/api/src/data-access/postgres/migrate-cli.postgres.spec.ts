@@ -135,6 +135,8 @@ const REAL_TABLES = [
   // 0039 (#6411 Part 5a): legal document definitions and revisions.
   'legal_documents',
   'legal_document_revisions',
+  // 0040 (#6420 Part 1b): append-only brand terms history.
+  'brand_terms_versions',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
