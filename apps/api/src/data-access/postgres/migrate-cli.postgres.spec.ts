@@ -89,6 +89,8 @@ const REAL_TABLES = [
   // 0023 (#6415 Part 8a): one support thread, and its messages.
   'support_threads',
   'support_messages',
+  // 0024 (#6411 Part 6a): one row per offer category. DDL only.
+  'categories',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
