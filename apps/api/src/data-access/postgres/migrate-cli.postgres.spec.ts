@@ -76,6 +76,11 @@ const REAL_TABLES = [
   'quest_user_score_projections',
   // 0019 (#6417 Part 2a): the admin accounts, DDL only.
   'user_admins',
+  // 0020 (#6412 Part 5g): banners, page banners and landing rails.
+  'banners',
+  'all_brand_banners',
+  'specific_page_banners',
+  'landing_rail_configs',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
