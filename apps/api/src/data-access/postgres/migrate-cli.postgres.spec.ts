@@ -113,6 +113,8 @@ const REAL_TABLES = [
   'brand_routes',
   // 0033 (#6412 Part 5a): the offer catalogue. Three unique keys, no other index.
   'offers',
+  // 0034 (#6420 Part 1a): the fee singleton. No unique key besides id.
+  'fee_rates',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
