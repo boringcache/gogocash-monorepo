@@ -122,6 +122,8 @@ const REAL_TABLES = [
   'sponsor_links',
   'sponsored_missions',
   'attribution_events',
+  // 0036 (#6413 Part 4a): the partner feed baseline per network. DDL only.
+  'partner_feed_baselines',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
