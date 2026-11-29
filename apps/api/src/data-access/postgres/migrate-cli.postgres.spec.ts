@@ -94,6 +94,10 @@ const REAL_TABLES = [
   // 0025 (#6413 Part 2a): Involve Xtra shops and campaigns.
   'involve_shops',
   'involve_campaigns',
+  // 0026 (#6414 Part 4d): the legacy MyCashBack accounts, one per buyer id,
+  // and one row per element of an account's balance.
+  'user_mycashbacks',
+  'user_mycashback_balances',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
