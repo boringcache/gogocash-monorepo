@@ -115,6 +115,13 @@ const REAL_TABLES = [
   'offers',
   // 0034 (#6420 Part 1a): the fee singleton. No unique key besides id.
   'fee_rates',
+  // 0035 (#6412 Part 3a): sponsor billing and attribution, DDL only.
+  'sponsor_accounts',
+  'sponsor_campaigns',
+  'sponsor_invoices',
+  'sponsor_links',
+  'sponsored_missions',
+  'attribution_events',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
