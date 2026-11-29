@@ -203,6 +203,68 @@ table banners
   constraint banners_pkey PRIMARY KEY (id)
   index banners_pkey CREATE UNIQUE INDEX banners_pkey ON <schema>.banners USING btree (id)
   index uniq_banner_home_market CREATE UNIQUE INDEX uniq_banner_home_market ON <schema>.banners USING btree (market) WHERE (market IS NOT NULL)
+table brand_routes
+  column id text COLLATE "C" NOT NULL
+  column brand_id text COLLATE "C" NOT NULL
+  column integration_id text COLLATE "C" NOT NULL
+  column country text COLLATE "C" NOT NULL
+  column priority double precision
+  column enabled boolean
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brand_routes_brand_id_not_null NOT NULL brand_id
+  constraint brand_routes_brand_id_objectid CHECK (brand_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_country_not_null NOT NULL country
+  constraint brand_routes_id_not_null NOT NULL id
+  constraint brand_routes_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_integration_id_not_null NOT NULL integration_id
+  constraint brand_routes_integration_id_objectid CHECK (integration_id ~ '^[0-9a-f]{24}$'::text)
+  constraint brand_routes_pkey PRIMARY KEY (id)
+  index brand_route_country_integration_unique CREATE UNIQUE INDEX brand_route_country_integration_unique ON <schema>.brand_routes USING btree (brand_id, country, integration_id)
+  index brand_route_resolver_priority CREATE INDEX brand_route_resolver_priority ON <schema>.brand_routes USING btree (brand_id, country, enabled, priority, created_at)
+  index brand_routes_pkey CREATE UNIQUE INDEX brand_routes_pkey ON <schema>.brand_routes USING btree (id)
+table brands
+  column id text COLLATE "C" NOT NULL
+  column brand_name text COLLATE "C"
+  column brand_slug text COLLATE "C"
+  column former_slugs text[] COLLATE "C"
+  column default_country text COLLATE "C"
+  column is_global boolean
+  column countries text[] COLLATE "C"
+  column logo text COLLATE "C"
+  column logo_asset jsonb
+  column logo_circle text COLLATE "C"
+  column logo_circle_asset jsonb
+  column banner text COLLATE "C"
+  column banner_asset jsonb
+  column description text COLLATE "C"
+  column categories text[] COLLATE "C"
+  column shop_slug text COLLATE "C"
+  column shop_status text COLLATE "C"
+  column shop_visible boolean
+  column fulfillment_owner text COLLATE "C"
+  column support_email text COLLATE "C"
+  column support_url text COLLATE "C"
+  column return_policy text COLLATE "C"
+  column shipping_policy text COLLATE "C"
+  column disabled boolean
+  column route_mode text COLLATE "C"
+  column main_links jsonb
+  column program_orders jsonb
+  column switched_off jsonb
+  column created_at timestamp with time zone
+  column updated_at timestamp with time zone
+  constraint brands_banner_asset_object CHECK (banner_asset IS NULL OR jsonb_typeof(banner_asset) = 'object'::text)
+  constraint brands_id_not_null NOT NULL id
+  constraint brands_id_objectid CHECK (id ~ '^[0-9a-f]{24}$'::text)
+  constraint brands_logo_asset_object CHECK (logo_asset IS NULL OR jsonb_typeof(logo_asset) = 'object'::text)
+  constraint brands_logo_circle_asset_object CHECK (logo_circle_asset IS NULL OR jsonb_typeof(logo_circle_asset) = 'object'::text)
+  constraint brands_main_links_shape CHECK (brands_main_links_ok(main_links))
+  constraint brands_pkey PRIMARY KEY (id)
+  constraint brands_program_orders_shape CHECK (brands_program_orders_ok(program_orders))
+  index brand_slug_1 CREATE UNIQUE INDEX brand_slug_1 ON <schema>.brands USING btree (brand_slug) WHERE (brand_slug IS NOT NULL)
+  index brands_pkey CREATE UNIQUE INDEX brands_pkey ON <schema>.brands USING btree (id)
+  index shop_slug_1 CREATE UNIQUE INDEX shop_slug_1 ON <schema>.brands USING btree (shop_slug) WHERE (shop_slug IS NOT NULL)
 table categories
   column id text COLLATE "C" NOT NULL
   column name text COLLATE "C"
@@ -2471,3 +2533,5 @@ table withdraws
   index uniq_withdraw_user_idempotency_key CREATE UNIQUE INDEX uniq_withdraw_user_idempotency_key ON <schema>.withdraws USING btree (user_id, idempotency_key) NULLS NOT DISTINCT WHERE (idempotency_key > ''::text)
   index user_id_1_withdraw_mode_1_status_1 CREATE UNIQUE INDEX user_id_1_withdraw_mode_1_status_1 ON <schema>.withdraws USING btree (user_id, withdraw_mode, status) NULLS NOT DISTINCT WHERE ((withdraw_mode = 'manual'::text) AND (status = 'pending'::text))
   index withdraws_pkey CREATE UNIQUE INDEX withdraws_pkey ON <schema>.withdraws USING btree (id)
+routine brands_main_links_ok(jsonb)
+routine brands_program_orders_ok(jsonb)

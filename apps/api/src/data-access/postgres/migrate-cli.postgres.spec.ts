@@ -108,6 +108,9 @@ const REAL_TABLES = [
   'quests',
   // 0031 (#6412 Part 5i): one row per member missing-order claim.
   'mission_orders',
+  // 0032 (#6412 Part 4a): one brand, and its country routes.
+  'brands',
+  'brand_routes',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
