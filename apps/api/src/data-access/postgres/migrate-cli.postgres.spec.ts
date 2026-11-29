@@ -68,6 +68,12 @@ const REAL_TABLES = [
   // 0017 (#6417 Part 4b): featured terms, and the case-sensitive blacklist.
   'featured_search_terms',
   'search_blacklists',
+  // 0018 (#6418 Part 6a): the five quest provisional-score tables.
+  'quest_conversion_score_events',
+  'quest_conversion_score_states',
+  'quest_provisional_score_jobs',
+  'quest_provisional_score_leases',
+  'quest_user_score_projections',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
