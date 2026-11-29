@@ -104,6 +104,8 @@ const REAL_TABLES = [
   'coupons',
   // 0029 (#6413 Part 5b): one mint reservation per service id.
   'affiliate_mint_reservations',
+  // 0030 (#6418 Part 8a): one row per quest document. No port writes it yet.
+  'quests',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
