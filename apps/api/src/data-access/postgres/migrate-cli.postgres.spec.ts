@@ -137,6 +137,9 @@ const REAL_TABLES = [
   'legal_document_revisions',
   // 0040 (#6420 Part 1b): append-only brand terms history.
   'brand_terms_versions',
+  // 0041 (#6411 Part 4a): the flash-sale campaigns and per-market locks.
+  'flash_sale_campaigns',
+  'flash_sale_market_locks',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
