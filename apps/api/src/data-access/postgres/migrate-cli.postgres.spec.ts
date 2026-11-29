@@ -81,6 +81,9 @@ const REAL_TABLES = [
   'all_brand_banners',
   'specific_page_banners',
   'landing_rail_configs',
+  // 0021 (#6417 Part 6a): one membership per member, and the tier catalogue.
+  'memberships',
+  'membership_tiers',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
