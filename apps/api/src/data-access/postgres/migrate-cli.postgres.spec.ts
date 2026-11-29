@@ -106,6 +106,8 @@ const REAL_TABLES = [
   'affiliate_mint_reservations',
   // 0030 (#6418 Part 8a): one row per quest document. No port writes it yet.
   'quests',
+  // 0031 (#6412 Part 5i): one row per member missing-order claim.
+  'mission_orders',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
