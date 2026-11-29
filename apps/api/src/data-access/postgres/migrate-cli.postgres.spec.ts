@@ -74,6 +74,8 @@ const REAL_TABLES = [
   'quest_provisional_score_jobs',
   'quest_provisional_score_leases',
   'quest_user_score_projections',
+  // 0019 (#6417 Part 2a): the admin accounts, DDL only.
+  'user_admins',
   'daily_checkins',
   'points',
   'daily_checkin_first_claim_fences',
