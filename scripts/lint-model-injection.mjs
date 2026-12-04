@@ -469,6 +469,13 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // inside that adapter. No named exception. The store providers, which
   // choose the claim's stores from DATA_STORE, stay out until their own part.
   'daily-checkin/daily-checkin.service.ts',
+  // #6399 Part 5: two files. The email OTP and re-authentication proof
+  // services read and write only through EmailOtpPort and ReauthProofPort;
+  // EmailOtpVerification and ReauthProof are injected only inside the two
+  // adapters. The rest of auth (the sign-in service, the guard and the
+  // rate-limit store) waits for its own Parts. No named exception.
+  'auth/otp.service.ts',
+  'auth/reauth-proof.service.ts',
 ]);
 
 /**
