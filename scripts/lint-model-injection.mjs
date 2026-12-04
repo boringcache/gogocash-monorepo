@@ -497,6 +497,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // option A), so they take no named exception.
   // The one exception is the coupon activity bridge, below.
   'offer',
+  // #6466 Part 12: the whole folder. Its last model read, the person-profile
+  // sync's Conversion aggregation, goes through PersonProfileSyncPort; the
+  // analytics outbox and the PostHog deletion queue moved in #6400 Parts 11
+  // to 14. Models are injected only in the three adapters. No named
+  // exception.
+  'analytics',
 ]);
 
 /**
