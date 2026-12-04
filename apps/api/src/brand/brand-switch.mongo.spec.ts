@@ -1,5 +1,6 @@
 import mongoose, { Types } from 'mongoose';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -88,7 +89,9 @@ suite('Brand switch on a real Mongo (#3981)', () => {
       categoryIntegrity as never,
       unused, // PolicyMediaAssetRegistryService
       unused, // PolicyMediaWriteService
-      new AdminActivityService(activityModel as never),
+      new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      ),
       unused, // AffiliateProviderRegistry
       connection.model<BrandGrouping>(
         BrandGrouping.name,

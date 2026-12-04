@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { createHash } from 'node:crypto';
 
+import { MongoAdminActivityAdapter } from 'src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -299,7 +300,7 @@ suite(
       );
       service = new StuckReservationAdminService(
         new MongoStuckReservationsAdapter(deeplinkModel),
-        new AdminActivityService(activityModel),
+        new AdminActivityService(new MongoAdminActivityAdapter(activityModel)),
         new MongoTransactionAdapter(connection),
       );
       cron = new StuckReservationAutoClearCron(service);

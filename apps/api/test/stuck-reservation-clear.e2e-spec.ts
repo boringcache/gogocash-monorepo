@@ -11,6 +11,7 @@ import {
   AdminActivityEvent,
   AdminActivityEventSchema,
 } from '../src/admin/activity/schemas/admin-activity-event.schema';
+import { MongoAdminActivityAdapter } from '../src/admin/activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../src/admin/activity/admin-activity.service';
 import { StuckReservationAdminService } from '../src/admin/stuck-reservations/stuck-reservation-admin.service';
 import { MongoStuckReservationsAdapter } from '../src/admin/stuck-reservations/stuck-reservations.mongo.adapter';
@@ -70,7 +71,9 @@ suite('stuck reservation clear — real Mongo', () => {
     );
     // Real AdminActivityService, not a stub: the happy-path assertion below
     // needs a genuine audit row written through the genuine append path.
-    adminActivity = new AdminActivityService(activityModel);
+    adminActivity = new AdminActivityService(
+      new MongoAdminActivityAdapter(activityModel),
+    );
     service = new StuckReservationAdminService(
       new MongoStuckReservationsAdapter(deeplinkModel),
       adminActivity,

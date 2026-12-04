@@ -9,6 +9,7 @@ import {
   optionalLocalMongoUri,
 } from 'src/test-support/local-mongo-uri';
 
+import { MongoAdminActivityAdapter } from '../activity/admin-activity.mongo.adapter';
 import { AdminActivityService } from '../activity/admin-activity.service';
 import {
   AdminActivityEvent,
@@ -153,7 +154,9 @@ describeLocalMongo(
       await roleModel.createIndexes();
       await activityModel.createCollection();
       await userAdminModel.createCollection();
-      activity = new AdminActivityService(activityModel as never);
+      activity = new AdminActivityService(
+        new MongoAdminActivityAdapter(activityModel as never),
+      );
     });
 
     afterAll(async () => {

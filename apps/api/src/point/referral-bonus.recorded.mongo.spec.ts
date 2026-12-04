@@ -967,7 +967,11 @@ describeMongo(
       programme = new ReferralProgrammeService(
         feeRateModel,
         programmeModel,
-        new AdminActivityService(activityModel),
+        new AdminActivityService(
+          new (
+            await import('../admin/activity/admin-activity.mongo.adapter.ts')
+          ).MongoAdminActivityAdapter(activityModel),
+        ),
       );
     });
 

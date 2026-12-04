@@ -8,8 +8,8 @@
   "counts": {
     "opening": 57,
     "wrapper": 43,
-    "wrapper-caller": 101,
-    "unresolved": 100
+    "wrapper-caller": 102,
+    "unresolved": 101
   },
   "wrappers": [
     {
@@ -209,6 +209,19 @@
     }
   ],
   "sites": [
+    {
+      "kind": "wrapper-caller",
+      "file": "admin/activity/admin-activity.port.contract.ts",
+      "enclosing": "describeAdminActivityPortContract",
+      "via": "(session work) h.idleSession",
+      "ordinal": 1,
+      "models": [],
+      "collections": [],
+      "sessionPassedTo": [
+        "h.port().insertRequiredChange"
+      ],
+      "unresolved": true
+    },
     {
       "kind": "opening",
       "file": "admin/admin-invite.service.ts",
