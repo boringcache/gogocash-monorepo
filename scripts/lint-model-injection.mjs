@@ -582,6 +582,10 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // builds the adapter over the visit model only when no port is passed.
   // No named exception.
   'user/referral-view-forget.ts',
+  // #6405 Part 6a: one file. The member-merge compare sheet reads its eight
+  // models only through MemberMergePort. The merge write, the record movers
+  // and the late sweep stay out until their own Parts. No named exception.
+  'admin/member-merge/member-merge-preview.service.ts',
 ]);
 
 /**
