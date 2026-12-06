@@ -657,6 +657,12 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // waits for its own PR. No named exception.
   'withdraw/cronjob/job.service.ts',
   'withdraw/cronjob/partner-reread-health.service.ts',
+  // #6399 Part 12: one file. The member MyCashback claim reads the accounts,
+  // links them and stores its email codes only through MyCashbackClaimPort;
+  // MyCashbackClaimOtp, User and UserMyCashback are injected only inside its
+  // adapter. The member check already reads through UserReadPort. No named
+  // exception.
+  'user/mycashback-claim.service.ts',
 ]);
 
 /**
