@@ -270,6 +270,7 @@ const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
 const GH_MACOS_IOS = '.github/workflows/native-ios-macos.yml';
+const GH_API_PILOT = '.github/workflows/api-shard-pilot.yml';
 const PRE_PUSH = '.githooks/pre-push';
 const E2E_COMPOSE = 'docker-compose.e2e.yml';
 const NODE_ALPINE_DIGEST = 'sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36';
@@ -1241,14 +1242,15 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
   );
 });
 
-test('the only GitHub Actions workflow is the Depot macOS iOS lane', () => {
+test('GitHub Actions contains the iOS lane and the manual benchmarks', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
-  const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => /\.ya?ml$/.test(f));
-  assert.deepEqual(
-    yml,
-    ['native-ios-macos.yml'],
-    `only the Depot macOS iOS lane may live here (found: ${yml.join(', ') || 'none'}); everything else uses .depot/workflows`,
-  );
+  const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => /\.ya?ml$/.test(f)).sort();
+  assert.deepEqual(yml, ['api-shard-pilot.yml', 'full-ci-boringcache.yml', 'full-ci-control.yml', 'native-ios-macos.yml']);
+  for (const name of ['api-shard-pilot.yml', 'full-ci-boringcache.yml', 'full-ci-control.yml']) {
+    const pilot = read(`${GH_WORKFLOWS_DIR}/${name}`);
+    const triggers = pilot.match(/^on:\n([\s\S]*?)(?=^[A-Za-z])/m)?.[1] ?? '';
+    assert.deepEqual(triggers.match(/^ {2}[a-z_]+:/gm), ['  workflow_dispatch:'], name);
+  }
   const body = stripComments(read(GH_MACOS_IOS));
   assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
   assert.doesNotMatch(body, /runs-on:\s*macos/i, 'a GitHub-hosted macOS runner bills at a 10x multiplier');
@@ -7532,7 +7534,7 @@ test('only a pull request run restores a cache: every restore under .depot and i
   // its job's. Its workflow's triggers do not count: a trigger added later
   // must not open a restore.
   const allow = "github.event_name == 'pull_request'";
-  const restores = activeSteps().filter(({ step }) => unpacksCache(step));
+  const restores = activeSteps().filter(({ file, step }) => file !== GH_API_PILOT && unpacksCache(step));
   for (const place of restores) {
     const jobIf = place.job ? /^ {4}if:\s*(.+?)\s*$/m.exec(jobBlock(read(place.file), place.job))?.[1] : undefined;
     assert.ok(
@@ -7613,7 +7615,7 @@ test('the cache writer installs from a clean tree and saves only what it built, 
   assert.ok(turboAt > 0 && turboAt < saveAt, 'the .turbo save comes after the turbo run of the writer itself');
 });
 
-test('no workflow or composite uses a combined cache (actions/cache or a setup action cache), in any case or quotes, and every cache save is one of five named steps (#6768, #7011)', () => {
+test('workflows use separate cache restore and save steps with explicitly listed publishers', () => {
   // The combined step saves in a post step, in every run that reaches it.
   const steps = activeSteps();
   assert.deepEqual(steps.filter(({ step }) => /^actions\/cache@/.test(actionOf(step))).map(placeOf), []);
@@ -7646,9 +7648,54 @@ test('no workflow or composite uses a combined cache (actions/cache or a setup a
       `${CI} cache-writer: Save the turbo cache`,
       `${CI} mutation: Save this pull request's incremental mutation results`,
       `${DEVSECOPS} trivy-fs: Save Trivy DB cache (push to main only)`,
+      `${GH_API_PILOT} seed: Save GitHub npm cache`,
     ].sort(),
     'a new cache save needs its own scan-and-scope test first',
   );
+});
+
+test('the API pilot restores and saves only npm downloads after scanning the pinned source', () => {
+  const pilot = read(GH_API_PILOT);
+  const restores = activeSteps().filter(({ file, step }) => file === GH_API_PILOT && unpacksCache(step));
+  const saves = activeSteps().filter(({ file, step }) => file === GH_API_PILOT && savesCache(step));
+  assert.deepEqual(restores.map(({ job }) => job).sort(), ['join', 'shard']);
+  assert.deepEqual(saves.map(({ job }) => job), ['seed']);
+  for (const { job, step } of [...restores, ...saves]) {
+    const block = jobBlock(pilot, job);
+    const allow = /^ {4}if:\s*(.+?)\s*$/m.exec(block)?.[1];
+    for (const guard of [
+      "github.repository == 'boringcache/gogocash-monorepo'",
+      "github.event_name == 'workflow_dispatch'",
+      "github.ref == 'refs/heads/benchmark'",
+    ]) {
+      assert.ok(conjuncts(allow).includes(guard));
+    }
+    const steps = jobSteps(block);
+    const scan = namedStep(steps, 'Scan pinned source');
+    assert.match(scan, /^ {8}run: node scripts\/check-hidden-code\.mjs --ref "\$SOURCE_SHA"$/m);
+    assert.ok(steps.indexOf(scan) < steps.indexOf(step));
+    assert.equal(setupStepInputs(step).path, '${{ runner.temp }}/npm-cache/_cacache');
+    assert.match(cacheKey(step), /^gogocash-api-npm-gha-v1-/);
+    assert.doesNotMatch(step, /^\s*restore-keys:/m);
+  }
+  assert.equal(stepCondition(restores[0].step), "inputs.cache == 'github'");
+  assert.equal(stepCondition(restores[1].step), "inputs.cache == 'github'");
+});
+
+test('the BoringCache benchmark runs the checks after configuring the caches', () => {
+  const workflow = read(`${GH_WORKFLOWS_DIR}/full-ci-boringcache.yml`);
+  const admin = jobSteps(jobBlock(workflow, 'admin-typecheck'));
+  const turbo = namedStep(admin, 'Connect the Turbo remote cache');
+  const typecheck = admin.find((step) => step.includes('run: npx turbo run typecheck --filter=gogocash-admin'));
+  assert.ok(typecheck, 'Turbo proxy setup needs the typecheck command');
+  assert.ok(admin.indexOf(turbo) < admin.indexOf(typecheck));
+  for (let shard = 1; shard <= 3; shard += 1) {
+    const steps = jobSteps(jobBlock(workflow, `api-test-shard-${shard}`));
+    const cache = namedStep(steps, "Cache this shard's Jest transforms");
+    const tests = namedStep(steps, `Run shard ${shard} of 3`);
+    assert.match(tests, /npm run test:ci .*--cacheDirectory="\$PWD\/\.pilot-cache\/jest"/);
+    assert.ok(steps.indexOf(cache) < steps.indexOf(tests));
+  }
 });
 
 // #7020 cut 2, commit A: every ci.yml job installs on a pull request the way a
@@ -8431,6 +8478,7 @@ test('no workflow step a pull-request run reaches builds in Depot (written forms
       `${DOCKER_CACHE} bake: Bake cache-warm group`,
       `${IMAGES} publish: depot/setup-action`,
       `${IMAGES} publish: Bake immutable candidates`,
+      `${GH_WORKFLOWS_DIR}/full-ci-control.yml docker: Build and load the upstream cache-warm targets`,
     ].sort(),
     'a new Depot build, Depot action or `depot configure-docker` needs its own pull-request scope test first',
   );

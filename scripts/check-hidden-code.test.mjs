@@ -376,7 +376,7 @@ test("check-hidden-code > --each-ref refs/tags/ > given an annotated tag on an i
     write(root, "postcss.config.js", CLEAN_POSTCSS);
     track(root, "postcss.config.js");
     commit(root, "clean");
-    git( ["-C", root, "tag", "v-clean"]);
+    git( ["-C", root, "-c", "tag.gpgSign=false", "tag", "v-clean"]);
     write(root, "postcss.config.js", CONCEALED_PAYLOAD);
     track(root, "postcss.config.js");
     commit(root, "infected");

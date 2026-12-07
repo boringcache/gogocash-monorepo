@@ -1,0 +1,130 @@
+name: API shard pilot
+run-name: API shards / ${{ inputs.cache }} / ${{ inputs.sample }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      cache:
+        description: Dependency cache mode
+        type: choice
+        options:
+          - cold
+          - seed
+          - github
+        default: cold
+      sample:
+        description: Sample name
+        type: string
+        default: screening
+
+permissions:
+  contents: read
+
+env:
+  SOURCE_SHA: 29798b5c449a03d4b549cb7fc0347085d3af010c
+
+jobs:
+  seed:
+    name: Seed GitHub npm cache
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache == 'seed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Scan pinned source
+        run: node scripts/check-hidden-code.mjs --ref "$SOURCE_SHA"
+      - name: Install dependencies
+        uses: ./.depot/actions/setup-node-monorepo
+        env:
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+      - name: Save GitHub npm cache
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/npm-cache/_cacache
+          key: gogocash-api-npm-gha-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+
+  shard:
+    name: API shard ${{ matrix.shard }}/3
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache != 'seed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Scan pinned source
+        run: node scripts/check-hidden-code.mjs --ref "$SOURCE_SHA"
+      - name: Restore GitHub npm cache
+        if: inputs.cache == 'github'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/npm-cache/_cacache
+          key: gogocash-api-npm-gha-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          fail-on-cache-miss: true
+      - name: Install dependencies
+        uses: ./.depot/actions/setup-node-monorepo
+        env:
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+      - name: Run API shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npm run test:ci -w gogocash-api -- --shard="$SHARD/3" --coverageThreshold='{}' \
+            --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-test-shard" \
+            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+      - name: Upload coverage and file list
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: api-test-shard-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/api-test-shard/coverage-final.json
+            ${{ runner.temp }}/api-test-shard/api-test-shard.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  join:
+    name: API coverage join
+    needs: shard
+    if: always() && github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache != 'seed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Require all shards to pass
+        env:
+          SHARDS_RESULT: ${{ needs.shard.result }}
+        run: test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Scan pinned source
+        run: node scripts/check-hidden-code.mjs --ref "$SOURCE_SHA"
+      - name: Restore GitHub npm cache
+        if: inputs.cache == 'github'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/npm-cache/_cacache
+          key: gogocash-api-npm-gha-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          fail-on-cache-miss: true
+      - name: Install dependencies
+        uses: ./.depot/actions/setup-node-monorepo
+        env:
+          NPM_CONFIG_CACHE: ${{ runner.temp }}/npm-cache
+      - name: Download coverage and file lists
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: api-test-shard-*
+          path: ${{ runner.temp }}/api-test-shards
+      - name: List every API spec
+        run: npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"
+      - name: Join coverage and enforce thresholds
+        run: node scripts/ci/api-test-shards.mjs join --shards 3 --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"
