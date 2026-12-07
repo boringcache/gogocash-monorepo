@@ -688,6 +688,15 @@ export const MODULES_BEHIND_THE_LAYER = Object.freeze([
   // Quest, Conversion and lease models for the reads, the write fence and the
   // backoff write until Part 19b.
   'withdraw/quest-provisional-score-reconciliation.service.ts',
+  // #6467 Part 6: the funnel writes. The visit steps, the member steps, the
+  // day tally, the link opens and the typed codes are written only through
+  // ReferralPort; their models are injected only inside the adapter. The
+  // share create and the conversion and erasure writes stay until #6467
+  // Part 7. No named exception.
+  'user/referral-visit.ts',
+  'user/referral-member-step.ts',
+  'user/referral-link-open.ts',
+  'user/referral-code-entry.ts',
 ]);
 
 /**
