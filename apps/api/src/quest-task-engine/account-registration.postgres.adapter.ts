@@ -1,4 +1,8 @@
+import { randomInt } from 'node:crypto';
 import type { Pool } from 'pg';
+
+import { normalizeReferralCode } from 'src/common/referral-code';
+import { MERGE_CHAIN_MAX_HOPS } from 'src/user/merged-account';
 
 import {
   pgJoin,
@@ -615,6 +619,102 @@ export class PostgresAccountRegistrationAdapter extends AccountRegistrationPort 
         throw duplicateKeyWithCode11000(error);
       }
       throw error;
+    }
+  }
+
+  override async resolveReferralCodeToUserId(
+    code: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null> {
+    const normalized = normalizeReferralCode(code);
+    if (!normalized) return null;
+    const exec = execFor(this.pool, tx);
+    const row = await exec.queryOne<{ id: string }>(pgSql`
+      SELECT id
+      FROM ${this.usersTable}
+      WHERE referral_code = ${normalized}
+        AND (stored_null_keys IS NULL OR NOT ('referral_code' = ANY(stored_null_keys)))
+      LIMIT 1
+    `);
+    if (!row) return null;
+    return this.resolveKeptInviter(row.id, tx);
+  }
+
+  override async resolveKeptInviter(
+    referrerId: string,
+    tx: TransactionToken | null,
+  ): Promise<string | null> {
+    const exec = execFor(this.pool, tx);
+    const visited = new Set<string>();
+    let currentId = toObjectIdHex(referrerId);
+    for (let hop = 0; hop <= MERGE_CHAIN_MAX_HOPS; hop += 1) {
+      if (visited.has(currentId)) return null;
+      visited.add(currentId);
+      const row = await exec.queryOne<{
+        id: string;
+        merged_into_user_id: string | null;
+        merged_into_user_id_raw: unknown;
+        stored_null_keys: string[] | null;
+      }>(pgSql`
+        SELECT id, merged_into_user_id, merged_into_user_id_raw, stored_null_keys
+        FROM ${this.usersTable}
+        WHERE id = ${currentId}
+        LIMIT 1
+      `);
+      if (!row) return null;
+      const nulls = new Set(row.stored_null_keys ?? []);
+      if (
+        row.merged_into_user_id_raw !== null &&
+        row.merged_into_user_id_raw !== undefined
+      ) {
+        return null;
+      }
+      if (nulls.has('merged_into_user_id') || !row.merged_into_user_id) {
+        return row.id;
+      }
+      if (hop === MERGE_CHAIN_MAX_HOPS) return null;
+      currentId = row.merged_into_user_id;
+    }
+    return null;
+  }
+
+  override async ensureReferralCode(userId: string): Promise<void> {
+    const hexId = toObjectIdHex(userId);
+    const exec = execFor(this.pool, null);
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      let code = '';
+      for (let i = 0; i < 6; i += 1) {
+        code += alphabet[randomInt(alphabet.length)];
+      }
+      try {
+        const updated = await exec.query<{ id: string }>(pgSql`
+          UPDATE ${this.usersTable}
+          SET referral_code = ${code},
+              updated_at = NOW(),
+              stored_null_keys = NULLIF(
+                array_remove(
+                  array_remove(
+                    array_remove(stored_null_keys, 'referral_code'),
+                    'updatedAt'
+                  ),
+                  'updated_at'
+                ),
+                '{}'
+              )
+          WHERE id = ${hexId}
+            AND (
+              referral_code IS NULL
+              OR referral_code = ''
+              OR ('referral_code' = ANY(COALESCE(stored_null_keys, '{}'::text[])))
+            )
+          RETURNING id
+        `);
+        if (updated.length >= 0) return;
+      } catch (error) {
+        if (isPostgresUniqueViolation(error)) continue;
+        return;
+      }
     }
   }
 }
