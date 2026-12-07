@@ -1,0 +1,112 @@
+name: Verify cache trust policies
+
+on:
+  push:
+    branches: [pilot-verification]
+  pull_request:
+    branches: [benchmark]
+    types: [opened, synchronize]
+
+permissions: {}
+
+jobs:
+  policy:
+    if: >-
+      github.repository == 'boringcache/gogocash-monorepo' &&
+      (github.event_name == 'push' ||
+        (github.head_ref == 'pilot-verification' &&
+          (github.event.pull_request.head.repo.full_name == github.repository ||
+           github.event.pull_request.head.repo.full_name == 'gauravtiwari/gogocash-trust-pilot')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NO_COLOR: '1'
+    steps:
+      - name: Install the pinned CLI
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 https://github.com/boringcache/cli/releases/download/v1.51.0/boringcache-linux-amd64 -o boringcache
+          printf '%s  %s\n' c2079a83ec481c3918f4398f83495653fdcfe9ae9ccee49cd7752d1e765ee34b boringcache | sha256sum -c -
+          chmod +x boringcache
+      - name: Check trust decisions and cache operations
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > check-cache-trust.sh <<'BASH'
+          set -euo pipefail
+          workspace=boringcache/gogocash-pilot
+          tag=gogocash-policy-check-v2
+          for request in auto restore stage publish; do
+            expected=restore
+            if [[ "$GITHUB_EVENT_NAME" == push && "$request" != restore ]]; then
+              expected=$request
+              if [[ "$request" == auto ]]; then expected=publish; fi
+            fi
+            ./boringcache ci trust --request "$request" --json |
+              jq -e --arg expected "$expected" --arg request "$request" '
+                select(.resolved == $expected and .requested == $request and
+                  (.write_allowed == ($expected != "restore"))) |
+                {requested, resolved, status, write_allowed, token_capabilities}'
+          done
+
+          restore_marker() {
+            ./boringcache restore "$workspace" "$tag:$1" --no-git --no-platform --fail-on-cache-miss --fail-on-cache-error
+          }
+
+          mkdir marker
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            printf 'trusted original\n' > marker/value
+            ./boringcache save "$workspace" "$tag:marker" --no-git --no-platform --force --fail-on-cache-error
+            printf 'trusted promoted candidate\n' > marker/value
+            BORINGCACHE_CANDIDATE_RECEIPT_FILE="$PWD/stage.jsonl" \
+              ./boringcache save "$workspace" "$tag:marker" --no-git --no-platform --stage --force --fail-on-cache-error
+            candidate=$(jq -er --arg tag "$tag" 'select(.tag == $tag) | .id' stage.jsonl)
+            restore_marker before
+            printf 'trusted original\n' | cmp - before/value
+            if ./boringcache promote "$workspace" "$tag" --candidate "$candidate" > promote.log 2>&1; then
+              echo 'The workload credential unexpectedly promoted a candidate.' >&2
+              exit 1
+            fi
+            cat promote.log
+            grep -Ei 'admin.*(denied|token|access)|workload.*(admin|permission)' promote.log
+            printf 'Verified stage candidate %s\n' "$candidate"
+            echo 'Trusted publication and immutable staging passed. Promotion needs an admin credential.'
+          else
+            restore_marker before
+            printf 'trusted promoted candidate\n' | cmp - before/value
+            printf 'pull-request write attempted\n' > marker/value
+            for mode in stage publish; do
+              options=()
+              if [[ "$mode" == stage ]]; then options+=(--stage); fi
+              if ./boringcache save "$workspace" "$tag:marker" --no-git --no-platform --force --fail-on-cache-error "${options[@]}" > "$mode.log" 2>&1; then
+                echo "Pull request unexpectedly accepted $mode." >&2
+                exit 1
+              fi
+              cat "$mode.log"
+              grep -Ei 'restore-only access|access denied|capability_denied|permission denied' "$mode.log"
+            done
+            restore_marker after
+            cmp before/value after/value
+            echo 'Pull request restored the trusted marker. Staging and publishing were denied.'
+          fi
+          BASH
+
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            jq -c '{head: .pull_request.head.repo.full_name, base: .pull_request.base.repo.full_name, fork: .pull_request.head.repo.fork, association: .pull_request.author_association}' "$GITHUB_EVENT_PATH"
+            is_fork=$(jq -r '.pull_request.head.repo.full_name != .pull_request.base.repo.full_name' "$GITHUB_EVENT_PATH")
+            if [[ "$is_fork" == true ]]; then
+              if ! ./boringcache ci run --oidc-provider github-actions --fail-on-cache-error -- true; then
+                for request in auto restore stage publish; do
+                  ./boringcache ci trust --request "$request" --json |
+                    jq -e 'select(.resolved == "restore" and (.write_allowed | not) and (.token_capabilities.restore | not)) | {requested, resolved, status, token_capabilities}'
+                done
+                echo 'Fork pull request had no usable OIDC identity or cache credentials.'
+                exit 0
+              fi
+            fi
+          fi
+          ./boringcache ci run --oidc-provider github-actions --fail-on-cache-error -- bash check-cache-trust.sh

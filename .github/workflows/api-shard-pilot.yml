@@ -16,6 +16,11 @@ on:
         description: Sample name
         type: string
         default: screening
+      shards:
+        description: Number of API test shards
+        type: choice
+        options: ['3', '6']
+        default: '3'
 
 permissions:
   contents: read
@@ -26,7 +31,7 @@ env:
 jobs:
   seed:
     name: Seed GitHub npm cache
-    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache == 'seed'
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pilot-verification' && inputs.cache == 'seed'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -47,14 +52,14 @@ jobs:
           key: gogocash-api-npm-gha-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
 
   shard:
-    name: API shard ${{ matrix.shard }}/3
-    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache != 'seed'
+    name: API shard ${{ matrix.shard }}/${{ inputs.shards }}
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pilot-verification' && inputs.cache != 'seed'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(inputs.shards == '6' && '[1,2,3,4,5,6]' || '[1,2,3]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -76,8 +81,9 @@ jobs:
       - name: Run API shard
         env:
           SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
         run: |
-          npm run test:ci -w gogocash-api -- --shard="$SHARD/3" --coverageThreshold='{}' \
+          npm run test:ci -w gogocash-api -- --shard="$SHARD/$SHARDS" --coverageThreshold='{}' \
             --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-test-shard" \
             --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
       - name: Upload coverage and file list
@@ -94,7 +100,7 @@ jobs:
   join:
     name: API coverage join
     needs: shard
-    if: always() && github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/benchmark' && inputs.cache != 'seed'
+    if: always() && github.repository == 'boringcache/gogocash-monorepo' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pilot-verification' && inputs.cache != 'seed'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -127,4 +133,6 @@ jobs:
       - name: List every API spec
         run: npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$RUNNER_TEMP/api-spec-files.json"
       - name: Join coverage and enforce thresholds
-        run: node scripts/ci/api-test-shards.mjs join --shards 3 --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: node scripts/ci/api-test-shards.mjs join --shards "$SHARDS" --dir "$RUNNER_TEMP/api-test-shards" --list "$RUNNER_TEMP/api-spec-files.json"
