@@ -3,6 +3,7 @@ import { StablecoinWithdrawFeeSeed } from './stablecoin-withdraw-fee.seed';
 import { STABLECOIN_WITHDRAW_FEE_SEED_PORT_PROVIDER } from './stablecoin-withdraw-fee-seed.mongo.adapter';
 import { WithdrawService } from './withdraw.service';
 import { WITHDRAW_READ_PORT_PROVIDER } from './withdraw-read.mongo.adapter';
+import { WITHDRAW_STORE_PORT_PROVIDER } from './withdraw-store.mongo.adapter';
 import { WithdrawController } from './withdraw.controller';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -62,6 +63,7 @@ import {
 } from './schemas/partner-reread-health.schema';
 import { PartnerRereadHealthService } from './cronjob/partner-reread-health.service';
 import { PartnerArchiveUploadService } from './cronjob/partner-archive-upload.service';
+import { PARTNER_ARCHIVE_READ_PORT_PROVIDER } from './cronjob/partner-archive-read.mongo.adapter';
 import { TasksService } from './tasksService';
 import { JobService } from './cronjob/job.service';
 import { WITHDRAW_CRONJOB_PORT_PROVIDER } from './cronjob/withdraw-cronjob.mongo.adapter';
@@ -202,6 +204,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
   controllers: [WithdrawController, AccountClosurePayoutController],
   providers: [
     WithdrawService,
+    WITHDRAW_STORE_PORT_PROVIDER,
     // #6405 Part 25a: WithdrawService's balance gate reads through it.
     WITHDRAW_READ_PORT_PROVIDER,
     StablecoinWithdrawFeeSeed,
@@ -225,6 +228,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     // #6405 Part 18: PartnerRereadHealthService's health rows.
     PARTNER_REREAD_HEALTH_PORT_PROVIDER,
     PartnerArchiveUploadService,
+    PARTNER_ARCHIVE_READ_PORT_PROVIDER,
     GoogleDriveService,
     QuestProvisionalScoreReconciliationService,
     // #6405 Part 19a: the quest score re-pull's lease.

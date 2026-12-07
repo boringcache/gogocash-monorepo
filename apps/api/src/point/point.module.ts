@@ -10,6 +10,7 @@ import { MongoQuestAutoCloseAdapter } from './quest-auto-close.mongo.adapter';
 import { QuestAutoClosePort } from './quest-auto-close.port';
 import { QuestAutoClosePostgresAdapter } from './quest-auto-close.postgres.adapter';
 import { DataAccessModule } from 'src/data-access/data-access.module';
+import { TRANSACTION_PORT_PROVIDER } from 'src/data-access/transaction.mongo.adapter';
 import { createStorePortProvider } from 'src/data-access/postgres/store-provider';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -43,6 +44,7 @@ import {
   ReferralProgrammeSchema,
 } from './schemas/referral-programme.schema';
 import { ReferralProgrammeService } from './referral-programme.service';
+import { REFERRAL_PROGRAMME_PORT_PROVIDER } from './referral-programme.mongo.adapter';
 import { MediaModule } from 'src/media/media.module';
 import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { NotificationModule } from 'src/notification/notification.module';
@@ -96,6 +98,7 @@ import { QuestTaskActivityPort } from './quest-task-activity.port';
 import { QuestTaskActivityPostgresAdapter } from './quest-task-activity.postgres.adapter';
 import { DAILY_POINTS_PORT_PROVIDER } from './daily-points.mongo.adapter';
 import { POINT_LEDGER_READ_PORT_PROVIDER } from './point-ledger-read.mongo.adapter';
+import { POINT_STORE_PORT_PROVIDER } from './point-store.mongo.adapter';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 import {
@@ -178,6 +181,7 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     PointService,
     // #6403 Part 11c-1: PointService's ledger reads.
     POINT_LEDGER_READ_PORT_PROVIDER,
+    POINT_STORE_PORT_PROVIDER,
     TasksService,
     QuestAutoCloseCron,
     ...createStorePortProvider(
@@ -242,6 +246,8 @@ import { AdminScopeModule } from 'src/admin/scope/admin-scope.module';
     // rather than in AdminModule because it reads the same referral rules the
     // payout engine does, and those live in this module.
     ReferralProgrammeService,
+    REFERRAL_PROGRAMME_PORT_PROVIDER,
+    TRANSACTION_PORT_PROVIDER,
     RateLimitGuard,
     // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
     // User + JwtService deps are already registered above.
