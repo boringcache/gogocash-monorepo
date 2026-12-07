@@ -1,0 +1,42 @@
+name: Verify PR cache permissions
+
+on:
+  pull_request:
+    branches: [benchmark]
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  read-only-cache:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'cache-trust'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify the pull request can restore and cannot publish
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 https://github.com/boringcache/cli/releases/download/v1.51.0/boringcache-linux-amd64 -o boringcache
+          printf '%s  %s\n' c2079a83ec481c3918f4398f83495653fdcfe9ae9ccee49cd7752d1e765ee34b boringcache | sha256sum -c -
+          chmod +x boringcache
+          cat > check-cache-trust.sh <<'BASH'
+            workspace=boringcache/gogocash-pilot
+            tag=gogocash-pr-write-proof-v1
+            ./boringcache restore "$workspace" "$tag:trusted-restore" --no-git --no-platform --fail-on-cache-miss --fail-on-cache-error
+            printf "%s\n" "trusted pilot marker" | cmp - trusted-restore/marker.txt
+            mkdir pr-data
+            printf "%s\n" "PR write attempt" > pr-data/marker.txt
+            if ./boringcache save "$workspace" "$tag:pr-data" --no-git --no-platform --force --fail-on-cache-error; then
+              echo "The PR credential unexpectedly accepted a save." >&2
+              exit 1
+            fi
+            ./boringcache restore "$workspace" "$tag:after-attempt" --no-git --no-platform --fail-on-cache-miss --fail-on-cache-error
+            cmp trusted-restore/marker.txt after-attempt/marker.txt
+            echo "The PR restored the trusted content. The save failed and the trusted content remained intact."
+          BASH
+          ./boringcache ci run --oidc-provider github-actions --fail-on-cache-error -- bash -euo pipefail check-cache-trust.sh

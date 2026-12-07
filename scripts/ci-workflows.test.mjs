@@ -1245,12 +1245,13 @@ test('ci.yml secret scan invokes gitleaks without npm', () => {
 test('GitHub Actions contains the iOS lane and the manual benchmarks', () => {
   assert.ok(exists(`${GH_WORKFLOWS_DIR}/README.md`), 'GH workflows README must explain the cutover');
   const yml = readdirSync(resolve(repoRoot, GH_WORKFLOWS_DIR)).filter((f) => /\.ya?ml$/.test(f)).sort();
-  assert.deepEqual(yml, ['api-shard-pilot.yml', 'full-ci-boringcache.yml', 'full-ci-control.yml', 'native-ios-macos.yml']);
+  assert.deepEqual(yml, ['api-shard-pilot.yml', 'cache-trust-proof.yml', 'full-ci-boringcache.yml', 'full-ci-control.yml', 'native-ios-macos.yml']);
   for (const name of ['api-shard-pilot.yml', 'full-ci-boringcache.yml', 'full-ci-control.yml']) {
     const pilot = read(`${GH_WORKFLOWS_DIR}/${name}`);
     const triggers = pilot.match(/^on:\n([\s\S]*?)(?=^[A-Za-z])/m)?.[1] ?? '';
     assert.deepEqual(triggers.match(/^ {2}[a-z_]+:/gm), ['  workflow_dispatch:'], name);
   }
+  assert.deepEqual(workflowTriggers(read(`${GH_WORKFLOWS_DIR}/cache-trust-proof.yml`)), ['pull_request']);
   const body = stripComments(read(GH_MACOS_IOS));
   assert.match(body, /runs-on:\s*depot-macos-26\b/, 'iOS lane must run on Depot macOS, not a GitHub-hosted mac');
   assert.doesNotMatch(body, /runs-on:\s*macos/i, 'a GitHub-hosted macOS runner bills at a 10x multiplier');
@@ -14041,7 +14042,7 @@ test('the pull-request secret scan reads every file a pull request can start, an
   // The control: a trigger read wrongly would leave a file out and pass.
   assert.deepEqual(
     pullRequestFiles().sort(),
-    [CI, DEVSECOPS, DOCKER_CACHE, PERF_BUDGETS, SETUP].sort(),
+    [CI, DEVSECOPS, DOCKER_CACHE, PERF_BUDGETS, SETUP, '.github/workflows/cache-trust-proof.yml'].sort(),
     'a new file a pull request can start: the scan reads it too; name it here',
   );
   for (const event of ['pull_request', 'pull_request_target', 'pull_request_review', 'pull_request_review_comment', 'merge_group']) {
