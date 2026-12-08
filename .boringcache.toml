@@ -1,0 +1,84 @@
+workspace = "boringcache/gogocash-pilot"
+
+[remotes.luxor-8]
+provider = "luxor"
+cpus = 8
+memory-mb = 16384
+disk-gb = 60
+fallback = "fail"
+
+[entries.npm-downloads]
+tag = "rolling-v1-npm-downloads"
+path = "~/.npm/_cacache"
+
+[profiles.npm-downloads]
+entries = ["npm-downloads"]
+
+[adapters.docker]
+tag = "rolling-v1-docker"
+no-git = true
+cache-mode = "max"
+mount-cache = true
+command = ["docker", "buildx", "bake", "--load", "cache-warm"]
+
+[entries.node]
+tag = "rolling-v1-node"
+path = ".ci-node"
+
+[entries.root-modules]
+tag = "rolling-v1-root-modules"
+path = "node_modules"
+
+[entries.admin-modules]
+tag = "rolling-v1-admin-modules"
+path = "apps/admin/node_modules"
+
+[entries.api-modules]
+tag = "rolling-v1-api-modules"
+path = "apps/api/node_modules"
+
+[entries.app-modules]
+tag = "rolling-v1-app-modules"
+path = "apps/app/node_modules"
+
+[profiles.native-node]
+entries = ["node", "root-modules", "admin-modules", "api-modules", "app-modules"]
+command = ["bash", "-ec", '''
+  if [[ ! -x .ci-node/bin/node ]]; then
+    release=https://nodejs.org/dist/v26.5.1
+    archive=node-v26.5.1-linux-x64.tar.xz
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    curl -fsSL "$release/$archive" -o "$work/$archive"
+    curl -fsSL "$release/SHASUMS256.txt" -o "$work/SHASUMS256.txt"
+    (cd "$work" && awk -v file="$archive" '$2 == file' SHASUMS256.txt | sha256sum -c -)
+    mkdir -p .ci-node
+    tar -xJf "$work/$archive" -C .ci-node --strip-components=1
+  fi
+  export PATH="$PWD/.ci-node/bin:$PATH"
+  if [[ $(npm --version) != 12.0.1 ]]; then
+    (cd /tmp && npm install --global --prefix "$OLDPWD/.ci-node" npm@12.0.1)
+  fi
+  lock=$(sha256sum package-lock.json apps/admin/package.json apps/admin/scripts/patch-*.mjs | sha256sum | cut -d ' ' -f 1)
+  if [[ ! -d node_modules || ! -d apps/admin/node_modules || $(cat .ci-node/dependency-key 2>/dev/null) != "$lock" ]]; then
+    npm ci --include=dev
+    printf '%s\n' "$lock" > .ci-node/dependency-key
+  fi
+''']
+
+[profiles.api-shards]
+entries = ["node", "root-modules", "admin-modules", "api-modules", "app-modules"]
+outputs = ["api-report"]
+command = ["bash", "-ec", '''
+  export PATH="$PWD/.ci-node/bin:$PATH"
+  npm run test:ci -w gogocash-api -- --shard="$BORINGCACHE_SHARD_NUMBER/$BORINGCACHE_SHARD_COUNT" --coverageThreshold='{}' \
+    --coverageReporters=json --coverageDirectory="$PWD/api-report" \
+    --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+''']
+
+[profiles.admin]
+entries = ["node", "root-modules", "admin-modules", "api-modules", "app-modules"]
+command = ["bash", "-ec", '''
+  export PATH="$PWD/.ci-node/bin:$PATH"
+  npm run test:coverage -w gogocash-admin
+''']

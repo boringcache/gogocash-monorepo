@@ -1,0 +1,107 @@
+name: Roll the BoringCache pilot
+
+on:
+  schedule:
+    - cron: '8,23,38,53 * * * *'
+  workflow_dispatch:
+  workflow_run:
+    workflows: [BoringCache GoGoCash pilot]
+    branches: [boringcache-pilot]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: boringcache-roll-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.ref == 'refs/heads/boringcache-pilot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the next upstream main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPSTREAM: mygogocash/gogocash-monorepo
+          CACHE_SERIES: rolling-v2
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+
+          def github(*args):
+              return subprocess.check_output(["gh", *args], text=True)
+
+
+          repo = os.environ["GH_REPO"]
+          upstream = os.environ["UPSTREAM"]
+          series = os.environ["CACHE_SERIES"]
+          branch = "boringcache-pilot"
+          workflow = "boringcache-pilot.yml"
+
+          runs = json.loads(github(
+              "api", f"repos/{repo}/actions/workflows/{workflow}/runs"
+              f"?event=workflow_dispatch&branch={branch}&per_page=100",
+          ))["workflow_runs"]
+          pattern = re.compile(rf" / ([0-9a-f]{{40}}) / {re.escape(series)}$")
+          rolling_runs = [(run, match[1]) for run in runs if (match := pattern.search(run["display_title"]))]
+
+          if any(run["status"] != "completed" for run, _ in rolling_runs):
+              print(f"{series} already has a benchmark run in progress.")
+              raise SystemExit(0)
+
+          if not rolling_runs:
+              print(f"::warning::No retained benchmark run for {series} to advance from.")
+              raise SystemExit(0)
+
+          last, source = rolling_runs[0]
+          if last["conclusion"] != "success":
+              print(f"::warning::The latest {series} benchmark needs review. {last['html_url']}")
+              raise SystemExit(0)
+
+          tip = github("api", f"repos/{upstream}/commits/main", "--jq", ".sha").strip()
+          if source == tip:
+              print(f"{series} has measured upstream main at {tip}.")
+              raise SystemExit(0)
+
+          pages = json.loads(github(
+              "api", "--paginate", "--slurp",
+              f"repos/{upstream}/compare/{source}...{tip}?per_page=100",
+          ))
+          if pages[0]["status"] != "ahead":
+              print(f"::warning::Upstream main no longer descends from measured commit {source}.")
+              raise SystemExit(0)
+
+          parents = {
+              commit["sha"]: [parent["sha"] for parent in commit["parents"]]
+              for page in pages for commit in page["commits"]
+          }
+          pending = [(tip, None)]
+          visited = set()
+          while pending:
+              commit, child = pending.pop()
+              if commit == source:
+                  next_source = child
+                  break
+              if commit not in visited:
+                  visited.add(commit)
+                  pending.extend((parent, commit) for parent in reversed(parents.get(commit, [])))
+          else:
+              print(f"::warning::Could not connect upstream main history to measured commit {source}.")
+              raise SystemExit(0)
+
+          print(f"Dispatching {series} at {next_source} after {source}.", flush=True)
+          if os.environ.get("DRY_RUN") != "1":
+              print(github(
+                  "workflow", "run", workflow, "--repo", repo, "--ref", branch,
+                  "-f", f"source_revision={next_source}", "-f", f"cache_series={series}",
+              ).strip())
+          PY

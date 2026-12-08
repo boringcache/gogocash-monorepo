@@ -1,0 +1,254 @@
+name: BoringCache GoGoCash pilot
+run-name: BoringCache GoGoCash / ${{ github.event_name == 'pull_request' && 'pull request' || inputs.source_revision || '0a38283885a2c456a4f008e8be10eec04d1720fb' }} / ${{ inputs.cache_series || 'rolling-v2' }}
+
+on:
+  pull_request:
+    branches: [main, boringcache-pilot]
+  workflow_dispatch:
+    inputs:
+      source_revision:
+        description: Upstream main commit SHA
+        type: string
+        default: '0a38283885a2c456a4f008e8be10eec04d1720fb'
+      cache_series:
+        description: Cache series
+        type: string
+        default: rolling-v2
+
+permissions: {}
+
+concurrency:
+  group: boringcache-pilot-${{ github.event_name == 'pull_request' && github.ref || inputs.cache_series || 'rolling-v2' }}
+  cancel-in-progress: false
+
+env:
+  SOURCE_REVISION: ${{ inputs.source_revision || '0a38283885a2c456a4f008e8be10eec04d1720fb' }}
+  CACHE_SERIES: ${{ inputs.cache_series || 'rolling-v2' }}
+
+jobs:
+  prepare-luxor:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    environment: gogocash-pilot
+    env:
+      LUXOR_API_KEY: ${{ secrets.LUXOR_API_KEY }}
+    steps:
+      - &load-plan
+        name: Verify source and load the cache plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ && "$CACHE_SERIES" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            status=$(gh api --method GET "repos/mygogocash/gogocash-monorepo/compare/$SOURCE_REVISION...main?per_page=1" --jq .status)
+            [[ "$status" == ahead || "$status" == identical ]]
+          fi
+          repo="repos/$GITHUB_REPOSITORY/contents/.boringcache.toml?ref=$GITHUB_SHA"
+          gh api --method GET -H 'Accept: application/vnd.github.raw+json' "$repo" > "$RUNNER_TEMP/boringcache-plan.toml"
+      - &checkout-source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ github.event_name == 'pull_request' && github.repository || 'mygogocash/gogocash-monorepo' }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || env.SOURCE_REVISION }}
+          persist-credentials: false
+      - &select-cache-series
+        name: Select the cache series
+        run: sed "s/rolling-v1/$CACHE_SERIES/g" "$RUNNER_TEMP/boringcache-plan.toml" > .boringcache.toml
+      - uses: boringcache/one@6b680206950cc926444c045302370653fae538f1
+        with:
+          cli-version: v1.52.1
+          mode: archive
+          trust-policy: auto
+          fail-on-cache-error: true
+          cache-profiles: native-node
+          lookup-only: true
+          save: never
+      - name: Prepare Node and dependency archives on Luxor
+        run: |
+          boringcache run --remote luxor-8 --checkout https://github.com/mygogocash/gogocash-monorepo.git \
+            --profile native-node --write --fail-on-cache-error
+  admin-luxor:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    needs: prepare-luxor
+    environment: gogocash-pilot
+    env:
+      LUXOR_API_KEY: ${{ secrets.LUXOR_API_KEY }}
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - uses: boringcache/one@6b680206950cc926444c045302370653fae538f1
+        with:
+          cli-version: v1.52.1
+          mode: archive
+          trust-policy: auto
+          fail-on-cache-error: true
+          cache-profiles: native-node
+          lookup-only: true
+          save: never
+      - name: Run the GoGoCash Admin suite on Luxor
+        run: |
+          boringcache run --remote luxor-8 --checkout https://github.com/mygogocash/gogocash-monorepo.git \
+            --profile admin --read-only --fail-on-cache-error
+  api-luxor:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    needs: prepare-luxor
+    environment: gogocash-pilot
+    env:
+      LUXOR_API_KEY: ${{ secrets.LUXOR_API_KEY }}
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - uses: boringcache/one@6b680206950cc926444c045302370653fae538f1
+        with:
+          cli-version: v1.52.1
+          mode: archive
+          trust-policy: auto
+          fail-on-cache-error: true
+          cache-profiles: native-node
+          lookup-only: true
+          save: never
+      - name: Run three API shards on Luxor
+        run: |
+          boringcache run --remote luxor-8 --checkout https://github.com/mygogocash/gogocash-monorepo.git \
+            --profile api-shards --shards 3 --fail-on-cache-error --results "$RUNNER_TEMP/luxor-results"
+      - name: Collect coverage and test inventory
+        run: |
+          for shard in 1 2 3; do
+            cp -R "$RUNNER_TEMP/luxor-results/shards/$shard/outputs/api-report" \
+              "$RUNNER_TEMP/luxor-results/api-test-shard-$shard"
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: api-luxor
+          path: ${{ runner.temp }}/luxor-results/api-test-shard-*
+          if-no-files-found: error
+          retention-days: 7
+  api-github:
+    if: github.repository == 'boringcache/gogocash-monorepo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - &setup-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.5.1'
+          package-manager-cache: false
+      - &restore-npm-downloads
+        uses: boringcache/one@6b680206950cc926444c045302370653fae538f1
+        with:
+          cli-version: v1.52.1
+          mode: archive
+          trust-policy: auto
+          fail-on-cache-error: ${{ github.event_name != 'pull_request' }}
+          cache-profiles: npm-downloads
+      - &install-node-dependencies
+        name: Install dependencies
+        run: |
+          (cd "$RUNNER_TEMP" && npm install --global npm@12.0.1)
+          npm ci --include=dev
+      - name: Run API shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npm run test:ci -w gogocash-api -- --shard="$SHARD/6" --coverageThreshold='{}' \
+            --coverageReporters=json --coverageDirectory="$RUNNER_TEMP/api-report" \
+            --reporters=default --reporters="$PWD/scripts/ci/api-test-shard-reporter.mjs"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: api-test-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/api-report
+          if-no-files-found: error
+          retention-days: 7
+  coverage-github:
+    if: github.repository == 'boringcache/gogocash-monorepo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    needs: api-github
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - *setup-node
+      - *restore-npm-downloads
+      - *install-node-dependencies
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: api-test-shard-*
+          path: ${{ runner.temp }}/github-shards
+      - name: Verify complete and passing API coverage
+        run: |
+          spec_list="$RUNNER_TEMP/api-spec-files.json"
+          npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$spec_list"
+          node scripts/ci/api-test-shards.mjs join --shards 6 --dir "$RUNNER_TEMP/github-shards" --list "$spec_list"
+  coverage-luxor:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    needs: api-luxor
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - *setup-node
+      - *restore-npm-downloads
+      - *install-node-dependencies
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: api-luxor
+          path: ${{ runner.temp }}/luxor-shards
+      - name: Verify complete and passing API coverage
+        run: |
+          spec_list="$RUNNER_TEMP/api-spec-files.json"
+          npm run test:ci -w gogocash-api -- --listTests --json --outputFile="$spec_list"
+          node scripts/ci/api-test-shards.mjs join --shards 3 --dir "$RUNNER_TEMP/luxor-shards" --list "$spec_list"
+  docker:
+    if: github.repository == 'boringcache/gogocash-monorepo' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - *load-plan
+      - *checkout-source
+      - *select-cache-series
+      - uses: boringcache/one@6b680206950cc926444c045302370653fae538f1
+        with:
+          cli-version: v1.52.1
+          mode: docker
+          trust-policy: auto
+          fail-on-cache-error: true
+      - name: Verify all Bake images loaded
+        run: docker image inspect gogocash-api-depot gogocash-admin-depot gogocash-app-web-depot gogocash-mongo-backup-depot >/dev/null
