@@ -12,14 +12,14 @@ the founder confirms the retire list first.
 
 | What | Count |
 | --- | --- |
-| Files that name MongoDB | 199 (152 in `apps/api/scripts`, 47 in `scripts`) |
-| Keep and port | 199 (65 read only, 134 that write) |
+| Files that name MongoDB | 203 (152 in `apps/api/scripts`, 51 in `scripts`) |
+| Keep and port | 203 (68 read only, 135 that write) |
 | Retire (proposed) | 0 |
 | Ask | 0 |
 
 ## Size of the port
 
-**43 to 80 Parts** for the kept scripts. The assumption: one
+**43 to 82 Parts** for the kept scripts. The assumption: one
 Part ports 5 to 8 read-only scripts, or 2 to 4 scripts that write. A
 writing script also needs its dry run and its safety checks ported. The
 ask rows are not in this estimate.
@@ -42,7 +42,7 @@ ask rows are not in this estimate.
   A script marked "no" has none of the four as far as the scan reads,
   which is the script, the
   scripts it loads, and one step into the API source. So "no" is the
-  scan's reading, not a proof. For 60 of the 134 kept scripts that write, the
+  scan's reading, not a proof. For 61 of the 135 kept scripts that write, the
   reason is only in imported code or in booting the API.
 - A script is listed when its code, comments left out, uses the driver or
   its tools or boots the API. Code it loads counts, read from the syntax
@@ -213,6 +213,8 @@ ask rows are not in this estimate.
 | `scripts/backup/mongo-r2-backup.sh` | keep-and-port | no | Named by: Dockerfile, another script, document. |
 | `scripts/backup/mongo-r2-backup.test.mjs` | keep-and-port | no | A test: it follows mongo-r2-backup.sh. |
 | `scripts/ci/mongo-specs.mjs` | keep-and-port | no | Named by: another script, document, workflow. |
+| `scripts/ci/postgres-specs.mjs` | keep-and-port | no | Named by: another script. |
+| `scripts/ci/postgres-specs.test.mjs` | keep-and-port | no | A test: it follows postgres-specs.mjs. |
 | `scripts/e2e-init-mongo-rs.sh` | keep-and-port | no | Named by: document, knowledge page, package script. |
 | `scripts/e2e-run-tests.sh` | keep-and-port | no | Named by: another script, document, list, package script, workflow. |
 | `scripts/e2e-stack.sh` | keep-and-port | no | Named by: another script, document, knowledge page, package script. |
@@ -242,7 +244,7 @@ ask rows are not in this estimate.
 | `scripts/mongo-test-replset.test.mjs` | keep-and-port | no | A test: it follows mongo-test-replset.mjs. |
 | `scripts/ops/posthog-deletion-queue-state.mjs` | keep-and-port | no | Named by: document. |
 | `scripts/ops/posthog-deletion-queue-state.test.mjs` | keep-and-port | no | A test: it follows posthog-deletion-queue-state.mjs. |
-| `scripts/ops/signature-reservation-census.mjs` | keep-and-port | no | Named by: document. |
+| `scripts/ops/signature-reservation-census.mjs` | keep-and-port | no | Named by: another script, document. |
 | `scripts/ops/signature-reservation-census.test.mjs` | keep-and-port | no | A test: it follows signature-reservation-census.mjs. |
 | `scripts/ops/tiktok-shop-1525-audit.mjs` | keep-and-port | yes (runs a script that writes) | Named by: another script, package script. |
 | `scripts/ops/tiktok-shop-1525-remediate.mjs` | keep-and-port | yes (writes through an API) | Named by: another script, package script. |
@@ -251,6 +253,8 @@ ask rows are not in this estimate.
 | `scripts/policy-category-integrity-qa.sh` | keep-and-port | yes (write method, writes through an API) | Named by: API source or test, document, knowledge page. |
 | `scripts/reconcile-affiliate-mint-reservations.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/selective-sync-beta-db.sh` | keep-and-port | yes (write method) | Named by: another script, document. |
+| `scripts/stage2-exit-check.mjs` | keep-and-port | yes (write method) | Named by: package script. |
+| `scripts/stage2-exit-check.test.mjs` | keep-and-port | no | A test: it follows stage2-exit-check.mjs. |
 | `scripts/staging-coupon-qa-mongo.cjs` | keep-and-port | yes (write method) | Named by: API source or test, another script, document. |
 | `scripts/staging-coupon-qa.sh` | keep-and-port | yes (runs a script that writes) | Named by: API source or test, document, knowledge page. |
 | `scripts/staging-money-contract-qa.sh` | keep-and-port | yes (writes through an API) | Named by: API source or test, knowledge page. |
