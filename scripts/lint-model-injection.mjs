@@ -1001,19 +1001,6 @@ export const EXCEPTIONS = Object.freeze([
     ticket: '#6403',
     why: 'The revision fence and the PointModule config mutation callback still accept the same native session. The callback must commit or roll back with the inspection, as in the PR A recordings.',
   },
-  {
-    file: 'quest-task-engine/quest-outbox-consumer.service.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: 'QuestTaskProgressService.applyOutboxInSession still writes the award through the native session. The award and the completion must commit or roll back together, as in the quest-outbox-consumer-p3 recordings.',
-  },
-  // #6403 Part 5
-  {
-    file: 'quest-provisional-score/quest-provisional-score.worker.ts',
-    call: 'mongoSessionOf(tx)',
-    ticket: '#6403',
-    why: "The drain applies the prepared score with QuestProvisionalScoreService.applyPreparedInSession, which still takes a MongoDB session (#6968's recorded step 51 writes through that session inside the transaction), so the score rows commit in the transaction of the job's completion. A later part of #6403 has the score service take the run's token.",
-  },
   // #6403 Part 7: keep the operator context and the unported calls in place
   // while the evidence reads move.
   {

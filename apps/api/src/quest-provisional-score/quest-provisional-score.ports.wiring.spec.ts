@@ -165,8 +165,8 @@ describe('the provisional-score ports in every context that builds their consume
     ]) {
       expect(entries).toContain(`quest-provisional-score/${file}`);
     }
-    expect(lint).toContain(
-      "file: 'quest-provisional-score/quest-provisional-score.worker.ts',\n    call: 'mongoSessionOf(tx)',",
+    expect(lint).not.toContain(
+      "file: 'quest-provisional-score/quest-provisional-score.worker.ts'",
     );
   });
 
