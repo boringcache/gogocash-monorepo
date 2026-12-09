@@ -139,6 +139,21 @@ export class MongoAdminAccountsAdapter extends AdminAccountsPort {
     return admin ? (plain(admin) as AdminAccountRow) : null;
   }
 
+  async findAdminsByEmailIgnoreCase(email: string): Promise<AdminAccountRow[]> {
+    const normalized = String(email).trim().toLowerCase();
+    if (!normalized) return [];
+    // Reuse `listAdmins()` rather than adding a new `$regex` driver query to a
+    // deprecated Mongo store; the admin roster is tiny (~dozens of rows).
+    const admins = await this.listAdmins();
+    return admins
+      .filter(
+        (admin) =>
+          typeof admin.email === 'string' &&
+          admin.email.trim().toLowerCase() === normalized,
+      )
+      .slice(0, 2);
+  }
+
   /**
    * `findById`, `findOne`, and the reads before `update` and
    * `updateOwnProfile`. Three of those four sent `findById(id)` and relied on
