@@ -375,6 +375,7 @@ describe("width harness routes", () => {
 const S12_MONEY_FOLDERS = [
   "withdraw",
   "held",
+  "unclaimed",
   "missing",
   "shop-orders-watch",
   "test-orders",
@@ -448,6 +449,7 @@ describe("S12 Money queues opt into stacked cards", () => {
         "stuck-links/StuckLinksPage.tsx",
         "test-orders/TestOrdersPage.tsx",
         "transactions/TransactionsPage.tsx",
+        "unclaimed/UnclaimedPage.tsx",
         "untagged/UntaggedOrdersPage.tsx",
         "withdraw/WithdrawPage.tsx",
       ].sort(),
