@@ -126,6 +126,10 @@ export const ADMIN_DESIGN_MIX_PIECES = [
   // each the first line of its section, and a desktop rail pick that opens
   // the section's first page as well as its menu.
   "section-overview",
+  // Not a page: classic pages inside the frame take the GoGoCash palette,
+  // face and corners through a token bridge, so the frame and the page body
+  // read as one product (src/redesign/classicSkin.ts). Needs "frame".
+  "classic-skin",
 ] as const;
 
 export type AdminDesignMixPiece = (typeof ADMIN_DESIGN_MIX_PIECES)[number];
