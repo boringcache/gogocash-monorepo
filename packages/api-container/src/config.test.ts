@@ -15,6 +15,7 @@ import {
   isKeepWarmEnabled,
   listInstanceNames,
   normalizeWorkerCommit,
+  parseContainerRole,
   parseInactivityTimeoutMs,
   parsePoolSize,
   parseReadyTimeoutMs,
@@ -256,4 +257,97 @@ test("numeric control settings clamp safely and validate worker commits", () => 
   assert.equal(isKeepWarmEnabled({ API_CONTAINER_KEEP_WARM: "0" }), false);
   assert.equal(normalizeWorkerCommit("e9957fdbcc"), "e9957fdbcc");
   assert.equal(normalizeWorkerCommit("bad commit!"), null);
+});
+
+test("worker container role clamps pool size to 1, forwards production keys, and fails closed on unknown roles", () => {
+  assert.equal(parseContainerRole({}), "api");
+  assert.equal(parseContainerRole({ API_CONTAINER_ROLE: "worker" }), "worker");
+  assert.throws(
+    () => parseContainerRole({ API_CONTAINER_ROLE: "scheduler" }),
+    (err: unknown) =>
+      err instanceof ContainerEnvError &&
+      err.missingKeys.includes("API_CONTAINER_ROLE"),
+  );
+  // Single-owner scheduler invariant: worker role always clamps to 1 instance.
+  assert.equal(
+    parsePoolSize({
+      API_CONTAINER_ROLE: "worker",
+      API_CONTAINER_POOL_SIZE: "2",
+    }),
+    1,
+  );
+  assert.deepEqual(
+    listInstanceNames({
+      API_CONTAINER_ROLE: "worker",
+      API_CONTAINER_POOL_SIZE: "2",
+    }),
+    [DEFAULT_INSTANCE_NAME],
+  );
+
+  const prodKeys = [
+    "FIREBASE_SECONDARY_PROJECT_ID",
+    "FIREBASE_SECONDARY_SERVICE_ACCOUNT_JSON",
+    "POSTHOG_KEY",
+    "POSTHOG_LOGS_ENABLED",
+    "POSTHOG_TRACING_SAMPLE_RATE",
+    "RPC_URL_CELO",
+    "CONTRACT_WITHDRAW_ADDRESS_CELO",
+    "REVENUECAT_WEBHOOK_HMAC_SECRET",
+    "REVENUECAT_ACCEPTED_ENVIRONMENT",
+    "ADMOB_REWARDED_AD_UNIT_IDS",
+    "REWARDED_ADS_ENABLED",
+    "CASHBACK_LOCK_ENABLED",
+    "DAILY_POINTS_FENCE_ENABLED",
+    "CATALOGUE_DAILY_RUN_ENABLED",
+    "REFERRAL_BONUS_SETTLE_ENABLED",
+    "TELEGRAM_WEBHOOK_SECRET",
+  ] as const;
+  for (const key of prodKeys) {
+    assert.equal(
+      (CONTAINER_FORWARDED_ENV_KEYS as readonly string[]).includes(key),
+      true,
+      `production key ${key} must be allowlisted in CONTAINER_FORWARDED_ENV_KEYS`,
+    );
+  }
+
+  // PRIVATE_KEY_WITHDRAW is scoped strictly to active API deployments — never
+  // forwarded to worker containers or when withdrawal brakes are pulled.
+  const baseSecretEnv = {
+    DATA_STORE: "postgres",
+    POSTGRES_URL: "stub-postgres-url",
+    JWT_SECRET: "stub-jwt-secret",
+    JWT_ADMIN_SECRET: "stub-admin-jwt-secret",
+    PRIVATE_KEY_WITHDRAW: "stub-signing-key",
+  };
+  assert.equal(
+    buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "api" })
+      .PRIVATE_KEY_WITHDRAW,
+    "stub-signing-key",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({ ...baseSecretEnv, API_CONTAINER_ROLE: "worker" }),
+    false,
+    "worker role must never receive PRIVATE_KEY_WITHDRAW",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWALS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWALS_ENABLED=false",
+  );
+  assert.equal(
+    "PRIVATE_KEY_WITHDRAW" in
+      buildContainerEnv({
+        ...baseSecretEnv,
+        API_CONTAINER_ROLE: "api",
+        WITHDRAWAL_SETTLEMENTS_ENABLED: "false",
+      }),
+    false,
+    "API container must drop PRIVATE_KEY_WITHDRAW when WITHDRAWAL_SETTLEMENTS_ENABLED=false",
+  );
 });
